@@ -777,6 +777,11 @@ pub enum Incompatibility {
     },
     #[error("instance description differs from its factory's declaration")]
     InstanceDescription,
+    #[error(
+        "the subscriber keeps its progress, but its producer can neither re-read its live \
+         stream nor catch it up from history through this subscriber's bootstrap edge"
+    )]
+    CatchUpUnavailable,
     #[error("invalid component description: {0}")]
     InvalidDescription(String),
 }

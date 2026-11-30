@@ -2844,6 +2844,22 @@ pub(super) fn check_edge_compatibility(
         };
         check_bootstrap_edge_compatibility(graph, &state, offered, &consumer)?;
     }
+    if let Err(source) = graph.check_catch_up(
+        &edge.definition.from.component,
+        &edge.definition.to.component,
+    )? {
+        return Err(GraphError::Incompatible {
+            component: edge.definition.to.component.clone(),
+            phase: FailurePhase::Binding,
+            context: format!(
+                "input '{}:{}' cannot catch up with '{}' after it returns",
+                edge.definition.to.component,
+                edge.definition.to.port,
+                edge.definition.from.component,
+            ),
+            source,
+        });
+    }
     let output = producer.output(&edge.definition.from.port);
     let input = consumer.input(&edge.definition.to.port);
     drasi_contracts::check_edge(output, &edge.capabilities, input).map_err(|source| {

@@ -3556,9 +3556,11 @@ async fn run_node(
                 crate::observability::ComponentObservations::current_or_disabled()
                     .dispatched(false);
             } else {
+                let fanned = mark_relay_fanout(node, &emissions)?;
+                let forwarded = fanned.as_deref().unwrap_or(&emissions);
                 tokio::select! {
                     biased;
-                    result = forward_emissions(node, sequences, &emissions, outputs, budget, None, routing.positions, routing.view) => result?,
+                    result = forward_emissions(node, sequences, forwarded, outputs, budget, None, routing.positions, routing.view) => result?,
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
             }
@@ -3814,6 +3816,45 @@ async fn forward_emissions(
         }
     }
     Ok(())
+}
+
+/// Mark each change a relay derived from one input after the first on the
+/// same port ([`super::source_progress::RELAY_FANOUT`]). Only the first keeps
+/// the input's place on its producer's path; the others are numbered by the
+/// relay, so a subscriber does not take them for repeats. `None` when there
+/// is nothing to mark.
+fn mark_relay_fanout(
+    node: &NodeSnapshot,
+    emissions: &[OutputEnvelope],
+) -> GraphResult<Option<Vec<OutputEnvelope>>> {
+    if emissions.len() < 2
+        || node.role != ComponentRole::Transformer
+        || super::ProducerBoundary::of(node) != super::ProducerBoundary::Relay
+    {
+        return Ok(None);
+    }
+    let mut first = std::collections::HashSet::new();
+    let mut marked: Option<Vec<OutputEnvelope>> = None;
+    for (index, emission) in emissions.iter().enumerate() {
+        let Some(parent) = emission.envelope.lineage() else {
+            continue;
+        };
+        if first.insert((&emission.port, parent.envelope_id())) {
+            continue;
+        }
+        let entry = super::ContextEntry::try_new(
+            node.descriptor.id().clone(),
+            super::source_progress::RELAY_FANOUT,
+            super::ContextValue::String(emission.envelope.system().stream().as_str().into()),
+        )
+        .map_err(|error| emission_error(node, error.to_string()))?;
+        let output = &mut marked.get_or_insert_with(|| emissions.to_vec())[index];
+        output.envelope = output
+            .envelope
+            .append_context(entry)
+            .map_err(|error| emission_error(node, error.to_string()))?;
+    }
+    Ok(marked)
 }
 
 fn validate_emissions(

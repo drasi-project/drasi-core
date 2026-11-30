@@ -47,8 +47,14 @@ pub use drasi_contracts::{
 /// A source's answer to a catch-up request its paired provider cannot serve:
 /// `Ok(true)` when it can re-read its live stream from after the subscriber's
 /// position (the graph then asks it to, through its port view), `Ok(false)`
-/// when that position is no longer retained.
-pub type RereadCheck = Arc<dyn Fn(&SourceCatchUp) -> anyhow::Result<bool> + Send + Sync>;
+/// when that position is no longer retained. It may ask the source's
+/// datastore, so it is asynchronous; it must not wait on the source's own
+/// processing.
+pub type RereadCheck = Arc<
+    dyn Fn(SourceCatchUp) -> futures::future::BoxFuture<'static, anyhow::Result<bool>>
+        + Send
+        + Sync,
+>;
 
 /// Whether `error` is the typed catch-up failure `failure`.
 pub fn is_catch_up_failure(error: &anyhow::Error, failure: CatchUpFailure) -> bool {
@@ -2434,11 +2440,20 @@ impl BootstrapRelay {
                 }
             }
         }
+        match self.rereads_after(after).await? {
+            Some(true) => Ok((Vec::new(), None)),
+            Some(false) => Err(CatchUpFailure::PositionUnavailable.into()),
+            None => Err(CatchUpFailure::Unsupported.into()),
+        }
+    }
+
+    /// Ask the source's bound re-read check whether every change after
+    /// `after` can still be re-read; `None` when the source binds no check.
+    pub async fn rereads_after(&self, after: &SourceCatchUp) -> anyhow::Result<Option<bool>> {
         let check = lock(&self.reread).clone();
         match check {
-            Some(check) if check(after)? => Ok((Vec::new(), None)),
-            Some(_) => Err(CatchUpFailure::PositionUnavailable.into()),
-            None => Err(CatchUpFailure::Unsupported.into()),
+            Some(check) => check(after.clone()).await.map(Some),
+            None => Ok(None),
         }
     }
 

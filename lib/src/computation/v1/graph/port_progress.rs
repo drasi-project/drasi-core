@@ -198,29 +198,40 @@ pub(super) fn is_after(
     }
 }
 
-/// A member's saved position for `key` of `producer`: for the rule's key,
-/// the oldest of its entry for the producer's direct edge and its entry for
-/// each path through stateless relays, each of which keeps the producer's
-/// positions and advances at its own rate.
+/// A member's saved position for `key` of `producer`: the oldest of its
+/// entry for the producer's direct edge and its entry for each path through
+/// stateless relays numbered like `key`, each of which advances at its own
+/// rate. With an ordering rule every path keeps the rule's positions; without
+/// one, `bases` says which of the producer's keys each path is numbered like.
 pub(super) fn oldest_entry(
     policy: Option<&InputPositionPolicy>,
     producer: &ComponentId,
     key: &SourceProgressKey,
     checkpoints: &BTreeMap<SourceProgressKey, SourceCheckpoint>,
+    bases: &BTreeMap<Vec<StreamId>, SourceProgressKey>,
 ) -> Option<SourceCheckpoint> {
     let mut oldest = checkpoints.get(key).cloned();
-    if policy.is_some_and(|policy| policy.key() == key) {
-        for (path, saved) in checkpoints {
-            if path.path_producer() != Some(producer) {
-                continue;
-            }
-            let older = match &oldest {
-                Some(current) => is_after(policy, current, saved).unwrap_or(true),
-                None => true,
-            };
-            if older {
-                oldest = Some(saved.clone());
-            }
+    let folds = |path: &SourceProgressKey| match (policy, path) {
+        (
+            _,
+            SourceProgressKey::Path {
+                producer: owner, ..
+            },
+        ) if owner != producer => false,
+        (Some(policy), SourceProgressKey::Path { .. }) => policy.key() == key,
+        (None, SourceProgressKey::Path { streams, .. }) => bases.get(streams) == Some(key),
+        _ => false,
+    };
+    for (path, saved) in checkpoints {
+        if !folds(path) {
+            continue;
+        }
+        let older = match &oldest {
+            Some(current) => is_after(policy, current, saved).unwrap_or(true),
+            None => true,
+        };
+        if older {
+            oldest = Some(saved.clone());
         }
     }
     oldest
@@ -340,9 +351,14 @@ impl Pin {
             if !snapshot.ready && snapshot.failure.is_none() {
                 return None;
             }
-            if let Some(saved) =
-                oldest_entry(Some(policy), producer, policy.key(), &snapshot.checkpoints)
-                    .filter(|saved| saved.source_position.is_some())
+            if let Some(saved) = oldest_entry(
+                Some(policy),
+                producer,
+                policy.key(),
+                &snapshot.checkpoints,
+                &BTreeMap::new(),
+            )
+            .filter(|saved| saved.source_position.is_some())
             {
                 older(saved);
             }
@@ -430,16 +446,21 @@ struct Inner {
     pins_changed: Notify,
     /// How many re-reads the producer was asked for (`reread_generation`).
     rereads: AtomicU64,
-    /// A copy of the recorded confirmed position, read by `observe`.
-    confirmed: Mutex<Option<SourceCheckpoint>>,
+    /// A copy of the recorded confirmed positions, read by `observe`.
+    confirmed: Mutex<BTreeMap<SourceProgressKey, SourceCheckpoint>>,
     /// Where each subscriber's relay path stood when it appeared without an
-    /// entry: the view holds there until the path saves its first position.
-    path_starts: Mutex<BTreeMap<(ComponentId, Vec<StreamId>), Option<SourceCheckpoint>>>,
+    /// entry the view can fold: the view holds there until the path saves
+    /// its first position (and, without an ordering rule, until the path's
+    /// changes say which key they are numbered like).
+    path_starts: Mutex<PathStarts>,
     shutdown: watch::Sender<bool>,
     /// Holds each save between persisting and publishing, for crash tests.
     #[cfg(test)]
     hold: Mutex<Option<Arc<tokio::sync::Semaphore>>>,
 }
+
+type PathStarts =
+    BTreeMap<(ComponentId, Vec<StreamId>), BTreeMap<SourceProgressKey, SourceCheckpoint>>;
 
 /// The graph's state for one producer's port view.
 pub(super) struct PortView {
@@ -502,7 +523,7 @@ impl PortView {
                 pins: Mutex::new(BTreeMap::new()),
                 pins_changed: Notify::new(),
                 rereads: AtomicU64::new(0),
-                confirmed: Mutex::new(None),
+                confirmed: Mutex::new(BTreeMap::new()),
                 path_starts: Mutex::new(BTreeMap::new()),
                 shutdown: watch::channel(false).0,
                 #[cfg(test)]
@@ -739,13 +760,10 @@ impl Inner {
     fn publish(&self, saved: &Saved) {
         *self.reserved.lock().unwrap_or_else(PoisonError::into_inner) =
             saved.recorded.reserved.clone();
-        if let Some(policy) = &self.policy {
-            *self
-                .confirmed
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) =
-                saved.recorded.checkpoints.get(policy.key()).cloned();
-        }
+        *self
+            .confirmed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = saved.recorded.checkpoints.clone();
         self.view.publish(self.snapshot(saved));
     }
 
@@ -843,32 +861,41 @@ impl Inner {
             .clone();
         let mut seen = BTreeSet::new();
         for (id, member) in &members.subscribers {
-            let mut snapshot = member.progress.snapshot();
+            let snapshot = member.progress.snapshot();
             // A relay path that has saved nothing yet holds the view where
             // it stood when the path appeared, so a crash cannot release
-            // changes still on their way through the relay.
-            for streams in member.progress.relayed_paths(&self.producer) {
+            // changes still on their way through the relay. So does a path
+            // without an ordering rule whose numbering is not known yet.
+            let mut bases = BTreeMap::new();
+            let mut holds = Vec::new();
+            for (streams, base) in member.progress.relayed_paths(&self.producer) {
                 let key = SourceProgressKey::Path {
                     producer: self.producer.clone(),
                     streams: streams.clone(),
                 };
-                let start = (id.clone(), streams);
+                let start = (id.clone(), streams.clone());
                 seen.insert(start.clone());
-                if snapshot.checkpoints.contains_key(&key) {
-                    starts.remove(&start);
-                    continue;
+                if let Some(base) = base {
+                    bases.insert(streams, base);
+                    if snapshot.checkpoints.contains_key(&key) {
+                        starts.remove(&start);
+                        continue;
+                    }
                 }
-                let held = starts.entry(start).or_insert(None);
-                if held.is_none() {
-                    *held = confirmed.clone().or_else(|| {
-                        self.policy
-                            .as_ref()
-                            .and_then(|policy| snapshot.checkpoints.get(policy.key()).cloned())
-                    });
+                let held = starts.entry(start).or_default();
+                if held.is_empty() {
+                    *held = self
+                        .keys
+                        .iter()
+                        .filter_map(|key| {
+                            confirmed
+                                .get(key)
+                                .or_else(|| snapshot.checkpoints.get(key))
+                                .map(|checkpoint| (key.clone(), checkpoint.clone()))
+                        })
+                        .collect();
                 }
-                if let Some(held) = held.clone() {
-                    Arc::make_mut(&mut snapshot).checkpoints.insert(key, held);
-                }
+                holds.push(held.clone());
             }
             for (stream, sequence) in &snapshot.transport_sequences {
                 floor(stream, *sequence);
@@ -877,15 +904,25 @@ impl Inner {
                 .keys
                 .iter()
                 .filter_map(|key| {
-                    Some((
-                        key.clone(),
-                        oldest_entry(
-                            self.policy.as_deref(),
-                            &self.producer,
-                            key,
-                            &snapshot.checkpoints,
-                        )?,
-                    ))
+                    let mut oldest = oldest_entry(
+                        self.policy.as_deref(),
+                        &self.producer,
+                        key,
+                        &snapshot.checkpoints,
+                        &bases,
+                    );
+                    for held in holds.iter().filter_map(|held| held.get(key)) {
+                        let older = match &oldest {
+                            Some(current) => {
+                                is_after(self.policy.as_deref(), current, held).unwrap_or(true)
+                            }
+                            None => true,
+                        };
+                        if older {
+                            oldest = Some(held.clone());
+                        }
+                    }
+                    Some((key.clone(), oldest?))
                 })
                 .collect();
             for checkpoint in checkpoints.values() {
@@ -1137,6 +1174,76 @@ impl ComputationGraph {
             }
         }
         Ok(false)
+    }
+
+    /// The bind-time catch-up check for a data edge from `producer` to
+    /// `subscriber`. A subscriber that commits its input progress can come
+    /// back behind the producer's port view, and must then be caught up:
+    /// the producer re-reads its live stream, or the subscriber's bootstrap
+    /// lane from the producer reaches a provider paired through the
+    /// producer's coordination offer that answers catch-up from history.
+    ///
+    /// The check is active only for a producer that declares one of these
+    /// (`ComponentDescription::rereads`, `BootstrapCoordination::catch_up`),
+    /// so a producer is never refused before it declares how it serves a
+    /// returning subscriber. A provider that is not constructed yet counts as
+    /// paired; its own edge is checked when it binds.
+    pub(super) fn check_catch_up(
+        &self,
+        producer: &ComponentId,
+        subscriber: &ComponentId,
+    ) -> GraphResult<Result<(), drasi_contracts::Incompatibility>> {
+        let (Some(&producer_index), Some(&subscriber_index)) =
+            (self.ids.get(producer), self.ids.get(subscriber))
+        else {
+            return Ok(Ok(()));
+        };
+        let has_view = self.components[producer_index]
+            .recovery_contract()?
+            .replay_progress
+            .is_some_and(|view| view.is_port_view() && view.component_id() == producer);
+        let commits = self.components[subscriber_index]
+            .recovery_contract()?
+            .committed_progress
+            .is_some();
+        let Some(description) = self.components[producer_index].description()? else {
+            return Ok(Ok(()));
+        };
+        let Some(offer) = description
+            .coordination
+            .as_ref()
+            .filter(|offer| offer.catch_up && has_view && commits && !description.rereads)
+        else {
+            return Ok(Ok(()));
+        };
+        let lane = self.edges.values().any(|edge| {
+            &edge.definition.from.component == producer
+                && &edge.definition.to.component == subscriber
+                && super::state_lane::StateLane::for_edge(&self.snapshot, edge).is_some()
+        });
+        let mut paired = false;
+        for edge in self.edges.values() {
+            if &edge.definition.to.component != producer
+                || !self.snapshot.is_bootstrap_relationship(&edge.definition)
+            {
+                continue;
+            }
+            let provider = match self.ids.get(&edge.definition.from.component) {
+                Some(&index) => self.components[index].description()?,
+                None => None,
+            };
+            paired |= provider.is_none_or(|provider| {
+                provider
+                    .bootstrap_output(&edge.definition.from.port)
+                    .pairing
+                    == Some(offer.protocol.clone())
+            });
+        }
+        Ok(if lane && paired {
+            Ok(())
+        } else {
+            Err(drasi_contracts::Incompatibility::CatchUpUnavailable)
+        })
     }
 
     /// Whether `producer` re-reads its live stream when its port view moves

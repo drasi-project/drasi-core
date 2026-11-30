@@ -7,18 +7,20 @@
 //! The walk follows the actual data path through stateless relays in both
 //! directions from the installed edge: upstream to every producer that
 //! originates progress, and downstream to every subscriber that owns handled
-//! input progress. It applies to any producer with an ordering rule and any
-//! subscriber. It runs for every installed edge, so a subscriber added after
-//! its producer started is bound as well, and again for a component's edges
-//! when it starts, so a replacement instance is bound too.
+//! input progress. It applies to any producer and any subscriber. It runs for
+//! every installed edge, so a subscriber added after its producer started is
+//! bound as well, and again for a component's edges when it starts, so a
+//! replacement instance is bound too.
 //!
 //! Each path is bound on its own. A subscriber's input progress keeps the
-//! producer's rule key for the producer's direct edge and one
-//! [`SourceProgressKey::Path`](crate::computation::v1::SourceProgressKey::Path)
+//! producer's own key for the producer's direct edge (the rule's key, or
+//! without a rule the producer's numbered stream, which needs no binding) and
+//! one [`SourceProgressKey::Path`](crate::computation::v1::SourceProgressKey::Path)
 //! entry for each path through stateless relays, holding the producer's
-//! positions. A subscriber reached directly and through a relay therefore
-//! sees each change once on each path, and each path advances at its own
-//! rate; the producer's port view takes the oldest entry.
+//! positions, or without a rule its own output numbering. A subscriber
+//! reached directly and through a relay therefore sees each change once on
+//! each path, and each path advances at its own rate; the producer's port
+//! view takes the oldest entry.
 
 use super::{ComputationGraph, GraphResult};
 use crate::computation::v1::{
@@ -199,19 +201,21 @@ pub(super) fn bind_edge(graph: &ComputationGraph, edge: &EdgeDefinition) -> Grap
         let Some(&index) = graph.ids.get(&producer) else {
             continue;
         };
-        // A producer without an ordering rule binds nothing: its subscribers
-        // keep the progress of their immediate input, also behind a relay.
-        let Some(policy) = graph.components[index]
+        let policy = graph.components[index]
             .recovery_contract()?
-            .consumer_positions
-        else {
-            continue;
-        };
+            .consumer_positions;
         let boundary = ProducerBoundary::of(&graph.nodes[index]);
         for (owner, suffix) in &reached {
             let path: Vec<_> = prefix.iter().chain(suffix).cloned().collect();
+            // A producer without an ordering rule keeps its direct edges as
+            // they are: each is the producer's own numbered stream. Only its
+            // paths through stateless relays are bound, so each keeps an
+            // entry of its own numbered by the producer.
+            if policy.is_none() && path.len() < 2 {
+                continue;
+            }
             owner
-                .bind_input_boundary(&producer, boundary, Some(policy.clone()), path)
+                .bind_input_boundary(&producer, boundary, policy.clone(), path)
                 .map_err(|error| {
                     super::topology(format!("invalid input position binding: {error:#}"))
                 })?;

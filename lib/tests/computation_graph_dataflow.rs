@@ -75,9 +75,12 @@ async fn complete(graph: &mut ComputationGraph) {
 }
 
 fn assert_contributors(envelope: &Envelope, expected: &[(ComponentId, &str)]) {
+    // The graph marks a relay's second and later outputs from one input
+    // (`graph/relay-fanout`); only the components' own context is compared.
     let actual = envelope
         .context()
         .entries()
+        .filter(|entry| !entry.key().starts_with("graph/"))
         .map(|entry| {
             assert_eq!(entry.key(), "visited");
             (entry.contributor().clone(), entry.value().clone())

@@ -503,6 +503,8 @@ struct Relay {
     descriptor: ComponentDescriptor,
     sequence: u64,
     gate: Option<Arc<tokio::sync::Semaphore>>,
+    /// The changes it derives from each input.
+    fanout: u64,
 }
 
 impl Relay {
@@ -536,6 +538,15 @@ impl Relay {
             .expect("relay descriptor"),
             sequence: 0,
             gate: None,
+            fanout: 1,
+        }
+    }
+
+    /// Derive `fanout` changes from each input.
+    fn fanning_out(fanout: u64) -> Self {
+        Self {
+            fanout,
+            ..Self::new()
         }
     }
 }
@@ -563,18 +574,22 @@ impl Transformer for Relay {
         if let Some(gate) = &self.gate {
             gate.acquire().await?.forget();
         }
-        self.sequence += 1;
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
-        Ok(vec![crate::computation::v1::OutputEnvelope {
-            execution_context: Default::default(),
-            port: port("out"),
-            envelope: GraphChangeCodec::derive_changes(
-                &input.envelope,
-                &changes,
-                stream("relay/out"),
-                self.sequence,
-            )?,
-        }])
+        (0..self.fanout)
+            .map(|_| {
+                self.sequence += 1;
+                Ok(crate::computation::v1::OutputEnvelope {
+                    execution_context: Default::default(),
+                    port: port("out"),
+                    envelope: GraphChangeCodec::derive_changes(
+                        &input.envelope,
+                        &changes,
+                        stream("relay/out"),
+                        self.sequence,
+                    )?,
+                })
+            })
+            .collect()
     }
 }
 
@@ -596,6 +611,8 @@ struct SourceSetup {
     requests: Arc<std::sync::Mutex<Vec<BootstrapRequest>>>,
     /// The log keeps what the source admitted, for recovery assertions.
     admitted: bool,
+    /// The source gives its ordering rule to its subscribers.
+    ruled: bool,
 }
 
 impl SourceSetup {
@@ -623,11 +640,19 @@ impl SourceSetup {
             ),
             requests: Arc::default(),
             admitted: false,
+            ruled: true,
         }
     }
 
     fn admitted(mut self) -> Self {
         self.admitted = true;
+        self
+    }
+
+    /// Declare no ordering rule, so subscribers order the source's changes
+    /// by its numbering.
+    fn ruled(mut self, ruled: bool) -> Self {
+        self.ruled = ruled;
         self
     }
 
@@ -648,6 +673,9 @@ impl SourceSetup {
         }
         if self.admitted {
             source = source.admitted(StorageDurability::LOCAL_PROCESS_RESTART);
+        }
+        if !self.ruled {
+            source = source.without_rule();
         }
         builder
             .source(name(&format!("source-{:x}", self.source)), Box::new(source))
@@ -1355,9 +1383,16 @@ fn diamond_builder(
 /// Replaces the stage-4 ruled-diamond refusal: a subscriber reached directly
 /// and through a stateless relay keeps one entry per path, so it gets every
 /// change exactly once on each path while the two paths run at different
-/// speeds, and the producer's view holds the slower path's history.
+/// speeds, and the producer's view holds the slower path's history. A
+/// producer without an ordering rule is tracked per path by its numbering.
 async fn a_subscriber_on_two_paths_gets_every_change_once_on_each_at_its_own_pace() {
-    let source = SourceSetup::new(SOURCE, PROVIDER, None);
+    for ruled in [true, false] {
+        two_paths_at_their_own_pace(ruled).await;
+    }
+}
+
+async fn two_paths_at_their_own_pace(ruled: bool) {
+    let source = SourceSetup::new(SOURCE, PROVIDER, None).ruled(ruled);
     let log = source.log.clone();
     let saved = Arc::new(Saved::default());
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
@@ -1407,13 +1442,21 @@ async fn a_subscriber_on_two_paths_gets_every_change_once_on_each_at_its_own_pac
 }
 
 /// After a crash, each path recovers from its own saved position: the
-/// producer resumes at the older one, and each path drops only what it had.
+/// producer resumes at the older one, and each path drops only what it had,
+/// with or without an ordering rule.
 async fn a_subscriber_on_two_paths_recovers_each_path_after_a_crash() {
+    for ruled in [true, false] {
+        two_paths_after_a_crash(ruled).await;
+    }
+}
+
+async fn two_paths_after_a_crash(ruled: bool) {
     let store = Arc::new(Kept::default());
     let log = Arc::new(ReplayLog::default());
     let saved = Arc::new(Saved::default());
     {
-        let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store));
+        let source =
+            SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store)).ruled(ruled);
         let gate = Arc::new(tokio::sync::Semaphore::new(2));
         let mut graph = diamond(&source, Answer::History, &saved, &gate);
         let run = graph.start().expect("run");
@@ -1435,7 +1478,7 @@ async fn a_subscriber_on_two_paths_recovers_each_path_after_a_crash() {
         });
         assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
     }
-    let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store));
+    let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store)).ruled(ruled);
     let gate = Arc::new(tokio::sync::Semaphore::new(64));
     let mut graph = diamond(&source, Answer::History, &saved, &gate);
     let run = graph.start().expect("run");
@@ -1457,10 +1500,16 @@ async fn a_subscriber_on_two_paths_recovers_each_path_after_a_crash() {
 }
 
 /// A recovery assertion on the subscriber holds: the producer's view keeps a
-/// separate entry for each path. The graph accepts the assertion when it is
-/// built and when each component starts, and after a crash each path
-/// recovers from its own saved position.
+/// separate entry for each path, with or without an ordering rule. The graph
+/// accepts the assertion when it is built and when each component starts,
+/// and after a crash each path recovers from its own saved position.
 async fn a_subscriber_on_two_paths_meets_its_recovery_assertion_across_a_restart() {
+    for ruled in [true, false] {
+        two_paths_meet_a_recovery_assertion(ruled).await;
+    }
+}
+
+async fn two_paths_meet_a_recovery_assertion(ruled: bool) {
     let requirement = crate::computation::v1::RecoveryRequirement {
         consumer: id(DURABLE),
         scope: crate::computation::v1::RecoveryScope::Failure(
@@ -1476,7 +1525,9 @@ async fn a_subscriber_on_two_paths_meets_its_recovery_assertion_across_a_restart
     let log = Arc::new(ReplayLog::default());
     let saved = Arc::new(Saved::default());
     for restarted in [false, true] {
-        let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store)).admitted();
+        let source = SourceSetup::with_log(SOURCE, PROVIDER, log.clone(), Some(&store))
+            .admitted()
+            .ruled(ruled);
         let gate = Arc::new(tokio::sync::Semaphore::new(if restarted { 64 } else { 2 }));
         let durable = Durable::new(DURABLE, &saved, QueryRecoveryPolicy::Strict).atomic();
         let mut graph = diamond_builder(&source, Answer::History, durable, &gate)
@@ -1573,6 +1624,154 @@ async fn a_subscriber_on_two_paths_catches_up_when_only_the_relay_was_stopped() 
     }
 }
 
+/// A relay that derives two changes from each input passes both on: the
+/// second shares the input's position and numbering, so it is numbered by
+/// the relay and neither the routed edge nor the subscriber's path entry
+/// takes it for a repeat, with or without the source's ordering rule.
+async fn a_relay_that_derives_several_changes_from_one_passes_on_every_one() {
+    for ruled in [true, false] {
+        let log = Arc::new(ReplayLog::default());
+        let mut source = ReplayableSource::new(id(SOURCE), stream("source/out"), log.clone());
+        if !ruled {
+            source = source.without_rule();
+        }
+        let received = Received::default();
+        let mut graph = ComputationGraph::builder(GRAPH)
+            .source(name("source"), Box::new(source))
+            .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
+            .transformer(name("relay"), Box::new(Relay::fanning_out(2)))
+            .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
+            .sink(
+                name("sibling"),
+                Box::new(Collect::new(
+                    SIBLING,
+                    &received,
+                    ComponentRecovery::default().with_volatile_input_progress(subscriber(SIBLING)),
+                )),
+            )
+            .connect(edge(SOURCE, RELAY), capacity_two())
+            .connect(edge(RELAY, SIBLING), capacity_two())
+            .build()
+            .expect("graph");
+        let run = graph.start().expect("run");
+        let control = run.control();
+        let (result, ()) = tokio::join!(run, async {
+            running(&control).await;
+            log.append(3);
+            eventually("both changes derived from each input", || {
+                positions_of(&received) == [1, 1, 2, 2, 3, 3]
+            })
+            .await;
+            tokio::time::sleep(SAVE_INTERVAL * 5).await;
+            assert_eq!(
+                positions_of(&received),
+                [1, 1, 2, 2, 3, 3],
+                "ruled: {ruled}"
+            );
+            control.cancel();
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+    }
+}
+
+/// A subscriber that commits its progress is refused at bind when its
+/// producer declares how it catches subscribers up but neither way reaches
+/// this subscriber: the producer answers only from history and the provider
+/// on its bootstrap input is not paired through its offer. A paired provider
+/// or a producer that re-reads accepts it, and a producer that declares
+/// neither is not checked yet.
+#[tokio::test(flavor = "current_thread")]
+async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Offer {
+        HistoryUnpaired,
+        HistoryPaired,
+        RereadUnpaired,
+        UndeclaredUnpaired,
+    }
+    for offer in [
+        Offer::HistoryUnpaired,
+        Offer::HistoryPaired,
+        Offer::RereadUnpaired,
+        Offer::UndeclaredUnpaired,
+    ] {
+        let log = Arc::new(ReplayLog::default());
+        let view = Arc::new(QuerySourceProgress::port_view(GRAPH, id(SOURCE), None).expect("view"));
+        let mut source = ReplayableSource::new(id(SOURCE), stream("source/out"), log.clone())
+            .with_port_view(view)
+            .with_relay(offer != Offer::UndeclaredUnpaired);
+        if offer == Offer::RereadUnpaired {
+            source = source.rereading();
+        }
+        let pairing = (offer == Offer::HistoryPaired).then(replayable_source::protocol);
+        let saved = Arc::new(Saved::default());
+        let mut graph = ComputationGraph::builder(GRAPH)
+            .source(name("source"), Box::new(source))
+            .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
+            .bootstrap_provider(
+                name("provider"),
+                Box::new(replayable_source::provider_paired(
+                    id(PROVIDER),
+                    id(SOURCE),
+                    stream("source/out"),
+                    log,
+                    true,
+                    Arc::default(),
+                    pairing,
+                )),
+            )
+            .connect(
+                EdgeDefinition::new(
+                    Endpoint::new(id(PROVIDER), port("snapshot")),
+                    Endpoint::new(id(SOURCE), port("bootstrap")),
+                ),
+                bootstrap_pipe(),
+            )
+            .sink(
+                name("durable"),
+                Box::new(Durable::new(DURABLE, &saved, QueryRecoveryPolicy::Strict)),
+            )
+            .connect(edge(SOURCE, DURABLE), capacity_two())
+            .build()
+            .expect("graph");
+        let run = graph.run().expect("run");
+        let control = run.control();
+        let (result, ()) = tokio::join!(run, async {
+            control.deployment_report().await.expect("deployment");
+            let observed = control.observed();
+            let binding = observed.relationships[&edge(SOURCE, DURABLE)].binding;
+            let failure = observed.components[&id(DURABLE)].failure.as_ref();
+            if offer == Offer::HistoryUnpaired {
+                assert_eq!(binding, crate::computation::v1::BindingState::Failed);
+                let failure = failure.expect("the subscriber's binding failure");
+                assert_eq!(failure.phase, crate::computation::v1::FailurePhase::Binding);
+                assert!(
+                    matches!(
+                        failure.cause.underlying(),
+                        GraphError::Incompatible {
+                            source: drasi_contracts::Incompatibility::CatchUpUnavailable,
+                            ..
+                        }
+                    ),
+                    "{:?}",
+                    failure.cause.underlying()
+                );
+                assert!(observed.components[&id(SOURCE)].failure.is_none());
+            } else {
+                assert_eq!(
+                    binding,
+                    crate::computation::v1::BindingState::Bound,
+                    "{offer:?}"
+                );
+                assert!(failure.is_none(), "{offer:?}: {failure:?}");
+            }
+            control.cancel();
+        });
+        assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
+        graph.dispose().await.expect("cleanup");
+    }
+}
+
 #[test]
 fn a_reread_pin_is_the_only_way_confirmation_moves_backward() {
     let policy = rule();
@@ -1643,4 +1842,5 @@ both_flavors!(
     a_subscriber_on_two_paths_recovers_each_path_after_a_crash,
     a_subscriber_on_two_paths_catches_up_when_only_the_relay_was_stopped,
     a_subscriber_on_two_paths_meets_its_recovery_assertion_across_a_restart,
+    a_relay_that_derives_several_changes_from_one_passes_on_every_one,
 );

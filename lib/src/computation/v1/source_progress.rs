@@ -130,6 +130,30 @@ struct InputPositionBinding {
     producer: super::ProducerBoundary,
     policy: Option<Arc<super::InputPositionPolicy>>,
     paths: BTreeSet<Vec<StreamId>>,
+    /// Without an ordering rule: the producer's own key each relay path's
+    /// numbering belongs to, learned from the path's changes.
+    bases: BTreeMap<Vec<StreamId>, SourceProgressKey>,
+}
+
+/// Annotation the graph puts on every change a stateless relay derives from
+/// one input after the first, with the relay's output stream as its value.
+/// Those changes share their input's position and numbering, so they are
+/// numbered by the relay itself, not counted on the producer's path.
+pub(super) const RELAY_FANOUT: &str = "graph/relay-fanout";
+
+/// Whether a relay on `path` (after the producer's own stream) derived this
+/// change beside an earlier one from the same input.
+pub(super) fn fanned_out_on(input: &super::ChangeEnvelope, path: &[StreamId]) -> bool {
+    let relays = path.get(1..).unwrap_or_default();
+    !relays.is_empty()
+        && input.context().entries().any(|entry| {
+            entry.key() == RELAY_FANOUT
+                && matches!(
+                    entry.value(),
+                    drasi_contracts::ContextValue::String(stream)
+                        if relays.iter().any(|relay| relay.as_str() == &*stream)
+                )
+        })
 }
 
 pub(super) struct InputBoundary {
@@ -458,6 +482,7 @@ impl QuerySourceProgress {
                 producer: boundary,
                 policy: policy.clone(),
                 paths: BTreeSet::new(),
+                bases: BTreeMap::new(),
             });
         binding.policy = policy;
         binding.paths.insert(path);
@@ -465,10 +490,15 @@ impl QuerySourceProgress {
         Ok(())
     }
 
-    /// The paths through stateless relays on which `producer`'s positions
+    /// The paths through stateless relays on which `producer`'s changes
     /// reach this owner, each kept under its own
-    /// [`SourceProgressKey::Path`] entry.
-    pub(super) fn relayed_paths(&self, producer: &ComponentId) -> Vec<Vec<StreamId>> {
+    /// [`SourceProgressKey::Path`] entry, with the producer's key that the
+    /// path's entry is numbered like: the ordering rule's key, or without a
+    /// rule the key learned from the path's changes (`None` until then).
+    pub(super) fn relayed_paths(
+        &self,
+        producer: &ComponentId,
+    ) -> Vec<(Vec<StreamId>, Option<SourceProgressKey>)> {
         self.input_positions
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -478,38 +508,86 @@ impl QuerySourceProgress {
                     .paths
                     .iter()
                     .filter(|path| path.len() > 1)
-                    .cloned()
+                    .map(|path| {
+                        let base = match &binding.policy {
+                            Some(policy) => Some(policy.key().clone()),
+                            None => binding.bases.get(path).cloned(),
+                        };
+                        (path.clone(), base)
+                    })
                     .collect()
             })
             .unwrap_or_default()
     }
 
-    /// The path entries that share the positions saved under `key`: one per
-    /// path through stateless relays of the producer whose ordering rule is
-    /// keyed by `key`. A bootstrap handover for `key` covers each of them, so
-    /// an owner saves its watermark under every one.
-    pub fn relayed_keys(&self, key: &SourceProgressKey) -> Vec<SourceProgressKey> {
-        self.input_positions
+    /// Record the producer's key that a relay path's entry is numbered like,
+    /// for a producer without an ordering rule.
+    pub(super) fn note_path_base(
+        &self,
+        producer: &ComponentId,
+        path: &[StreamId],
+        base: &SourceProgressKey,
+    ) {
+        let known = self
+            .input_positions
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .filter(|(_, binding)| {
-                binding
-                    .policy
-                    .as_ref()
-                    .is_some_and(|policy| policy.key() == key)
-            })
-            .flat_map(|(producer, binding)| {
-                binding
-                    .paths
-                    .iter()
-                    .filter(|path| path.len() > 1)
-                    .map(|path| SourceProgressKey::Path {
-                        producer: producer.clone(),
-                        streams: path.clone(),
-                    })
-            })
-            .collect()
+            .get(producer)
+            .and_then(|binding| binding.bases.get(path))
+            .is_some_and(|known| known == base);
+        if known {
+            return;
+        }
+        if let Some(binding) = self
+            .input_positions
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_mut(producer)
+        {
+            binding.bases.insert(path.to_vec(), base.clone());
+        }
+    }
+
+    /// The path entries that share the positions saved under `key`: one per
+    /// path through stateless relays of the producer whose changes are
+    /// numbered under `key`, by its ordering rule, or without a rule by its
+    /// own source key or its output stream. A bootstrap handover for `key`
+    /// covers each of them, so an owner saves its watermark under every one;
+    /// a path without a rule is numbered like `key` from then on.
+    pub fn relayed_keys(&self, key: &SourceProgressKey) -> Vec<SourceProgressKey> {
+        let mut positions = self
+            .input_positions
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut keys = Vec::new();
+        for (producer, binding) in positions.iter_mut() {
+            let paths: Vec<_> = binding
+                .paths
+                .iter()
+                .filter(|path| {
+                    path.len() > 1
+                        && match &binding.policy {
+                            Some(policy) => policy.key() == key,
+                            None => match key {
+                                SourceProgressKey::Source(source) => source == producer,
+                                SourceProgressKey::Stream(stream) => path.first() == Some(stream),
+                                SourceProgressKey::Path { .. } => false,
+                            },
+                        }
+                })
+                .cloned()
+                .collect();
+            for path in paths {
+                if binding.policy.is_none() {
+                    binding.bases.insert(path.clone(), key.clone());
+                }
+                keys.push(SourceProgressKey::Path {
+                    producer: producer.clone(),
+                    streams: path,
+                });
+            }
+        }
+        keys
     }
 
     /// The ordering rule bound for `producer`'s positions, if any.
@@ -539,7 +617,9 @@ impl QuerySourceProgress {
         let mut selected = None;
         for (origin, binding) in bindings.iter() {
             for path in &binding.paths {
-                if let Some((system, distinct_ancestor)) = position_origin(input, path) {
+                if let Some((system, distinct_ancestor)) = position_origin(input, path)
+                    .filter(|_| path.len() < 2 || !fanned_out_on(input, path))
+                {
                     anyhow::ensure!(
                         selected.is_none(),
                         "input matches more than one producer replay position"
@@ -555,14 +635,17 @@ impl QuerySourceProgress {
                 }
             }
         }
+        // A ruled path must carry its producer's positions. Without a rule,
+        // a relayed change without lineage keeps its immediate numbering.
         anyhow::ensure!(
             selected.is_some()
                 || input.lineage().is_some()
-                || !bindings
-                    .values()
-                    .any(|binding| binding.paths.iter().any(|path| {
-                        path.len() > 1 && path.last() == Some(input.system().stream())
-                    })),
+                || !bindings.values().any(|binding| {
+                    binding.policy.is_some()
+                        && binding.paths.iter().any(|path| {
+                            path.len() > 1 && path.last() == Some(input.system().stream())
+                        })
+                }),
             "identity-preserving replay path omitted producer provenance"
         );
         anyhow::ensure!(

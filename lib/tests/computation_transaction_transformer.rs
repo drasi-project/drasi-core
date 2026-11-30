@@ -1604,8 +1604,12 @@ async fn reopen_through_stateless_relay() {
                 committed_change = Some(output[0].changes().id().clone());
             }
         }
+        // The relay path keeps its own entry, numbered by the source.
         assert_eq!(
-            progress.snapshot().checkpoints[&SourceProgressKey::Stream(stream("relay/out"))]
+            progress.snapshot().checkpoints[&SourceProgressKey::Path {
+                producer: id("source"),
+                streams: vec![stream("source/out"), stream("relay/out")],
+            }]
                 .sequence,
             1,
         );
@@ -1743,25 +1747,22 @@ async fn publication_assertion_rejects_unbinding_its_output_before_mutation() {
 async fn stateful_intermediates_and_matching_progress_names_do_not_prove_recovery() {
     let directory = tempfile::tempdir().expect("temp");
     let provider = provider(directory.path());
+    // A subscriber reached directly and through a stateless relay keeps an
+    // entry per path, numbered by the source, so that layout is covered.
     for (stateless, mismatch, diamond, expected) in [
         (
             false,
             false,
             false,
-            RecoveryIncompatibility::UnknownProcessing,
+            Some(RecoveryIncompatibility::UnknownProcessing),
         ),
         (
             true,
             true,
             false,
-            RecoveryIncompatibility::MismatchedProgressResource,
+            Some(RecoveryIncompatibility::MismatchedProgressResource),
         ),
-        (
-            true,
-            false,
-            true,
-            RecoveryIncompatibility::AmbiguousReplayPath,
-        ),
+        (true, false, true, None),
     ] {
         let mut codec = EnvelopeCodec::new(size(64 * 1024 * 1024));
         codec
@@ -1799,15 +1800,19 @@ async fn stateful_intermediates_and_matching_progress_names_do_not_prove_recover
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             );
         }
-        match builder.build() {
+        match (builder.build(), expected) {
+            (Ok(graph), None) => drop(graph),
             // A substituted progress is refused before any recovery report.
-            Err(GraphError::Topology { reason }) if mismatch => {
+            (Err(GraphError::Topology { reason }), _) if mismatch => {
                 assert!(reason.contains("own port view"), "{reason}");
             }
-            Err(GraphError::Recovery(error)) if !mismatch => {
+            (Err(GraphError::Recovery(error)), Some(expected)) if !mismatch => {
                 assert!(error.issues.iter().any(|issue| issue.reason == expected));
             }
-            other => panic!("invalid progress path must be rejected: {:?}", other.err()),
+            (other, expected) => panic!(
+                "expected {expected:?} for stateless={stateless} diamond={diamond}: {:?}",
+                other.err()
+            ),
         }
         store.shutdown().await.expect("release journal");
     }

@@ -375,19 +375,35 @@ impl GraphInputProgress {
                 }
                 self.identity = policy.key().clone();
             }
-            // A path through stateless relays keeps its own entry, holding the
-            // origin's positions: it advances at its own rate, independently
-            // of the origin's direct edge and of any other path.
-            if boundary.path.len() > 1 {
-                self.identity = SourceProgressKey::Path {
-                    producer: boundary.origin.clone(),
-                    streams: boundary.path.clone(),
-                };
-                self.key = drasi_core::interface::CheckpointKey::Path {
-                    producer: boundary.origin.clone(),
-                    streams: boundary.path.clone(),
-                };
+        } else if boundary.path.len() > 1 {
+            // Without an ordering rule, the path is ordered by the producer's
+            // own output numbering. Source metadata naming another component
+            // is provenance the producer inherited from its inputs, never its
+            // numbering: such a change is numbered on the producer's stream.
+            if matches!(&self.identity, SourceProgressKey::Source(source) if source != &boundary.origin)
+            {
+                self.identity = SourceProgressKey::Stream(origin.stream().clone());
+                self.sequence = producer
+                    .as_ref()
+                    .map_or(origin.sequence(), GraphProducerProgress::sequence);
             }
+            if !matches!(&self.identity, SourceProgressKey::Source(_)) {
+                self.position = None;
+            }
+            owner.note_path_base(&boundary.origin, &boundary.path, &self.identity);
+        }
+        // A path through stateless relays keeps its own entry, holding the
+        // origin's positions or numbering: it advances at its own rate,
+        // independently of the origin's direct edge and of any other path.
+        if boundary.path.len() > 1 {
+            self.identity = SourceProgressKey::Path {
+                producer: boundary.origin.clone(),
+                streams: boundary.path.clone(),
+            };
+            self.key = drasi_core::interface::CheckpointKey::Path {
+                producer: boundary.origin.clone(),
+                streams: boundary.path.clone(),
+            };
         }
         self.transport_sequence = Some(input.system().sequence());
         self.positioned = Some(Box::new(PositionedInput {
@@ -488,8 +504,12 @@ impl GraphInputProgress {
                     anyhow::ensure!(saved.is_none(), "committed input has no producer identity");
                 }
                 // Volatile streams need epoch fencing too, but do not acquire
-                // durable replay's consecutive-history guarantee.
-                if identity.persistent() && saved.is_none_or(|saved| self.sequence > saved) {
+                // durable replay's consecutive-history guarantee; nor does a
+                // path through relays, which may pass on only some changes.
+                if identity.persistent()
+                    && !matches!(self.identity, SourceProgressKey::Path { .. })
+                    && saved.is_none_or(|saved| self.sequence > saved)
+                {
                     anyhow::ensure!(
                         saved.map_or(Some(1), |saved| saved.checked_add(1)) == Some(self.sequence),
                         "graph input logical progress has a gap"
@@ -675,9 +695,23 @@ mod tests {
                 .expect("transport progress")
                 .with_consumer_boundary(&relayed, Some(&owner))
                 .expect("producer progress");
+            // Without an ordering rule the relay path keeps its own entry,
+            // numbered by the producer's own logical progress.
             assert_eq!(input.sequence, 3);
-            assert_eq!(input.identity, SourceProgressKey::Stream(stream.clone()));
-            assert_eq!(input.key, super::super::query::progress_key(&stream, None));
+            assert_eq!(
+                input.identity,
+                SourceProgressKey::Path {
+                    producer: identity.component_id().clone(),
+                    streams: vec![stream.clone(), relay.clone()],
+                }
+            );
+            assert_eq!(
+                input.key,
+                drasi_core::interface::CheckpointKey::Path {
+                    producer: identity.component_id().clone(),
+                    streams: vec![stream.clone(), relay.clone()],
+                }
+            );
             assert_eq!(input.producer.as_ref(), Some(&identity));
             assert_eq!(input.volatile_producer, !persistent);
             let mut transports = BTreeMap::new();

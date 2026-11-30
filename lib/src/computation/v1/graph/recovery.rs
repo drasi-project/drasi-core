@@ -137,11 +137,12 @@ fn is_stateless_relay(node: &NodeSnapshot, contract: &ComponentRecovery) -> bool
         && contract.volatile_input_progress.is_none()
 }
 
-/// The input entries a ruled `producer` gives each component it reaches
-/// directly or through stateless relays: the streams from the producer's
-/// output to that component, with the number of paths that carry them. A
-/// subscriber keeps the producer's rule key for every direct path (one
-/// stream) and a separate path entry for each longer one.
+/// The input entries a `producer` gives each component it reaches directly
+/// or through stateless relays: the streams from the producer's output to
+/// that component, with the number of paths that carry them. A subscriber
+/// keeps the producer's own key for every direct path (one stream) and a
+/// separate path entry, ordered by the producer's rule or else its
+/// numbering, for each longer one.
 fn relayed_entries(
     snapshot: &GraphSnapshot,
     nodes: &BTreeMap<ComponentId, &NodeSnapshot>,
@@ -193,9 +194,9 @@ fn relayed_entries(
     reached
 }
 
-/// Whether each of a subscriber's `count` paths from a ruled producer keeps
-/// an entry of its own: at most one direct path, which keeps the rule's key,
-/// and every other path through stateless relays with distinct streams.
+/// Whether each of a subscriber's `count` paths from a producer keeps an
+/// entry of its own: at most one direct path, which keeps the producer's
+/// key, and every other path through stateless relays with distinct streams.
 fn separate_entries(entries: &BTreeMap<Vec<StreamId>, usize>, count: usize) -> bool {
     let direct: usize = entries
         .iter()
@@ -328,7 +329,7 @@ pub(super) fn assess(
                         // The producer's port view holds its history for every
                         // subscriber on its paths that saves its input
                         // progress atomically, and keeps one entry for each
-                        // of those paths.
+                        // of those paths, with or without an ordering rule.
                         let mut paths = BTreeMap::from([(id.clone(), 1usize)]);
                         for upstream in &order {
                             let count = paths.get(upstream).copied().unwrap_or(0);
@@ -339,14 +340,10 @@ pub(super) fn assess(
                                 }
                             }
                         }
-                        let entries = contract
-                            .consumer_positions
-                            .is_some()
-                            .then(|| relayed_entries(snapshot, &nodes, contracts, id, &order));
+                        let entries = relayed_entries(snapshot, &nodes, contracts, id, &order);
                         let separate = |candidate: &ComponentId, count: usize| {
                             entries
-                                .as_ref()
-                                .and_then(|entries| entries.get(candidate))
+                                .get(candidate)
                                 .is_some_and(|entries| separate_entries(entries, count))
                         };
                         for candidate in order.iter().filter(|candidate| *candidate != id) {

@@ -205,6 +205,8 @@ pub(crate) struct ReplayableSource {
     stream: StreamId,
     log: Arc<ReplayLog>,
     policy: Arc<InputPositionPolicy>,
+    /// Gives its ordering rule to its subscribers.
+    ruled: bool,
     transport: u64,
     port: Option<Arc<QuerySourceProgress>>,
     relay: Option<Arc<BootstrapRelay>>,
@@ -241,6 +243,7 @@ impl ReplayableSource {
             stream,
             log,
             policy,
+            ruled: true,
             transport: 0,
             port: None,
             relay: None,
@@ -308,11 +311,14 @@ impl ReplayableSource {
         if let Some(relay) = &self.relay {
             let log = self.log.clone();
             relay.bind_reread(Arc::new(move |after| {
-                let after = after
-                    .position
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("catch-up without a position"))?;
-                Ok(log.retains_after(position_value(after)?))
+                let log = log.clone();
+                Box::pin(async move {
+                    let after = after
+                        .position
+                        .as_deref()
+                        .ok_or_else(|| anyhow::anyhow!("catch-up without a position"))?;
+                    Ok(log.retains_after(position_value(after)?))
+                })
             }));
         }
         self
@@ -347,6 +353,13 @@ impl ReplayableSource {
     pub(crate) fn policy(&self) -> Arc<InputPositionPolicy> {
         self.policy.clone()
     }
+
+    /// Declare no ordering rule: subscribers order its changes by its own
+    /// numbering, the logical sequence it gives each change.
+    pub(crate) fn without_rule(mut self) -> Self {
+        self.ruled = false;
+        self
+    }
 }
 
 /// The source change at `position`, as the fixture emits it.
@@ -372,9 +385,14 @@ impl crate::computation::v1::ComputationComponent for ReplayableSource {
         &self.descriptor
     }
     fn recovery_contract(&self) -> ComponentRecovery {
-        self.admission
-            .map_or_else(ComponentRecovery::default, ComponentRecovery::admitted)
-            .with_consumer_positions(self.policy.clone())
+        let contract = self
+            .admission
+            .map_or_else(ComponentRecovery::default, ComponentRecovery::admitted);
+        if self.ruled {
+            contract.with_consumer_positions(self.policy.clone())
+        } else {
+            contract
+        }
     }
     fn bind_bootstrap(&mut self, ports: crate::computation::v1::BootstrapPorts) {
         if let Some(relay) = &self.relay {
@@ -584,6 +602,29 @@ pub(crate) fn provider(
     catch_up: bool,
     requests: Arc<Mutex<Vec<BootstrapRequest>>>,
 ) -> BootstrapProviderComponent {
+    provider_paired(
+        id,
+        source,
+        stream,
+        log,
+        catch_up,
+        requests,
+        Some(protocol()),
+    )
+}
+
+/// The fixture's provider, paired through `pairing` (`None`: unpaired, so it
+/// serves snapshots but no catch-up session reaches it as the source's
+/// paired provider).
+pub(crate) fn provider_paired(
+    id: ComponentId,
+    source: ComponentId,
+    stream: StreamId,
+    log: Arc<ReplayLog>,
+    catch_up: bool,
+    requests: Arc<Mutex<Vec<BootstrapRequest>>>,
+    pairing: Option<drasi_contracts::BootstrapProtocol>,
+) -> BootstrapProviderComponent {
     let factory: BootstrapProviderFactory = Arc::new(move |request: &BootstrapRequest| {
         requests
             .lock()
@@ -602,7 +643,7 @@ pub(crate) fn provider(
         crate::computation::v1::ComputationComponent::descriptor(&component),
         drasi_contracts::BootstrapOutputDescription {
             completion: drasi_contracts::BootstrapCompletionKind::Durable,
-            pairing: Some(protocol()),
+            pairing,
             namespace: drasi_contracts::ElementNamespace::ServedSource,
             identity: None,
         },
