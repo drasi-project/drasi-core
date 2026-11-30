@@ -13,7 +13,6 @@ workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 oci-client = "0.16"
-oci-spec = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 bytes = "1"
 proc-macro2 = { version = "1", features = ["span-locations"] }

@@ -37,7 +37,6 @@ drasi-core-types = { workspace = true }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1.29.1", features = ["rt", "sync", "time", "macros"] }
 
 # Dependencies used by specific middleware
 jsonpath-rust = "0.5.0"  # Used by map/unwind
@@ -50,4 +49,5 @@ jq-rs = { version = "0.4.1", optional = true }
 
 [dev-dependencies]
 drasi-core.workspace = true
+tokio = { version = "1.29.1", features = ["rt", "sync", "time", "macros"] }
 ordered-float = "3.7.0"  # Used by parse_json tests

@@ -16,6 +16,4 @@ workspace = true
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-serde = "1.0.164"
-serde_json = "1.0.96"
 thiserror = "1.0.61"

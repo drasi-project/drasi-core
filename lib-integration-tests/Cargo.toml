@@ -33,7 +33,6 @@ tracing = "0.1"
 tempfile = "3"
 rusqlite = { version = "0.32", features = ["bundled"] }
 bytes = "1"
-rmp-serde = "1"
 futures = "0.3"
 reqwest = { version = "0.12", features = ["json"] }
 shared-tests = { path = "../shared-tests" }

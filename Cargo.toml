@@ -138,10 +138,6 @@ drasi-plugin-abi = { version = "0.11.3", path = "components/plugin-abi" }
 drasi-contracts = { version = "0.11.3", path = "components/contracts" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
 drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
-drasi-transformer-view = { version = "0.11.3", path = "components/transformers/view" }
-drasi-transformer-geometry = { version = "0.11.3", path = "components/transformers/geometry" }
-drasi-transformer-optimization = { version = "0.11.3", path = "components/transformers/optimization" }
-drasi-transformer-policy = { version = "0.11.3", path = "components/transformers/policy" }
 drasi-bootstrap-http = { version = "0.11.3", path = "components/bootstrappers/http" }
 drasi-bootstrap-mysql = { version = "0.11.3", path = "components/bootstrappers/mysql" }
 drasi-bootstrap-mssql = { path = "components/bootstrappers/mssql" }
@@ -177,8 +173,6 @@ drasi-reaction-common = { version = "0.11.3", path = "components/reaction-common
 # Common dependencies
 metrics = "0.24"
 im = { package = "imbl", version = "7.0.2" }
-# Pin roaring below 0.11.4 which requires rustc 1.90.0 (transitive via sui-sdk-types)
-roaring = ">=0.11.2, <0.11.4"
 utoipa = { version = "4", features = ["chrono"] }
 drasi-index-rocksdb = { version = "0.6.4", path = "components/indexes/rocksdb" }
 drasi-index-garnet = { version = "0.3.7", path = "components/indexes/garnet" }
