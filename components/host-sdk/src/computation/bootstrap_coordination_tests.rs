@@ -455,6 +455,48 @@ fn progress(single: &Arc<QuerySourceProgress>) -> PluginSourceBootstrapProgress 
     PluginSourceBootstrapProgress::Single(single.clone())
 }
 
+/// The progress the coordinator and its source hold: one query's own
+/// progress, or (`shared`) the source's port view, which serves every
+/// subscriber of the source with that subscriber's own progress.
+fn source_owner(shared: bool, query: &Arc<QuerySourceProgress>) -> Arc<QuerySourceProgress> {
+    if shared {
+        Arc::new(
+            QuerySourceProgress::port_view(
+                "graph",
+                ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2").unwrap(),
+                None,
+            )
+            .unwrap(),
+        )
+    } else {
+        query.clone()
+    }
+}
+
+/// A second subscriber of the shared source opens, uses and retires its own
+/// provider while `query`'s lease is held or fenced.
+async fn other_subscriber_is_independent(
+    paired: &PluginLibrary,
+    coordinator: &Arc<PluginSourceBootstrapResource>,
+) -> anyhow::Result<()> {
+    let other = owner("other");
+    let provider = paired.bootstrap_factories()[0].create_paired_query_provider(
+        other.component_id().clone(),
+        json!({}),
+        scope(0),
+        other.clone(),
+        coordinator.clone(),
+        None,
+    )?;
+    assert!(Arc::ptr_eq(provider.source_progress().unwrap(), &other));
+    provider.prepare().await?;
+    assert!(provider.snapshot().await?.changes.next().await.is_none());
+    provider.complete_snapshot().await?;
+    provider.stop().await?;
+    provider.shutdown().await?;
+    Ok(())
+}
+
 fn readers_active(state: &State, active: bool) {
     let sdk::SourceBootstrapProgress::Single(reader) =
         state.progress.lock().unwrap().as_ref().unwrap().clone();
@@ -834,7 +876,7 @@ async fn bootstrap_coordination_multi_thread() -> anyhow::Result<()> {
     coordination_matrix().await
 }
 
-async fn replacement_matrix() -> anyhow::Result<()> {
+async fn replacement_matrix(shared: bool) -> anyhow::Result<()> {
     let state = Arc::new(State::default());
     let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
     let paired = PluginLibrary::from_definition(paired_definition()?)?;
@@ -843,7 +885,7 @@ async fn replacement_matrix() -> anyhow::Result<()> {
         ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
         json!({}),
         scope(0),
-        progress(&query),
+        progress(&source_owner(shared, &query)),
     )?;
     let open = || {
         paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -859,6 +901,11 @@ async fn replacement_matrix() -> anyhow::Result<()> {
     old.prepare().await?;
     let mut stale_stream = old.snapshot().await?.changes;
     assert!(open().is_err(), "an active snapshot cannot be superseded");
+    if shared {
+        other_subscriber_is_independent(&paired, &coordinator).await?;
+    }
+    // The other subscriber's provider stops are its own.
+    let base = state.provider_stop.started.load(Ordering::SeqCst);
 
     state.provider_stop.fail.store(true, Ordering::SeqCst);
     assert!(old.stop().await.is_err());
@@ -870,7 +917,7 @@ async fn replacement_matrix() -> anyhow::Result<()> {
     assert!(tokio::time::timeout(Duration::from_millis(20), old.stop())
         .await
         .is_err());
-    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 2);
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), base + 2);
     assert!(
         open().is_err(),
         "cancelled waiting cannot publish a stopped lease"
@@ -880,7 +927,7 @@ async fn replacement_matrix() -> anyhow::Result<()> {
     state.provider_stop.blocked.store(false, Ordering::SeqCst);
     state.provider_stop.release.notify_one();
     tokio::time::timeout(Duration::from_secs(2), old.stop()).await??;
-    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 2);
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), base + 2);
 
     let current = open()?;
     current.prepare().await?;
@@ -896,17 +943,17 @@ async fn replacement_matrix() -> anyhow::Result<()> {
     old.shutdown().await?;
     assert_eq!(
         state.provider_stop.started.load(Ordering::SeqCst),
-        2,
+        base + 2,
         "old STOP/retirement must not invoke the engine after replacement"
     );
     drop(old);
     assert!(current.snapshot().await?.changes.next().await.is_none());
     current.complete_snapshot().await?;
     current.stop().await?;
-    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 3);
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), base + 3);
     let last = open()?;
     current.shutdown().await?;
-    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 3);
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), base + 3);
     last.prepare().await?;
     last.stop().await?;
     last.shutdown().await?;
@@ -919,18 +966,23 @@ async fn replacement_matrix() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn bootstrap_coordination_provider_replacement_current_thread() -> anyhow::Result<()> {
-    replacement_matrix().await
+    replacement_matrix(false).await?;
+    replacement_matrix(true).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_coordination_provider_replacement_multi_thread() -> anyhow::Result<()> {
-    replacement_matrix().await
+    replacement_matrix(false).await?;
+    replacement_matrix(true).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fenced(
 ) -> anyhow::Result<()> {
-    for phase in ["unprepared", "prepared", "failed-stop", "cancelled-stop"] {
+    for (phase, shared) in ["unprepared", "prepared", "failed-stop", "cancelled-stop"]
+        .into_iter()
+        .flat_map(|phase| [(phase, false), (phase, true)])
+    {
         let state = Arc::new(State::default());
         let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
         let paired = PluginLibrary::from_definition(paired_definition()?)?;
@@ -939,7 +991,7 @@ async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fen
             ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
             json!({}),
             scope(0),
-            progress(&query),
+            progress(&source_owner(shared, &query)),
         )?;
         let open = || {
             paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -978,6 +1030,9 @@ async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fen
             "rejected reacquisition must not reach the engine"
         );
         readers_active(&state, true);
+        if shared && phase != "cancelled-stop" {
+            other_subscriber_is_independent(&paired, &coordinator).await?;
+        }
         state.provider_stop.blocked.store(false, Ordering::SeqCst);
         state.provider_stop.release.notify_one();
         coordinator.shutdown().await?;
@@ -989,20 +1044,24 @@ async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fen
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow::Result<()> {
-    for phase in [
+    for (phase, shared) in [
         "failed-start",
         "failed-stop",
         "cancelled-start",
         "cancelled-stop",
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|phase| [(phase, false), (phase, true)])
+    {
         let state = Arc::new(State::default());
         let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
         let query = owner("query");
+        let live_owner = source_owner(shared, &query);
         let coordinator = source.factories()[0].create_source_bootstrap(
             ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
             json!({}),
             scope(0),
-            progress(&query),
+            progress(&live_owner),
         )?;
         let make = |generation| {
             source.factories()[0].create_component_with_source_bootstrap(
@@ -1010,7 +1069,7 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
                 json!({}),
                 scope(generation),
                 coordinator.clone(),
-                progress(&query),
+                progress(&live_owner),
             )
         };
         let never_started = make(1)?;
@@ -1091,7 +1150,7 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
     Ok(())
 }
 
-async fn rejected_replacement_matrix() -> anyhow::Result<()> {
+async fn rejected_replacement_matrix(shared: bool) -> anyhow::Result<()> {
     let state = Arc::new(State::default());
     let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
     let paired = PluginLibrary::from_definition(paired_definition()?)?;
@@ -1100,7 +1159,7 @@ async fn rejected_replacement_matrix() -> anyhow::Result<()> {
         ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
         json!({}),
         scope(0),
-        progress(&query),
+        progress(&source_owner(shared, &query)),
     )?;
     let open = || {
         paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -1130,6 +1189,9 @@ async fn rejected_replacement_matrix() -> anyhow::Result<()> {
             open().is_err(),
             "resuming the old provider must fence concurrent replacement"
         );
+        if shared {
+            other_subscriber_is_independent(&paired, &coordinator).await?;
+        }
         old.stop().await?;
     }
     let replacement = open()?;
@@ -1149,13 +1211,15 @@ async fn rejected_replacement_matrix() -> anyhow::Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn bootstrap_coordination_rejected_replacement_preserves_original_current_thread(
 ) -> anyhow::Result<()> {
-    rejected_replacement_matrix().await
+    rejected_replacement_matrix(false).await?;
+    rejected_replacement_matrix(true).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_coordination_rejected_replacement_preserves_original_multi_thread(
 ) -> anyhow::Result<()> {
-    rejected_replacement_matrix().await
+    rejected_replacement_matrix(false).await?;
+    rejected_replacement_matrix(true).await
 }
 
 struct Subscriptions {
@@ -1193,6 +1257,13 @@ impl Subscriptions {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bootstrap_coordination_stop_keeps_every_subscription_until_cleanup() -> anyhow::Result<()>
 {
+    for shared in [false, true] {
+        stop_keeps_every_subscription(shared).await?;
+    }
+    Ok(())
+}
+
+async fn stop_keeps_every_subscription(shared: bool) -> anyhow::Result<()> {
     let state = Arc::new(State::default());
     let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
     let query = owner("query");
@@ -1200,7 +1271,7 @@ async fn bootstrap_coordination_stop_keeps_every_subscription_until_cleanup() ->
         ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
         json!({}),
         scope(0),
-        progress(&query),
+        progress(&source_owner(shared, &query)),
     )?;
     let mut subscriptions = Subscriptions::new(&state)?;
     subscriptions.verify(true).await?;
@@ -1228,5 +1299,93 @@ async fn bootstrap_coordination_stop_keeps_every_subscription_until_cleanup() ->
     assert!(coordinator
         .bind_query(query.component_id(), &scope(0), &query, None)
         .is_err());
+    Ok(())
+}
+
+/// Two subscribers of one source, served by the coordinator that holds the
+/// source's port view: each opens its own paired provider with its own
+/// progress, one for a snapshot and one for a catch-up, at the same time.
+/// Their leases are independent: a provider whose stop is blocked fences
+/// only its own subscriber's replacement, the other's catch-up completes,
+/// and retiring one leaves the other's provider and the source's reader
+/// active.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bootstrap_coordination_shared_queries_keep_independent_provider_leases(
+) -> anyhow::Result<()> {
+    let state = Arc::new(State::default());
+    state.catch_up.store(true, Ordering::SeqCst);
+    let source = PluginLibrary::from_definition(source_definition(state.clone())?)?;
+    let paired = PluginLibrary::from_definition(paired_definition()?)?;
+    let (left, right) = (owner("left"), owner("right"));
+    let coordinator = source.factories()[0].create_source_bootstrap(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        json!({}),
+        scope(0),
+        progress(&source_owner(true, &left)),
+    )?;
+    let after = drasi_contracts::SourceCatchUp::new(
+        ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
+        &drasi_core_types::interface::SourceCheckpoint::new(
+            7,
+            Some(bytes::Bytes::from_static(b"seven")),
+        ),
+    );
+    let open = |owner: &Arc<QuerySourceProgress>| {
+        paired.bootstrap_factories()[0].create_paired_query_provider(
+            owner.component_id().clone(),
+            json!({}),
+            scope(0),
+            owner.clone(),
+            coordinator.clone(),
+            None,
+        )
+    };
+    let first = open(&left)?;
+    let second = paired.bootstrap_factories()[0].create_paired_catch_up_provider(
+        right.component_id().clone(),
+        json!({}),
+        scope(0),
+        right.clone(),
+        coordinator.clone(),
+        None,
+        Some(after.clone()),
+    )?;
+    assert!(Arc::ptr_eq(first.source_progress().unwrap(), &left));
+    assert!(Arc::ptr_eq(second.source_progress().unwrap(), &right));
+    assert!(second.catches_up());
+    first.prepare().await?;
+    second.prepare().await?;
+    state.provider_stop.blocked.store(true, Ordering::SeqCst);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), first.stop())
+            .await
+            .is_err()
+    );
+    assert!(open(&left).is_err(), "its own lease is still held");
+    let mut read = second.open_catch_up(&after, Arc::new(Volatile)).await?;
+    assert!(read.changes.next().await.is_none());
+    drop(read);
+    second.complete_snapshot().await?;
+    assert_eq!(*state.caught_up_after.lock().unwrap(), Some(after.clone()));
+    readers_active(&state, true);
+    state.provider_stop.blocked.store(false, Ordering::SeqCst);
+    state.provider_stop.release.notify_one();
+    tokio::time::timeout(Duration::from_secs(2), first.stop()).await??;
+    let replacement = open(&left)?;
+    first.shutdown().await?;
+    readers_active(&state, true);
+    assert_eq!(state.provider_stop.started.load(Ordering::SeqCst), 1);
+    replacement.prepare().await?;
+    assert!(replacement.snapshot().await?.changes.next().await.is_none());
+    replacement.complete_snapshot().await?;
+    replacement.stop().await?;
+    replacement.shutdown().await?;
+    // Retiring one subscriber's provider leaves the source's reader to the
+    // other.
+    readers_active(&state, true);
+    second.stop().await?;
+    second.shutdown().await?;
+    coordinator.shutdown().await?;
+    readers_active(&state, false);
     Ok(())
 }

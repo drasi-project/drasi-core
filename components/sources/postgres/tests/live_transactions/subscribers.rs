@@ -766,6 +766,28 @@ impl Graph {
         Ok(())
     }
 
+    /// Adds a subscriber to the running graph without waiting for it to
+    /// start, so its snapshot can be interrupted part-way.
+    pub async fn add_starting(&mut self, spec: Spec) -> Result<()> {
+        let subscriber = Subscriber::new(spec)?;
+        let batch = subscribe(
+            ComponentBatch::builder(),
+            self.output,
+            &self.directory,
+            &subscriber,
+        )?
+        .build()?;
+        self.core.add_components(batch).await?;
+        let status = tokio::time::timeout(DEADLINE, self.core.reconcile_desired_state()).await??;
+        anyhow::ensure!(
+            status.applied && status.error.is_none(),
+            "subscriber {} was not added: {status:?}",
+            spec.label
+        );
+        self.subscribers.insert(spec.label, subscriber);
+        Ok(())
+    }
+
     /// Unsubscribes: removes a subscriber's query, results and capture
     /// from the desired topology and reconciles.
     pub async fn remove(&mut self, label: &str) -> Result<Subscriber> {
@@ -1997,4 +2019,229 @@ async fn partial_feedback_and_a_reconnect_filter_queued_duplicates() -> Result<(
     graph.shutdown().await?;
     checked?;
     database.shutdown().await
+}
+
+/// How a late subscriber's snapshot is interrupted part-way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Interrupt {
+    /// Its reader's backend is terminated.
+    Fail,
+    /// The subscriber is stopped.
+    Cancel,
+}
+
+/// A second connection to the fixture database.
+async fn connection(database: &Database) -> Result<tokio_postgres::Client> {
+    let mut settings = tokio_postgres::Config::new();
+    settings
+        .host(&database.config.host)
+        .port(database.config.port)
+        .user(&database.config.user)
+        .password(&database.config.password)
+        .dbname(&database.config.database);
+    let (client, connection) = settings.connect(NoTls).await?;
+    tokio::spawn(connection);
+    Ok(client)
+}
+
+/// The backend of the one session waiting on a lock other than `locker`'s:
+/// the late snapshot's reader.
+async fn blocked_reader(database: &Database, locker: i32) -> Result<i32> {
+    tokio::time::timeout(DEADLINE, async {
+        loop {
+            let rows = database
+                .client()
+                .query(
+                    "SELECT pid FROM pg_stat_activity WHERE datname = current_database() \
+                     AND wait_event_type = 'Lock' AND pid <> $1",
+                    &[&locker],
+                )
+                .await?;
+            if let Some(row) = rows.first() {
+                return Result::<i32>::Ok(row.get(0));
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("the late snapshot never waited on the table lock")?
+}
+
+/// Waits until no temporary slot is left.
+async fn no_temporary_slots(database: &Database) -> Result<()> {
+    tokio::time::timeout(DEADLINE, async {
+        loop {
+            let count: i64 = database
+                .client()
+                .query_one(
+                    "SELECT count(*) FROM pg_replication_slots WHERE temporary",
+                    &[],
+                )
+                .await?
+                .get(0);
+            if count == 0 {
+                return Result::<()>::Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("a temporary slot was left behind")?
+}
+
+/// A late subscriber's snapshot (exported from a temporary slot while the
+/// source streams) is interrupted part-way, while it waits on a lock held
+/// on the table. It never completes: the subscriber publishes no position
+/// and no completed bootstrap, the temporary slot is gone, and the main
+/// slot's confirmation only follows the running sibling. The source and the
+/// sibling are untouched. Started again, the late subscriber takes a new
+/// snapshot on its own.
+async fn interrupted_late_snapshot(
+    output: Output,
+    storage: Storage,
+    interrupt: Interrupt,
+) -> Result<()> {
+    let database = seeded().await?;
+    let directory = tempfile::tempdir()?;
+    let mut graph = Graph::open_output(
+        output,
+        &database,
+        directory.path(),
+        vec![Subscriber::new(Spec::durable("a"))?],
+    )
+    .await?;
+    let checked = async {
+        graph.converge(&database, &["a"]).await?;
+        let slot = main_slot(&database).await?;
+        let pid = walsender(&database, &slot)
+            .await?
+            .context("streaming walsender")?;
+        let before = confirmed(&database, &slot).await?;
+        let locker = connection(&database).await?;
+        locker
+            .batch_execute("BEGIN; LOCK TABLE person IN ACCESS EXCLUSIVE MODE")
+            .await?;
+        let locker_pid: i32 = locker
+            .query_one("SELECT pg_backend_pid()", &[])
+            .await?
+            .get(0);
+        let spec = match storage {
+            Storage::Memory => Spec::memory("late").auto_reset(),
+            Storage::Durable => Spec::durable("late").auto_reset(),
+        };
+        graph.add_starting(spec).await?;
+        let reader = blocked_reader(&database, locker_pid).await?;
+        match interrupt {
+            Interrupt::Fail => {
+                let terminated: bool = database
+                    .client()
+                    .query_one("SELECT pg_terminate_backend($1)", &[&reader])
+                    .await?
+                    .get(0);
+                assert!(terminated);
+                tokio::time::timeout(DEADLINE, async {
+                    loop {
+                        let observed = graph.core.computation_control()?.observed();
+                        if observed.components[&graph.subscriber("late").spec.query()]
+                            .failure
+                            .is_some()
+                        {
+                            return Result::<()>::Ok(());
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .context("the late subscriber did not fail")??;
+            }
+            Interrupt::Cancel => graph.stop("late").await?,
+        }
+        locker.batch_execute("ROLLBACK").await?;
+        drop(locker);
+        let late = graph.subscriber("late").progress.snapshot();
+        assert!(!late.bootstrap_complete, "{interrupt:?}: completed");
+        assert!(
+            graph.subscriber("late").position()?.is_none(),
+            "{interrupt:?}: a position was published"
+        );
+        assert!(graph.subscriber("late").delivered().is_empty());
+        no_temporary_slots(&database).await?;
+        assert_eq!(main_slot(&database).await?, slot);
+
+        // The sibling and the source go on; the slot follows the sibling.
+        write(&database, "UPDATE person SET name = 'after' WHERE id = 1").await?;
+        graph.converge(&database, &["a"]).await?;
+        assert_eq!(
+            walsender(&database, &slot).await?,
+            Some(pid),
+            "no source restart"
+        );
+        assert_eq!(graph.subscriber("a").reset_generation(), 0);
+        assert_contiguous("a", &graph.subscriber("a").delivered());
+        assert!(confirmed(&database, &slot).await? >= before);
+        assert_feedback_held(&database, &slot, &graph).await?;
+
+        // Started again, it takes a new snapshot on its own.
+        if interrupt == Interrupt::Fail {
+            graph.stop("late").await?;
+        }
+        graph.start("late").await?;
+        graph.converge(&database, &["a", "late"]).await?;
+        assert_eq!(
+            walsender(&database, &slot).await?,
+            Some(pid),
+            "no source restart"
+        );
+        assert_eq!(graph.subscriber("a").reset_generation(), 0);
+        no_temporary_slots(&database).await?;
+        Result::<()>::Ok(())
+    }
+    .await;
+    graph.shutdown().await?;
+    checked?;
+    database.shutdown().await
+}
+
+/// A late durable subscriber whose snapshot reader fails part-way never
+/// completes its snapshot or confirms its partial rows (ledger entry 12).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn a_failed_late_snapshot_never_completes_or_confirms_its_partial_rows() -> Result<()> {
+    for output in [Output::Rows, Output::Transactions] {
+        interrupted_late_snapshot(output, Storage::Durable, Interrupt::Fail)
+            .await
+            .with_context(|| format!("{output:?}"))?;
+    }
+    Ok(())
+}
+
+/// A late memory subscriber stopped part-way through its snapshot publishes
+/// no position and moves no slot feedback (ledger entry 13).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn a_cancelled_memory_snapshot_publishes_no_position_or_slot_feedback() -> Result<()> {
+    interrupted_late_snapshot(Output::Rows, Storage::Memory, Interrupt::Cancel).await
+}
+
+async fn interrupted_late_snapshots() -> Result<()> {
+    for interrupt in [Interrupt::Fail, Interrupt::Cancel] {
+        interrupted_late_snapshot(Output::Transactions, Storage::Durable, interrupt)
+            .await
+            .with_context(|| format!("{interrupt:?}"))?;
+    }
+    Ok(())
+}
+
+/// Late durable snapshots of whole transactions interrupted by a failure or
+/// a stop leave no slot and restart alone (ledger entries 22 and 23).
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn interrupted_late_snapshots_leave_no_slot_and_restart_alone_current_thread() -> Result<()> {
+    interrupted_late_snapshots().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
+async fn interrupted_late_snapshots_leave_no_slot_and_restart_alone_multi_thread() -> Result<()> {
+    interrupted_late_snapshots().await
 }
