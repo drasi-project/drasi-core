@@ -20,7 +20,8 @@
 //! - [`mirror`] — a local mirror of host state, updated with the official
 //!   `ahp` reducers, and a per-scope projection that diffs state into
 //!   `SourceChange`s.
-//! - [`client`] — a lossless JSON-RPC 2.0 client over WebSocket.
+//! - [`client`] — a JSON-RPC 2.0 client over WebSocket that never drops
+//!   notifications (bounded queue; overflow closes the connection).
 //! - [`sync`] — connection settings and [`sync::AhpSession`], which loads a
 //!   full snapshot and keeps the mirror current.
 //! - `mock` (feature `mock-host`) — an in-process AHP host for tests/demos.

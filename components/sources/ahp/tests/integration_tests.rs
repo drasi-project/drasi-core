@@ -25,7 +25,7 @@ use drasi_ahp_common::ahp_types::state::{AutomationState, ChangesSummary, Sessio
 use drasi_ahp_common::mock::MockAhpHost;
 use drasi_bootstrap_ahp::AhpBootstrapProvider;
 use drasi_lib::{DrasiLib, Query};
-use drasi_source_ahp::AhpSource;
+use drasi_source_ahp::{AhpSource, AhpSourceBuilder};
 use serde_json::{json, Value};
 
 const SOURCE_ID: &str = "agents";
@@ -67,15 +67,25 @@ async fn start_host() -> Result<MockAhpHost> {
 }
 
 async fn build_core(host: &MockAhpHost, queries: &[(&str, &str)]) -> Result<Arc<DrasiLib>> {
+    build_core_with(host, queries, |b| b).await
+}
+
+async fn build_core_with(
+    host: &MockAhpHost,
+    queries: &[(&str, &str)],
+    customize: impl FnOnce(AhpSourceBuilder) -> AhpSourceBuilder,
+) -> Result<Arc<DrasiLib>> {
     let bootstrap = AhpBootstrapProvider::builder()
         .with_url(host.url())
         .build()?;
-    let source = AhpSource::builder(SOURCE_ID)
-        .with_url(host.url())
-        .with_keepalive_interval(Duration::from_millis(500))
-        .with_reconnect_delay(Duration::from_millis(100), Duration::from_millis(500))
-        .with_bootstrap_provider(bootstrap)
-        .build()?;
+    let source = customize(
+        AhpSource::builder(SOURCE_ID)
+            .with_url(host.url())
+            .with_keepalive_interval(Duration::from_millis(500))
+            .with_reconnect_delay(Duration::from_millis(100), Duration::from_millis(500)),
+    )
+    .with_bootstrap_provider(bootstrap)
+    .build()?;
     let mut builder = DrasiLib::builder().with_id("ahp-test").with_source(source);
     for (id, cypher) in queries {
         builder = builder.with_query(
@@ -408,6 +418,269 @@ async fn excludes_archived_sessions_when_configured() -> Result<()> {
     )?;
     let results = wait_for(&core, "active", |r| r.len() == 1).await?;
     assert_eq!(results[0]["id"], json!("s2"));
+    core.stop().await?;
+    Ok(())
+}
+
+// ── Regression tests for review feedback ───────────────────────────────────
+
+const CHATS_QUERY: &str =
+    "MATCH (s:Session)-[:HAS_CHAT]->(c:Chat) RETURN s.id AS id, c.title AS chat";
+
+async fn wait_until(what: &str, condition: impl Fn() -> bool) -> Result<()> {
+    let start = Instant::now();
+    while !condition() {
+        if start.elapsed() > Duration::from_secs(10) {
+            anyhow::bail!("timed out waiting for {what}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(())
+}
+
+fn client_config(host: &MockAhpHost) -> drasi_ahp_common::AhpClientConfig {
+    drasi_ahp_common::AhpClientConfig::new(host.url())
+}
+
+/// The event queue is bounded; overflowing it closes the connection after
+/// delivering every queued event instead of dropping events silently.
+#[tokio::test(flavor = "multi_thread")]
+async fn event_queue_overflow_closes_connection() -> Result<()> {
+    use drasi_ahp_common::client::ServerEvent;
+    let host = start_host().await?;
+    let mut config = client_config(&host);
+    config.event_buffer_capacity = 4;
+    let mut session = drasi_ahp_common::AhpSession::open(config).await?;
+    for i in 0..30 {
+        host.dispatch(
+            "ahp-session:/s1",
+            action(json!({"type": "session/titleChanged", "title": format!("t{i}")})),
+        )?;
+    }
+    let mut delivered = 0;
+    let reason = loop {
+        match tokio::time::timeout(Duration::from_secs(5), session.next_event()).await? {
+            ServerEvent::Closed(reason) => break reason,
+            _ => delivered += 1,
+        }
+    };
+    assert!(reason.contains("overflow"), "{reason}");
+    assert!(delivered <= 4, "delivered {delivered}");
+    wait_until("host to drop the connection", || {
+        host.connection_count() == 0
+    })
+    .await
+}
+
+/// After an overflow the source reconnects and resynchronises, so the final
+/// state still reaches queries.
+#[tokio::test(flavor = "multi_thread")]
+async fn source_resynchronises_after_event_queue_overflow() -> Result<()> {
+    let host = start_host().await?;
+    let core = build_core_with(&host, &[("sessions", SESSIONS_QUERY)], |b| {
+        b.with_event_buffer_capacity(4)
+    })
+    .await?;
+    wait_for(&core, "sessions", |r| r.len() == 2).await?;
+
+    // Block the consumer in a slow subscribe while a burst arrives.
+    host.delay_subscribes(Duration::from_millis(400));
+    host.add_session("ahp-session:/s3", session_state("Refactor", 1));
+    for i in 0..50 {
+        host.dispatch(
+            "ahp-session:/s1",
+            action(json!({"type": "session/titleChanged", "title": format!("t{i}")})),
+        )?;
+    }
+    wait_for(&core, "sessions", |r| {
+        r.len() == 3 && r.iter().any(|x| x["title"] == json!("t49"))
+    })
+    .await?;
+    core.stop().await?;
+    Ok(())
+}
+
+fn unused_ws_url() -> Result<String> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    Ok(format!("ws://{}", listener.local_addr()?))
+}
+
+/// stop() during startup must stop ingestion, and the startup must not later
+/// overwrite `Stopped` with `Running`.
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_during_startup_wins() -> Result<()> {
+    use drasi_lib::channels::ComponentStatus;
+    let source = Arc::new(
+        AhpSource::builder("starting")
+            .with_url(unused_ws_url()?)
+            .with_reconnect_delay(Duration::from_millis(50), Duration::from_millis(50))
+            .with_startup_sync_timeout(Duration::from_secs(30))
+            .build()?,
+    );
+    let starter = {
+        let source = source.clone();
+        tokio::spawn(async move { drasi_lib::Source::start(source.as_ref()).await })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        drasi_lib::Source::status(source.as_ref()).await,
+        ComponentStatus::Starting
+    );
+    drasi_lib::Source::stop(source.as_ref()).await?;
+    assert_eq!(
+        drasi_lib::Source::status(source.as_ref()).await,
+        ComponentStatus::Stopped
+    );
+    tokio::time::timeout(Duration::from_secs(5), starter).await???;
+    assert_eq!(
+        drasi_lib::Source::status(source.as_ref()).await,
+        ComponentStatus::Stopped
+    );
+    Ok(())
+}
+
+/// A cancelled start() leaves `Starting` behind; stop() must still clean up.
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_after_cancelled_start_cleans_up() -> Result<()> {
+    use drasi_lib::channels::ComponentStatus;
+    let host = start_host().await?;
+    host.delay_subscribes(Duration::from_secs(5));
+    let source = AhpSource::builder("cancelled")
+        .with_url(host.url())
+        .with_startup_sync_timeout(Duration::from_secs(30))
+        .build()?;
+    let cancelled = tokio::time::timeout(
+        Duration::from_millis(300),
+        drasi_lib::Source::start(&source),
+    )
+    .await;
+    assert!(cancelled.is_err(), "start should still be waiting");
+    assert_eq!(
+        drasi_lib::Source::status(&source).await,
+        ComponentStatus::Starting
+    );
+    assert_eq!(host.connection_count(), 1);
+    drasi_lib::Source::stop(&source).await?;
+    assert_eq!(
+        drasi_lib::Source::status(&source).await,
+        ComponentStatus::Stopped
+    );
+    wait_until("ingestion connection to close", || {
+        host.connection_count() == 0
+    })
+    .await
+}
+
+/// Without a startup wait and without bootstrap, the initial snapshot must
+/// be held until a query subscribes instead of being dispatched to nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn initial_snapshot_waits_for_first_subscriber() -> Result<()> {
+    let host = start_host().await?;
+    let source = AhpSource::builder(SOURCE_ID)
+        .with_url(host.url())
+        .with_startup_sync_timeout(Duration::ZERO)
+        .build()?;
+    let core = Arc::new(
+        DrasiLib::builder()
+            .with_id("ahp-late-subscriber")
+            .with_source(source)
+            .build()
+            .await?,
+    );
+    core.start().await?;
+    wait_until("source to connect", || host.connection_count() == 1).await?;
+    // Give the source ample time to load its initial snapshot.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    core.add_query(
+        Query::cypher("sessions")
+            .query(SESSIONS_QUERY)
+            .from_source(SOURCE_ID)
+            .auto_start(true)
+            .enable_bootstrap(false)
+            .build(),
+    )
+    .await?;
+    wait_for(&core, "sessions", |r| r.len() == 2).await?;
+    core.stop().await?;
+    Ok(())
+}
+
+/// Subscription failures fail open() (no partial snapshot) and the bootstrap
+/// provider; a session that no longer exists is skipped.
+#[tokio::test(flavor = "multi_thread")]
+async fn subscription_failures_are_not_swallowed() -> Result<()> {
+    use drasi_ahp_common::ahp_types::errors::ahp_error_codes::SESSION_NOT_FOUND;
+    use drasi_lib::bootstrap::{BootstrapContext, BootstrapProvider, BootstrapRequest};
+    let host = start_host().await?;
+
+    host.fail_session_subscribes(Some(-32603));
+    assert!(drasi_ahp_common::AhpSession::open(client_config(&host))
+        .await
+        .is_err());
+    let (tx, _rx) = tokio::sync::mpsc::channel(64);
+    let bootstrap = AhpBootstrapProvider::builder()
+        .with_url(host.url())
+        .build()?;
+    let result = bootstrap
+        .bootstrap(
+            BootstrapRequest {
+                query_id: "q".into(),
+                node_labels: vec![],
+                relation_labels: vec![],
+                request_id: "r".into(),
+            },
+            &BootstrapContext::new_minimal("server".into(), SOURCE_ID.into()),
+            tx,
+            None,
+        )
+        .await;
+    assert!(result.is_err());
+
+    host.fail_session_subscribes(Some(SESSION_NOT_FOUND));
+    let session = drasi_ahp_common::AhpSession::open(client_config(&host)).await?;
+    assert!(session
+        .subscriptions()
+        .iter()
+        .all(|s| !s.starts_with("ahp-session:")));
+    Ok(())
+}
+
+/// A failed subscription while streaming forces a reconnect, and the
+/// resynchronisation retries it until it succeeds.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_streaming_subscription_is_retried() -> Result<()> {
+    let host = start_host().await?;
+    let core = build_core(&host, &[("chats", CHATS_QUERY)]).await?;
+    wait_for(&core, "chats", |r| r.len() == 2).await?;
+
+    host.fail_session_subscribes(Some(-32603));
+    host.add_session("ahp-session:/s3", session_state("Refactor", 1));
+    // Keep failing across at least one reconnect attempt.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    host.fail_session_subscribes(None);
+    let results = wait_for(&core, "chats", |r| r.len() == 3).await?;
+    assert!(results.iter().any(|r| r["id"] == json!("s3")));
+    core.stop().await?;
+    Ok(())
+}
+
+/// Keepalive ticks must not cancel an event that is being applied (here a
+/// slow session subscription triggered by `root/sessionAdded`).
+#[tokio::test(flavor = "multi_thread")]
+async fn keepalive_does_not_cancel_event_processing() -> Result<()> {
+    let host = start_host().await?;
+    let core = build_core_with(&host, &[("chats", CHATS_QUERY)], |b| {
+        b.with_keepalive_interval(Duration::from_millis(10))
+    })
+    .await?;
+    wait_for(&core, "chats", |r| r.len() == 2).await?;
+
+    host.delay_subscribes(Duration::from_millis(300));
+    host.add_session("ahp-session:/s3", session_state("Refactor", 1));
+    let results = wait_for(&core, "chats", |r| r.len() == 3).await?;
+    assert!(results.iter().any(|r| r["id"] == json!("s3")));
+    // No reconnect was needed: the original streaming connection is intact.
+    assert_eq!(host.connection_count(), 1);
     core.stop().await?;
     Ok(())
 }

@@ -74,6 +74,7 @@ convenience string: `error`, `input-needed`, `in-progress`, `idle`, or
 | `reconnectInitialDelayMs` | `1000` | Initial reconnect backoff |
 | `reconnectMaxDelayMs` | `30000` | Maximum reconnect backoff |
 | `startupSyncTimeoutMs` | `15000` | How long `start()` waits for the initial snapshot (see below) |
+| `eventBufferCapacity` | `10000` | Maximum AHP events buffered before they are applied; on overflow the source reconnects and resynchronises |
 
 `url`, `bearerToken`, and `resourceTokens[].token` accept `ConfigValue`
 references (environment variables, secrets).
@@ -119,8 +120,13 @@ when omitted.
 snapshot becomes the silent streaming baseline: queries receive initial data
 from the bootstrap provider, and the source emits only later changes. If the
 host is not reachable within the timeout (or the timeout is `0`), the source
-keeps retrying in the background and emits its first snapshot as inserts —
-useful when running without a bootstrap provider.
+keeps retrying in the background; once synchronised it waits for the first
+query subscription and then emits that snapshot as inserts — useful when
+running without a bootstrap provider.
+
+A session subscription that fails (other than because the session no longer
+exists) fails the bootstrap and, while streaming, forces a reconnect and
+resynchronisation, so a partial snapshot is never used.
 
 ## Replay, durability, and delivery
 
@@ -137,8 +143,12 @@ Because element IDs are stable, emitted changes are idempotent upserts and
 deletes.
 
 Unlike the upstream `ahp::Client` (which drops messages for lagging
-subscribers), the plugin's JSON-RPC client delivers every notification in
-order through an unbounded queue, so the mirror never silently diverges.
+subscribers), the plugin's JSON-RPC client never drops a notification. Events
+are buffered in a bounded queue (`eventBufferCapacity`); if the source falls
+that far behind (for example because queries apply backpressure), the
+connection is closed after the queued events are applied, and the source
+reconnects and resynchronises from fresh snapshots. Memory use is therefore
+bounded and the mirror never silently diverges.
 
 ## Status and shutdown
 
@@ -147,7 +157,9 @@ order through an unbounded queue, so the mirror never silently diverges.
   `initialize` error such as an unsupported protocol version.
 - Network failures are retried indefinitely while the status stays `Running`.
 - `stop()` signals the streaming task, closes the WebSocket, and clears
-  channel dispatchers.
+  channel dispatchers. It also works while `start()` is still waiting for the
+  initial snapshot (or after such a `start()` was cancelled); the interrupted
+  `start()` then returns without reporting `Running`.
 
 ## Testing
 

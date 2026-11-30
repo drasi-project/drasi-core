@@ -20,7 +20,8 @@ use crate::config::{
 };
 use crate::{AhpSourceBuilder, AhpSourceConfig};
 use drasi_ahp_common::sync::{
-    DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_PAGE_SIZE, DEFAULT_REQUEST_TIMEOUT_MS,
+    DEFAULT_CONNECT_TIMEOUT_MS, DEFAULT_EVENT_BUFFER_CAPACITY, DEFAULT_PAGE_SIZE,
+    DEFAULT_REQUEST_TIMEOUT_MS,
 };
 use drasi_ahp_common::ResourceToken;
 use drasi_plugin_sdk::prelude::*;
@@ -90,6 +91,9 @@ pub struct AhpSourceConfigDto {
     /// How long start-up waits for the initial snapshot (0 = emit it as inserts).
     #[serde(default = "default_startup_sync_timeout_ms")]
     pub startup_sync_timeout_ms: u64,
+    /// Maximum buffered AHP events before reconnecting to resynchronise.
+    #[serde(default = "default_event_buffer_capacity")]
+    pub event_buffer_capacity: usize,
 }
 
 fn default_true() -> bool {
@@ -115,6 +119,9 @@ fn default_reconnect_max_delay_ms() -> u64 {
 }
 fn default_startup_sync_timeout_ms() -> u64 {
     DEFAULT_STARTUP_SYNC_TIMEOUT_MS
+}
+fn default_event_buffer_capacity() -> usize {
+    DEFAULT_EVENT_BUFFER_CAPACITY
 }
 
 impl AhpSourceConfigDto {
@@ -143,6 +150,7 @@ impl AhpSourceConfigDto {
             reconnect_initial_delay_ms: self.reconnect_initial_delay_ms,
             reconnect_max_delay_ms: self.reconnect_max_delay_ms,
             startup_sync_timeout_ms: self.startup_sync_timeout_ms,
+            event_buffer_capacity: self.event_buffer_capacity,
         })
     }
 }
@@ -205,6 +213,7 @@ impl SourcePluginDescriptor for AhpSourceDescriptor {
             .field("reconnectInitialDelayMs", |f| f.group("Advanced"))
             .field("reconnectMaxDelayMs", |f| f.group("Advanced"))
             .field("startupSyncTimeoutMs", |f| f.group("Advanced"))
+            .field("eventBufferCapacity", |f| f.group("Advanced"))
             .annotate()
     }
 

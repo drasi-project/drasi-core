@@ -11,7 +11,9 @@ source (`drasi-source-ahp`) and bootstrap provider (`drasi-bootstrap-ahp`).
   updated with the official `ahp` reducers and root catalogue
   notifications) and `GraphProjection` (per-scope projection that diffs state
   into ordered inserts/updates/deletes).
-- `client` — a lossless JSON-RPC 2.0 client over WebSocket built on the
+- `client` — a JSON-RPC 2.0 client over WebSocket that never drops a
+  notification: events go through a bounded queue, and on overflow the
+  connection is closed so the caller resynchronises. Built on the
   generated `ahp-types` wire types and the workspace `tokio-tungstenite`.
 - `sync` — `AhpClientConfig` and `AhpSession`, which performs `initialize`,
   `authenticate`, paginated `listSessions`, and channel subscriptions, then

@@ -18,19 +18,18 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use crate::client::{AhpConnection, EventDelivery, RequestError, ServerEvent, ServerEvents};
+use crate::mirror::{AhpMirror, Scope};
+use crate::model::{SessionFilter, AUTOMATIONS_URI};
 use ahp_types::commands::{
     AuthenticateParams, AuthenticateResult, Implementation, InitializeParams, InitializeResult,
     ListSessionsParams, ListSessionsResult, SubscribeParams, SubscribeResult, UnsubscribeParams,
 };
+use ahp_types::errors::ahp_error_codes::{NOT_FOUND, SESSION_NOT_FOUND};
 use ahp_types::{PROTOCOL_VERSION, ROOT_RESOURCE_URI, SUPPORTED_PROTOCOL_VERSIONS};
 use anyhow::{anyhow, Result};
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
-
-use crate::client::{AhpConnection, RequestError, ServerEvent};
-use crate::mirror::{AhpMirror, Scope};
-use crate::model::{SessionFilter, AUTOMATIONS_URI};
 
 /// Default `listSessions` page size.
 pub const DEFAULT_PAGE_SIZE: u32 = 100;
@@ -38,6 +37,8 @@ pub const DEFAULT_PAGE_SIZE: u32 = 100;
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 10_000;
 /// Default request timeout in milliseconds.
 pub const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 30_000;
+/// Default maximum number of buffered, not yet applied server events.
+pub const DEFAULT_EVENT_BUFFER_CAPACITY: usize = 10_000;
 
 /// A bearer token pushed to the host with the AHP `authenticate` command for
 /// an agent's protected resource.
@@ -75,6 +76,9 @@ pub struct AhpClientConfig {
     pub connect_timeout_ms: u64,
     /// Request timeout in milliseconds.
     pub request_timeout_ms: u64,
+    /// Maximum number of server events buffered before they are applied.
+    /// When exceeded the connection is closed and must be resynchronised.
+    pub event_buffer_capacity: usize,
 }
 
 impl AhpClientConfig {
@@ -91,6 +95,7 @@ impl AhpClientConfig {
             page_size: DEFAULT_PAGE_SIZE,
             connect_timeout_ms: DEFAULT_CONNECT_TIMEOUT_MS,
             request_timeout_ms: DEFAULT_REQUEST_TIMEOUT_MS,
+            event_buffer_capacity: DEFAULT_EVENT_BUFFER_CAPACITY,
         }
     }
 
@@ -111,6 +116,9 @@ impl AhpClientConfig {
         }
         if self.connect_timeout_ms == 0 || self.request_timeout_ms == 0 {
             return Err(anyhow!("AHP timeouts must be greater than zero"));
+        }
+        if self.event_buffer_capacity == 0 {
+            return Err(anyhow!("AHP eventBufferCapacity must be greater than zero"));
         }
         Ok(())
     }
@@ -133,6 +141,12 @@ pub fn is_fatal(error: &anyhow::Error) -> bool {
     error.downcast_ref::<FatalAhpError>().is_some()
 }
 
+/// Whether the host reports that the requested channel no longer exists
+/// (e.g. a session removed between `listSessions` and `subscribe`).
+fn is_gone(error: &RequestError) -> bool {
+    matches!(error, RequestError::Rpc(e) if e.code == SESSION_NOT_FOUND || e.code == NOT_FOUND)
+}
+
 fn protocol_versions() -> Vec<String> {
     let mut versions = vec![PROTOCOL_VERSION.to_string()];
     for v in SUPPORTED_PROTOCOL_VERSIONS {
@@ -146,7 +160,7 @@ fn protocol_versions() -> Vec<String> {
 /// A connected AHP client whose [`AhpMirror`] is kept in sync with the host.
 pub struct AhpSession {
     connection: AhpConnection,
-    events: mpsc::UnboundedReceiver<ServerEvent>,
+    events: ServerEvents,
     mirror: AhpMirror,
     config: AhpClientConfig,
     subscribed: HashSet<String>,
@@ -156,14 +170,30 @@ impl AhpSession {
     /// Connect, initialize, and load a complete snapshot: root state, the
     /// paginated session catalogue, selected session channels, and (when
     /// supported) the automation catalogue. Live events received while
-    /// loading are queued and applied by [`AhpSession::next_change`].
+    /// loading are queued; receive them with [`AhpSession::next_event`] and
+    /// apply them with [`AhpSession::apply`].
+    ///
+    /// Any subscription failure other than "channel no longer exists" fails
+    /// the call, so a returned session never holds a partial snapshot.
     pub async fn open(config: AhpClientConfig) -> Result<Self> {
+        let delivery = EventDelivery::Bounded(config.event_buffer_capacity);
+        Self::open_with(config, delivery).await
+    }
+
+    /// Like [`AhpSession::open`], but discards live events. For one-shot
+    /// readers (bootstrap) that only need the loaded snapshot.
+    pub async fn open_snapshot(config: AhpClientConfig) -> Result<Self> {
+        Self::open_with(config, EventDelivery::Discard).await
+    }
+
+    async fn open_with(config: AhpClientConfig, delivery: EventDelivery) -> Result<Self> {
         config.validate()?;
         let (connection, events) = AhpConnection::connect(
             config.url.trim(),
             config.bearer_token.as_deref(),
             Duration::from_millis(config.connect_timeout_ms),
             Duration::from_millis(config.request_timeout_ms),
+            delivery,
         )
         .await?;
         let mut session = Self {
@@ -245,7 +275,8 @@ impl AhpSession {
         if self.config.include_automations && init.automations.is_some() {
             match self.subscribe(AUTOMATIONS_URI).await {
                 Ok(()) => {}
-                Err(e) => warn!("AHP automations catalogue unavailable: {e}"),
+                Err(e) if is_gone(&e) => warn!("AHP automations catalogue unavailable: {e}"),
+                Err(e) => return Err(anyhow!("AHP subscribe to '{AUTOMATIONS_URI}' failed: {e}")),
             }
         }
 
@@ -276,7 +307,7 @@ impl AhpSession {
 
         let uris: Vec<String> = self.mirror.sessions().keys().cloned().collect();
         for uri in uris {
-            self.reconcile_subscription(&uri).await;
+            self.reconcile_subscription(&uri).await?;
         }
         debug!(
             "AHP snapshot loaded: {} sessions, {} subscribed",
@@ -324,18 +355,23 @@ impl AhpSession {
     }
 
     /// Subscribe to or unsubscribe from a session channel so the set of
-    /// subscriptions tracks the filter.
-    async fn reconcile_subscription(&mut self, uri: &str) {
+    /// subscriptions tracks the filter. A session that no longer exists is
+    /// skipped (its `root/sessionRemoved` follows); any other subscription
+    /// failure is returned so the caller can reconnect and resynchronise.
+    async fn reconcile_subscription(&mut self, uri: &str) -> Result<()> {
         let want = self.config.subscribe_sessions && self.mirror.is_session_included(uri);
         let have = self.subscribed.contains(uri);
         if want && !have {
-            if let Err(e) = self.subscribe(uri).await {
-                warn!("AHP subscribe to session '{uri}' failed: {e}");
+            match self.subscribe(uri).await {
+                Ok(()) => {}
+                Err(e) if is_gone(&e) => debug!("AHP session '{uri}' is gone: {e}"),
+                Err(e) => return Err(anyhow!("AHP subscribe to session '{uri}' failed: {e}")),
             }
         } else if !want && have {
             self.unsubscribe(uri);
             self.mirror.clear_session_state(uri);
         }
+        Ok(())
     }
 
     /// The mirrored state.
@@ -348,26 +384,27 @@ impl AhpSession {
         &self.subscribed
     }
 
-    /// Wait for the next server event, apply it to the mirror, and return
-    /// the scopes whose projection may have changed. Returns an error when
-    /// the connection closes.
-    pub async fn next_change(&mut self) -> Result<Vec<Scope>> {
-        let event = self
-            .events
-            .recv()
-            .await
-            .ok_or_else(|| anyhow!("AHP connection closed"))?;
-        self.apply_event(event).await
+    /// Wait for the next server event without applying it. Cancellation-safe:
+    /// dropping the future never loses an event. Returns
+    /// [`ServerEvent::Closed`] once the connection is gone.
+    pub async fn next_event(&mut self) -> ServerEvent {
+        self.events.recv().await
     }
 
-    async fn apply_event(&mut self, event: ServerEvent) -> Result<Vec<Scope>> {
+    /// Apply an event from [`AhpSession::next_event`] to the mirror and
+    /// return the scopes whose projection may have changed. This may issue
+    /// requests (channel subscriptions) and is NOT cancellation-safe: run it
+    /// to completion, or discard the session if it is cancelled. Returns an
+    /// error when the connection is closed or a subscription fails; the
+    /// caller must then reconnect and resynchronise.
+    pub async fn apply(&mut self, event: ServerEvent) -> Result<Vec<Scope>> {
         let mut scopes = Vec::new();
         match event {
             ServerEvent::Action(envelope) => {
                 if let Some(scope) = self.mirror.apply_action(&envelope) {
                     if let Scope::Session(uri) = &scope {
                         let uri = uri.clone();
-                        self.reconcile_subscription(&uri).await;
+                        self.reconcile_subscription(&uri).await?;
                     }
                     scopes.push(scope);
                 }
@@ -376,7 +413,7 @@ impl AhpSession {
                 let scope = self.mirror.upsert_summary(params.summary);
                 if let Scope::Session(uri) = &scope {
                     let uri = uri.clone();
-                    self.reconcile_subscription(&uri).await;
+                    self.reconcile_subscription(&uri).await?;
                 }
                 scopes.push(scope);
             }
@@ -386,7 +423,7 @@ impl AhpSession {
             }
             ServerEvent::SessionSummaryChanged(params) => {
                 if let Some(scope) = self.mirror.merge_summary(&params.session, &params.changes) {
-                    self.reconcile_subscription(&params.session).await;
+                    self.reconcile_subscription(&params.session).await?;
                     scopes.push(scope);
                 }
             }

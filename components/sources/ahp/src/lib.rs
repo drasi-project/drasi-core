@@ -91,6 +91,10 @@ pub struct AhpSource {
     base: SourceBase,
     /// Resolved configuration.
     config: AhpSourceConfig,
+    /// Serialises lifecycle transitions. Holds the start generation, bumped by
+    /// every `start()` and `stop()` so a startup that is superseded while
+    /// waiting for its initial sync never publishes `Running`.
+    lifecycle: tokio::sync::Mutex<u64>,
 }
 
 impl AhpSource {
@@ -175,58 +179,83 @@ impl Source for AhpSource {
     }
 
     async fn start(&self) -> Result<()> {
-        if self.base.get_status().await == ComponentStatus::Running {
-            return Ok(());
-        }
         self.config.validate()?;
-        self.base
-            .set_status(
-                ComponentStatus::Starting,
-                Some("Starting AHP source".to_string()),
-            )
-            .await;
-
-        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-        self.base.set_shutdown_tx(shutdown_tx).await;
-        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
-
         let source_id = self.base.id.clone();
-        let client_config = self.config.client_config(&source_id);
-        let timing = stream::StreamTiming {
-            keepalive: (self.config.keepalive_interval_ms > 0)
-                .then(|| Duration::from_millis(self.config.keepalive_interval_ms)),
-            reconnect_initial: Duration::from_millis(self.config.reconnect_initial_delay_ms),
-            reconnect_max: Duration::from_millis(self.config.reconnect_max_delay_ms),
+        let (generation, mut ready_rx) = {
+            let mut generation = self.lifecycle.lock().await;
+            match self.base.get_status().await {
+                ComponentStatus::Running => return Ok(()),
+                // A previous start was cancelled while waiting for its initial
+                // sync; release its task before starting again.
+                ComponentStatus::Starting => self.base.stop_common().await?,
+                _ => {}
+            }
+            *generation += 1;
+            self.base
+                .set_status(
+                    ComponentStatus::Starting,
+                    Some("Starting AHP source".to_string()),
+                )
+                .await;
+
+            let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+            self.base.set_shutdown_tx(shutdown_tx).await;
+            let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+
+            let client_config = self.config.client_config(&source_id);
+            let timing = stream::StreamTiming {
+                keepalive: (self.config.keepalive_interval_ms > 0)
+                    .then(|| Duration::from_millis(self.config.keepalive_interval_ms)),
+                reconnect_initial: Duration::from_millis(self.config.reconnect_initial_delay_ms),
+                reconnect_max: Duration::from_millis(self.config.reconnect_max_delay_ms),
+            };
+            let instance_id = self
+                .base
+                .context()
+                .await
+                .map(|c| c.instance_id)
+                .unwrap_or_default();
+            let span = tracing::info_span!(
+                "ahp_source_task",
+                instance_id = %instance_id,
+                component_id = %source_id,
+                component_type = "source"
+            );
+            let task = tokio::spawn(
+                stream::run(
+                    self.base.clone_shared(),
+                    source_id.clone(),
+                    client_config,
+                    timing,
+                    shutdown_rx,
+                    ready_tx,
+                )
+                .instrument(span),
+            );
+            self.base.set_task_handle(task).await;
+            (*generation, ready_rx)
         };
-        let instance_id = self
-            .base
-            .context()
-            .await
-            .map(|c| c.instance_id)
-            .unwrap_or_default();
-        let span = tracing::info_span!(
-            "ahp_source_task",
-            instance_id = %instance_id,
-            component_id = %source_id,
-            component_type = "source"
-        );
-        let task = tokio::spawn(
-            stream::run(
-                self.base.clone_shared(),
-                source_id.clone(),
-                client_config,
-                timing,
-                shutdown_rx,
-                ready_tx,
-            )
-            .instrument(span),
-        );
-        self.base.set_task_handle(task).await;
 
         // Wait for the initial snapshot so the streaming baseline precedes any
         // query bootstrap snapshot; otherwise changes in between would be lost.
+        // The lifecycle lock is not held here, so stop() can interrupt.
         let wait = Duration::from_millis(self.config.startup_sync_timeout_ms);
-        match tokio::time::timeout(wait, ready_rx).await {
+        let outcome = match tokio::time::timeout(wait, &mut ready_rx).await {
+            Ok(result) => Ok(result),
+            Err(elapsed) => {
+                // Closing makes the task's `ready` send fail from now on, so the
+                // task and this call agree on whether the baseline is silent.
+                ready_rx.close();
+                ready_rx.try_recv().map(Ok).map_err(|_| elapsed)
+            }
+        };
+
+        let current = self.lifecycle.lock().await;
+        if *current != generation {
+            log::info!("AHP source '{source_id}' was stopped during startup");
+            return Ok(());
+        }
+        match outcome {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(fatal))) => {
                 return Err(anyhow::anyhow!(
@@ -234,13 +263,20 @@ impl Source for AhpSource {
                 ));
             }
             Ok(Err(_)) => {
+                self.base
+                    .set_status(
+                        ComponentStatus::Error,
+                        Some("Streaming task exited during startup".to_string()),
+                    )
+                    .await;
                 return Err(anyhow::anyhow!(
                     "AHP source '{source_id}' streaming task exited during startup"
                 ));
             }
             Err(_) => log::warn!(
                 "AHP source '{source_id}' has not synchronised with {} after {wait:?}; \
-                 continuing in the background (the first snapshot will be emitted as inserts)",
+                 continuing in the background (the first snapshot will be emitted as inserts \
+                 once a query subscribes)",
                 self.config.url
             ),
         }
@@ -254,9 +290,12 @@ impl Source for AhpSource {
     }
 
     async fn stop(&self) -> Result<()> {
-        let status = self.base.get_status().await;
-        if status != ComponentStatus::Running && status != ComponentStatus::Error {
-            return Ok(());
+        let mut generation = self.lifecycle.lock().await;
+        // Invalidate any startup still waiting for its initial sync.
+        *generation += 1;
+        match self.base.get_status().await {
+            ComponentStatus::Running | ComponentStatus::Error | ComponentStatus::Starting => {}
+            _ => return Ok(()),
         }
         self.base
             .set_status(
@@ -396,6 +435,12 @@ impl AhpSourceBuilder {
         self
     }
 
+    /// Maximum buffered AHP events before reconnecting to resynchronise.
+    pub fn with_event_buffer_capacity(mut self, capacity: usize) -> Self {
+        self.config.event_buffer_capacity = capacity;
+        self
+    }
+
     /// How long `start()` waits for the initial snapshot.
     pub fn with_startup_sync_timeout(mut self, timeout: Duration) -> Self {
         self.config.startup_sync_timeout_ms =
@@ -446,6 +491,7 @@ impl AhpSourceBuilder {
         Ok(AhpSource {
             base: SourceBase::new(params)?,
             config: self.config,
+            lifecycle: tokio::sync::Mutex::new(0),
         })
     }
 }

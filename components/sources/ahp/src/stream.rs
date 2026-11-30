@@ -17,6 +17,7 @@
 
 use std::time::Duration;
 
+use drasi_ahp_common::client::ServerEvent;
 use drasi_ahp_common::model::now_ms;
 use drasi_ahp_common::{is_fatal, AhpClientConfig, AhpSession, ElementChange, GraphProjection};
 use drasi_lib::channels::ComponentStatus;
@@ -34,7 +35,7 @@ pub(crate) struct StreamTiming {
 
 enum Wake {
     Shutdown,
-    Event(anyhow::Result<Vec<drasi_ahp_common::Scope>>),
+    Event(ServerEvent),
     Keepalive,
 }
 
@@ -66,15 +67,29 @@ async fn sleep_or_shutdown(delay: Duration, shutdown: &mut oneshot::Receiver<()>
     }
 }
 
+/// Run `work` to completion unless shutdown is requested first. Returns
+/// `None` on shutdown.
+async fn or_shutdown<T>(
+    work: impl std::future::Future<Output = T>,
+    shutdown: &mut oneshot::Receiver<()>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        _ = shutdown => None,
+        result = work => Some(result),
+    }
+}
+
 /// Run until shutdown or a fatal error.
 ///
 /// The first successful snapshot only establishes the baseline when
 /// `start()` is still waiting on `ready` (initial data then reaches queries
 /// through the bootstrap provider, whose snapshot is taken later). If
-/// `start()` stopped waiting, the first snapshot is emitted as inserts.
-/// Every later snapshot, taken after a reconnect, is diffed against the last
-/// emitted graph so changes missed while disconnected are emitted as
-/// inserts/updates/deletes.
+/// `start()` stopped waiting, the task first waits for a query to subscribe
+/// and then emits the first snapshot as inserts, so it is not dispatched to
+/// nobody. Every later snapshot, taken after a reconnect, is diffed against
+/// the last emitted graph so changes missed while disconnected (or skipped
+/// after an event-queue overflow) are emitted as inserts/updates/deletes.
 pub(crate) async fn run(
     base: SourceBase,
     source_id: String,
@@ -85,13 +100,13 @@ pub(crate) async fn run(
 ) {
     let mut projection = GraphProjection::new();
     let mut ready = Some(ready);
+    let mut initial_pending = true;
     let mut backoff = timing.reconnect_initial;
 
     loop {
-        let opened = tokio::select! {
-            biased;
-            _ = &mut shutdown => return,
-            result = AhpSession::open(config.clone()) => result,
+        let Some(opened) = or_shutdown(AhpSession::open(config.clone()), &mut shutdown).await
+        else {
+            return;
         };
         let mut session = match opened {
             Ok(session) => session,
@@ -117,8 +132,23 @@ pub(crate) async fn run(
         };
         backoff = timing.reconnect_initial;
 
+        let silent_baseline =
+            initial_pending && ready.take().is_some_and(|ready| ready.send(Ok(())).is_ok());
+        if initial_pending && !silent_baseline {
+            // Nobody is subscribed yet when start() stopped waiting; events
+            // dispatched now would be dropped yet still become the baseline.
+            debug!("AHP source '{source_id}' waiting for a subscriber before the initial sync");
+            if or_shutdown(base.wait_for_subscribers(), &mut shutdown)
+                .await
+                .is_none()
+            {
+                session.close();
+                return;
+            }
+        }
+        initial_pending = false;
+
         let changes = projection.refresh_all(session.mirror());
-        let silent_baseline = ready.take().is_some_and(|ready| ready.send(Ok(())).is_ok());
         if silent_baseline {
             info!(
                 "AHP source '{source_id}' synchronised {} graph elements",
@@ -140,10 +170,12 @@ pub(crate) async fn run(
         });
 
         let failure = loop {
+            // Only cancellation-safe futures race here: receiving an event
+            // never loses it. Applying it runs to completion below.
             let wake = tokio::select! {
                 biased;
                 _ = &mut shutdown => Wake::Shutdown,
-                result = session.next_change() => Wake::Event(result),
+                event = session.next_event() => Wake::Event(event),
                 _ = async {
                     match keepalive.as_mut() {
                         Some(interval) => { interval.tick().await; }
@@ -156,15 +188,31 @@ pub(crate) async fn run(
                     session.close();
                     return;
                 }
-                Wake::Event(Ok(scopes)) => {
-                    for scope in scopes {
-                        let changes = projection.refresh(session.mirror(), &scope);
-                        dispatch(&base, &source_id, changes).await;
+                Wake::Event(event) => {
+                    let Some(applied) = or_shutdown(session.apply(event), &mut shutdown).await
+                    else {
+                        session.close();
+                        return;
+                    };
+                    match applied {
+                        Ok(scopes) => {
+                            for scope in scopes {
+                                let changes = projection.refresh(session.mirror(), &scope);
+                                dispatch(&base, &source_id, changes).await;
+                            }
+                        }
+                        Err(e) => {
+                            session.close();
+                            break e;
+                        }
                     }
                 }
-                Wake::Event(Err(e)) => break e,
                 Wake::Keepalive => {
-                    if let Err(e) = session.ping().await {
+                    let Some(pinged) = or_shutdown(session.ping(), &mut shutdown).await else {
+                        session.close();
+                        return;
+                    };
+                    if let Err(e) = pinged {
                         session.close();
                         break e;
                     }

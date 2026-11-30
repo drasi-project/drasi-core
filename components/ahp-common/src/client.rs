@@ -18,11 +18,16 @@
 //! broadcast channels that silently skip messages when a consumer lags. A
 //! Drasi source cannot tolerate silent gaps (the mirrored state would drift),
 //! so this client delivers every server notification, in wire order, through
-//! an unbounded queue and leaves backpressure to the TCP connection. It reuses
-//! the generated `ahp-types` wire types and the workspace `tokio-tungstenite`.
+//! a bounded queue. If the consumer falls so far behind that the queue fills,
+//! the connection is closed instead of dropping an event: the consumer sees
+//! every queued event followed by [`ServerEvent::Closed`], and must reconnect
+//! and resynchronise from fresh snapshots. Blocking the socket reader instead
+//! is not an option because responses to the consumer's own requests arrive
+//! on the same socket. It reuses the generated `ahp-types` wire types and the
+//! workspace `tokio-tungstenite`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -96,10 +101,43 @@ impl std::error::Error for RequestError {}
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, JsonRpcError>>>>>;
 
+/// How server-pushed notifications are delivered to the consumer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventDelivery {
+    /// Queue up to this many events. When the queue is full the connection
+    /// is closed (never dropping an event silently).
+    Bounded(usize),
+    /// Discard all notifications (one-shot snapshot readers).
+    Discard,
+}
+
+/// Ordered stream of server events for one connection.
+pub struct ServerEvents {
+    rx: mpsc::Receiver<ServerEvent>,
+    close_reason: Arc<Mutex<Option<String>>>,
+}
+
+impl ServerEvents {
+    /// Next event. After the last queued event of a closed connection this
+    /// returns [`ServerEvent::Closed`] (repeatedly). Cancellation-safe.
+    pub async fn recv(&mut self) -> ServerEvent {
+        match self.rx.recv().await {
+            Some(event) => event,
+            None => ServerEvent::Closed(
+                lock(&self.close_reason)
+                    .clone()
+                    .unwrap_or_else(|| "connection closed".to_string()),
+            ),
+        }
+    }
+}
+
 /// An open AHP connection. Dropping it closes the socket.
 pub struct AhpConnection {
     outbound: mpsc::UnboundedSender<Message>,
     pending: Pending,
+    /// Set by the reader before it fails pending requests on exit.
+    closed: Arc<AtomicBool>,
     next_id: AtomicU64,
     request_timeout: Duration,
     tasks: Vec<JoinHandle<()>>,
@@ -129,7 +167,8 @@ impl AhpConnection {
         bearer_token: Option<&str>,
         connect_timeout: Duration,
         request_timeout: Duration,
-    ) -> Result<(Self, mpsc::UnboundedReceiver<ServerEvent>)> {
+        delivery: EventDelivery,
+    ) -> Result<(Self, ServerEvents)> {
         ensure_crypto_provider();
         let mut request = url
             .into_client_request()
@@ -159,7 +198,14 @@ impl AhpConnection {
 
         let (mut sink, mut stream) = socket.split();
         let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<Message>();
-        let (event_tx, event_rx) = mpsc::unbounded_channel::<ServerEvent>();
+        let capacity = match delivery {
+            EventDelivery::Bounded(capacity) => capacity.max(1),
+            EventDelivery::Discard => 1,
+        };
+        let (event_tx, event_rx) = mpsc::channel::<ServerEvent>(capacity);
+        let event_tx = matches!(delivery, EventDelivery::Bounded(_)).then_some(event_tx);
+        let close_reason = Arc::new(Mutex::new(None));
+        let closed = Arc::new(AtomicBool::new(false));
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
 
         let writer = tokio::spawn(async move {
@@ -178,6 +224,8 @@ impl AhpConnection {
 
         let reader_pending = pending.clone();
         let reader_outbound = outbound_tx.clone();
+        let reader_close_reason = close_reason.clone();
+        let reader_closed = closed.clone();
         let reader = tokio::spawn(async move {
             let reason = loop {
                 let message = match stream.next().await {
@@ -204,24 +252,43 @@ impl AhpConnection {
                 };
                 match serde_json::from_str::<JsonRpcMessage>(&text) {
                     Ok(message) => {
-                        handle_inbound(message, &reader_pending, &reader_outbound, &event_tx)
+                        if let Err(overflow) = handle_inbound(
+                            message,
+                            &reader_pending,
+                            &reader_outbound,
+                            event_tx.as_ref(),
+                        ) {
+                            warn!("{overflow}; closing the AHP connection to resynchronise");
+                            let _ = reader_outbound.send(Message::Close(None));
+                            break overflow;
+                        }
                     }
                     Err(e) => warn!("Ignoring malformed AHP message: {e}"),
                 }
             };
+            // Mark closed before failing pending requests so a request
+            // registered concurrently observes one or the other.
+            reader_closed.store(true, Ordering::SeqCst);
             fail_pending(&reader_pending);
-            let _ = event_tx.send(ServerEvent::Closed(reason));
+            *lock(&reader_close_reason) = Some(reason);
+            // Dropping the sender lets the consumer drain queued events and
+            // then observe `Closed`.
+            drop(event_tx);
         });
 
         Ok((
             Self {
                 outbound: outbound_tx,
                 pending,
+                closed,
                 next_id: AtomicU64::new(1),
                 request_timeout,
                 tasks: vec![reader, writer],
             },
-            event_rx,
+            ServerEvents {
+                rx: event_rx,
+                close_reason,
+            },
         ))
     }
 
@@ -245,7 +312,7 @@ impl AhpConnection {
 
         let (tx, rx) = oneshot::channel();
         lock(&self.pending).insert(id, tx);
-        if self.outbound.send(Message::Text(text)).is_err() {
+        if self.closed.load(Ordering::SeqCst) || self.outbound.send(Message::Text(text)).is_err() {
             lock(&self.pending).remove(&id);
             return Err(RequestError::Closed);
         }
@@ -293,12 +360,14 @@ fn fail_pending(pending: &Pending) {
     lock(pending).clear();
 }
 
+/// Route one inbound message. Returns `Err(reason)` when a notification
+/// cannot be queued because the event queue is full.
 fn handle_inbound(
     message: JsonRpcMessage,
     pending: &Pending,
     outbound: &mpsc::UnboundedSender<Message>,
-    events: &mpsc::UnboundedSender<ServerEvent>,
-) {
+    events: Option<&mpsc::Sender<ServerEvent>>,
+) -> std::result::Result<(), String> {
     match message {
         JsonRpcMessage::SuccessResponse(r) => {
             if let Some(tx) = lock(pending).remove(&r.id) {
@@ -311,6 +380,9 @@ fn handle_inbound(
             }
         }
         JsonRpcMessage::Notification(n) => {
+            let Some(events) = events else {
+                return Ok(());
+            };
             let params = n.params.unwrap_or(Value::Null);
             let event = match n.method.as_str() {
                 "action" => decode(params).map(ServerEvent::Action),
@@ -322,13 +394,21 @@ fn handle_inbound(
                 "auth/required" => decode(params).map(ServerEvent::AuthRequired),
                 other => {
                     debug!("Ignoring AHP notification '{other}'");
-                    return;
+                    return Ok(());
                 }
             };
             match event {
-                Ok(event) => {
-                    let _ = events.send(event);
-                }
+                Ok(event) => match events.try_send(event) {
+                    Ok(()) => {}
+                    Err(mpsc::error::TrySendError::Full(_)) => {
+                        return Err(format!(
+                            "AHP event queue overflow ({} events buffered)",
+                            events.max_capacity()
+                        ));
+                    }
+                    // Consumer gone; nothing left to deliver to.
+                    Err(mpsc::error::TrySendError::Closed(_)) => {}
+                },
                 Err(e) => warn!("Ignoring undecodable AHP '{}' notification: {e}", n.method),
             }
         }
@@ -348,6 +428,7 @@ fn handle_inbound(
             }
         }
     }
+    Ok(())
 }
 
 fn decode<T: DeserializeOwned>(value: Value) -> serde_json::Result<T> {
