@@ -29,6 +29,8 @@ use testcontainers::{runners::AsyncRunner, ContainerRequest, ImageExt};
 use testcontainers_modules::mysql::Mysql;
 #[path = "live_replication/binding.rs"]
 mod binding;
+#[path = "live_replication/catch_up.rs"]
+mod catch_up;
 #[path = "live_replication/plugin.rs"]
 mod plugin;
 #[path = "live_replication/production.rs"]
@@ -717,6 +719,9 @@ struct LiveQuerySettings {
     transactions: Option<SourceTransactionLimits>,
     progress: Option<std::sync::Arc<drasi_lib::computation::v1::QuerySourceProgress>>,
     bootstrap: Option<std::sync::Arc<dyn drasi_lib::computation::v1::ComputationBootstrapProvider>>,
+    /// Bootstrap through the graph's bootstrap lane instead of a bound
+    /// provider.
+    graph_bootstrap: bool,
 }
 
 /// A continuous query from the query plugin's indexed query factory,
@@ -748,6 +753,7 @@ impl LiveQuery {
             transactions: None,
             progress: None,
             bootstrap: None,
+            graph_bootstrap: false,
         };
         let proxy = Some(Self::construct(&settings, &provider)?);
         Ok(Self {
@@ -784,7 +790,7 @@ impl LiveQuery {
             "stream": definition.output_stream.as_str(),
             "outboxCapacity": definition.outbox_capacity.get(),
             "volatile": provider.is_volatile(),
-            "bootstrap": settings.bootstrap.is_some(),
+            "bootstrap": settings.bootstrap.is_some() || settings.graph_bootstrap,
             "recovery": match settings.recovery {
                 QueryRecoveryPolicy::Strict => "strict",
                 QueryRecoveryPolicy::AutoReset => "auto_reset",
@@ -869,6 +875,12 @@ impl LiveQuery {
             }
         }
         self
+    }
+
+    /// Bootstrap through the graph: the paired provider on the source's
+    /// bootstrap input serves this query, which can then also catch up.
+    pub(crate) fn with_graph_bootstrap(self) -> Result<Self> {
+        self.reconfigure(|settings| settings.graph_bootstrap = true)
     }
 
     pub(crate) fn with_recovery_scope(self, instance: &str) -> Result<Self> {
@@ -1245,8 +1257,9 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
             };
         }
         // A direct source validates the in-process snapshot it is given; a
-        // factory-created source's query uses the shipped paired provider
-        // opened by that factory's declared bootstrap coordinator.
+        // factory-created source's query bootstraps through the graph from
+        // the shipped paired provider on the source's bootstrap input, which
+        // the source's declared coordinator opens, so it can also catch up.
         let snapshot = if initialize && !factory_created {
             Some(Arc::new(MySqlSnapshot::new(
                 source_id.clone(),
@@ -1257,25 +1270,15 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         } else {
             None
         };
-        let bootstrap: Option<Arc<dyn ComputationBootstrapProvider>> =
-            if initialize && factory_created {
-                Some(plugin::paired_provider(
-                    drasi_source_mysql::MYSQL_TRANSACTIONS,
-                    drasi_bootstrap_mysql::MYSQL_BOOTSTRAP,
-                    &source_id,
-                    &database.settings,
-                    "changes",
-                    "plugin-mysql",
-                    owner.clone(),
-                )? as Arc<dyn ComputationBootstrapProvider>)
-            } else {
-                snapshot
-                    .clone()
-                    .map(|snapshot| snapshot as Arc<dyn ComputationBootstrapProvider>)
-            };
+        let bootstrap = snapshot
+            .clone()
+            .map(|snapshot| snapshot as Arc<dyn ComputationBootstrapProvider>);
         let mut query = query(path.path(), owner.clone()).await?;
         if let Some(bootstrap) = &bootstrap {
             query = query.with_bootstrap(bootstrap.clone());
+        }
+        if initialize && factory_created {
+            query = query.with_graph_bootstrap()?;
         }
         let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
             drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
@@ -1360,12 +1363,38 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                     )
                     .with_capabilities(ResourceCapabilities::DURABLE),
                 )?;
-            graph.component(
+            let graph = graph.component(
                 drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
                     .expect("fixture component name"),
                 spec,
                 factory,
-            )
+            );
+            if initialize {
+                let provider_id = ComponentId::try_new("5f0a3c1e-8d2b-5c47-9e61-2a7b4d8c0f13")?;
+                let node = Arc::new(
+                    drasi_host_sdk::computation::PluginBootstrapNodeFactory::new(
+                        plugin::bootstrap_factory(drasi_bootstrap_mysql::MYSQL_BOOTSTRAP)?,
+                    ),
+                );
+                let provider =
+                    node.specification_from_config(provider_id.clone(), serde_json::json!({}))?;
+                graph
+                    .component(
+                        drasi_lib::computation::v1::ComponentName::try_new("fixture-provider-1")
+                            .expect("fixture component name"),
+                        provider,
+                        node,
+                    )
+                    .connect(
+                        EdgeDefinition::new(
+                            endpoint(&provider_id, "snapshot"),
+                            endpoint(&source_id, "bootstrap"),
+                        ),
+                        Box::new(BoundedPipeConfig { capacity: 1 }),
+                    )
+            } else {
+                graph
+            }
         } else {
             let source = if let Some(snapshot) = snapshot {
                 MySqlSource::with_snapshot(

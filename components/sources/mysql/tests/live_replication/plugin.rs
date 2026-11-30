@@ -6,10 +6,7 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_host_sdk::computation::{
-    PluginBootstrapFactory, PluginBootstrapProxy, PluginComponentFactory, PluginLibrary,
-    PluginSourceBootstrapProgress,
-};
+use drasi_host_sdk::computation::{PluginBootstrapFactory, PluginComponentFactory, PluginLibrary};
 use drasi_lib::computation::v1::{
     ComponentFailure, ComponentId, ComponentSpecification, ComputationGraphBuilder,
     ConfigurationResolver, ConfigurationValue, GraphError, GraphRevision, GraphSelection,
@@ -169,41 +166,6 @@ pub fn scope(graph: &str) -> drasi_plugin_sdk::Scope {
         graph_id: graph.into(),
         generation: 1,
     }
-}
-
-/// The coordinated snapshot provider of `source`'s query, as the graph
-/// creates it: the source factory's declared bootstrap coordinator, opened
-/// from the source's own configuration and its query owner's progress, and
-/// the paired `bootstrap` provider of that owner.
-pub fn paired_provider(
-    source_implementation: &str,
-    bootstrap_implementation: &str,
-    source: &ComponentId,
-    settings: &MySqlConfig,
-    stream: &str,
-    graph: &str,
-    owner: Arc<QuerySourceProgress>,
-) -> Result<Arc<PluginBootstrapProxy>> {
-    let factory = source_factory(source_implementation)?;
-    let bootstrap = bootstrap_factory(bootstrap_implementation)?;
-    anyhow::ensure!(
-        bootstrap.requires_source_bootstrap(),
-        "{bootstrap_implementation} is not paired with its source"
-    );
-    let coordinator = factory.create_source_bootstrap(
-        source.clone(),
-        configuration(settings, stream)?,
-        scope(graph),
-        PluginSourceBootstrapProgress::Single(owner.clone()),
-    )?;
-    bootstrap.create_paired_query_provider(
-        owner.component_id().clone(),
-        json!({}),
-        scope(graph),
-        owner,
-        coordinator,
-        None,
-    )
 }
 
 /// Runs the graph `builder` (which declares the source `source` and nothing

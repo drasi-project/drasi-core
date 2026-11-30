@@ -33,6 +33,8 @@ mod parity;
 mod sink_inputs;
 #[path = "fixtures/mysql/storedproc.rs"]
 mod storedproc;
+#[path = "fixtures/mysql/subscribers.rs"]
+mod subscribers;
 #[path = "fixtures/mysql/teardown.rs"]
 mod teardown;
 use database::Database;
@@ -157,52 +159,32 @@ fn bootstrap_configuration(settings: &Value) -> Value {
     settings.clone()
 }
 
-/// A provider as the graph creates it. A paired factory's provider is opened
-/// by the in-process MySQL source factory's coordinator for `source` (stream
-/// `changes`) from `settings`, bound to `owner`; it requires an owner. The
-/// standalone snapshot serves `source` and its stream from the session.
+/// A standalone provider as the graph creates it: it serves `source` and its
+/// stream from the session. Paired providers are opened by the source's
+/// coordinator through the graph's bootstrap lane (see [`tracked_graph`]).
 fn bootstrap_provider(
     bootstrap: &computation::PluginBootstrapFactory,
     query: ComponentId,
     configuration: Value,
     owner: Option<Arc<QuerySourceProgress>>,
 ) -> Result<Arc<computation::PluginBootstrapProxy>> {
-    if !bootstrap.requires_source_bootstrap() {
-        return bootstrap.create_provider(
-            query,
-            configuration,
-            Some(scope()),
-            owner,
-            drasi_plugin_sdk::BootstrapSession::new(
-                Some(drasi_plugin_sdk::ServedSource {
-                    source: id("source"),
-                    stream: stream("changes"),
-                }),
-                None,
-            ),
-        );
-    }
-    let owner = owner.context("a paired MySQL provider requires its query's progress owner")?;
     anyhow::ensure!(
-        bootstrap.metadata().implementation.name.as_ref() == drasi_bootstrap_mysql::MYSQL_BOOTSTRAP,
-        "the coordinated bootstrap is the only paired MySQL provider"
+        !bootstrap.requires_source_bootstrap(),
+        "a paired MySQL provider serves its source's subscribers through the graph"
     );
-    let plugin = computation::PluginLibrary::from_definition(drasi_source_mysql::plugin()?)?;
-    let factory = plugin
-        .factories()
-        .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_source_mysql::MYSQL_TRANSACTIONS
-        })
-        .context("paired MySQL source factory")?;
-    let coordinator = factory.create_source_bootstrap(
-        id("source"),
-        source_configuration(&configuration, json!({"stream": "changes"})),
-        scope(),
-        computation::PluginSourceBootstrapProgress::Single(owner.clone()),
-    )?;
-    bootstrap.create_paired_query_provider(query, json!({}), scope(), owner, coordinator, None)
+    bootstrap.create_provider(
+        query,
+        configuration,
+        Some(scope()),
+        owner,
+        drasi_plugin_sdk::BootstrapSession::new(
+            Some(drasi_plugin_sdk::ServedSource {
+                source: id("source"),
+                stream: stream("changes"),
+            }),
+            None,
+        ),
+    )
 }
 
 fn source_limits(settings: &Value) -> Result<SourceTransactionLimits> {
@@ -335,12 +317,26 @@ fn plugin_query(
     transactions: Option<SourceTransactionLimits>,
     bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
 ) -> Result<(computation::PluginComponentProxy, QueryRows)> {
+    plugin_query_bootstrapped(definition, indexes, owner, transactions, bootstrap, false)
+}
+
+/// As [`plugin_query`]; with `graph_bootstrap` the query bootstraps through
+/// the graph's bootstrap lane (a paired provider on the source's `bootstrap`
+/// input) instead of a bound provider, so it can also catch up.
+fn plugin_query_bootstrapped(
+    definition: &ContinuousQueryDefinition,
+    indexes: Arc<dyn ComputationIndexProvider>,
+    owner: Option<Arc<QuerySourceProgress>>,
+    transactions: Option<SourceTransactionLimits>,
+    bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    graph_bootstrap: bool,
+) -> Result<(computation::PluginComponentProxy, QueryRows)> {
     let mut configuration = json!({
         "query": definition.query,
         "stream": definition.output_stream,
         "outboxCapacity": definition.outbox_capacity.get(),
         "volatile": indexes.is_volatile(),
-        "bootstrap": bootstrap.is_some(),
+        "bootstrap": bootstrap.is_some() || graph_bootstrap,
     });
     if let Some(limits) = transactions {
         configuration["sourceTransactions"] = json!({
@@ -538,6 +534,24 @@ async fn tracked_graph(
         .component(name("source"), source, source_factory)
         .component(name("procedures"), sink, sink_factory)
         .bind_stream(endpoint("source", "out"), stream("changes"));
+    // The paired provider on the source's bootstrap input serves each query's
+    // snapshot and catch-up through the graph.
+    let provider = Arc::new(computation::PluginBootstrapNodeFactory::new(
+        bootstrap.clone(),
+    ));
+    builder = builder
+        .component(
+            name("provider"),
+            provider.specification_from_config(id("provider"), json!({}))?,
+            provider,
+        )
+        .connect(
+            EdgeDefinition::new(
+                endpoint("provider", "snapshot"),
+                endpoint("source", "bootstrap"),
+            ),
+            Box::new(BoundedPipeConfig { capacity: 8 }),
+        );
     let indexes: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
         path,
         RocksIndexOptions::new(
@@ -549,18 +563,13 @@ async fn tracked_graph(
     let mut results = Vec::new();
     let mut outputs = Vec::new();
     for (label, owner) in names.into_iter().zip(&owners) {
-        let bootstrap = bootstrap_provider(
-            bootstrap,
-            owner.component_id().clone(),
-            bootstrap_configuration(&settings),
-            Some(owner.clone()),
-        )?;
-        let (query, rows) = plugin_query(
+        let (query, rows) = plugin_query_bootstrapped(
             &query_definition(label),
             indexes.clone(),
             Some(owner.clone()),
             Some(limits),
-            Some(bootstrap),
+            None,
+            true,
         )?;
         results.push(rows);
         let (sender, receiver) = mpsc::channel(32);
@@ -778,14 +787,27 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
             .await?;
     }
     let recovered = tracked_graph(&database, &plugin_libraries, path.path()).await?;
-    let started = tokio::time::timeout(Duration::from_secs(20), recovered.core.start()).await;
-    let proof = (|| {
-        let error = started?.expect_err("changed history must not silently resume");
-        let message = format!("{error:#}");
+    // The query's catch-up finds the changed history and fails the strict
+    // query alone. The source, with no subscriber position to resume from,
+    // waits for a new snapshot boundary, so the start need not return.
+    let _ = tokio::time::timeout(Duration::from_secs(20), recovered.core.start()).await;
+    let proof = async {
+        let query = recovered.core.component_by_id(&id("left"))?;
+        let failure = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                if let Some(failure) = query.observed()?.failure {
+                    return Result::<_>::Ok(failure);
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .context("changed history must not silently resume")??;
+        let message = format!("{failure:?}");
         let expected = if schema_change {
             "source schema changed incompatibly"
         } else {
-            "position is unavailable"
+            "requires an explicit reset under Strict recovery"
         };
         anyhow::ensure!(message.contains(expected), "{message}");
         anyhow::ensure!(
@@ -793,7 +815,8 @@ async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
             "strict recovery reset retained data"
         );
         Ok(())
-    })();
+    }
+    .await;
     let cleanup = recovered.core.shutdown().await.map_err(anyhow::Error::from);
     drop(recovered);
     let sessions = database.expect_count(
