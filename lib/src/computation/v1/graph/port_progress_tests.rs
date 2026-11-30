@@ -842,9 +842,12 @@ async fn the_producer_starts_at_once_and_a_recovering_subscriber_holds_confirmat
             // The second subscriber recovers with no saved position.
             ready(&second, None);
             eventually("the producer to start", || log.starts() == 1).await;
+            // It reports 3 before the first subscriber can pass it:
+            // confirmation never moves backward, so a view that had already
+            // folded the first subscriber's 5 could never reach 3.
+            ready(&second, Some(at(3, 3)));
             log.append(5);
             eventually("the first subscriber", || first.count() == 5).await;
-            ready(&second, Some(at(3, 3)));
             eventually("the view to confirm the older position", || {
                 view_at(&view) == Some(3)
             })
