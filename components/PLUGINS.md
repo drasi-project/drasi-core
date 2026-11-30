@@ -160,10 +160,18 @@ The missing coordination is tracked in
 [CW-92](../lib/docs/computation-graph-remaining-work.md#cw-92). See the
 [Host lifecycle contract](host-sdk/README.md#component-lifecycle-and-managed-updates).
 
-A producer reads its own port view through `source_progress` (the oldest
-position its running subscribers saved, kept by the graph), never a
-subscriber's progress, and may export the optional `position_policy_v1`
-extension to declare how its positions compare. Standalone transformers and
+Every source kind serves any number of subscribers. Each subscriber has its
+own pipe and saved position, so subscribing, stopping or unsubscribing one
+never affects the others. A producer reads its own port view through
+`source_progress` (the oldest position its running subscribers saved, kept by
+the graph), never a subscriber's progress, and may export the optional
+`position_policy_v1` extension to declare how its positions compare. A
+returning persistent subscriber catches up through its bootstrap request: a
+paired provider answers from the source's history (`open_catch_up`), or a
+source that re-reads its live stream declares `reread_check`. The
+[source standard](sources/SOURCE-GUIDE.md#declared-services) and the
+[bootstrap provider standard](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md#catch-up)
+give the rules. Standalone transformers and
 handled sinks may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.
 The [Host resource guide](host-sdk/README.md#handled-input-progress-and-position-policy)

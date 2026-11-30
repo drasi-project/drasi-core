@@ -135,7 +135,7 @@ replies only on that edge with `bootstrap/begin`, records and
 `bootstrap/complete` (watermarks and optional completion state) or
 `bootstrap/failed` (reason). A source relays each session from its local
 provider and completes it with its own handover watermarks, so each consumer,
-including one that joins later, gets its own snapshot while the live stream
+including one that subscribes later, gets its own snapshot while the live stream
 continues. Bootstrap nodes and edges appear in snapshots and inspection like
 any other component and relationship. Pipeline-managed queries still receive
 their initial data from bootstrap resources. A factory specification adds implementation
@@ -328,7 +328,7 @@ whose construction is unfinished.
 
 `GraphControl::start_requested` is revision-scoped and rejects overlapping
 lifecycle or reconciliation work. Created components can still be covered by an
-initial-binding reservation. To start a fixed group after construction without
+initial-binding reservation. To start a fixed set of components after construction without
 racing that boundary, use `start_members` with each component handle's generation.
 It queues behind conflicting work and reports actual per-member startup outcomes;
 replacement cannot retarget the accepted request to a new generation.
@@ -601,7 +601,16 @@ original query's logical position while separately advancing both transport
 positions.
 
 A producer binds its own port view, which the graph keeps from its
-subscribers' saved progress; it never binds a subscriber's progress. A source-specific `InputPositionPolicy`, attached with
+subscribers' saved progress; it never binds a subscriber's progress. Each
+subscriber has its own pipe and saved position, so subscribing, stopping or
+unsubscribing one subscriber never restarts or renumbers the producer for the
+others, and a stopped subscriber does not hold the producer's history. A
+returning persistent subscriber catches up through its bootstrap request, from
+the source's history or by a re-read, and a subscriber reached directly and
+through a stateless relay keeps one position per path; see the maintainers
+guide's [producer port views](computation-graph-maintainers-guide.md#producer-port-views)
+and [catch-up requests](computation-graph-maintainers-guide.md#catch-up-requests).
+A source-specific `InputPositionPolicy`, attached with
 `ComponentRecovery::with_consumer_positions`, can compare positions without
 confusing independent bootstrap counters with physical source order. Validated
 relay paths preserve original logical producer identity and both transport

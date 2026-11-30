@@ -676,12 +676,14 @@ cursors. `QosPipe` connects one of those subscribers to a consumer.
 The graph recognizes branches using that same channel and appends once rather
 than store one copy per reader.
 
-Each subscriber has an independent position and acknowledgement. A disconnected
+Each subscriber has an independent position and acknowledgement. A stopped
 required subscriber retains its obligation. Safe reclamation follows the
-required consumers' progress, not the fastest one.
-Here, **required** means a consumer whose membership/progress participates in
-the retention obligation, not every transient observer. Disconnecting a named
-required subscriber is not retiring that membership.
+required subscribers' progress, not the fastest one.
+Here, **required** means a subscriber whose read position participates in the
+retention obligation, not every transient observer. Subscribers come from the
+edges: adding an edge subscribes its consumer and creates its read position;
+removing the edge unsubscribes it and retires that position. A temporary
+transport disconnection does neither.
 
 `SubscriptionStart` defines a new reader's initial cut: earliest retained data,
 latest, or after a position. Reopening an existing subscriber retains its saved
@@ -1633,7 +1635,7 @@ flowchart TB
     results -->|"Current output sequence<br/>and result-history metadata"| evaluate
     evaluate -->|"Result-node mutations, output sequence<br/>and retained graph-change batch"| results
     evaluate -->|"ChangeEnvelope: drasi.graph-change<br/>(result nodes) through output pipes"| deliver
-    deliver -->|"ChangeEnvelope to a native sink or another query<br/>or QueryResult to the application reaction"| sink
+    deliver -->|"ChangeEnvelope to a plugin sink or another query<br/>or QueryResult to the application reaction"| sink
     reader -->|"Snapshot request or replay position"| read
     results -->|"Current result nodes<br/>or retained graph-change batches"| read
     read -->|"Result snapshot<br/>or ordered result changes"| reader
@@ -2015,10 +2017,13 @@ owner's real checkpoint state. `transport_sequences` remains separate from
 logical source checkpoints because replay transport can advance without new
 business input.
 
-A producer reads its own port view, never a consumer's progress: the graph
-keeps the oldest position its running consumers saved, with reserved change
-numbers. Each consumer keeps its own checkpoints; a fast consumer's
-checkpoint does not replace a slower consumer's position.
+A producer reads its own port view, never a subscriber's progress: the graph
+keeps the oldest position its running subscribers saved, with reserved change
+numbers. Each subscriber keeps its own checkpoints, one per path when it is
+reached directly and through a stateless relay; a fast subscriber's checkpoint
+does not replace a slower subscriber's position. A stopped subscriber does not
+hold the producer's history; when it returns behind the producer it catches up
+through its bootstrap request, from the source's history or by a re-read.
 
 Sources with durable admission keep accepted input in a host-owned persistent
 QoS journal. Each subscriber replays the retained suffix after its committed

@@ -313,7 +313,7 @@ definitions. Optional dependencies:
 
 A source-paired factory takes no extra slot: it must be connected to the
 `bootstrap` input of a coordination-capable source and uses that
-source's coordinator and progress owners. Construction rejects a paired
+source's coordinator and the requesting subscriber's progress. Construction rejects a paired
 provider whose configured `source` is not the connected source or whose
 configured `stream` is not one the connected source publishes.
 
@@ -327,12 +327,12 @@ node stops in-flight sessions and awaits provider cleanup.
 
 Sources relay bootstrap sessions from their connected provider to the
 requesting consumer and add the source's handover boundary. Every session,
-including one for a consumer that joins later, gets its own snapshot and
-boundary; the consumer skips live changes its snapshot covers. Only a source's
-very first start, when none of its progress owners has a saved position or
+including one for a subscriber added later, gets its own snapshot and
+boundary; the subscriber skips live changes its snapshot covers. Only a
+source's very first start, when its port view has no saved position or
 completed bootstrap, holds the live stream until the first boundary; START then
 carries `fresh_start: true` (`StartContext::fresh_start()`). Restarts and late
-joiners never pause the live stream.
+subscribers never pause the live stream.
 
 Transformers that declare `quiescent_bootstrap` or `durable_bootstrap`
 bootstrap over their `bootstrap` input edges when any are connected.
@@ -359,6 +359,21 @@ the session (the coordinator's `open` takes the subscriber's
 `SourceProgressV1`), so one coordinator serves every subscriber of its source.
 A subscriber the view knows must use its actual progress; a provider driven
 outside a graph uses its query's own same-graph progress.
+
+A returning persistent subscriber's catch-up request reaches the same
+coordinator. When the source's description offers catch-up
+(`BootstrapCoordination::catch_up`), the Host opens the provider with the
+coordinator's `open_catch_up` and the subscriber's saved position, and the
+provider replays the source's changes after it on that subscriber's bootstrap
+edge, without delaying the source or its other subscribers. A source that
+re-reads its live stream instead declares the `reread_check` capability; the
+Host binds its `SourceRereadCheck` to the source's bootstrap relay, which asks
+it, through the `REREAD_CHECK` operation, whether the subscriber's position can
+still be re-read. A subscriber whose history is gone resets or fails on its
+own, as its recovery policy says. A persistent subscriber that can use neither
+way, for example a query given the paired provider as its own bootstrap
+resource instead of reaching it through its source, is refused when its edge
+binds (`CatchUpUnavailable`).
 
 ```text
 paired provider.snapshot -> source.bootstrap

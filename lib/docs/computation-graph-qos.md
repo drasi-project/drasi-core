@@ -82,7 +82,7 @@ For separate-store journals, hosts can select an explicit
 `QosRecoveryOptions::{Disabled, Admission, Replay}` with
 `QosChannel::persistent_with_recovery`. Initial metadata and the selected
 service are committed together. Reopen validates the mode, identity and bounds
-before changing membership or trimming history. Changing or omitting a
+before checking subscriber read positions or trimming history. Changing or omitting a
 persisted service rejects without rewriting its metadata. An empty plain
 journal may establish a new tracked boundary; existing messages cannot
 retroactively acquire admission/replay receipts.
@@ -327,11 +327,13 @@ not restarted and the other subscribers keep their pipes, positions and
 deliveries. This holds for channels with admission or output replay receipts
 too. Admission refuses input while the channel has no unretired subscriber.
 
-A subscriber keeps its position while its component is stopped, removed with
-its state preserved, or not yet constructed. Disconnection, cancellation and
-failed handling do not release its retention obligation. Removing the
-subscriber's component with its data erased retires the position after its
-binding is cancelled. Old binding handles cannot complete deliveries for a
+A subscriber keeps its position while its component is stopped, rebound,
+replaced, removed with its state preserved, or not yet constructed.
+Cancellation and failed handling do not release its retention obligation.
+Removing the subscriber's edge unsubscribes it: the position is retired after
+its binding is cancelled, unless the subscriber's component is removed with its
+data preserved. Subscribing the same name again starts afresh from the new
+edge's `SubscriptionStart`. Old binding handles cannot complete deliveries for a
 replacement subscriber.
 
 The slowest required consumer determines when old entries can be evicted under
@@ -422,7 +424,7 @@ The window holds 1-1,024 receipts independently of handled payload retention.
 Changed content, expired receipts and a different producer/query generation
 reject explicitly. Identifiers are limited to 256 bytes and serialized receipt
 metadata to 4 MiB. The actual storage must guarantee the selected failure scope.
-Options and channel membership settings cannot silently change on reopen.
+Options and channel settings cannot silently change on reopen.
 Replay journals also retain a UUID identifying the actual stored journal, not
 its graph resource name. Reopening old version-1 receipt records upgrades them
 transactionally to version 2 with that UUID, preserving receipts and progress.

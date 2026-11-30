@@ -393,7 +393,11 @@ completion nor rollback, so check the token and return promptly. Framework
 context and services are bound at construction, independently of these hooks.
 `StartContext` carries activation credentials when the factory declares them and
 `activation_scope()` creates an `ActivationScope` whose `PauseGate` workers can
-observe pause; `StopContext::mode()` is `Drain` or `Abort`.
+observe pause. Its `output_sequence_floors()` gives the last sequence each
+output port has carried in this process; a component that restarts its
+numbering, such as a memory transformer opening a new epoch, emits above it, so
+each port's sequences keep increasing across restarts. The SDK's transformer
+engine does this itself. `StopContext::mode()` is `Drain` or `Abort`.
 `ActivationScope::pause(&ctx)` and `stop(&ctx)` take the hook's context and
 observe its deadline and cancellation. If the deadline passes first, both return
 a retryable error: a pause is withdrawn, and a stop keeps the unjoined workers so
@@ -1070,7 +1074,9 @@ position is bounded to `MAX_SOURCE_POSITION_BYTES` (65,536 bytes). Errors remain
 errors, and comparator panics quarantine the instance and wake pending
 operations. The policy must stay the same Arc through activation; absence is
 valid when logical replay identity is already stable. The Host graph owns policy
-installation/revocation.
+installation/revocation: it binds the policy into each subscriber's input
+progress when that subscriber's edge binds, and its volatile edges use it to
+drop changes a subscriber already received, for example during a re-read.
 
 ## Scheduling and ownership
 
@@ -1683,6 +1689,15 @@ not a same-named substitute or a locally fabricated owner. A declared replay
 retention boundary must name its consumer. A reader without guaranteed retention
 is allowed, but does not establish replay guarantees.
 
+The view's snapshot reports the oldest position its running subscribers saved;
+a stopped or failed subscriber does not hold it. While no running subscriber
+holds the source's history (every subscriber is stopped or failed, or there is
+none), the snapshot sets `history_unheld`. Keep history beyond the confirmed
+position only up to the source's configured limit, release the oldest beyond
+it and record the loss, so a subscriber that returns behind it takes a new
+snapshot or fails. Never fail writes because of retained history.
+<!-- TODO: name the history-limit setting of each database source. -->
+
 Only the host proxy supplies local owner evidence to the graph. Recovery assertions
 still compare the actual transaction owner's resource by pointer identity.
 Retention declarations are captured at construction and checked on activation;
@@ -1724,7 +1739,7 @@ bootstrap providers when initialization must share the source's actual engine
 and leases. It is not a general plugin service or application SQL API.
 
 The source factory constructs one `PluginSourceBootstrapCoordinator` without I/O.
-Its `SourceBootstrapProgress` contains the actual single owner's reader. This
+Its `SourceBootstrapProgress` contains the source's port view. This
 bootstrap reader is active under the coordinator resource lifecycle, even before
 the live source is ready. `create_source` receives the separately negotiated
 `SourceBootstrapLiveProgress`; the returned source must use that exact live view,
@@ -1737,6 +1752,20 @@ bootstrap factory validates `SourceBootstrapPairing::metadata()` and calls
 `open()` to transfer the original source-allocated bootstrap handle. Existing
 preparation, bounded snapshot polling, completion-state and awaited-stop
 operations remain unchanged; no extra snapshot executor or SQL worker is added.
+
+One coordinator serves every subscriber of its source: `open(query, progress,
+labels)` receives the requesting subscriber's own progress. A coordinator that
+catches returning subscribers up from the source's history returns `true` from
+`catches_up()`, matching `BootstrapCoordination::catch_up` in the source's
+description, and implements `open_catch_up(query, progress, labels, after)`.
+`after` is the subscriber's saved `SourceCatchUp`, also carried in the pairing
+metadata as `catch_up_after`. The returned provider's snapshot is the source's
+own changes after that position, in the source's order, and its completion
+watermark is the position the read reached. Its preparation returns
+`ResetRequired` when the source no longer retains those changes, so only that
+subscriber resets or fails, as its recovery policy says. The read must not
+delay the source's live stream or its other subscribers. The default
+implementation answers `CatchUpFailure::Unsupported`.
 
 The binding preserves source/configuration/instance/graph identity. A component
 generation may change while the coordinator resource remains valid, but a second

@@ -156,7 +156,7 @@ Keep three relationship types apart:
 | Relationship | Example | Runtime consequence |
 |---|---|---|
 | Data | A query output feeds a sink input | Schema, routing, capacity and acknowledgement rules |
-| Ownership or resource dependency | A journal uses a storage group; a producer reads its consumers' progress owners | Create prerequisites first; keep them until their users finish cleanup |
+| Ownership or resource dependency | A journal uses a storage group; a producer reads its own port view of its subscribers' progress | Create prerequisites first; keep them until their users finish cleanup |
 | Control or readiness | A connected component reports availability or sends a control request | Bounded control delivery that does not wait behind a full data pipe |
 
 Data paths are acyclic. Resource dependencies have their own validation and
@@ -1600,11 +1600,13 @@ The protocol is in
   as a query's results, on its `snapshot` output. The completion carries the
   output cursor as its watermark and no state.
 
-**First start and late joiners.** On its very first start, with no saved live
-position (`StartContext::fresh_start` in the SDK), a source calls `hold_live`
-and delivers live changes only after the first relayed session completes. Consumers that join later get
-their own session and boundary while live changes continue, and skip the live
-changes their snapshot covers.
+**First start and late subscribers.** On its very first start, with no saved
+live position (`StartContext::fresh_start` in the SDK), a source calls
+`hold_live` and delivers live changes only after the first relayed session
+completes. Subscribers added later get their own session and boundary while
+live changes continue, and skip the live changes their snapshot covers. A
+returning persistent subscriber that is behind its source catches up through
+the same session (see [Catch-up requests](#catch-up-requests)).
 
 **Restart.** A volatile consumer rebuilds its whole view, including deletions
 (`BootstrapPreparation::RefreshVolatile`). A persistent consumer that completed
@@ -1634,7 +1636,7 @@ resource (`with_bootstrap`). When it has both, the query combines them in a
 `CompositeBootstrapProvider` with the children `inputs` and `bootstrap-edges`.
 The [graph bootstrap tests](../tests/computation_graph_bootstrap.rs) and
 [bootstrap binding tests](../tests/computation_bootstrap_binding.rs) cover
-sessions, relays, late joiners and restarts. The developer guide shows how an
+sessions, relays, late subscribers and restarts. The developer guide shows how an
 application chooses these paths in
 [Choose where a query's initial data comes from](developer-guide/README.md#choose-where-a-querys-initial-data-comes-from)
 and [Connect a bootstrap provider](developer-guide/README.md#connect-a-bootstrap-provider).
@@ -1673,7 +1675,7 @@ selects only elements with the session's labels, runs through PREPARE, SNAPSHOT,
 NEXT, COMPLETE and STOP, and keeps query-owned initialization state. The source
 relays each session to its consumer and adds its handover boundary.
 
-`SourceBootstrapProgress` supplies the single owner and its reader; that
+`SourceBootstrapProgress` supplies the source's port view and its reader; that
 reader stays active under the coordinator's lifecycle, including before the
 live source is ready. `SourceBootstrapLiveProgress` is the source's separately
 activated live binding. The Host checks owner identity, and the SDK checks that
@@ -2064,23 +2066,34 @@ through `ComponentRecovery::with_port_progress`. A view whose owner is not the
 producer itself is refused. The graph keeps the view
 ([`graph/port_progress.rs`](../src/computation/v1/graph/port_progress.rs)):
 
-- **Members** are found from the producer's edges, through stateless relays,
-  at each subscriber that saves input progress (committed or volatile). A
-  durable pipe (QoS, retained) is one member at the last change it stored;
-  its subscribers read on from their own positions. Installing, unbinding,
-  starting, stopping and failing an edge's subscriber refresh the members,
-  and `subscriber_progress` returns each one's actual owner.
-- **States.** A member is `Recovering` while it runs without recovered
+- **Subscribers** are found from the producer's edges, through stateless
+  relays, at each component that saves input progress (committed or
+  volatile). A durable pipe (QoS, retained) counts as one subscriber at the
+  last change it stored; its own subscribers read on from their own
+  positions. Installing, unbinding, starting, stopping and failing an edge's
+  subscriber refresh the set, and `subscriber_progress` returns each one's
+  actual owner.
+- **States.** A subscriber is `Recovering` while it runs without recovered
   progress, `Active` once ready, and `Excluded` while the graph has announced
-  it stopped or failed (the stage-3 off switch). A stopped subscriber does
-  not hold the producer's history.
-- **Confirmation** is the oldest saved position of the active members and
+  it stopped or failed (its edges are switched off; see
+  [Volatile edges switch with their subscriber](#volatile-edges-switch-with-their-subscriber)).
+  A stopped subscriber does not hold the producer's history.
+- **Confirmation** is the oldest saved position of the active subscribers and
   durable pipes, by the producer's ordering rule or, without one, by its own
   numbering, per key (the rule's key, or the producer's and each output
-  stream's). It does not move while a member is recovering, and never moves
-  backward.
+  stream's). It does not move while a subscriber is recovering, and moves
+  backward only for a re-read pin (see [Catch-up requests](#catch-up-requests)).
+- **No subscriber running.** Once the view has settled and every subscriber is
+  `Excluded`, or there is none, the view says that nobody holds the
+  producer's history (`SourceProgressSnapshot::history_unheld`). A durable
+  pipe always holds. The producer then keeps history beyond the confirmed
+  position only up to its own configured limit, releases the oldest beyond
+  it and records the loss, so a subscriber that returns behind it takes a new
+  snapshot or fails. Writes to the producer never fail because of retained
+  history.
+  <!-- TODO: link each source's history-limit setting. -->
 - **Reservation.** For each output stream the view keeps a floor at least as
-  high as every number any member reported. Before an emission numbered above
+  high as every number any subscriber reported. Before an emission numbered above
   it is sent, `forward_emissions` moves the floor `2^20` above it and saves
   it. The floor is published in `transport_sequences` and, unless subscribers
   may save the producer's positions under the stream's key, as
@@ -2093,16 +2106,17 @@ producer itself is refused. The graph keeps the view
   the producer confirmed upstream. A stored view is ready as soon as it is
   loaded at the producer's Start, so after a crash the producer starts at
   once. A view without a store has nothing recorded in a new process; it is
-  ready once each member has recovered or stopped, then for the life of the
-  process. `reset_generation` stays 0: a member's reset does not change it.
+  ready once each subscriber has recovered or stopped, then for the life of
+  the process. `reset_generation` stays 0: a subscriber's reset does not
+  change it.
 - **Recovery assertions** count each subscriber on the producer's paths that
   saves its progress atomically as covered. A subscriber reached on several
-  paths is covered only when the producer has an ordering rule and each path
-  keeps its own entry: at most one direct path, and every other path through
-  stateless relays with its own streams. A producer without a rule keeps no
-  per-path entries, so a subscriber it reaches on several paths is reported
-  as `AmbiguousReplayPath`.
-- **Cleanup** keeps every member's progress owner until the producer's
+  paths is covered when each path keeps its own entry: at most one direct
+  path, and every other path through stateless relays with its own streams.
+  This holds with or without an ordering rule (see
+  [A producer declares how its positions compare](#a-producer-declares-how-its-positions-compare)).
+  Paths that cannot be told apart are reported as `AmbiguousReplayPath`.
+- **Cleanup** keeps every subscriber's progress owner until the producer's
   cleanup completes.
 
 <a id="a-producer-declares-how-its-positions-compare"></a>
@@ -2250,8 +2264,9 @@ catches up without changing what any other subscriber receives.
   failure on that subscriber) when its producer has a port view and declares
   catch-up from history only (`BootstrapCoordination::catch_up` without
   `rereads`), but the subscriber's bootstrap lane does not reach a provider
-  paired through that offer. A producer that declares neither is not checked
-  yet; a producer that re-reads accepts every subscriber.
+  paired through that offer. The check applies to producers that declare how
+  they serve a returning subscriber: a producer that re-reads accepts every
+  subscriber, and one that declares neither is not checked.
 
 Replay and retention use each owner's physical coverage, including independently
 captured snapshots. Emission floors separately include the relevant logical and
@@ -3182,7 +3197,10 @@ A few boundaries matter to `drasi-lib` maintainers:
   state.
 - The PostgreSQL source never creates or drops an external replication slot;
   coordinated providers create and own their own slots
-  ([design](../../components/sources/postgres/DESIGN.md#slots)).
+  ([design](../../components/sources/postgres/DESIGN.md#slots)). A late
+  subscriber's snapshot and a returning subscriber's catch-up read from
+  temporary slots, so the source's stream and its other subscribers are not
+  touched.
 - The MySQL stored-procedure sink verifies session ownership through a
   per-connection nonce before issuing `KILL`; a persistent server UUID and a saved
   numeric connection ID are not enough after a restart that reuses IDs
@@ -3443,7 +3461,8 @@ together:
 | Chained persistent query fails with "graph input logical progress has a gap" after a restart | The [known chain limitation](#known-limitation-chained-persistent-queries-do-not-replay-after-a-restart) |
 | Temporal result disappears after a restart | The committed future queue, bootstrap state and the due-work transaction; not only the timer notification |
 | A slow consumer causes apparent upstream inactivity | Pipe capacity, subscriber cursors and pending output; distinguish backpressure from a dead worker |
-| CDC will not start or acknowledge further history | The progress owner's readiness, failure, reset generation and source cursor; then owner validation and source cleanup |
+| CDC will not start or acknowledge further history | The source's [port view](#producer-port-views): each subscriber's state and saved position, `history_unheld` and the source cursor; then source cleanup |
+| A persistent query's edge fails with `CatchUpUnavailable` | The query's bootstrap lane: it must reach the source's paired provider through the source's `bootstrap` input (see [Catch-up requests](#catch-up-requests)) |
 | A mixed bootstrap will not restart | Each child's preparation outcome, same-query owner binding, namespaced state and retained cleanup; do not silently reset persistent state |
 | A replacement cannot acquire storage or a port | The previous generation's cleanup or retirement owner and retained worker joins |
 | A schema is missing or stale | Construction-time reader capture, the catalogue generation, and stop and replacement fencing on the read side; not configuration-schema metadata |

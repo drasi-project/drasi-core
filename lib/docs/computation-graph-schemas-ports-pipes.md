@@ -289,7 +289,7 @@ for quality of service.
 | Bounded | One queue per connection; count-only or opt-in byte-bounded | Producer waits | No | No |
 | Broadcast | One queue per connection | Discard oldest queued envelope | No | No |
 | Ranked input | One shared queue across producer connections | Wait, or discard incoming envelope, by configuration | No | No |
-| Retained | One journal and one consumer-progress position | Wait for handling, or prune oldest history | Yes | Only with persistent store |
+| Retained | One journal and one subscriber read position | Wait for handling, or prune oldest history | Yes | Only with persistent store |
 | QoS channel | One shared journal; separate progress for each subscriber | Wait for slowest required subscriber, or prune oldest history | Yes, per subscriber | Only in persistent mode |
 
 ### Bounded: the simplest waiting queue
@@ -384,7 +384,7 @@ policy, and gap policy. The supplied store must agree with the declaration.
 updates together, plus a registered envelope codec. The durable store requires
 an owner that can finish pending storage work during awaited cleanup.
 
-There is one consumer-progress position and one outstanding delivery. Dropping
+There is one subscriber read position and one outstanding delivery. Dropping
 its acknowledgement, or reporting failed handling, does not advance progress.
 It becomes eligible for redelivery while still retained. A new binding invalidates
 old binding handles; independent consumers must not share this single cursor.

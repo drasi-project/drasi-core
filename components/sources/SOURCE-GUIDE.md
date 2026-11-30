@@ -63,6 +63,16 @@ A source whose only work is network admission refuses new input while paused
   up to the view. Never wait for a particular subscriber: a stored view is
   ready at once, and a stopped subscriber does not hold it. A source whose live
   start is a coordinated snapshot's handover waits for `bootstrap_complete`.
+- Serve any number of subscribers from one source. Subscribing, stopping or
+  unsubscribing one subscriber must never restart, delay or renumber the
+  source for the others; the graph gives each subscriber its own pipe and
+  saved position, so a source needs no shared mode or per-subscriber state.
+- While no running subscriber holds the source's history, the view sets
+  `history_unheld`. Keep history beyond the confirmed position only up to the
+  source's configured limit, release the oldest beyond it and record the
+  loss, so a subscriber that returns behind it takes a new snapshot or fails.
+  Never fail writes because of retained history.
+  <!-- TODO: name the history-limit setting of each database source. -->
 - A returning subscriber catches up in one of two ways. A coordinator that
   declares `BootstrapCoordination::catch_up` (and `catches_up()`) answers
   `open_catch_up` with a provider whose snapshot is the source's own changes

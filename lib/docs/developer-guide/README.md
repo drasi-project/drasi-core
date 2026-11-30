@@ -1578,7 +1578,7 @@ The implementation in [network.rs](stockroom/src/network.rs) follows one
 path:
 
 ```text
-trusted library -> native factory -> validated specification -> ComponentBatch
+trusted library -> plugin factory -> validated specification -> ComponentBatch
 ```
 
 `drasi_host_sdk::computation::load` supplies the factory. Its
@@ -1887,7 +1887,10 @@ A description answers three questions:
 A **producer identity** names the stream an output publishes, so that a
 consumer can key what it has received on it. A durable identity, and positions
 within its stream, survive a restart; a volatile identity changes each time
-the producer is constructed. An untracked output carries no identity of its
+the producer is constructed. A producer that restarts with fresh numbering, such
+as an in-memory transformer, still numbers each output port above the last
+change that port carried, so its subscribers never see a sequence repeat. An
+untracked output carries no identity of its
 own. The file source and `Audit` attach no producer progress to what they
 publish, so they declare `UNTRACKED`; a component that does, such as
 middleware, declares `VOLATILE` or `DURABLE`. A relay
@@ -2036,7 +2039,7 @@ low-stock-count: []
 ```
 
 Without the bootstrap edge, the new query sees only changes made after it
-joined. It counts the existing row when that row next changes, and never counts
+subscribed. It counts the existing row when that row next changes, and never counts
 a row that does not change.
 
 This uses the same query implementation as `low-stock`; the builder only
@@ -4155,10 +4158,10 @@ sequenceDiagram
 ```
 
 A session does not pause live output, with one exception. A relaying source
-that is bound to its consumers' progress holds its live output on its very
-first start, when none of them has saved progress for it or a completed
-bootstrap, until the first relayed session completes. A source without progress
-owners, such as the HTTP source, holds nothing.
+that keeps a port view of its subscribers' progress holds its live output on
+its very first start, when no subscriber has saved progress for it or
+completed a bootstrap, until the first relayed session completes. A source
+without a port view, such as the HTTP source, holds nothing.
 
 A source loaded through the Host SDK hands over exactly the watermarks its
 provider reports, and a paired provider reports positions in its source's own
@@ -4172,22 +4175,92 @@ function that maps the provider's watermarks to the source's output positions.
 Bind it in `bind_bootstrap`, return it from `control_handler`, call `hold_live`
 on a first start, and await `live_released` before emitting live output.
 
-#### Restart and join late
+#### Subscribe, restart and catch up
 
-A persistent query that completed its bootstrap takes no fresh snapshot when it
-restarts. It sends a *resume* request, with the state it saved, to each producer
-that returned state. The producer restores that handover, such as a paired
-source's live boundary, and completes without records; replay then continues
-after the saved checkpoints. A volatile query instead rebuilds its view from a
-fresh snapshot, including removals made while it was stopped. The table in
+A producer serves any number of **subscribers**: the queries, transformers and
+reactions connected to its outputs. A component **subscribes** when its edge is
+added and **unsubscribes** when the edge is removed. Each subscriber has its own
+pipe and its own saved position, so subscribing, stopping, restarting or
+unsubscribing one subscriber never restarts, delays or renumbers the producer
+for the others. Every source kind works this way; there is no separate shared
+mode to configure.
+
+**Subscribe late.** A query added while its source is running is a **late
+subscriber**. It gets its own session and its own handover boundary. The other
+subscribers keep receiving live changes, and the late subscriber skips the live
+changes its snapshot covers. A paired SQLite source pauses its live stream while
+it reads a late subscriber's snapshot, because the snapshot and the live writes
+share one exclusive lock; the snapshot's transaction deadline bounds the pause.
+
+**Try it.** Run `cargo run --locked -- chain` and lower the quantity to 3, as in
+[Chain maintained outputs](#chain-maintained-outputs). When Stockroom prints
+`Added low-stock-count while low-stock had 1 row.`, change the quantity from 3
+to 2 and save:
+
+```text
+low-stock: [{"quantity":2,"sku":"bolts"}]
+```
+
+`low-stock` answers as before. The new subscriber on its output took its own
+snapshot, and `low-stock` was neither restarted nor asked to send its earlier
+output again. Chapter 17's
+[live destination](#add-a-new-alert-destination-while-running) does the same
+for a reaction that subscribes to a running query.
+
+**Restart.** A persistent query that completed its bootstrap takes no fresh
+snapshot when it restarts. It sends a *resume* request, with the state it saved,
+to each producer that returned state. The producer restores that handover, such
+as a paired source's live boundary, and completes without records; replay then
+continues after the saved checkpoints. A volatile query instead rebuilds its
+view from a fresh snapshot, including removals made while it was stopped. The
+table in
 [Establish the handover before consuming rows](#establish-the-handover-before-consuming-rows)
 lists every starting state.
 
-A query added while its source is running is a **late joiner**. It gets its own
-session and its own boundary. Other consumers keep receiving live changes, and
-the late joiner skips the live changes its snapshot covers. Some sources
-restrict this: paired SQLite runs a snapshot and live writes under one
-exclusive lease.
+**Catch up.** A stopped or failed subscriber's pipe is switched off at once, so
+it never holds back its producer or the other subscribers, and the producer does
+not keep history for it while other subscribers run. When a persistent query
+returns behind its source, its bootstrap request carries a **catch-up** request:
+the position it saved. A database source with a paired provider answers from
+its own history, on the returning query's bootstrap edge, while the other
+subscribers carry on:
+
+| Source | How a returning subscriber catches up |
+|---|---|
+| PostgreSQL | Reads a temporary copy of the source's replication slot; the source's own stream is untouched |
+| MySQL | Opens a second, finite binlog reader at the saved position |
+| SQL Server | Reads the CDC change tables on its own connection (requires `barrierTable`) |
+| SQLite | Reads the source's journal a page at a time, between the source's other work |
+
+A source that can only re-read its single live stream rewinds that stream
+instead. Every other subscriber's pipe drops the changes it already delivered,
+so the others see each change once, although their new changes arrive later
+until the re-read catches up. When the history is gone, only the returning query
+is affected: it takes a new snapshot (AutoReset) or fails (Strict). A query that
+must never miss changes while it is stopped can read through a durable
+[QoS pipe](../computation-graph-qos.md#one-append-multiple-subscribers), which
+keeps the changes for it instead of the database.
+
+While every subscriber of a source is stopped, nothing confirms the source's
+history. The source then keeps its history only up to its configured limit and
+releases the oldest beyond it, so a stopped application cannot fill the
+database's disk; a query that returns behind the released history takes a new
+snapshot or fails, as above.
+<!-- TODO: name each source's history-limit setting. -->
+
+**Check catch-up at binding.** A query that saves its progress must be able to
+catch up. When its source can neither replay its history to that query nor
+re-read its live stream, the graph refuses the query's edge with
+`CatchUpUnavailable` when it binds, instead of failing later. For a database
+source, connect the paired provider to the source's `bootstrap` input and the
+source's `snapshot` output to the query, as in
+[Pair separately loaded SQLite components](#pair-separately-loaded-sqlite-components),
+rather than attaching the paired provider to the query itself.
+
+**Subscribe on two paths.** A query can be reached by one producer directly and
+also through a pass-through transformer, such as middleware that only maps
+changes. Each path keeps its own saved position, delivers each change once and
+advances at its own rate.
 
 #### Choose where a query's initial data comes from
 
@@ -4210,7 +4283,7 @@ restart; [Chain maintained outputs](#chain-maintained-outputs) explains the
 consequence. The query builder connects these edges itself when bootstrap is enabled,
 the query has no local provider, and an input component has a bootstrap output,
 as in [Chain maintained outputs](#chain-maintained-outputs), where Stockroom's
-`chain` lesson shows a query joining late with and without its bootstrap edge.
+`chain` lesson shows a query subscribing late with and without its bootstrap edge.
 
 **Use one local provider.** A provider node connected directly to a query's
 `bootstrap` input is that query's **local provider**. It must be the query's
@@ -4473,30 +4546,31 @@ This completes the single-owner Stockroom bootstrap path. Snapshot rows are not
 automatically one upstream database transaction; preserve that distinction from
 the complete source groups in [Chapter 13](#13-preserve-transactions).
 
-#### Share a source without sharing its recovery owner
+#### Subscribe several queries to one source
 
-**Alternative: multiple consumers.** One inventory source can feed both
-`low-stock` and a second audit query. Do not
-create a source per query or make both queries publish through one progress
-owner. Give each query its own `QuerySourceProgress` and bind it to that
-query. The source's port view confirms the oldest position its running
-queries saved, so a stopped query does not hold the source's history. Matching
-names or a separately allocated same-named owner are not equivalent bindings.
+**Alternative: multiple subscribers.** One inventory source can feed both
+`low-stock` and a second audit query. Do not create a source per query or make
+both queries publish through one progress owner. Give each query its own
+`QuerySourceProgress` and bind it to that query; matching names or a separately
+allocated same-named owner are not equivalent bindings. The source's port view
+confirms the oldest position its running queries saved, so a stopped query does
+not hold the source's history.
 
 Independent snapshots can cover different source positions. A source-defined
-`InputPositionPolicy` compares those physical positions, and each query filters
-replayed input against its own checkpoint. The producer attaches the policy to
-its own recovery contract; it is not bound into subscribers yet. Do not take
-the minimum of unrelated query counters or fabricate a combined checkpoint.
-Logical output positions and original/immediate transport counters remain
-separate from that comparison.
+`InputPositionPolicy` compares those physical positions. The graph gives the
+policy to each query when its edge binds, and each query filters replayed input
+against its own checkpoint, so a re-read or catch-up never delivers a change to
+it twice. Do not take the minimum of unrelated query counters or fabricate a
+combined checkpoint. Logical output positions and original/immediate transport
+counters remain separate from that comparison.
 
-Stockroom's lesson keeps its single-owner `drasi.sqlite/replay-transactions`
-source. Do not reopen one query's recovery state as another query's state.
+Each query subscribes, restarts and catches up on its own, as
+[Subscribe, restart and catch up](#subscribe-restart-and-catch-up) describes.
+Do not reopen one query's recovery state as another query's state.
 See the [PostgreSQL](../../../components/sources/postgres/DESIGN.md#cursors-and-feedback),
 [MySQL](../../../components/sources/mysql/DESIGN.md#cursors-and-binding) and
 [SQLite](../../../components/sources/sqlite/DESIGN.md#ordering-checkpoints-and-recovery)
-contracts for retention and recovery rules.
+contracts for each source's retention and recovery rules.
 
 #### Pair separately loaded SQLite components
 
@@ -4699,9 +4773,11 @@ pending. An allowed replacement under the same destination identity inherits its
 unfinished work.
 
 Earliest, Latest and After select a **new** subscriber's starting position;
-reconnecting an existing subscriber preserves its saved cursor. Disconnecting
-does not retire it. Only explicit retirement or an intentional member-definition
-change releases its obligation.
+rebinding, restarting or replacing an existing subscriber preserves its saved
+cursor. Removing the subscriber's edge unsubscribes it and retires the cursor,
+unless its component is removed with its data preserved; subscribing the same
+name again starts afresh from the new edge's start. Only unsubscribing or
+explicit retirement releases its obligation.
 
 #### Acknowledge only the promised boundary
 
@@ -6647,7 +6723,9 @@ Leave this process running. Set and save `destination.json`:
 
 After `Connected live webhook destination` appears, lower the product quantity
 and save inventory. Both the original terminal view and the new webhook receive
-the change. The source, query, and process were not restarted.
+the change. The webhook subscribed to `low-stock`'s output while it ran; the
+source, the query, the view's own subscription and the process were not
+restarted.
 
 The implementation adds a stopped sink, connects its input, and starts
 that component. This order avoids reporting a usable destination before its
@@ -7676,9 +7754,9 @@ accepts `onPermanentFailure` (`stall` or `skip`), and its completion is
 | [HTTP](../../../components/sources/http/README.md) | `drasi.network/http-source` | Graph changes posted to its event and webhook routes | Accepted into a bounded volatile queue. With its admission bound to a persistent QoS channel, each event is committed before the response: at least once, or idempotently per client session and sequence. A batch reports its committed prefix |
 | [gRPC](../../../components/sources/grpc/README.md) | `drasi.network/grpc-source` | `SourceService` calls and streams, and `AdmissionService` client sessions | As for the HTTP source |
 | [OpenTelemetry](../../../components/sources/otel/README.md) | `drasi.network/otel-source` | OTLP metrics, spans and logs, projected into a bounded service graph | Accepted into a volatile queue; no replay or bootstrap |
-| [SQLite](../../../components/sources/sqlite/README.md) | `drasi.sqlite/{changes, transactions, replay-transactions}` | Writes through the source's own REST API or Rust handle, as row changes or whole transactions | `changes` and `transactions` are volatile; `replay-transactions` replays a source-owned journal to one persistent query |
-| [PostgreSQL](../../../components/sources/postgres/README.md) | `drasi/postgres-transactions`, `drasi.postgres/changes` | Logical replication, as row changes or whole commits | One query; the whole-commit factory needs an atomic persistent query |
-| [MySQL](../../../components/sources/mysql/README.md) | `drasi.mysql/{changes, untracked-transactions, transactions, positional-changes}` | The row-based binary log, as row changes, whole transactions or positional `@N` rows | `transactions` needs durable progress; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
+| [SQLite](../../../components/sources/sqlite/README.md) | `drasi.sqlite/{changes, transactions, replay-transactions}` | Writes through the source's own REST API or Rust handle, as row changes or whole transactions | `changes` and `transactions` are volatile; `replay-transactions` replays a source-owned journal to any number of subscribers and, with `coordinatedSnapshot`, catches each returning one up from it |
+| [PostgreSQL](../../../components/sources/postgres/README.md) | `drasi/postgres-transactions`, `drasi.postgres/changes` | Logical replication, as row changes or whole commits | Any number of subscribers; with a coordinated snapshot, each is caught up from a temporary slot copy when it returns. The whole-commit factory needs an atomic persistent query |
+| [MySQL](../../../components/sources/mysql/README.md) | `drasi.mysql/{changes, untracked-transactions, transactions, positional-changes}` | The row-based binary log, as row changes, whole transactions or positional `@N` rows | `transactions` needs durable progress, serves any number of subscribers and, with `startFrom: snapshot`, catches each returning one up from the binary log; `changes`, `untracked-transactions` and `positional-changes` restart from `startFrom` |
 | [SQL Server](../../../components/sources/mssql/README.md) | `drasi.mssql/changes` | Change data capture tables, as row changes | Any number of subscribers; its port view is as durable as the storage bound to `source_progress` |
 | [Counter](../../../components/sources/counter/README.md) | `drasi.standard/volatile-counter` | A finite example sequence | Volatile; reconstruction resets its position |
 | [Bridge](../../../components/sources/bridge/README.md) | `drasi.bridge/source` | Data sent by another instance's bridge sink | Volatile acceptance or durable receiver admission; a statically linked factory only |
@@ -7961,7 +8039,10 @@ action.
 | Relay | A source that serves each downstream session from the provider on its `bootstrap` input and completes it with its own handover boundary |
 | Snapshot output | A bootstrap output, conventionally `snapshot`, on which a provider or relaying source answers sessions and a query serves its committed results |
 | Local provider | A provider connected directly to a query's `bootstrap` input; as the query's only bootstrap edge, the query's inputs are never asked |
-| Late joiner | A consumer added while its source runs; it gets its own session and handover boundary |
+| Subscriber / subscribe | A query, transformer or reaction connected by an edge to a producer's output; it subscribes when the edge is added and unsubscribes when the edge is removed, without affecting the producer's other subscribers |
+| Late subscriber | A subscriber added while its producer runs; it gets its own session and handover boundary |
+| Catch-up | A returning persistent subscriber's request for the changes after its saved position, answered from the source's history or by a re-read |
+| Port view | The graph's record of a producer's subscribers' saved positions; the producer resumes from it and confirms its upstream history only up to the oldest position a running subscriber saved |
 | Composite bootstrap | Provider objects that `CompositeBootstrapProvider` combines for one query, with namespaced initialization state and one completion boundary |
 | Checkpoint | A saved position proving only the owning processor's completion boundary |
 | Outbox | Retained committed output available for replay |
@@ -7974,7 +8055,7 @@ action.
 | Desired / observed | Accepted intent / the realized and running state |
 | Health | `Healthy`, `Degraded` (running with a retryable failure, such as a sink retrying a delivery), `Unavailable` or `Unknown` |
 | Publication | One consistent `ComputationInspection`: a sequence number, the desired graph, and every component's observed state |
-| Subscriber | The process's single global `tracing` collector, which filters log messages and spans and writes them out; see [Set up logging](#set-up-logging) |
+| Tracing subscriber | The process's single global `tracing` collector, which filters log messages and spans and writes them out; see [Set up logging](#set-up-logging) |
 | Component-log runtime | A `ComponentLogRuntime`: captures each component's recent log messages through its subscriber layer, for `subscribe_computation_logs_by_name` |
 | Telemetry profile | Which traces and metrics Drasi records: `Off` (default), `Basic`, `Debug`, or `Persistence`; logging is configured separately |
 | Metric registration context | A `MetricRegistrationContext`: one host metrics recorder and the instruments registered with it, shared by every instance that uses the recorder |

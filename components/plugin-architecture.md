@@ -135,7 +135,8 @@ Bootstrap providers are negotiated through the bootstrap extension
 (`PluginBootstrapProvider`, quiescent or durable). A provider is a graph node
 connected to its consumers' `bootstrap` inputs; a paired provider is opened by
 its source's coordinator so that the snapshot and the change stream meet
-without a gap. Handled-consumer factories use the consumer extension. An
+without a gap. The coordinator serves every subscriber of its source, and can
+also catch a returning subscriber up from the source's history. Handled-consumer factories use the consumer extension. An
 interface being available in the SDK does not mean every connector supports it.
 
 ### Secret stores, identity providers and index providers
@@ -269,9 +270,9 @@ storage owners. A factory declares the services it needs once in
 |---|---|---|
 | Admission | Bounded publication through the outgoing journal, stable identity and uncertain outcomes | Arbitrary storage access or destination completion |
 | Component state | Durable component-scoped key-value state in the index provider, committed atomically, erased with the component | General shared storage |
-| Read-only source progress | Committed positions and cancellation-safe subscriptions | Permission to advance another owner's progress |
+| Read-only source progress | The source's own port view of its subscribers' saved positions, and cancellation-safe subscriptions | Permission to advance another owner's progress |
 | Bootstrap | Query-owned providers, bounded snapshot polling and borrowed initialization-state requests | A second bootstrap executor, or partial snapshots treated as complete |
-| Source and bootstrap coordination | One source-owned initialization engine and query-scoped bootstrap handles | Application SQL access or a process-global registry |
+| Source and bootstrap coordination | One source-owned initialization engine, query-scoped bootstrap handles and catch-up for returning subscribers | Application SQL access or a process-global registry |
 | Source data schema | Bounded reads of the active source's catalogue | SQL access or substitution of configuration metadata |
 | Output snapshot, replay and follow | Per-output providers over the component's own state, bounded answers and leases that end on stop, restart and release | A shared row store or unbounded streaming |
 | Handled consumers | The Host's delivery runner, retries and completion state; borrowed transactional state when selected | An independent plugin commit or atomic remote effects |

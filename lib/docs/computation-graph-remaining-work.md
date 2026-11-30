@@ -39,12 +39,12 @@ change); the legacy plugin model and the linked query runtime are removed, with
 no compatibility shims and no migration of stored state. The
 [migration note](plugin-model-migration.md) maps old names to new ones.
 Component families that have no plugin yet are listed in [CW-44](#cw-44) and
-[reactions without a plugin](#plugin-legacy-reactions). Entries resolved by
-that change are listed under [Closed entries](#closed-entries).
+[reactions without a plugin](#plugin-legacy-reactions). Resolved entries are
+listed under [Closed entries](#closed-entries).
 
 | Work area | Entries |
 |---|---|
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [late progress binding startup hold](#cw-104), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
 | Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [conformance kit](#source-x-02), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
@@ -433,44 +433,97 @@ far.
 **Done when:** every compatibility fact the graph relies on is declared in
 the description and checked when the edge or resource is bound.
 
-<a id="cw-104"></a>
+<a id="cw-119"></a>
 
-### Remove the fixed startup hold for late progress bindings (CW-104)
+### Finish the subscriber follow-ups (CW-119)
 
-**Kind:** Issue (improvement). **Area:** Core. **Priority:** Medium.
-**Effort:** Medium. **Status:** Needs re-evaluation: the producer start wait
-for late subscribers and its staggered-binding tests were removed; confirm
-whether a late `source_progress` binding still reaches the fixed hold.
+**Kind:** Issue. **Area:** Core, Host SDK and database sources.
+**Priority:** Medium. **Effort:** Medium.
 
-When a consumer's progress binding arrives after its producer's start group is
-already reserved, the reconciliation that binds the late edges waits on a
-fixed hold of up to the graph cleanup timeout (5 s by default) for that start
-group's report before it proceeds and starts the waiting members. The start
-deadlock itself is fixed (`Operations::conflicts` no longer keeps settled
-members reserved), but the hold remains, so such graphs start about 5 s late.
+Every source kind serves any number of subscribers, each subscriber has its
+own pipe and saved position, and a returning persistent subscriber catches up
+through its bootstrap request. These gaps remain:
 
-Removing the hold outright broke `managed_wiring_multi_thread`, because
-the same wait also keeps management and stop requests queued behind the
-in-flight start. The hold is the start-report wait: the binding reconciliation
-drives the start for up to `cleanup_timeout` while awaiting its report.
+1. **Bind-time check coverage.** The graph refuses a subscriber that saves
+   its progress only when its producer declares catch-up from history
+   without re-read and the subscriber's bootstrap lane does not reach the
+   paired provider. A producer with a port view that declares neither (a
+   PostgreSQL source without coordination, MySQL `startFrom: position`,
+   SQL Server without `barrierTable`, SQLite `replay-transactions` without
+   `coordinatedSnapshot`) is not checked, so a returning subscriber there
+   fails typed `SourceResetRequired` at its first live change instead of at
+   binding. A subscriber that reaches a history-only producer through a
+   stateless relay is not refused either; its relay path is caught up only
+   by a re-read. Two lane cases are imprecise: a volatile query with a
+   processing owner counts as saving progress and is refused without a
+   paired provider, and a subscriber that bootstraps from its own provider
+   is accepted once the source has a paired provider node.
+2. **A reset keeps the old provider state.** After an AutoReset the graph
+   bootstrap still passes the subscriber's old per-edge provider handover to
+   the new snapshot request. The MySQL and SQLite providers discard it
+   themselves; clearing it in DrasiLib on reset would cover every paired
+   provider.
+3. **Catch-up failures lose their type across the plugin snapshot stream.**
+   History released between a catch-up's preparation and its read (a MySQL
+   binlog purge, SQL Server CDC cleanup) fails the subscriber's start with an
+   untyped error instead of `PositionUnavailable`. The retry then resets or
+   fails as its policy says.
+4. **A relay that passes nothing holds its producer's view.** A relay path
+   that never passes a change keeps the port view at the path's first
+   position, so filtering middleware can make a source retain history.
+5. **Provider sessions are serialized** per provider node: one subscriber's
+   long snapshot or catch-up delays the other subscribers' bootstraps, but
+   not their live changes.
+6. **Subscribing briefly pauses the source** while the graph binds the new
+   edge. SQLite REST writes during the bind get `503` with `Retry-After: 1`.
+7. **Memory queries cannot set `sourceTransactions`.** The query engine
+   refuses complete source transactions on a volatile query, so memory
+   subscribers of transaction sources take plain change input.
+8. **Naming.** The sink delivery-progress store (`ConsumerProgressStore`,
+   `IndexConsumerProgress`, `MemoryConsumerProgress` and the
+   `drasi.consumer-progress` index scope) is unrelated to source subscribers.
+   Decide whether to rename it, for example to `DeliveryProgressStore`.
 
-**What remains:** replace the fixed hold with a wait on the events that end it
-(the producer's start report, or its members settling), while still keeping
-management and stop requests ordered behind the start, as that test requires.
+**Evidence:** `drasi-core/lib/src/computation/v1/graph/port_progress.rs`
+(`check_catch_up`); `drasi-core/lib/src/computation/v1/graph_bootstrap.rs`
+(`PipeBootstrapProvider::resume_producers`);
+`drasi-core/components/mysql-common/src/replication/source/catch_up.rs`;
+`drasi-core/components/mssql-common/src/cdc/catch_up.rs`;
+`drasi-core/lib/src/computation/v1/consumer_recovery.rs`.
 
-**Example:** the removed staggered-binding tests took about 5 s although
-every component was ready well before, on both Tokio flavors.
+**Done when:** each item is fixed with a test, or recorded as a supported
+limit in the owning guide.
 
-**Evidence:** `drasi-core/lib/src/computation/v1/graph/reconcile.rs:3343-3353`
-(`drive_reconciliation(..., graph.cleanup_timeout, ...)` awaiting the start
-report); `drasi-core/lib/src/computation/v1/lifecycle.rs:29`
-(`DEFAULT_CLEANUP_TIMEOUT` = 5 s);
-`drasi-core/lib/src/computation/v1/graph/controller.rs:3284-3305`
-(`Operations::conflicts`).
+<a id="cw-120"></a>
 
-**Done when:** both staggered-binding tests finish well under the cleanup
-timeout on both Tokio flavours, and `managed_wiring_multi_thread` and
-the other management and stop ordering tests still pass.
+### Qualify subscribers on every supported database version (CW-120)
+
+**Kind:** Qualification. **Area:** Database sources and Host SDK.
+**Priority:** Medium. **Effort:** Medium.
+
+The subscriber suites prove that subscribing, unsubscribing, stopping,
+restarting and crashing one query never changes another query's output.
+Their coverage has these gaps:
+
+- PostgreSQL's catch-up from a temporary slot copy runs in the Rust live
+  suite on PostgreSQL 16 only. Coordinated snapshots require PostgreSQL 15
+  or later; 15 and 17 are covered only by a manual `psql` check of the slot
+  copy.
+- The SQL Server subscriber suites compile but do not run against a live
+  server ([CW-78](#cw-78)).
+- The container fixtures keep their sources' port views in memory. No
+  container fixture binds an IndexBackend store for the view, so a stored
+  view is exercised only in the DrasiLib tests.
+- The `paired_crash` fault wrapper (`ProviderNode`) opens providers without
+  catch-up, so its crash cases never exercise a catch-up.
+
+**Evidence:** `drasi-core/components/sources/postgres/tests/live_transactions/subscribers.rs`;
+`drasi-core/components/host-sdk/tests/fixtures/{mysql,mssql,sqlite}/subscribers.rs`;
+`drasi-core/components/host-sdk/tests/paired_crash.rs` (`ProviderNode`).
+
+**Done when:** the PostgreSQL subscriber suite runs on 15, 16 and 17, the SQL
+Server suite runs against a live server, one container fixture per source
+binds a stored view, and `paired_crash` covers a crash during a catch-up.
 
 <a id="cw-107"></a>
 
@@ -2655,6 +2708,20 @@ The linked plugin runs the SDK conformance kit on both Tokio flavours, and tests
 **Evidence:** `drasi-core/components/sources/sqlite/src/tests.rs`; `drasi-core/components/sources/sqlite/DESIGN.md:362-370`.
 
 **Done when:** these run in a named CI job ([CW-85](#cw-85)).
+
+<a id="sq-32"></a>
+
+#### Read late snapshots without pausing the SQLite source (SQ-32)
+
+**Kind:** Improvement. **Priority:** Low. **Effort:** Medium.
+
+A late subscriber's snapshot, taken while a journal source runs, is one read transaction on the source worker's connection, because the journal modes hold an exclusive file lock (`locking_mode=EXCLUSIVE`). While it reads, writes wait and journaled changes not yet sent wait too. `maxTransactionDurationMs` (default 30 s) and how fast the subscriber consumes the snapshot bound the pause. Catch-up reads do not pause the source: they read the journal a page at a time between the worker's other work.
+
+**What remains:** decide whether to keep the pause or give up the exclusive lock, for example with WAL and shared locking plus another way to keep external writers out.
+
+**Evidence:** `drasi-core/components/sqlite-common/src/execution/snapshot.rs`; `drasi-core/components/sqlite-common/src/execution/worker.rs`.
+
+**Done when:** a late subscriber's snapshot no longer pauses the live stream, or the pause is documented as a supported limit in the SQLite source guide.
 
 <a id="plugin-source-network"></a>
 <a id="cw-100"></a>
@@ -5716,7 +5783,7 @@ loaded queries (`query_plugin/upstream_snapshot.rs`).
 
 **What remains** (build a topology matrix, linked components first, then loaded
 plugins; harnesses: `lib/tests/computation_graph_bootstrap.rs` helpers,
-including late join via `control.add_component` + `control.connect`, and
+including a late subscription via `control.add_component` + `control.connect`, and
 `query_plugin/{upstream_snapshot,durable_chain,durable_sqlite,middleware_bootstrap}.rs`):
 
 1. Three or more queries in a row over bootstrap edges.
@@ -5734,8 +5801,7 @@ including late join via `control.add_component` + `control.connect`, and
 
 **Known limits that bound this work:** [CW-92](#cw-92) (no graph-wide
 rebootstrap), [CW-106](#cw-106) and [MY-36](#my-36) (progress persistence not
-compared along edges), [CW-104](#cw-104) (late progress binding hold),
-[CW-94](#cw-94) (no live rebinding), [CW-82](#cw-82) and [CW-05](#cw-05).
+compared along edges), [CW-94](#cw-94) (no live rebinding), [CW-82](#cw-82) and [CW-05](#cw-05).
 
 **Evidence:** `drasi-core/lib/tests/computation_graph_bootstrap.rs:607`
 (two-hop merge), `:770` (late consumer via relay only);
@@ -6208,13 +6274,13 @@ implementation or qualification entry.
 
 ## Closed entries
 
-These entries were resolved when the legacy plugin model and the linked query
-runtime were removed. Their anchors stay so that links keep working.
+Resolved entries keep their anchors so that links keep working.
 
 | Entry | Resolution |
 |---|---|
 | <a id="cw-63"></a>CW-63: remove the remaining old plugin support | The legacy ABI, loader, proxies, callbacks, graph adapters (`legacy_source`, `legacy_reaction`, `legacy_index`, `legacy_resources`), static registrations and SDK are removed; the host loads one plugin family and refuses any other library as an "unsupported plugin ABI". The capabilities the old model had are in the plugin model: nested configuration schemas and references at any depth ([Source X-03](#source-x-03)), presentation and build provenance (`info_v1`), bootstrap factories in kind listings, log-level changes after load (logging extension, `set_max_log_level`), configurable I/O workers (`PluginDefinition::with_io_workers`, `DRASI_PLUGIN_WORKERS`), component state, durable admission and consumer progress. Components name their inputs through `InputBinding`s and output aliases, so no component directory service is needed. The SDK's lenient bare-row snapshot decoding went with the legacy SDK. |
 | <a id="cw-80"></a>CW-80: retire the linked query runtime entry points | `ContinuousQueryFactory::default()`, `drasi/continuous-query`, DrasiLib's `middleware-*` features and `default_middleware_registry()` are removed; queries run only through the query plugin (`PluginLibrary::query_factory`, `drasi.query/continuous`), and middleware comes from `drasi_transformer_query::default_middleware_registry()`. `ContinuousQueryTransformer` survives only as a `#[cfg(test)]` fixture for drasi-lib's unit tests (`computation::v1::test_query_factory()`). The query plugin gaps found during the port were closed and their tests re-enabled. Drasi Server's use moves in [Phase 2](#phase-2). |
+| <a id="cw-104"></a>CW-104: the fixed startup hold for late progress bindings | A producer's progress is its own port view, which needs no binding from its subscribers, and a producer never waits for a subscriber at start. Subscribing a query to a running producer binds only the new edge ([`qos_late_subscribers.rs`](../tests/qos_late_subscribers.rs), [`port_progress_tests.rs`](../src/computation/v1/graph/port_progress_tests.rs)). |
 | <a id="cw-112"></a>CW-112: the legacy PostgreSQL source's replaced-database detection, outage handling and bootstrap warnings | The legacy source is removed. The PostgreSQL source plugin binds its cursors to the database's system identifier and name and reconnects with bounded backoff; its bootstrap provider is a graph node serving only its own source's edge. Moving the tutorials to it is [Phase 2](#phase-2). |
 | <a id="cw-113"></a>CW-113: query names in legacy reaction results | The legacy reaction host is removed. Sinks name their inputs by operator-chosen output aliases (`outputs`), which do not change when a query is renamed. |
 | <a id="cw-117"></a>CW-117: legacy sources declaring whether they can replay | The legacy `Source` trait and its `supports_replay()` default are removed. Plugins declare output identity and replay in their component description (`Factory::describe`), and the graph checks a persistent query's inputs against it. Families without a plugin declare it when ported ([CW-44](#cw-44)). |

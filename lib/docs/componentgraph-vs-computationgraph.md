@@ -351,9 +351,16 @@ sequenceDiagram
 
 This makes several things possible:
 
-- **Late arrivals.** A query added while its Source is running gets its own
-  snapshot and switch-over point. Other consumers keep receiving live changes,
-  and the new query skips the live changes its snapshot already includes.
+- **Late subscribers.** A query that subscribes while its Source is running
+  gets its own snapshot and switch-over point. Other subscribers keep receiving
+  live changes, and the new query skips the live changes its snapshot already
+  includes. Every Source serves any number of subscribers, and subscribing or
+  unsubscribing one never affects the others.
+- **Catching up.** A persistent query that comes back after being stopped asks
+  its Source for the changes it missed. The Source reads them from its own
+  history, such as the database's change log, without delaying the other
+  queries. If that history is gone, only the returning query takes a new
+  snapshot or stops with an error, as its recovery setting says.
 - **Queries as starting points.** Every query offers its current results as a
   snapshot, so another query can start from its answer.
 - **Providers for one query, or for several.** A Bootstrap Provider can be
@@ -367,9 +374,10 @@ This makes several things possible:
 - **Restarts.** A persistent query that finished its bootstrap resumes from the
   state it saved; it does not take a new snapshot. A query kept in memory only
   rebuilds from a new snapshot, including deletions made while it was stopped.
-- **Live changes keep flowing.** Only a Source that passes snapshots on and is
-  tied to its consumers' saved progress holds back live changes, and only on its
-  very first start, until its first snapshot completes.
+- **Live changes keep flowing.** Only a Source that passes snapshots on and
+  keeps its subscribers' saved progress holds back live changes, and only on
+  its very first start, until its first snapshot completes. A stopped query
+  never holds back its Source or the other queries.
 
 **What this means for you:** You can add or restart a query at any time without
 stopping changes to other queries. When its snapshot marks a switch-over point,

@@ -88,7 +88,7 @@ target.
 | `NativeComponent`, `NativeSource`, `NativeTransformer`, `NativeSink`, `NativeService`, `NativeManagement` | `PluginComponent`, `PluginSource`, `PluginTransformer`, `PluginSink`, `PluginService`, `PluginManagement` |
 | `NativeInputBindings`, `NativeBootstrapInput`, `NativeDurableBootstrapInput`, `NativeDurableOutput`, `NativeConsumer`, `NativeTransactionalConsumer`, `NativeControlHandler`, `NativeBootstrapProvider`, `NativeSourceBootstrapCoordinator` | The same names with a `Plugin` prefix |
 | `NativeProcessing`, `NativeProcessingContext`, `NativeTransactionContext`, `NativeScheduling`, `NativeAdmission`, `NativeSourceProgress`, `NativeOutputSnapshots`, `NativeOutputSnapshot` | The same names with a `Host` prefix |
-| `NativeConsumerProgress` | Removed; a producer binds at most one `source_progress` owner (`HostSourceProgress`) |
+| `NativeConsumerProgress` | Removed; a producer reads its own port view of its subscribers' progress through `source_progress` (`HostSourceProgress`) |
 | `NativeSourceBootstrap` | `SourceBootstrapPairing` |
 | `NativeLease`, `NativeTimingLease` | `TimingLease` |
 | `NativePlugin` (Host SDK) | `PluginLibrary` |
@@ -117,6 +117,24 @@ target.
 | SQLite journal tables `__drasi_native_{state,outbox,consumers,bootstrap}_v1` | `__drasi_journal_{state,outbox,consumers,bootstrap}_v1` |
 | `DRASI_NATIVE_PLUGIN_DIR` | `DRASI_PLUGIN_DIR` |
 | `DRASI_NATIVE_ARITHMETIC_PLUGIN`, `DRASI_NATIVE_RECOVERY_PLUGIN`, `DRASI_NATIVE_SHARED_CRASH_*` | `DRASI_ARITHMETIC_PLUGIN`, `DRASI_RECOVERY_PLUGIN`, `DRASI_SHARED_CRASH_*` |
+
+## Several subscribers on one source
+
+Every source kind serves any number of subscribers, and each subscriber keeps
+its own pipe and saved position, so the separate shared source kinds and the
+consumer-progress resources are gone:
+
+| Before | Now |
+|---|---|
+| `drasi.postgres/shared-changes`, `drasi.postgres/shared-transactions` and their shared bootstrap providers | `drasi.postgres/changes`, `drasi/postgres-transactions` with `drasi.postgres/coordinated-row-bootstrap` or `drasi.postgres/coordinated-bootstrap` |
+| `drasi.mysql/shared-transactions`, `drasi.mysql/shared-changes`, `drasi.mysql/shared-positional-changes` and their shared bootstrap providers | `drasi.mysql/transactions` with `drasi.mysql/coordinated-bootstrap`, or `drasi.mysql/changes` and `drasi.mysql/positional-changes` |
+| `drasi.sqlite/shared-transactions` and `drasi.sqlite/shared-bootstrap` | `drasi.sqlite/replay-transactions` with `coordinatedSnapshot: true` and `drasi.sqlite/coordinated-bootstrap` |
+| Recipe kind `consumerProgress`, and a query's `sourceProgress` resource bound to a source's `source_progress` | A source reads its own port view; its optional `source_progress` binding names the IndexBackend resource that keeps the view |
+| `ConsumerProgressView`, `ConsumerProgressSnapshot` and the `consumer_progress` service | `SourceProgressSnapshot` of the source's port view, read through `source_progress` |
+| The ABI `consumer_progress` extension | The optional `position_policy_v1` extension (`PluginPositionPolicyV1`) |
+
+Saved progress from the shared kinds is not read, so those queries take a new
+snapshot once.
 
 ## Make targets
 

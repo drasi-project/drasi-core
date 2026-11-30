@@ -106,6 +106,29 @@ implementation name.
 The Host creates a coordinator only for a source that declares coordination
 and has a provider connected to its bootstrap input.
 
+## Catch-up
+
+One coordinator serves every subscriber of its source, each with that
+subscriber's own progress. A family that keeps history the source can read
+separately also answers catch-up: the source declares
+`BootstrapCoordination::catch_up` in its offer, and the coordinator returns
+`true` from `catches_up()` and implements `open_catch_up`. When a persistent
+subscriber returns behind its source, the source relay forwards its catch-up
+request to the coordinator with the subscriber's saved position
+(`SourceBootstrapMetadata::catch_up_after`). The provider's `prepare` returns
+`ResetRequired` when that history is gone; otherwise its snapshot is the
+source's own changes after the position, in the source's order, and its
+completion watermark is the position the read reached. Read on a separate
+session or lane, so the source's live stream and its other subscribers are not
+delayed. The database families read a temporary copy of the PostgreSQL slot, a
+second MySQL binlog reader, the SQL Server CDC tables or the SQLite journal.
+
+Once a source offers catch-up, a subscriber that saves its progress must reach
+the paired provider through the source's `bootstrap` input. A query that
+takes the paired provider any other way, for example as its own bootstrap
+resource, cannot be caught up, and its data edge is refused when it binds
+(`CatchUpUnavailable`).
+
 ## Watermarks and completion
 
 A durable provider implements every hook of `DurableBootstrapProvider`:
