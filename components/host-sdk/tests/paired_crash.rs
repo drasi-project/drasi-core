@@ -36,8 +36,9 @@
 //!
 //! - every result row is emitted exactly once: replaying the child's delivered
 //!   envelopes and the restarted process's envelopes (an envelope repeated
-//!   with the same sequence is an at-least-once redelivery and must be
-//!   identical) never adds a present row, never updates or deletes an absent
+//!   with the same query result generation and sequence is an at-least-once
+//!   redelivery and must be identical; it gets a new envelope number) never
+//!   adds a present row, never updates or deletes an absent
 //!   one, and ends at the database's rows (no gap between the snapshot
 //!   boundary and the stream start, nothing lost, nothing invented);
 //! - the query never exposes part of an upstream transaction: its changes
@@ -908,8 +909,17 @@ impl ComputationIndexProvider for FaultIndexes {
 /// One delivered result envelope, as the capture file records it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Delivered {
+    /// The query's own result generation and sequence. A result redelivered
+    /// after a crash keeps them, under a new envelope number.
+    generation: u64,
     sequence: u64,
     operations: Vec<Operation>,
+}
+
+impl Delivered {
+    fn result(&self) -> (u64, u64) {
+        (self.generation, self.sequence)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -969,7 +979,8 @@ impl EnvelopeSink for Capture {
             })
             .collect::<Result<Vec<_>>>()?;
         let delivered = Delivered {
-            sequence: input.envelope.system().sequence(),
+            generation: QueryChangeCodec::query_generation(&input.envelope)?,
+            sequence: QueryChangeCodec::query_sequence(&input.envelope)?,
             operations,
         };
         let mut file = std::fs::OpenOptions::new()
@@ -994,9 +1005,9 @@ fn delivered(path: &Path) -> Result<Vec<Delivered>> {
 
 /// Replays the delivered envelopes in order over `base`, the rows the
 /// completed initialization committed (initial results are query state, not
-/// delivered changes), and returns the resulting rows. An envelope delivered
-/// again under the same sequence must be identical (at-least-once
-/// redelivery) and is applied once.
+/// delivered changes), and returns the resulting rows. A result delivered
+/// again under the same query result generation and sequence must be
+/// identical (at-least-once redelivery) and is applied once.
 fn replay(base: &BTreeMap<i64, String>, envelopes: &[Delivered]) -> Result<BTreeMap<i64, String>> {
     let mut seen = BTreeMap::new();
     let mut rows = base.clone();
@@ -1011,11 +1022,11 @@ fn replay(base: &BTreeMap<i64, String>, envelopes: &[Delivered]) -> Result<BTree
         ))
     };
     for envelope in envelopes {
-        if let Some(previous) = seen.insert(envelope.sequence, envelope.clone()) {
+        if let Some(previous) = seen.insert(envelope.result(), envelope.clone()) {
             anyhow::ensure!(
                 previous == *envelope,
-                "two different result envelopes share sequence {}",
-                envelope.sequence
+                "two different results share generation and sequence {:?}",
+                envelope.result()
             );
             continue;
         }
@@ -1606,10 +1617,10 @@ async fn qualify(kind: Kind, point: Point) -> Result<()> {
         .collect();
     let summary: Vec<_> = all
         .iter()
-        .map(|envelope| (envelope.sequence, envelope.operations.len()))
+        .map(|envelope| (envelope.result(), envelope.operations.len()))
         .collect();
     eprintln!(
-        "delivered (sequence, operations): child {} envelopes, all {summary:?}",
+        "delivered ((generation, sequence), operations): child {} envelopes, all {summary:?}",
         child_delivered.len()
     );
     // The completed initialization's rows: the child's snapshot, or (after
@@ -1652,7 +1663,7 @@ async fn qualify(kind: Kind, point: Point) -> Result<()> {
             !carrying.is_empty()
                 && carrying
                     .iter()
-                    .all(|envelope| envelope.sequence == carrying[0].sequence),
+                    .all(|envelope| envelope.result() == carrying[0].result()),
             "the transaction's changes are spread over result envelopes: {carrying:?}"
         );
         anyhow::ensure!(
