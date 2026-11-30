@@ -8,7 +8,8 @@ Code (identifiers, file and module names, configuration keys, wire names,
 messages, scripts and CI) must not say "native", "legacy" or "ordinary".
 Comments and documentation may, while the transition is described. The
 retired crates under components/legacy/ are kept for reference only and are
-not checked.
+not checked. Only files tracked by git are checked, so untracked build output
+(such as target-* folders) is ignored.
 """
 
 import ast
@@ -224,7 +225,7 @@ def violations(path, text):
 
 def files(root):
     listed = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z"],
         cwd=root, check=True, capture_output=True,
     ).stdout.decode().split("\0")
     return sorted(path for path in listed if path and checked(path)

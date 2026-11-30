@@ -2,9 +2,12 @@
 # Copyright 2026 The Drasi Authors.
 # Licensed under the Apache License, Version 2.0.
 
+import pathlib
+import subprocess
+import tempfile
 import unittest
 
-from check_code_names import checked, violations
+from check_code_names import checked, files, violations
 
 
 def words(path, text):
@@ -83,6 +86,16 @@ class CodeNameTests(unittest.TestCase):
         self.assertFalse(checked("components/legacy/sources/x/src/lib.rs"))
         self.assertFalse(checked("ci/check_code_names.py"))
         self.assertFalse(checked("README.md"))
+
+    def test_only_tracked_files_are_listed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "tracked.rs").write_text("fn f() {}\n")
+            (root / "target-x").mkdir()
+            (root / "target-x" / "untracked.rs").write_text("struct Native;\n")
+            subprocess.run(["git", "add", "tracked.rs"], cwd=root, check=True)
+            self.assertEqual(files(root), ["tracked.rs"])
 
 
 if __name__ == "__main__":
