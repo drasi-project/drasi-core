@@ -69,9 +69,10 @@ pub struct AhpSourceConfig {
     /// Maximum reconnect backoff in milliseconds. Default 30000.
     pub reconnect_max_delay_ms: u64,
     /// How long `start()` waits for the initial snapshot, in milliseconds.
-    /// While it waits, that snapshot is a silent baseline (queries get initial
-    /// data from the bootstrap provider). If the wait elapses, or is `0`, the
-    /// first snapshot is emitted as inserts once a query subscribes.
+    /// This only affects when `start()` returns (and whether connection
+    /// failures surface from it): queries that subscribe before the first
+    /// sync get an empty bootstrap and receive the initial data as inserts,
+    /// later queries get it in their bootstrap. `0` returns immediately.
     /// Default 15000.
     pub startup_sync_timeout_ms: u64,
     /// Maximum number of AHP events buffered before they are applied. When

@@ -15,6 +15,7 @@
 //! Streaming task: keeps an [`AhpSession`] open, diffs every mirror change
 //! into `SourceChange`s, and resynchronises after connection loss.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use drasi_ahp_common::client::ServerEvent;
@@ -23,7 +24,7 @@ use drasi_ahp_common::{is_fatal, AhpClientConfig, AhpSession, ElementChange, Gra
 use drasi_lib::channels::ComponentStatus;
 use drasi_lib::sources::base::SourceBase;
 use log::{debug, error, info, warn};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Mutex};
 
 /// Timing settings for the streaming loop.
 #[derive(Debug, Clone, Copy)]
@@ -82,14 +83,16 @@ async fn or_shutdown<T>(
 
 /// Run until shutdown or a fatal error.
 ///
-/// The first successful snapshot only establishes the baseline when
-/// `start()` is still waiting on `ready` (initial data then reaches queries
-/// through the bootstrap provider, whose snapshot is taken later). If
-/// `start()` stopped waiting, the task first waits for a query to subscribe
-/// and then emits the first snapshot as inserts, so it is not dispatched to
-/// nobody. Every later snapshot, taken after a reconnect, is diffed against
-/// the last emitted graph so changes missed while disconnected (or skipped
-/// after an event-queue overflow) are emitted as inserts/updates/deletes.
+/// `projection` is the last graph emitted to subscribers. It is shared with
+/// `AhpSource::subscribe()`, which serves each query's bootstrap from it.
+/// Every refresh-and-dispatch below holds its lock, so a subscription is
+/// registered either entirely before or entirely after a batch of changes:
+/// each change reaches a query exactly once, through its bootstrap snapshot
+/// or through the stream, regardless of when the query subscribes.
+///
+/// After every (re)connect the fresh snapshot is diffed against the
+/// projection, so the first sync emits inserts and later syncs emit what
+/// changed while disconnected (or after an event-queue overflow).
 pub(crate) async fn run(
     base: SourceBase,
     source_id: String,
@@ -97,10 +100,9 @@ pub(crate) async fn run(
     timing: StreamTiming,
     mut shutdown: oneshot::Receiver<()>,
     ready: oneshot::Sender<Result<(), String>>,
+    projection: Arc<Mutex<GraphProjection>>,
 ) {
-    let mut projection = GraphProjection::new();
     let mut ready = Some(ready);
-    let mut initial_pending = true;
     let mut backoff = timing.reconnect_initial;
 
     loop {
@@ -132,34 +134,18 @@ pub(crate) async fn run(
         };
         backoff = timing.reconnect_initial;
 
-        let silent_baseline =
-            initial_pending && ready.take().is_some_and(|ready| ready.send(Ok(())).is_ok());
-        if initial_pending && !silent_baseline {
-            // Nobody is subscribed yet when start() stopped waiting; events
-            // dispatched now would be dropped yet still become the baseline.
-            debug!("AHP source '{source_id}' waiting for a subscriber before the initial sync");
-            if or_shutdown(base.wait_for_subscribers(), &mut shutdown)
-                .await
-                .is_none()
-            {
-                session.close();
-                return;
-            }
-        }
-        initial_pending = false;
-
-        let changes = projection.refresh_all(session.mirror());
-        if silent_baseline {
+        {
+            let mut projection = projection.lock().await;
+            let changes = projection.refresh_all(session.mirror());
             info!(
-                "AHP source '{source_id}' synchronised {} graph elements",
-                projection.len()
-            );
-        } else {
-            info!(
-                "AHP source '{source_id}' synchronised; emitting {} changes",
+                "AHP source '{source_id}' synchronised {} graph elements ({} changes)",
+                projection.len(),
                 changes.len()
             );
             dispatch(&base, &source_id, changes).await;
+        }
+        if let Some(ready) = ready.take() {
+            let _ = ready.send(Ok(()));
         }
 
         let mut keepalive = timing.keepalive.map(|period| {
@@ -196,6 +182,7 @@ pub(crate) async fn run(
                     };
                     match applied {
                         Ok(scopes) => {
+                            let mut projection = projection.lock().await;
                             for scope in scopes {
                                 let changes = projection.refresh(session.mirror(), &scope);
                                 dispatch(&base, &source_id, changes).await;

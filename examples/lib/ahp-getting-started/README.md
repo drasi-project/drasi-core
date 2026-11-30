@@ -40,14 +40,11 @@ AHP_URL=ws://localhost:4321 AHP_TOKEN=... cargo run
 
 ## How it works
 
-The source streams the host's sessions as a graph; the bootstrap provider
-loads what already exists when queries start:
+The source streams the host's sessions as a graph, and gives each query
+what already exists when it starts (no separate bootstrap provider needed):
 
 ```rust
-let source = AhpSource::builder("agents")
-    .with_url(&url)
-    .with_bootstrap_provider(AhpBootstrapProvider::builder().with_url(&url).build()?)
-    .build()?;
+let source = AhpSource::builder("agents").with_url(&url).build()?;
 ```
 
 The graph looks like this (see the source README for all properties):

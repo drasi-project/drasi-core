@@ -69,11 +69,14 @@ mod stream;
 pub use config::AhpSourceConfig;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_ahp_common::{labels, relations, ResourceToken};
+use drasi_ahp_common::model::now_ms;
+use drasi_ahp_common::{labels, relations, GraphProjection, ResourceToken};
+use drasi_lib::bootstrap::{BootstrapContext, BootstrapResult};
 use drasi_lib::channels::*;
 use drasi_lib::schema::{NodeSchema, RelationSchema, SourceSchema};
 use drasi_lib::sources::base::{SourceBase, SourceBaseParams};
@@ -95,6 +98,9 @@ pub struct AhpSource {
     /// every `start()` and `stop()` so a startup that is superseded while
     /// waiting for its initial sync never publishes `Running`.
     lifecycle: tokio::sync::Mutex<u64>,
+    /// Graph last emitted to subscribers; bootstrap snapshots are served from
+    /// it under the same lock the streaming task holds while dispatching.
+    projection: Arc<tokio::sync::Mutex<GraphProjection>>,
 }
 
 impl AhpSource {
@@ -229,6 +235,7 @@ impl Source for AhpSource {
                     timing,
                     shutdown_rx,
                     ready_tx,
+                    self.projection.clone(),
                 )
                 .instrument(span),
             );
@@ -236,15 +243,15 @@ impl Source for AhpSource {
             (*generation, ready_rx)
         };
 
-        // Wait for the initial snapshot so the streaming baseline precedes any
-        // query bootstrap snapshot; otherwise changes in between would be lost.
-        // The lifecycle lock is not held here, so stop() can interrupt.
+        // Wait for the initial sync so queries started next get the existing
+        // graph in their bootstrap and connection errors surface here. This is
+        // not needed for correctness (see `subscribe`). The lifecycle lock is
+        // not held here, so stop() can interrupt.
         let wait = Duration::from_millis(self.config.startup_sync_timeout_ms);
         let outcome = match tokio::time::timeout(wait, &mut ready_rx).await {
             Ok(result) => Ok(result),
             Err(elapsed) => {
-                // Closing makes the task's `ready` send fail from now on, so the
-                // task and this call agree on whether the baseline is silent.
+                // Pick up a result that raced the timeout (e.g. a fatal error).
                 ready_rx.close();
                 ready_rx.try_recv().map(Ok).map_err(|_| elapsed)
             }
@@ -273,10 +280,11 @@ impl Source for AhpSource {
                     "AHP source '{source_id}' streaming task exited during startup"
                 ));
             }
+            Err(_) if wait.is_zero() => {}
             Err(_) => log::warn!(
                 "AHP source '{source_id}' has not synchronised with {} after {wait:?}; \
-                 continuing in the background (the first snapshot will be emitted as inserts \
-                 once a query subscribes)",
+                 continuing in the background (queries receive the initial data as inserts \
+                 once it synchronises)",
                 self.config.url
             ),
         }
@@ -310,11 +318,82 @@ impl Source for AhpSource {
         self.base.get_status().await
     }
 
+    /// Registers the query and, when it requests bootstrap, serves the
+    /// snapshot from the source's own projection. Holding the projection lock
+    /// across snapshot and receiver registration makes the hand-off exact:
+    /// a change is either in the snapshot or delivered on the stream, never
+    /// both and never neither. If the source has not synchronised yet the
+    /// snapshot is empty and the initial sync arrives as stream inserts.
     async fn subscribe(
         &self,
         settings: drasi_lib::config::SourceSubscriptionSettings,
     ) -> Result<SubscriptionResponse> {
-        self.base.subscribe_with_bootstrap(&settings, "AHP").await
+        let bootstrap = settings.enable_bootstrap && settings.resume_from.is_none();
+        let (receiver, snapshot) = {
+            let projection = self.projection.lock().await;
+            let snapshot = bootstrap.then(|| {
+                let nodes: Vec<String> = settings.nodes.iter().cloned().collect();
+                let relations: Vec<String> = settings.relations.iter().cloned().collect();
+                let mut elements: Vec<_> = projection
+                    .elements()
+                    .filter(|e| e.matches_labels(&nodes, &relations))
+                    .cloned()
+                    .collect();
+                // Nodes before relations so relation endpoints already exist.
+                elements.sort_by_key(|e| e.is_relation());
+                elements
+            });
+            let receiver = self.base.create_streaming_receiver().await?;
+            (receiver, snapshot)
+        };
+        log::info!(
+            "Query '{}' subscribed to AHP source '{}' (bootstrap: {})",
+            settings.query_id,
+            self.base.id,
+            snapshot
+                .as_ref()
+                .map_or_else(|| "none".to_string(), |s| format!("{} elements", s.len()))
+        );
+
+        let (bootstrap_receiver, bootstrap_result_receiver) = match snapshot {
+            Some(elements) => {
+                let context =
+                    BootstrapContext::new_minimal(self.base.id.clone(), self.base.id.clone());
+                let (tx, rx) = tokio::sync::mpsc::channel(elements.len().max(1));
+                let effective_from = now_ms();
+                for element in &elements {
+                    tx.try_send(BootstrapEvent {
+                        source_id: self.base.id.clone(),
+                        change: element.to_insert(&self.base.id, effective_from),
+                        timestamp: chrono::Utc::now(),
+                        sequence: context.next_sequence(),
+                    })
+                    .map_err(|e| anyhow::anyhow!("failed to queue AHP bootstrap event: {e}"))?;
+                }
+                let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+                let _ = result_tx.send(Ok(BootstrapResult {
+                    event_count: elements.len(),
+                    source_position: None,
+                }));
+                (Some(rx), Some(result_rx))
+            }
+            None => (None, None),
+        };
+
+        let position_handle = if settings.request_position_handle {
+            Some(self.base.create_position_handle(&settings.query_id).await)
+        } else {
+            None
+        };
+
+        Ok(SubscriptionResponse {
+            query_id: settings.query_id.clone(),
+            source_id: self.base.id.clone(),
+            receiver,
+            bootstrap_receiver,
+            position_handle,
+            bootstrap_result_receiver,
+        })
     }
 
     fn as_any(&self) -> &dyn std::any::Any {
@@ -329,11 +408,18 @@ impl Source for AhpSource {
         self.base.initialize(context).await;
     }
 
+    /// The AHP source serves bootstrap from its own synchronised state (see
+    /// [`Source::subscribe`]); an external provider reads a separate snapshot
+    /// that cannot be aligned with the stream, so it is ignored.
     async fn set_bootstrap_provider(
         &self,
-        provider: Box<dyn drasi_lib::bootstrap::BootstrapProvider + 'static>,
+        _provider: Box<dyn drasi_lib::bootstrap::BootstrapProvider + 'static>,
     ) {
-        self.base.set_bootstrap_provider(provider).await;
+        log::warn!(
+            "AHP source '{}' serves bootstrap from its own synchronised state; \
+             ignoring the configured bootstrap provider",
+            self.base.id
+        );
     }
 }
 
@@ -343,7 +429,6 @@ pub struct AhpSourceBuilder {
     config: AhpSourceConfig,
     dispatch_mode: Option<DispatchMode>,
     dispatch_buffer_capacity: Option<usize>,
-    bootstrap_provider: Option<Box<dyn drasi_lib::bootstrap::BootstrapProvider + 'static>>,
     auto_start: bool,
 }
 
@@ -355,7 +440,6 @@ impl AhpSourceBuilder {
             config: AhpSourceConfig::default(),
             dispatch_mode: None,
             dispatch_buffer_capacity: None,
-            bootstrap_provider: None,
             auto_start: true,
         }
     }
@@ -460,15 +544,6 @@ impl AhpSourceBuilder {
         self
     }
 
-    /// Bootstrap provider (normally the `drasi-bootstrap-ahp` provider).
-    pub fn with_bootstrap_provider(
-        mut self,
-        provider: impl drasi_lib::bootstrap::BootstrapProvider + 'static,
-    ) -> Self {
-        self.bootstrap_provider = Some(Box::new(provider));
-        self
-    }
-
     /// Whether DrasiLib starts the source automatically.
     pub fn with_auto_start(mut self, auto_start: bool) -> Self {
         self.auto_start = auto_start;
@@ -485,13 +560,11 @@ impl AhpSourceBuilder {
         if let Some(capacity) = self.dispatch_buffer_capacity {
             params = params.with_dispatch_buffer_capacity(capacity);
         }
-        if let Some(provider) = self.bootstrap_provider {
-            params = params.with_bootstrap_provider(provider);
-        }
         Ok(AhpSource {
             base: SourceBase::new(params)?,
             config: self.config,
             lifecycle: tokio::sync::Mutex::new(0),
+            projection: Arc::new(tokio::sync::Mutex::new(GraphProjection::new())),
         })
     }
 }

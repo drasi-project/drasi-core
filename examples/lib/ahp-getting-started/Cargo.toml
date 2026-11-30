@@ -10,7 +10,6 @@ description = "DrasiLib example: continuous queries over Agent Host Protocol (AH
 [dependencies]
 anyhow = "1.0"
 drasi-ahp-common = { path = "../../../components/ahp-common", features = ["mock-host"] }
-drasi-bootstrap-ahp = { path = "../../../components/bootstrappers/ahp" }
 drasi-lib = { path = "../../../lib" }
 drasi-reaction-log = { path = "../../../components/reactions/log" }
 drasi-source-ahp = { path = "../../../components/sources/ahp" }

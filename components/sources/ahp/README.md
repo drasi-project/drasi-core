@@ -7,8 +7,10 @@ automations into a live graph. Continuous queries can then react to agent
 activity — for example "a session is waiting for my input", "a session
 failed", or "an agent changed more than 20 files".
 
-It pairs with the [`drasi-bootstrap-ahp`](../../bootstrappers/ahp) bootstrap
-provider. Both share their graph mapping through `drasi-ahp-common`.
+It bootstraps queries from its own synchronised state, so no separate
+bootstrap provider is needed. The standalone
+[`drasi-bootstrap-ahp`](../../bootstrappers/ahp) provider shares the same
+graph mapping through `drasi-ahp-common`.
 
 ## How it works
 
@@ -90,43 +92,45 @@ Plugin configuration (the object passed to the `ahp` source descriptor):
 }
 ```
 
-The `ahp` bootstrap descriptor accepts `{}` and inherits the connection and
-selection settings from the source config.
-
 Rust:
 
 ```rust,ignore
 let source = AhpSource::builder("agents")
     .with_url("ws://localhost:4321")
     .with_include_archived(false)
-    .with_bootstrap_provider(
-        AhpBootstrapProvider::builder()
-            .with_url("ws://localhost:4321")
-            .with_include_archived(false)
-            .build()?,
-    )
     .build()?;
 ```
 
 ## Bootstrap
 
-Bootstrap is supported through `drasi-bootstrap-ahp`, which reads the same
-snapshot over its own connection. Keep the selection settings (`providers`,
-`includeArchived`, `subscribeSessions`, `includeAutomations`) identical on
-both; the plugin bootstrap descriptor inherits them from the source config
-when omitted.
+Bootstrap is built in: the source serves each query's bootstrap from the
+graph it has already emitted (its synchronised projection). The snapshot and
+the registration of the query's stream happen under the same lock the
+streaming task holds while it applies and dispatches changes, so every change
+reaches a query exactly once — in its bootstrap or on its stream — whenever
+it subscribes. No AHP position needs to be shared between connections.
 
-`start()` waits up to `startupSyncTimeoutMs` for the initial snapshot. That
-snapshot becomes the silent streaming baseline: queries receive initial data
-from the bootstrap provider, and the source emits only later changes. If the
-host is not reachable within the timeout (or the timeout is `0`), the source
-keeps retrying in the background; once synchronised it waits for the first
-query subscription and then emits that snapshot as inserts — useful when
-running without a bootstrap provider.
+- A query that subscribes before the first sync gets an empty bootstrap and
+  then the existing graph as stream inserts.
+- A query that subscribes later gets the existing graph in its bootstrap.
+- A query with bootstrap disabled sees only changes made after it subscribes
+  (standard Drasi semantics).
+
+A bootstrap provider configured on the source is **ignored** (with a
+warning): an external provider such as `drasi-bootstrap-ahp` reads a
+separate snapshot over its own connection that cannot be aligned with the
+stream, which would duplicate or drop elements.
+
+`start()` waits up to `startupSyncTimeoutMs` for the initial sync so queries
+started right after it get the existing graph in their bootstrap and fatal
+connection errors are returned from `start()`. The wait does not affect
+correctness: if the host is not reachable in time (or the timeout is `0`),
+the source keeps retrying in the background and queries receive the initial
+graph as inserts once it synchronises.
 
 A session subscription that fails (other than because the session no longer
-exists) fails the bootstrap and, while streaming, forces a reconnect and
-resynchronisation, so a partial snapshot is never used.
+exists) forces a reconnect and resynchronisation, so a partial snapshot is
+never used.
 
 ## Replay, durability, and delivery
 
@@ -164,7 +168,8 @@ bounded and the mirror never silently diverges.
 ## Testing
 
 Unit tests cover config, mapping, and diffing. `tests/integration_tests.rs`
-runs the source, bootstrap provider, and real continuous queries against the
+runs the source and real continuous queries (including aggregates, to catch
+duplicated or missing bootstrap data) against the
 in-process mock AHP host from `drasi-ahp-common` (feature `mock-host`), which
 serves the real AHP wire format over WebSocket and uses the official
 reducers. No external services are needed:

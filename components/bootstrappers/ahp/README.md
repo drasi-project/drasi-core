@@ -1,11 +1,16 @@
 # AHP Bootstrap Provider
 
-`drasi-bootstrap-ahp` loads the initial graph for queries over an
+`drasi-bootstrap-ahp` loads a one-shot snapshot of an
 [Agent Host Protocol (AHP)](https://github.com/microsoft/agent-host-protocol)
-host. It is the bootstrap companion of
-[`drasi-source-ahp`](../../sources/ahp) and uses the same mapping
-(`drasi-ahp-common`), so element IDs and properties match what the source
-streams afterwards. See the source README for the graph model.
+host as graph inserts, using the same mapping as
+[`drasi-source-ahp`](../../sources/ahp) (`drasi-ahp-common`). See the source
+README for the graph model.
+
+> **Not needed with `drasi-source-ahp`.** The AHP source bootstraps queries
+> from its own synchronised state and ignores a configured bootstrap
+> provider, because a snapshot read over a separate connection cannot be
+> aligned with its stream. Use this provider for snapshot-only scenarios or
+> with sources that do not stream AHP state themselves.
 
 For each bootstrap request it opens a new WebSocket connection, calls
 `initialize`, pages through `listSessions`, subscribes to each selected
@@ -33,8 +38,8 @@ reported (the AHP source is volatile).
 When loaded as a plugin, any of `url`, `bearerToken`, `resourceTokens`,
 `providers`, `includeArchived`, `subscribeSessions`, `includeAutomations`,
 `pageSize`, `connectTimeoutMs`, and `requestTimeoutMs` omitted from the
-bootstrap config are inherited from the AHP source config, so an empty `{}`
-bootstrap config is enough. Keep selection settings equal to the source's.
+bootstrap config are inherited from the owning source's config when it has
+those keys.
 
 ```rust,ignore
 let provider = AhpBootstrapProvider::builder()
