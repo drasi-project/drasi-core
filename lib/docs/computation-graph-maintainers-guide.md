@@ -2137,9 +2137,30 @@ routed by the producer's rule (`position_binding::relay_route`), so it switches,
 filters repeats and records skips by the producer's positions, found through
 the changes' lineage. The producer's port view takes the oldest of a
 subscriber's entries, and holds a relay path that has saved nothing yet where
-the view stood when the path appeared. A producer without a policy binds
-nothing, so its subscribers keep the progress of their immediate input, also
-behind a relay. Capture contracts at construction, activation and supported
+the view stood when the path appeared.
+
+A producer without a policy keeps its direct edges as they are: each is keyed
+by the producer's own numbered stream (or source). Its paths through stateless
+relays are bound too, and each keeps its own `Path` entry ordered by the
+producer's own output numbering: its declared logical progress, its own
+source sequence when the change's source metadata names the producer, or else
+its emission sequence on its output stream. Source metadata that names
+another component is provenance the producer inherited, never its numbering.
+The subscriber records which of the producer's keys each path is numbered
+like (`QuerySourceProgress::relayed_paths`; a bootstrap handover through
+`relayed_keys` records it too), and the view folds the path's entry into that
+key; until then it holds the path where the view stood when it appeared. Edges
+from a producer without a policy do not filter repeats; the subscriber's input
+progress drops them per path. A relayed change without lineage keeps its
+immediate numbering.
+
+A path entry holds the producer's place for the first change a relay derives
+from one input. When a relay derives several changes from one input on one
+port, the graph marks the second and later ones with the `graph/relay-fanout`
+annotation (its value is the relay's output stream). They share their input's
+position and numbering, so they are numbered by the relay instead: the
+subscriber keys them by their immediate stream and a routed edge does not
+filter them. Capture contracts at construction, activation and supported
 reconfiguration, never per envelope.
 
 <a id="volatile-edges-switch-with-their-subscriber"></a>
@@ -2201,8 +2222,11 @@ catches up without changing what any other subscriber receives.
   answer through `PluginSourceBootstrapCoordinator::open_catch_up`.
 - **By re-read.** A provider that cannot answer fails the session typed
   `CatchUpFailure::Unsupported`. A source that declares
-  `ComponentDescription::rereads` then answers itself (`BootstrapRelay::bind_reread`):
-  the position is retained, or `PositionUnavailable`. At the subscriber's
+  `ComponentDescription::rereads` then answers itself through its relay's
+  re-read check (`BootstrapRelay::bind_reread`, asynchronous): the position is
+  retained, or `PositionUnavailable`. A plugin source answers through
+  `PluginSource::reread_check` (capability `reread_check`, operation
+  `REREAD_CHECK`), which the Host binds to its relay. At the subscriber's
   Start, each switched-on edge that skipped changes of such a producer (and,
   for a direct edge, has no catch-up-capable provider) waits for the re-read:
   it skips the producer's new changes until a position it already skipped
@@ -2221,6 +2245,13 @@ catches up without changing what any other subscriber receives.
 - **Replacement.** A recreated subscriber starts with the edges of the one it
   replaced, so it catches up from the replaced instance's saved position the
   same way.
+- **At bind.** A subscriber that commits its input progress is refused on its
+  direct data edge (`Incompatibility::CatchUpUnavailable`, a terminal Binding
+  failure on that subscriber) when its producer has a port view and declares
+  catch-up from history only (`BootstrapCoordination::catch_up` without
+  `rereads`), but the subscriber's bootstrap lane does not reach a provider
+  paired through that offer. A producer that declares neither is not checked
+  yet; a producer that re-reads accepts every subscriber.
 
 Replay and retention use each owner's physical coverage, including independently
 captured snapshots. Emission floors separately include the relevant logical and

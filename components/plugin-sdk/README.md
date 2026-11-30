@@ -887,6 +887,21 @@ activations. Cancellation releases the read slot. Actual failures remain errors;
 older libraries without the extension simply have no schema reader.
 This interface exposes no SQL execution, database query or transaction methods.
 
+## Re-read check for returning subscribers
+
+A source that declares `ComponentDescription::rereads` re-reads its live stream
+when its port view's `reread_generation` increases. It also declares
+`Capabilities::reread_check` and returns a `SourceRereadCheck` from
+`PluginSource::reread_check()` (present exactly when declared; obtaining it
+performs no I/O). When a subscriber returns behind the source and no paired
+provider answers its catch-up from history, the Host's bootstrap relay calls
+`can_reread(after)` through the independent `REREAD_CHECK` operation, while
+`next()` may be pending. `after` is the subscriber's saved `SourceCatchUp`
+(source, logical sequence, position). `true` lets the graph pin the view back
+for the re-read; `false` fails that subscriber's catch-up with
+`CatchUpFailure::PositionUnavailable`, so only it resets (AutoReset) or fails
+(Strict) at its start. The check runs only while the source is started.
+
 ## Optional per-output snapshot, replay, follow and query readers
 
 `PluginComponent::output_readers()` returns the component's `OutputReaders`: a

@@ -60,6 +60,12 @@ unknown entry in `required` rejects the operation. Lifecycle opcodes are:
 | `RESUME` | 26 | Resume a completed pause, not another START |
 | `APPLY` | 28 | Management apply at an accepted Pause or Stop boundary |
 
+`REREAD_CHECK` (31) is not a lifecycle operation. Like `CONTROL`, it runs
+independently of data and lifecycle calls, only while the source is started and
+only for a source declaring the `reread_check` capability. Its payload is a
+MessagePack `SourceCatchUp` and its reply a MessagePack bool: whether the source
+can still re-read its live stream after that position.
+
 DISPOSE carries `DisposeRequest { reason, intent, attempt }`. `reason` is
 `shutdown`, `removal`, `replacement` or `initializationFailure`; `intent` is
 `preserve` or `erase`, and shutdown or initialization failure must preserve.

@@ -70,8 +70,16 @@ A source whose only work is network admission refuses new input while paused
   position it read up to; its `prepare` returns `ResetRequired` when that
   history is gone. A source that declares `ComponentDescription::rereads`
   instead re-reads its live stream from the view's confirmed position whenever
-  the view's `reread_generation` increases. With neither, a returning
-  subscriber that missed changes resets or fails.
+  the view's `reread_generation` increases. It also declares the
+  `reread_check` capability and returns a `SourceRereadCheck` from
+  `PluginSource::reread_check`: when a subscriber returns, its relay asks
+  `can_reread(after)` first, and `false` resets or fails only that subscriber
+  at its start, as its recovery policy says. The check runs independently of
+  `next`, so it must not wait on the source's processing. With neither way, a
+  returning subscriber that missed changes resets or fails at its first live
+  change. Once a source declares one way, a subscriber that commits its
+  progress and can use neither (history only, and no paired provider on its
+  bootstrap lane) is refused when its edge binds.
 
 ## Management
 
