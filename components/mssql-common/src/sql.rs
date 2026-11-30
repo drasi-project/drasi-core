@@ -3,20 +3,17 @@
 
 //! SQL Server command rendering, routing and parameter binding.
 //!
-//! [`render_command`] and [`validate_template`] accept any compilable template;
-//! they served the retired legacy reaction. The stored-procedure sink compiles
-//! a [`CommandTemplate`] once with the shared template engine and its
-//! parameter-only rule (`drasi-template-common`).
+//! The stored-procedure sink compiles a [`CommandTemplate`] once with the
+//! shared template engine and its parameter-only rule
+//! (`drasi-template-common`).
 
 mod command;
 mod connect;
-mod template;
 pub use command::{
     CommandTemplate, ParameterLimitExceeded, RenderedCommand, MAX_BOUND_PARAMETERS,
     MAX_RPC_PARAMETERS,
 };
 pub use connect::{connect, SqlClient};
-pub use template::{build_context, render_command, validate_template};
 
 use drasi_reaction_common::{OperationType, QueryConfig, TemplateSpec};
 use serde_json::Value;

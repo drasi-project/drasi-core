@@ -2058,7 +2058,6 @@ dependencies = [
  "drasi-reaction-common",
  "drasi-template-common",
  "futures-util",
- "handlebars 5.1.2",
  "hex",
  "log",
  "openssl",
