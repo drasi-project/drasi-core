@@ -35,8 +35,9 @@ use crate::host::{AhpHost, FollowUpOutcome, OutboundMessage};
 const STATE_KEY_PREFIX: &str = "activation";
 const META_KEY: &str = "drasi";
 pub(crate) const MAX_ACTIVATION_CACHE: usize = 10_000;
-/// Attempts per diff before the recovery policy applies. Every operation is
-/// idempotent (deterministic ids), so retrying is safe.
+/// Attempts per diff before the recovery policy applies. Retries rely on
+/// deterministic ids plus host-state checks; see the README for the cases
+/// (e.g. consumed steering input) where a retry can redeliver.
 const MAX_ATTEMPTS: u32 = 3;
 const RETRY_BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
 

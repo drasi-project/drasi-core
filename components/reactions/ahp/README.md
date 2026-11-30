@@ -110,8 +110,8 @@ Every message also carries the canonical change envelope in `Message._meta.drasi
 - `durable: true` makes `is_durable()` return `true` so the host requires a persistent state
   store and persistent queries. It defaults to `false`.
 - `default_recovery_policy()` returns the per-instance `recoveryPolicy` (default `Strict`).
-  Each diff is attempted up to 3 times with a short backoff (safe because every operation is
-  idempotent). If it still fails, `Strict` stops the reaction with `ComponentStatus::Error`;
+  Each diff is attempted up to 3 times with a short backoff. Retries rely on the host-state
+  checks above, so the at-least-once limitations listed there apply. If it still fails, `Strict` stops the reaction with `ComponentStatus::Error`;
   `AutoSkipGap` logs and skips. Any failed operation drops the WebSocket connection; the next
   operation reconnects.
 
