@@ -42,9 +42,19 @@ async fn main() -> Result<()> {
     let provider = std::env::var("AHP_PROVIDER").unwrap_or_else(|_| "copilotcli".into());
     let approvals = std::env::var("AHP_APPROVALS").unwrap_or_else(|_| "autoApprove".into());
 
-    // Agents work in a throwaway folder.
-    let scratch = std::env::temp_dir().join("drasi-vscode-agents");
+    // Each run gets a fresh board and a throwaway git repository for its
+    // agents, so the host can report how many files they change.
+    let board = format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs()
+    );
+    let scratch = std::env::temp_dir()
+        .join("drasi-vscode-agents")
+        .join(&board);
     std::fs::create_dir_all(&scratch)?;
+    init_git_repo(&scratch);
     let scratch_uri = url::Url::from_directory_path(&scratch)
         .map_err(|_| anyhow::anyhow!("scratch folder is not an absolute path"))?
         .to_string();
@@ -113,10 +123,29 @@ async fn main() -> Result<()> {
         )
         .from_source("vscode")
         .build();
+    let big_changes = Query::cypher("big-changes")
+        .query(
+            "MATCH (s:Session) WHERE s.id STARTS WITH 'drasi-' AND s.filesChanged >= 3
+             RETURN s.title AS title, s.filesChanged AS files, s.additions AS additions",
+        )
+        .from_source("vscode")
+        .build();
+    let unread = Query::cypher("unread-results")
+        .query(
+            "MATCH (s:Session) WHERE s.id STARTS WITH 'drasi-' AND s.isIdle AND NOT s.isRead
+             RETURN s.title AS title",
+        )
+        .from_source("vscode")
+        .build();
 
     // 5. Print what the agents are doing.
     let console = LogReaction::builder("console")
-        .with_queries(vec!["agent-sessions".into(), "waiting-on-me".into()])
+        .with_queries(vec![
+            "agent-sessions".into(),
+            "waiting-on-me".into(),
+            "big-changes".into(),
+            "unread-results".into(),
+        ])
         .with_route(
             "agent-sessions",
             templates(
@@ -128,9 +157,25 @@ async fn main() -> Result<()> {
         .with_route(
             "waiting-on-me",
             templates(
-                "  [you]   {{after.session}} is waiting for you: {{after.tool}} {{after.message}}",
-                "  [you]   {{after.session}} is still waiting: {{after.tool}} {{after.message}}",
+                "  [you]   {{after.session}} is waiting for you ({{after.kind}}): {{after.message}} {{after.tool}}",
+                "  [you]   {{after.session}} is still waiting: {{after.message}} {{after.tool}}",
                 "  [you]   {{before.session}} is no longer waiting",
+            ),
+        )
+        .with_route(
+            "big-changes",
+            templates(
+                "  [diff]  {{after.title}} changed {{after.files}} files (+{{after.additions}})",
+                "  [diff]  {{after.title}} now at {{after.files}} files (+{{after.additions}})",
+                "  [diff]  {{before.title}} is back under 3 changed files",
+            ),
+        )
+        .with_route(
+            "unread-results",
+            templates(
+                "  [inbox] {{after.title}} finished; you haven't looked yet",
+                "  [inbox] {{after.title}} finished; you haven't looked yet",
+                "  [inbox] {{before.title}}: read (or working again)",
             ),
         )
         .build()?;
@@ -142,17 +187,13 @@ async fn main() -> Result<()> {
         .with_query(ready_tasks)
         .with_query(agent_sessions)
         .with_query(waiting_on_me)
+        .with_query(big_changes)
+        .with_query(unread)
         .with_reaction(dispatcher.build()?)
         .with_reaction(console)
         .build()
         .await?;
     drasi.start().await?;
-    let board = format!(
-        "{:x}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_secs()
-    );
     println!("Board {board}; agents work in {}", scratch.display());
 
     // 6. Play out a small task board.
@@ -193,6 +234,10 @@ async fn main() -> Result<()> {
         .send_node_update("T1", vec!["Task"], t1.build())
         .await?;
 
+    println!("\nIn VS Code's Agents window (This Computer), open T1 or T2 and try:");
+    println!("  \"Before changing anything, ask me which language to use.\"  -> [you]");
+    println!("  \"Create five small text files, note1.txt to note5.txt.\"     -> [diff]");
+    println!("  Opening a finished session                                    -> [inbox]");
     println!("\nPress Ctrl+C to stop");
     tokio::signal::ctrl_c().await?;
     drasi.stop().await?;
@@ -207,6 +252,34 @@ fn task(board: &str, id: &str, title: &str, instructions: &str) -> PropertyMapBu
         .with_string("title", title)
         .with_string("instructions", instructions)
         .with_string("status", "ready")
+}
+
+/// Make `dir` a git repository with an empty first commit, so the host can
+/// report the files agents change. Best effort: without git the demo still
+/// runs, but `big-changes` stays empty.
+fn init_git_repo(dir: &std::path::Path) {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    let ok = git(&["init", "-q"])
+        && git(&[
+            "-c",
+            "user.name=Drasi demo",
+            "-c",
+            "user.email=demo@drasi.invalid",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "Start",
+        ]);
+    if !ok {
+        println!("git is not available; file-change counts will stay at zero");
+    }
 }
 
 fn templates(added: &str, updated: &str, deleted: &str) -> QueryConfig {

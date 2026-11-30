@@ -6,7 +6,7 @@ A closed loop between Drasi and the **VS Code agent host**, which speaks the
 ```
 tasks ──▶ ready-tasks (Cypher) ──▶ AHP reaction ──▶ Copilot sessions on the VS Code agent host
                                                               │
-console ◀── agent-sessions / waiting-on-me (Cypher) ◀── AHP source
+console ◀── agent-sessions / waiting-on-me / big-changes / unread-results (Cypher) ◀── AHP source
 ```
 
 - Your app puts tasks on a board. Every **ready** task gets its own Copilot agent
@@ -33,8 +33,8 @@ Drasi redacts the token from its logs and status messages.
 Open the Agents window, select **This Computer**, and pick `T1: Write a haiku`
 or `T2: Write FizzBuzz` to watch the agent work or send it a message yourself.
 
-The agents work in a throwaway folder (`<temp>/drasi-vscode-agents`). Each run
-uses real Copilot requests.
+The agents work in a throwaway git repository (`<temp>/drasi-vscode-agents/<board>`),
+so the host can count the files they change. Each run uses real Copilot requests.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -66,15 +66,29 @@ Sample output:
 
 > T1 changed: add a title
 
+[console]     [inbox] T2: Write FizzBuzz finished; you haven't looked yet
 [console]     [agent] T2: Write FizzBuzz: in-progress -> idle
+[console]     [inbox] T1: Write a haiku finished; you haven't looked yet
 [console]     [agent] T1: Write a haiku: in-progress -> idle
 ```
 
-With `AHP_APPROVALS=default`, the agents pause before writing files. Approve
-them in the Agents window:
+## Try it: steer the agents
+
+Once both tasks are idle, open them in the Agents window and send messages.
+Each one shows up on the console:
+
+| Send this to a session | Console shows |
+|---|---|
+| *Before changing anything, ask me which language to use.* | `[you]   T1: Write a haiku is waiting for you (chatInput): Which language should I use?`<br>`[agent] T1: Write a haiku: in-progress -> input-needed` |
+| *(answer the question)* | `[you]   T1: Write a haiku is no longer waiting`<br>`[agent] T1: Write a haiku: input-needed -> in-progress` |
+| *Create five small text files, note1.txt to note5.txt.* | `[agent] T2: Write FizzBuzz: idle -> in-progress`<br>`[diff]  T2: Write FizzBuzz changed 6 files (+14)` |
+| *(just open a finished session)* | `[inbox] T2: Write FizzBuzz: read (or working again)` |
+
+With `AHP_APPROVALS=default`, the agents also stop before writing files;
+approve them in the Agents window:
 
 ```
-[console]     [you]   T1: Write a haiku is waiting for you: Apply Patch
+[console]     [you]   T1: Write a haiku is waiting for you (toolConfirmation): Apply Patch
 [console]     [agent] T1: Write a haiku: in-progress -> input-needed
 ```
 
@@ -139,6 +153,22 @@ let waiting_on_me = Query::cypher("waiting-on-me")
         "MATCH (s:Session)-[:NEEDS_INPUT]->(r:InputRequest)
          WHERE s.id STARTS WITH 'drasi-'
          RETURN s.title AS session, r.kind AS kind, r.toolDisplayName AS tool, r.message AS message",
+    )
+    .from_source("vscode")
+    .build();
+
+let big_changes = Query::cypher("big-changes")
+    .query(
+        "MATCH (s:Session) WHERE s.id STARTS WITH 'drasi-' AND s.filesChanged >= 3
+         RETURN s.title AS title, s.filesChanged AS files, s.additions AS additions",
+    )
+    .from_source("vscode")
+    .build();
+
+let unread = Query::cypher("unread-results")
+    .query(
+        "MATCH (s:Session) WHERE s.id STARTS WITH 'drasi-' AND s.isIdle AND NOT s.isRead
+         RETURN s.title AS title",
     )
     .from_source("vscode")
     .build();
