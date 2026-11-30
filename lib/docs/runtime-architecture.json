@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:1275c89ef1793c8d",
+  "source_fingerprint": "fnv1a64:329cf4cdda74d131",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -15968,14 +15968,14 @@
       "name": "drasi_core::path_solver::MatchPathSolver",
       "kind": "struct",
       "file": "core/src/path_solver/mod.rs",
-      "line": 60,
+      "line": 59,
       "condition": "",
       "fields": [
         {
           "name": "element_index",
           "declaration": "Arc < dyn ElementIndex >",
           "variant": "",
-          "line": 61,
+          "line": 60,
           "condition": ""
         }
       ]
@@ -15984,21 +15984,21 @@
       "name": "drasi_core::path_solver::MatchSolveContext",
       "kind": "struct",
       "file": "core/src/path_solver/mod.rs",
-      "line": 43,
+      "line": 42,
       "condition": "",
       "fields": [
         {
           "name": "variables",
           "declaration": "& 'a QueryVariables",
           "variant": "",
-          "line": 45,
+          "line": 44,
           "condition": ""
         },
         {
           "name": "clock",
           "declaration": "Arc < dyn QueryClock >",
           "variant": "",
-          "line": 46,
+          "line": 45,
           "condition": ""
         }
       ]
@@ -16007,36 +16007,36 @@
       "name": "drasi_core::path_solver::SolutionStreamCommand",
       "kind": "enum",
       "file": "core/src/path_solver/mod.rs",
-      "line": 132,
+      "line": 131,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "MatchPathSolution",
           "variant": "Partial",
-          "line": 134,
+          "line": 132,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "(u64 , MatchPathSolution)",
           "variant": "Complete",
-          "line": 135,
+          "line": 133,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "EvaluationError",
           "variant": "Error",
-          "line": 136,
+          "line": 134,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "JoinError",
           "variant": "Panic",
-          "line": 137,
-          "condition": ""
+          "line": 136,
+          "condition": "cfg (feature = \"parallel_solver\")"
         }
       ]
     },
@@ -16044,7 +16044,7 @@
       "name": "drasi_core::path_solver::SolveDirection",
       "kind": "enum",
       "file": "core/src/path_solver/mod.rs",
-      "line": 55,
+      "line": 54,
       "condition": "",
       "fields": []
     },
@@ -50757,28 +50757,28 @@
       "name": "drasi_query_common::query_state::QueryOutputHead",
       "kind": "struct",
       "file": "components/query-common/src/query_state.rs",
-      "line": 441,
+      "line": 394,
       "condition": "",
       "fields": [
         {
           "name": "sequence",
           "declaration": "u64",
           "variant": "",
-          "line": 442,
+          "line": 395,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "u64",
           "variant": "",
-          "line": 443,
+          "line": 396,
           "condition": ""
         },
         {
           "name": "ready",
           "declaration": "bool",
           "variant": "",
-          "line": 444,
+          "line": 397,
           "condition": ""
         }
       ]
@@ -50787,28 +50787,28 @@
       "name": "drasi_query_common::query_state::QueryOutputOwner",
       "kind": "struct",
       "file": "components/query-common/src/query_state.rs",
-      "line": 277,
+      "line": 230,
       "condition": "",
       "fields": [
         {
           "name": "state",
           "declaration": "Arc < RwLock < QueryOutputState > >",
           "variant": "",
-          "line": 280,
+          "line": 233,
           "condition": ""
         },
         {
           "name": "notify",
           "declaration": "Arc < tokio :: sync :: Notify >",
           "variant": "",
-          "line": 281,
+          "line": 234,
           "condition": ""
         },
         {
           "name": "reader",
           "declaration": "QueryResults",
           "variant": "",
-          "line": 282,
+          "line": 235,
           "condition": ""
         }
       ]
@@ -50903,21 +50903,21 @@
       "name": "drasi_query_common::query_state::QueryPublicationGuard",
       "kind": "struct",
       "file": "components/query-common/src/query_state.rs",
-      "line": 577,
+      "line": 512,
       "condition": "",
       "fields": [
         {
           "name": "results",
           "declaration": "QueryOutputOwner",
           "variant": "",
-          "line": 579,
+          "line": 514,
           "condition": ""
         },
         {
           "name": "complete",
           "declaration": "bool",
           "variant": "",
-          "line": 580,
+          "line": 515,
           "condition": ""
         }
       ]
@@ -50926,21 +50926,21 @@
       "name": "drasi_query_common::query_state::QueryResults",
       "kind": "struct",
       "file": "components/query-common/src/query_state.rs",
-      "line": 264,
+      "line": 217,
       "condition": "",
       "fields": [
         {
           "name": "state",
           "declaration": "Arc < RwLock < QueryOutputState > >",
           "variant": "",
-          "line": 273,
+          "line": 226,
           "condition": ""
         },
         {
           "name": "notify",
           "declaration": "Arc < tokio :: sync :: Notify >",
           "variant": "",
-          "line": 274,
+          "line": 227,
           "condition": ""
         }
       ]
@@ -61294,7 +61294,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 61,
+      "line": 60,
       "condition": ""
     },
     {
@@ -61304,7 +61304,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 46,
+      "line": 45,
       "condition": ""
     },
     {
@@ -61314,7 +61314,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "borrow / alias drasi_core_types::query::QueryVariables / BTreeMap entries",
-      "line": 45,
+      "line": 44,
       "condition": ""
     },
     {
@@ -61324,7 +61324,7 @@
       "variant": "Complete",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 135,
+      "line": 133,
       "condition": ""
     },
     {
@@ -61334,7 +61334,7 @@
       "variant": "Partial",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 134,
+      "line": 132,
       "condition": ""
     },
     {
@@ -61344,7 +61344,7 @@
       "variant": "Error",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 136,
+      "line": 134,
       "condition": ""
     },
     {
@@ -61354,8 +61354,8 @@
       "variant": "Panic",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 137,
-      "condition": ""
+      "line": 136,
+      "condition": "cfg (feature = \"parallel_solver\")"
     },
     {
       "from": "drasi_core::path_solver::solution::MatchPathSolution",
@@ -92104,7 +92104,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / RwLock",
-      "line": 280,
+      "line": 233,
       "condition": ""
     },
     {
@@ -92114,7 +92114,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 282,
+      "line": 235,
       "condition": ""
     },
     {
@@ -92124,7 +92124,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 281,
+      "line": 234,
       "condition": ""
     },
     {
@@ -92214,7 +92214,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 579,
+      "line": 514,
       "condition": ""
     },
     {
@@ -92224,7 +92224,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / RwLock",
-      "line": 273,
+      "line": 226,
       "condition": ""
     },
     {
@@ -92234,7 +92234,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 274,
+      "line": 227,
       "condition": ""
     }
   ],
@@ -95601,7 +95601,7 @@
     },
     {
       "name": "drasi_query_common::query_state",
-      "code_lines": 527,
+      "code_lines": 468,
       "types": 5,
       "files": [
         "components/query-common/src/query_state.rs"
