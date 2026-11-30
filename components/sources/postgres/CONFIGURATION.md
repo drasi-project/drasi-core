@@ -77,6 +77,29 @@ for the process.
 Unknown fields are rejected, including the removed fields listed in
 [Migrating from the previous configuration](#migrating-from-the-previous-configuration).
 
+## Subscribers
+
+Both factories serve any number of subscribers, which subscribe, stop, return
+and unsubscribe while the source streams; none of these restarts the
+walsender or affects the others.
+
+- **Catch-up.** A returning persistent subscriber reads what it missed from a
+  temporary copy of the source's slot (`pg_copy_logical_replication_slot`),
+  on its own replication session. The source's stream is not rewound.
+- **Stopped subscribers.** A stopped subscriber does not hold the slot while
+  others run, so a subscriber stopped longer than its siblings take to move
+  on returns to a new snapshot (AutoReset) or fails (Strict), alone. Use a
+  durable QoS pipe for a query that must never miss changes while stopped.
+  While every subscriber is stopped, `stoppedHistoryLimitBytes` bounds the
+  WAL the slot keeps.
+- **Binding.** Every configuration declares catch-up: with
+  `coordinatedSnapshot` it requires the paired provider, without it the
+  provider is optional and starts a new subscriber with the live stream. A
+  persistent subscriber must bootstrap through the paired provider on the
+  source's `bootstrap` input, or the graph refuses its edge when it binds
+  (`CatchUpUnavailable`). A memory subscriber keeps no saved progress, so it
+  is never refused.
+
 ## Slots
 
 **Managed** (default). The source owns its slot. Its name is derived from the
@@ -178,6 +201,7 @@ This is a breaking change with no automatic migration.
 | `connection.publication_name` | `publication` (no default; was `drasi_publication`) |
 | `connection.slot_name` (default `drasi_slot`) | `slotOwnership` + `slotName`; managed slots are named by the source. |
 | `connection.ssl_mode`, `table_keys[].key_columns` | `sslMode`, `tableKeys[].keyColumns` |
+| `drasi.postgres/shared-changes`, `drasi.postgres/shared-transactions` and their shared bootstrap providers | `drasi.postgres/changes` or `drasi/postgres-transactions` with `drasi.postgres/coordinated-row-bootstrap` or `drasi.postgres/coordinated-bootstrap`, which serve any number of subscribers |
 | `start_lsn` (required) | `startLsn` (optional) |
 | `transactions: {max_changes, max_bytes, max_duration_ms}` | `maxTransactionChanges`, `maxTransactionBytes`, `maxTransactionDurationMs` (defaults added) |
 | `max_protocol_bytes`, `io_timeout_ms`, `feedback_interval_ms` (required) | camelCase, with defaults |
@@ -187,4 +211,5 @@ This is a breaking change with no automatic migration.
 
 Committed cursors from the previous release do not match the new binding (it
 now covers only key columns) and are reported as `SchemaChanged`; remove and
-re-add existing sources.
+re-add existing sources. Saved progress of the removed shared kinds is not
+read, so their queries take a new snapshot once.

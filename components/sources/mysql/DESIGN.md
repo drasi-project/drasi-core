@@ -209,7 +209,7 @@ answer the same catch-up requests:
 
 - **Subscribing.** A new subscriber takes no snapshot: its provider session
   completes at once with nothing, and it starts with the live stream from
-  the moment its pipe is switched on, as before.
+  the moment its pipe is switched on.
 - **Returning.** A durable subscriber that returns behind the source is
   caught up through the same second binlog reader from the cursor it saved.
   One that saved no cursor yet (it never received a transaction) gets
@@ -217,6 +217,18 @@ answer the same catch-up requests:
 - **Wiring.** Durable queries need the paired provider on the source's
   `bootstrap` input and `bootstrap: true`; the graph refuses a durable query
   that cannot catch up when its edge binds (`CatchUpUnavailable`).
+
+**Bind-time check.** The source never re-reads its stream for a returning
+query; it declares catch-up instead (`catch_up` in its coordination offer,
+required with `startFrom: snapshot`, optional with `startFrom: position`).
+The graph therefore refuses a durable query of a `transactions` source whose
+bootstrap lane does not reach the paired provider. A memory query keeps no
+saved progress and is never refused. The untracked factories (`changes`,
+`untracked-transactions`, `positional-changes`) have no port view and keep no
+subscriber position, so the check does not apply to them.
+
+Every factory serves any number of subscribers, so there are no separate
+shared source or bootstrap kinds.
 
 ## Positional profile
 
@@ -263,9 +275,10 @@ their stricter catalog fence.
 
 ## Worker
 
-One worker task owns the replication connection. It validates the host's
-committed progress on every change (failed, reset or unready owners fence
-the source; durability is declared and checked at binding), decodes events, queues decoded envelopes and
+One worker task owns the replication connection. It validates the port
+view's confirmed progress on every change (a failed or reset view fences the
+source; a stopped subscriber leaves the view and never holds it; durability
+is declared and checked at binding), decodes events, queues decoded envelopes and
 admits them through a bounded channel (capacity one), expanding tracked rows
 lazily.
 

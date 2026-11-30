@@ -72,19 +72,25 @@ stop attempts; erasing removal of the source deletes an orphaned marker.
 
 The paired provider also answers catch-up requests: a returning subscriber
 reads the CDC change tables from its saved position up to the head, on its own
-session (see the source's DESIGN.md, "Subscribers and catch-up").
+session (see the source's
+[DESIGN.md](../../sources/mssql/DESIGN.md#subscribers-and-catch-up)). The
+source never re-reads its stream, so a persistent subscriber must bootstrap
+through this provider on the source's `bootstrap` input; the graph refuses
+one that cannot reach it when its edge binds (`CatchUpUnavailable`). When CDC
+cleanup has passed the saved position, only that subscriber resets or
+fails.
 Streams are generation-fenced. **No watermark is returned at stream startup**:
 only `complete_snapshot`, after EOF, successful commit and confirmed cleanup,
 returns the real CDC cut. Standalone mode never returns a CDC cut.
 
 ## Why the modes are separate
 
-The old bootstrapper opened a SNAPSHOT transaction and sampled
-`sys.fn_cdc_get_max_lsn()`. SQL Server CDC capture is asynchronous: that number
-does **not** prove that every row visible in the snapshot is captured, even when
-read inside the transaction. Returning it as an exact handover could overlap or
-lose updates. The standalone factory preserves the useful read-only snapshot
-without repeating that unsupported handover claim.
+SQL Server CDC capture is asynchronous: `sys.fn_cdc_get_max_lsn()` sampled in
+a SNAPSHOT transaction does **not** prove that every row visible in the
+snapshot is captured, even when read inside the transaction. Returning it as an
+exact handover could overlap or lose updates. The standalone factory therefore
+gives a read-only snapshot without a handover claim, and the coordinated
+algorithm below establishes an exact boundary.
 
 The coordinated algorithm:
 

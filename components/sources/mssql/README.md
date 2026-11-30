@@ -4,11 +4,16 @@
 ComputationGraph (plugin ABI 0.1). It exports one factory,
 `drasi.mssql/changes`, at implementation and configuration version `1`: one
 envelope per row change, replayed from the oldest committed cursor of its
-subscribers, through its port view (`source_progress`). Any number of
+running subscribers, through its port view (`source_progress`). Any number of
 subscribers may subscribe, stop and return at any time; a returning
 subscriber catches up from the CDC change tables on its own session, without
 delaying the others. With `barrierTable` a new subscriber takes a gap-free
-snapshot; without it, it starts with the live stream.
+snapshot; without it, it starts with the live stream. A stopped subscriber
+holds no history; the CDC cleanup retention decides how long it can stay
+away, also while every subscriber is stopped. Persistent subscribers
+bootstrap through the paired provider on the source's `bootstrap` input; the
+graph refuses one that cannot reach it when its edge binds
+(`CatchUpUnavailable`).
 
 ```sh
 cargo build -p drasi-source-mssql --features dynamic-plugin

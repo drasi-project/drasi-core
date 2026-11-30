@@ -11,8 +11,15 @@ factories, each at implementation and configuration version `1`:
 
 Subscribers subscribe, stop, return and unsubscribe while the source streams;
 none of these restarts the walsender or affects the other subscribers. With
-`coordinatedSnapshot`, a later subscriber's snapshot and a returning
-subscriber's catch-up use temporary slots.
+`coordinatedSnapshot`, a later subscriber's snapshot uses a temporary slot. In
+every mode, a returning persistent subscriber catches up from a temporary copy
+of the source's slot. A stopped subscriber holds no WAL while others run;
+while every subscriber is stopped, the slot keeps at most
+`stoppedHistoryLimitBytes` of WAL. Persistent subscribers bootstrap through
+the paired provider on the source's `bootstrap` input; the graph refuses one
+that cannot reach it when its edge binds (`CatchUpUnavailable`). There are no
+separate shared source kinds: both factories serve any number of
+subscribers.
 
 ```sh
 cargo build -p drasi-source-postgres --features dynamic-plugin

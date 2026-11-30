@@ -84,7 +84,9 @@ The slot's confirmed position records the release:
 
 One activation serves any number of subscribers, which subscribe, stop,
 return and unsubscribe while it streams; none of these restarts the
-walsender or changes another subscriber's changes or their order.
+walsender or changes another subscriber's changes or their order. Both
+factories work this way, so there are no separate shared source or bootstrap
+kinds.
 
 - **Snapshots.** Only a source's first coordinated snapshot creates the main
   slot. A later subscriber's snapshot is exported from a temporary slot at
@@ -103,6 +105,12 @@ walsender or changes another subscriber's changes or their order.
   numbered between its saved number and that one. When the main slot has
   confirmed past its position, it resets or fails alone. See the
   [bootstrap library](../../bootstrappers/postgres/README.md#catch-up-of-a-returning-subscriber).
+- **Binding.** Every configuration declares catch-up in its coordination
+  offer (`catch_up`), required with `coordinatedSnapshot` and optional
+  without it. The source does not re-read for a returning subscriber, so the
+  graph refuses a persistent subscriber whose bootstrap lane does not reach
+  the paired provider when its edge binds (`CatchUpUnavailable`). A memory
+  subscriber keeps no saved progress and is never refused.
 - **Feedback** follows the port view's confirmation only. That confirmation
   can be beyond what this activation emitted: after a restart that resumed
   from an older subscriber, a sibling's position saved before the restart
@@ -219,11 +227,11 @@ doubling to 30 s) until `reconnectBudgetMs` is spent. A reconnect revalidates
 retention and the binding, then resumes at the committed cursor:
 
 - transactions resume at the committed commit LSN;
-- rows rewind to the owner's handled row cursor.
+- rows rewind to the port view's confirmed row cursor.
 
-Output after the cursor is replayed, exactly as after a restart; consumers
-deduplicate by committed position. Permanent failures (`PostgresCdcError`, decoding errors, fenced or
-reset owners, exceeded limits) never reconnect. Host-name resolution
+Output after the cursor is replayed, exactly as after a restart; each edge
+drops what it already delivered. Permanent failures (`PostgresCdcError`,
+decoding errors, a fenced or reset view, exceeded limits) never reconnect. Host-name resolution
 failures (`AddressUnresolved`) are transient: a restarting server behind a
 headless Kubernetes Service returns NXDOMAIN for a while.
 

@@ -11,7 +11,7 @@ the [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 | Factory | Initialization | Progress binding |
 |---|---|---|
 | `drasi.sqlite/file-bootstrap` | Independent read-only file snapshot | None |
-| `drasi.sqlite/coordinated-bootstrap` | Source-owned persistent single-query snapshot | Actual query plus source coordinator |
+| `drasi.sqlite/coordinated-bootstrap` | Each subscriber's snapshot, or its catch-up, from a journal source | None; the source's coordinator supplies each subscriber's progress |
 
 ```sh
 cargo build -p drasi-bootstrap-sqlite --features dynamic-plugin
@@ -124,12 +124,14 @@ The source declares its coordination protocol
 the provider's edge to any other source, and refuses an unpaired provider on a
 coordinated source, when the edge binds. Connected to the source's `bootstrap`
 input, the paired provider node uses the coordinator the source created from
-its actual factory, immutable settings and port view. Each query snapshots only the captured tables whose label it declares. The node binds
-each query's actual progress under `source_progress`.
-Each query bootstraps through the source's `snapshot` output.
-The source and query also retain their normal progress bindings. Actual owner
-identity is validated; names, matching paths or independently rebuilt resources
-cannot replace it.
+its actual factory, immutable settings and port view. Each query snapshots
+only the captured tables whose label it declares. The node takes no
+`source_progress` binding: the source's coordinator opens each session with
+the requesting query's own progress, as the graph found it on the source's
+edges. Each query bootstraps through the source's `snapshot` output. The
+source and query also keep their normal progress bindings. The actual
+progress identity is validated; names, matching paths or independently
+rebuilt resources cannot replace it.
 
 The source library owns the coordinator and creates the provider handle. This
 bootstrap library checks the typed pairing (source, protocol, query, labels),
@@ -143,11 +145,19 @@ Any number of queries subscribe, each with its own provider session:
 
 - a query that subscribes later gets a snapshot at the journal head, read
   by the running source's own worker (or directly from the file while the
-  source is stopped);
+  source is stopped). Writes and live output pause while it reads, for at
+  most the source's `maxTransactionDurationMs`;
 - a returning query catches up from the journal after its saved position,
   in bounded pages that never hold up the other queries;
 - when the journal no longer holds that position, only that query resets
-  or fails, as its recovery policy says. A stopped query holds no history.
+  or fails, as its recovery policy says. A stopped query holds no history
+  while others run; while every query is stopped, the source's
+  `stoppedHistoryLimitBytes` bounds the journal.
+
+A journal source also re-reads its journal for a returning query that does
+not reach this provider, so the graph's bind-time check never refuses a
+persistent query of a journal source. There are no separate shared source or
+bootstrap kinds.
 
 See the source's [DESIGN.md](../../sources/sqlite/DESIGN.md#subscribers).
 

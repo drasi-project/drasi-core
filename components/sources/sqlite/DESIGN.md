@@ -41,8 +41,9 @@ durability itself. The volatile factories keep no progress.
   transaction-enabled query. Also volatile.
 - **replay-transactions** appends each committed transaction to a journal in
   the same database file, in the same SQLite transaction as the user's write.
-  The worker replays the journal from the query's committed cursor and
-  retires records once the query has handled them. A Stop loses nothing.
+  The worker replays the journal from its port view's position and retires
+  records once every running subscriber has handled them. A Stop loses
+  nothing.
 
 ### Journal tables and ownership
 
@@ -193,7 +194,8 @@ use an in-memory database without either, since it can create tables through
 Output follows commit order on the single connection. Volatile modes number
 envelopes with a transport sequence starting after the owner's last observed
 sequence. Journal modes identify each transaction by `(epoch, sequence)`
-(JSON, version 1); the query's committed checkpoint carries that position.
+(JSON, version 1); each subscriber's committed checkpoint carries that
+position.
 The journal mode declares an ordering rule (`position_policy_v1`) over these
 positions, within one journal epoch, which DrasiLib gives to each subscriber
 when its edge is installed.
@@ -265,6 +267,12 @@ coordinator's is refused.
   rewinds its send position to the view's confirmed position and sends the
   retained records again; each edge drops what it already delivered by the
   ordering rule.
+- **Binding.** Because every journal mode re-reads, the graph's bind-time
+  check (`CatchUpUnavailable`) never refuses a persistent subscriber of a
+  journal source, with or without the paired provider. The volatile factories
+  keep no port view, so the check does not apply to them.
+- **No shared kinds.** Every factory serves any number of subscribers; there
+  are no separate shared source or bootstrap kinds.
 
 The exclusive file lock (see above) is why subscriber reads go through the
 live worker: no second connection can read the file while the source runs.

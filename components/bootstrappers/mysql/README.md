@@ -51,6 +51,13 @@ The source serves any number of queries, and each opens its own provider:
   (`strict`). This works the same for sources started from a snapshot or a
   position.
 
+The source never re-reads its stream for a returning query, so a durable
+query must bootstrap through this provider on the source's `bootstrap` input.
+The graph refuses one that cannot reach it when its edge binds
+(`CatchUpUnavailable`). A stopped query does not hold the server's binlogs;
+the server's binlog expiry decides how long it can stay away and still catch
+up.
+
 The `snapshot` factory takes one flat camelCase object: the same shared
 settings as the MySQL source (see the source's
 [CONFIGURATION.md](../../sources/mysql/CONFIGURATION.md)) plus `labels`. Only

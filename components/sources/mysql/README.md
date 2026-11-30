@@ -15,11 +15,18 @@ Each factory declares its progress contract: `transactions` resumes from its
 own port view (the oldest position its running subscribers saved) and
 requires that view's storage to be durable, which the graph checks when it
 binds it; the untracked factories declare volatile progress and resume at
-`startFrom` after a restart. With `startFrom: snapshot`, queries subscribe and
-unsubscribe at any time: each takes its own coordinated snapshot, and a
-returning query that the source has passed catches up through a second binlog
-reader, so the other queries are never delayed (see
-[DESIGN.md](DESIGN.md#subscribers)).
+`startFrom` after a restart. Every factory serves any number of
+subscribers; there are no separate shared kinds. With `transactions`, queries
+subscribe and unsubscribe at any time. With `startFrom: snapshot` each takes
+its own coordinated snapshot; with `startFrom: position` a new query starts
+with the live stream. In both, a returning query that the source has passed
+catches up through a second binlog reader, so the other queries are never
+delayed. A stopped query does not hold the server's binlogs: the server's
+binlog expiry decides how long it can stay away, also while every query is
+stopped. Durable queries bootstrap through the paired provider on the
+source's `bootstrap` input; the graph refuses one that cannot reach it when
+its edge binds (`CatchUpUnavailable`). See
+[DESIGN.md](DESIGN.md#subscribers).
 
 ```sh
 cargo build -p drasi-source-mysql --features dynamic-plugin

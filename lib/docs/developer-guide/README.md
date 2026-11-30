@@ -4229,7 +4229,7 @@ subscribers carry on:
 |---|---|
 | PostgreSQL | Reads a temporary copy of the source's replication slot; the source's own stream is untouched |
 | MySQL | Opens a second, finite binlog reader at the saved position |
-| SQL Server | Reads the CDC change tables on its own connection (requires `barrierTable`) |
+| SQL Server | Reads the CDC change tables on its own connection |
 | SQLite | Reads the source's journal a page at a time, between the source's other work |
 
 A source that can only re-read its single live stream rewinds that stream
@@ -4246,14 +4246,15 @@ history. The source then keeps its history only up to its configured limit and
 releases the oldest beyond it, so a stopped application cannot fill the
 database's disk; a query that returns behind the released history takes a new
 snapshot or fails, as above.
-The limit is each source's own: PostgreSQL [`stoppedHistoryLimitBytes`](../../..
-/components/sources/postgres/CONFIGURATION.md) (WAL behind the server's WAL end,
-1 GiB by default), SQLite [`stoppedHistoryLimitBytes`](../../../components/sourc
-es/sqlite/CONFIGURATION.md) (journal bytes, by default up to `maxJournalBytes`;
-a full journal retires its oldest transactions), MySQL the server's binlog
-expiry ([`binlog_expire_logs_seconds`](../../../components/sources/mysql/CONFIGU
-RATION.md)) and SQL Server its [CDC cleanup
-retention](../../../components/sources/mssql/CONFIGURATION.md).
+The limit is each source's own:
+PostgreSQL [`stoppedHistoryLimitBytes`](../../../components/sources/postgres/CONFIGURATION.md)
+(WAL behind the server's WAL end, 1 GiB by default),
+SQLite [`stoppedHistoryLimitBytes`](../../../components/sources/sqlite/CONFIGURATION.md)
+(journal bytes, by default up to `maxJournalBytes`; a full journal retires its
+oldest transactions), MySQL the server's binlog expiry
+([`binlog_expire_logs_seconds`](../../../components/sources/mysql/CONFIGURATION.md))
+and SQL Server its
+[CDC cleanup retention](../../../components/sources/mssql/CONFIGURATION.md).
 
 **Check catch-up at binding.** A query that saves its progress must be able to
 catch up. When its source can neither replay its history to that query nor

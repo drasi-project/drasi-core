@@ -4,7 +4,7 @@
 (CDC) into a ComputationGraph. It is a plugin (ABI 0.1) with one
 factory, `drasi.mssql/changes`, at implementation and configuration version
 `1`. The CDC engine (settings, catalog and binding, value mapping, paging,
-snapshots and owned markers) lives in `drasi-mssql-common::native`, shared
+snapshots and owned markers) lives in `drasi-mssql-common::cdc`, shared
 with the SQL Server bootstrap providers; the SQL Server client (TLS, trust,
 authentication, connect, error classification) lives in
 `drasi-mssql-common::client`, shared with the stored-procedure sink. Neither
@@ -33,9 +33,9 @@ the same settings.
 ## Architecture
 
 ```
-start ──► wait for owner ─► connect ─► read catalog + check grants ─► check cursor ─► spawn worker
+start ──► wait for view ─► connect ─► read catalog + check grants ─► check cursor ─► spawn worker
                                                                                           │
-worker loop: [pause gate] ─► emit queued change ─► observe owner ─► poll one page ─► queue │
+worker loop: [pause gate] ─► emit queued change ─► observe view ─► poll one page ─► queue │
                      ▲                                │ origin uncommitted: hold │ transport error
                      └─────────────── idle (pollIntervalMs) ◄────────────────────┘ ─► reconnect (backoff)
 next() ◄── capacity-one channel ◄── worker
@@ -52,14 +52,14 @@ cancelled `next` never abandons SQL work.
 identity, capture instances, table facts, change-table permission, a catalog
 fingerprint, time zone, LSN bounds, group keys and row ranges, and marker
 erase. `TiberiusSession` implements it with parameterized SQL; the tests use
-`native::memory::MemoryDatabase` (feature `test-support`), which models
+`cdc::memory::MemoryDatabase` (feature `test-support`), which models
 change tables, retention, catalog changes, transport faults and blocking
 queries. Paging, cursors, grouping, binding, retry classification, pause,
 stop, reconnect and erase are all written against the trait.
 
 ## CDC polling model
 
-A poll reads one page (`native/paging.rs`):
+A poll reads one page (`cdc/paging.rs`):
 
 1. If the catalog fingerprint changed (a cheap query over
    `cdc.change_tables` and the source tables' `modify_date`), reread the
@@ -135,7 +135,7 @@ fails at start with an actionable `Unsupported` error rather than guessing.
 
 Labels are the table name; element IDs are `schema.table:key` (multiple key
 values joined by `_`, with `%` and `_` escaped), shared with the bootstrap
-providers through `native::element`. Primary keys come from the catalog for
+providers through the shared CDC engine (`cdc/engine.rs`). Primary keys come from the catalog for
 the selected tables only (MS-08: the previous release read every primary key
 in the database on every poll); `tableKeys` overrides them. Key columns must
 be captured and of a keyable type.
@@ -162,7 +162,7 @@ Identifiers may be bracket-quoted (`[Sales Ops].[Order Lines]`); every name
 is re-quoted before it reaches SQL and catalog lookups bind names as
 parameters.
 
-## Progress owner and recovery
+## Port view and recovery
 
 ### Declared description
 
@@ -214,6 +214,12 @@ source and its other subscribers are not restarted, delayed or renumbered.
   capture instance or key changed, `prepare` returns `ResetRequired`: only
   that subscriber resets or fails, as its recovery policy says. Cleanup that
   overtakes a catch-up mid-read fails that session; its retry resets.
+- **Binding.** The source never re-reads its stream for a returning
+  subscriber; every configuration declares catch-up instead, without
+  requiring the provider. The graph therefore refuses a committed-progress
+  subscriber whose bootstrap lane does not reach the paired provider when its
+  edge binds (`CatchUpUnavailable`). A memory subscriber keeps no saved
+  progress and is never refused.
 - Without a `barrierTable` the coordinator cannot take a gap-free snapshot:
   its provider starts a new subscriber with the live stream, without a
   snapshot (`LiveStartProvider`), and catches it up the same way when it
@@ -225,24 +231,24 @@ source and its other subscribers are not restarted, delayed or renumbered.
 
 ### Replay
 
-Replay starts at the owner's committed cursor. An owner without a cursor
+Replay starts at the port view's confirmed cursor. A view without a cursor
 starts at `startPosition`:
 
 - `current` resolves the maximum LSN and emits it as a **progress-only
   record** (an empty change set carrying the source position,
   `GraphChangeCodec::encode_source_progress`) before anything else. Polling
-  is held until the owner has committed a cursor, so the origin is durable
+  is held until a subscriber has committed a cursor, so the origin is durable
   before any change is published: a restart, even with a new source object,
   resumes there and delivers changes made while the process was down. A
-  restart before the owner committed the record re-resolves `current`,
+  restart before a subscriber committed the record re-resolves `current`,
   which loses nothing because nothing was published.
 - `beginning` is each capture instance's retained minimum; it needs no record.
 
-The worker follows the owner's committed progress through its subscription.
-A failed or reset owner, a lost or regressed cursor, and a cursor under
-another binding fail the source. An owner that is momentarily **not ready**
-(a query stopping or restarting) neither fails nor holds the source; its
-edge applies backpressure as usual.
+The worker follows the port view's confirmed progress. A failed or reset
+view, a lost or regressed cursor, and a cursor under another binding fail the
+source. A subscriber that stops or restarts leaves the view, so it neither
+fails nor holds the source; a running subscriber's edge applies backpressure
+as usual.
 
 While the selected tables are idle, an empty page's boundary (the maximum LSN
 the poll proved empty) is emitted as a progress record when the database's
@@ -252,13 +258,12 @@ restart after the cleanup job removed the rows before that boundary resumes
 instead of reporting `PositionUnavailable`. This is the principle the MySQL
 transaction factories follow with empty committed transactions.
 
-Logical sequences stay above the owner's checkpoint and transport sequence
-and above this object's earlier allocations.
+Logical sequences stay above the view's checkpoint, its reserved transport
+floor and this object's earlier allocations.
 
 ### Replay retention (MS-21)
 
-The source declares `replay_retention = LOCAL_PROCESS_RESTART` until its
-progress owner commits.
+The source declares `replay_retention = LOCAL_PROCESS_RESTART`.
 CDC change tables do survive power loss, but that does not make a stronger
 claim true: the cleanup job purges change rows by age (three days by
 default), so recovery after an outage longer than retention (while the
@@ -294,7 +299,7 @@ after a process restart erases its markers without starting first.
 | Hook | Behaviour |
 |---|---|
 | `initialize` | Validates the configuration. No I/O. |
-| `start` | Takes activation credentials, waits for the progress owner to be ready, connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
+| `start` | Takes activation credentials, waits for the port view to be ready (a stored view is ready at once), connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
 | `pause` | Asks the worker to stop at the next page boundary: an in-flight query finishes, queued changes are held, nothing more is read or emitted. Returns once the worker acknowledges; on timeout or cancellation the pause is withdrawn and the source keeps running. A reconnecting worker counts as paused. |
 | `resume` | Lifts the gate; held changes are emitted. |
 | `stop` | Abandons a query in flight at once, in both modes, and drops its connection, so a read blocked on an unresponsive server never holds the stop; the read cursor has not moved, so nothing is lost. `Drain` closes an idle session gracefully (bounded by `commandTimeoutMs`, at most 5 s); `Abort` cancels the worker task. Both honour the host deadline (without one, twice `commandTimeoutMs`) and keep the worker owned on timeout (retryable), so a later stop completes it. A polling failure already reported through `next` does not make stop fail. |
@@ -316,7 +321,7 @@ full-jitter backoff (250 ms doubling to 30 s) until `reconnectBudgetMs` is
 spent. A reconnect rereads the catalog and requires the same binding, then
 resumes at the worker's **read cursor**: everything before it was already
 queued in this worker, so nothing is lost or replayed within an activation.
-After a restart the source resumes at the progress owner's committed cursor
+After a restart the source resumes at the port view's confirmed cursor
 instead. Typed failures (`SchemaChanged`, `PositionUnavailable`,
 `Unsupported`), authentication and permission errors never reconnect.
 
@@ -359,8 +364,8 @@ changed, the proposal is invalid, or the boundary was not established.
 ## Observability
 
 Logs go through the `log` facade: transport warnings at start, columns
-streamed without a schema type, the release of a held origin once the
-progress owner commits it, each reconnect attempt and its success, erased marker counts, and a
+streamed without a schema type, the release of a held origin once a
+subscriber commits it, each reconnect attempt and its success, erased marker counts, and a
 worker failure. Errors keep their causes and typed `SourceFailure` variants.
 
 ## Known limitations

@@ -34,7 +34,9 @@ before the source starts, as an `Incompatible` failure on the source node.
 
 With `startFrom: snapshot`, each subscriber takes its own coordinated
 snapshot, also while the source streams, and a returning subscriber catches
-up from the position it saved through a second binlog reader. A stopped
+up from the position it saved through a second binlog reader. The source
+requires its paired provider (`drasi.mysql/coordinated-bootstrap`) on its
+`bootstrap` input, and each query bootstraps through the source. A stopped
 subscriber does not hold the server's binlog: keep the binlogs long enough
 for the longest planned stop (`binlog_expire_logs_seconds`, 30 days by
 default), or the returning subscriber resets (`recovery: auto_reset`) or fails
@@ -158,3 +160,11 @@ refuses while running. Binlogs are never purged by the source.
 
 Existing committed cursors use binding v1 and fail with `SchemaChanged`;
 re-create those sources.
+
+The shared kinds are removed: use `drasi.mysql/transactions` with
+`drasi.mysql/coordinated-bootstrap` instead of
+`drasi.mysql/shared-transactions`, and `drasi.mysql/changes` or
+`drasi.mysql/positional-changes` instead of `drasi.mysql/shared-changes` or
+`drasi.mysql/shared-positional-changes`. Every factory serves any number of
+subscribers. Saved progress of the removed kinds is not read, so their
+queries take a new snapshot once.

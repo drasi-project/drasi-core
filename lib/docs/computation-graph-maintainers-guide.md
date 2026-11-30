@@ -2091,14 +2091,15 @@ producer itself is refused. The graph keeps the view
   it and records the loss, so a subscriber that returns behind it takes a new
   snapshot or fails. Writes to the producer never fail because of retained
   history.
-  The limit is each source's own: PostgreSQL [`stoppedHistoryLimitBytes`](../.
-  ./components/sources/postgres/CONFIGURATION.md) (WAL behind the server's WAL
-  end, 1 GiB by default), SQLite [`stoppedHistoryLimitBytes`](../../components
-  /sources/sqlite/CONFIGURATION.md) (journal bytes, by default up to
-  `maxJournalBytes`; a full journal retires its oldest transactions), MySQL
-  the server's binlog expiry ([`binlog_expire_logs_seconds`](../../components/
-  sources/mysql/CONFIGURATION.md)) and SQL Server its [CDC cleanup
-  retention](../../components/sources/mssql/CONFIGURATION.md).
+  The limit is each source's own:
+  PostgreSQL [`stoppedHistoryLimitBytes`](../../components/sources/postgres/CONFIGURATION.md)
+  (WAL behind the server's WAL end, 1 GiB by default),
+  SQLite [`stoppedHistoryLimitBytes`](../../components/sources/sqlite/CONFIGURATION.md)
+  (journal bytes, by default up to `maxJournalBytes`; a full journal retires
+  its oldest transactions), MySQL the server's binlog expiry
+  ([`binlog_expire_logs_seconds`](../../components/sources/mysql/CONFIGURATION.md))
+  and SQL Server its
+  [CDC cleanup retention](../../components/sources/mssql/CONFIGURATION.md).
 - **Reservation.** For each output stream the view keeps a floor at least as
   high as every number any subscriber reported. Before an emission numbered above
   it is sent, `forward_emissions` moves the floor `2^20` above it and saves

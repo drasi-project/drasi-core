@@ -30,22 +30,38 @@ it must be durable.
 |---|---|---|---|---|
 | `stream` | string, required | — | stream identifier | unsupported |
 | `coordinatedSnapshot` | boolean | `false` | — | unsupported |
-
-With `coordinatedSnapshot: true` a journal factory declares, and requires, the coordination protocol of its paired provider (`drasi.sqlite/coordinated-snapshot`). Every factory also declares its element identities (selected tables and keys), which a connected file snapshot must equal.
 | `maxJournalTransactions` | integer | `10000` | ≥ 1 | restart, increase only |
 | `maxJournalBytes` | integer | `268435456` (256 MiB) | ≥ 1 | restart, increase only |
 | `stoppedHistoryLimitBytes` | integer | absent (up to `maxJournalBytes`) | ≥ 0. While every subscriber is stopped, the bytes of transactions the journal keeps; the oldest beyond it are retired, and a full journal retires its oldest instead of refusing a write. A subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). | restart |
 
+With `coordinatedSnapshot: true` a journal factory declares, and requires, the
+coordination protocol of its paired provider
+(`drasi.sqlite/coordinated-snapshot`). Every factory also declares its element
+identities (selected tables and keys), which a connected file snapshot must
+equal.
+
+A journal source serves any number of subscribers.
 `coordinatedSnapshot: true` initializes each query from a snapshot taken by
 the paired provider (`drasi.sqlite/coordinated-bootstrap`): the first one
 before live writes are admitted, later ones at the journal head while the
-source runs. A returning query catches up from the journal after its saved
-position; if the journal no longer holds it, only that query resets or fails,
-as its recovery policy says. See [DESIGN.md](DESIGN.md#subscribers).
-It is required when the selected tables already contain rows: a journal
+source runs. A later snapshot is read on the source's own connection, so
+writes and live output pause while it reads, for at most
+`maxTransactionDurationMs`. A returning query catches up from the journal
+after its saved position, through the source's worker, a page at a time; the
+other subscribers are not delayed. If the journal no longer holds that
+position, only that query resets or fails, as its recovery policy says. See
+[DESIGN.md](DESIGN.md#subscribers).
+`coordinatedSnapshot` is required when the selected tables already contain rows: a journal
 source refuses to adopt existing rows silently. Without it, a returning query
 is caught up by a re-read of the journal from its saved position, or resets
 or fails alone when the journal no longer holds it.
+
+A stopped subscriber holds no journal history while others run. While every
+subscriber is stopped, `stoppedHistoryLimitBytes` bounds the history the
+journal keeps. Every journal mode re-reads, so the graph never
+refuses a persistent query of a journal source at binding
+(`CatchUpUnavailable`). The volatile factories keep no port view, so that
+check does not apply to them.
 
 ## Database and capture
 
@@ -161,7 +177,7 @@ In-memory source that creates its table and accepts SQL:
 }
 ```
 
-Coordinated replay for one persistent query (pair with
+Coordinated replay for any number of queries (pair with
 `drasi.sqlite/coordinated-bootstrap`, which takes no configuration, connected to this source's `bootstrap` input):
 
 ```json
@@ -184,10 +200,10 @@ Coordinated replay for one persistent query (pair with
 - Journal factories take an exclusive lock: no other process may open the
   file while the source runs. With `walMode`, other processes may read.
 - Transaction factories need a transaction-enabled query
-  (`sourceTransactions`). Journal factories declare that their progress
-  binding must be durable: bind the progress of queries with persistent
-  storage. The graph refuses a volatile or undeclared progress resource
-  before the source starts.
+  (`sourceTransactions`). Journal factories declare that their
+  `source_progress` binding must be durable: bind it to persistent index
+  storage. The graph refuses a volatile or undeclared resource before the
+  source starts.
 - Schema changes: adding tables or columns, and indexes, views and triggers,
   are allowed through the source and with other tools while it is stopped.
   Dropping or renaming a captured table, or changing its key columns, is
@@ -249,6 +265,13 @@ journal-owned database".
 | `rest_api: {"host", "port"}` | `restApi: true`, `restHost` (literal IP), `restPort` |
 | `coordinated_snapshot` | `coordinatedSnapshot` |
 | — | new: `walMode`, `initSql`, `authToken`, `authTokenSecondary`, `allowUnauthenticated`, `tls*`, `maxRequestBytes`, `requestTimeoutMs`, `maxConnections`, `pageSize`, `sqlApi` |
+
+The `drasi.sqlite/shared-transactions` source and the
+`drasi.sqlite/shared-bootstrap` provider are removed. Use
+`drasi.sqlite/replay-transactions` with `coordinatedSnapshot: true` and
+`drasi.sqlite/coordinated-bootstrap`, which serve any number of queries.
+Saved progress of the removed kinds is not read, so their queries take a new
+snapshot once.
 
 Persisted journals, positions and element IDs are unchanged, so a journal
 created before the change is adopted when the identity fields are the same.

@@ -10,7 +10,7 @@ configuration version `1`:
 |---|---|---|
 | `drasi.sqlite/changes` | Graph changes per commit | Volatile |
 | `drasi.sqlite/transactions` | Complete source transactions | Volatile |
-| `drasi.sqlite/replay-transactions` | Complete transactions from a source-owned journal | One persistent query |
+| `drasi.sqlite/replay-transactions` | Complete transactions from a source-owned journal | Any number of subscribers; process restart |
 
 ```sh
 cargo build -p drasi-source-sqlite --features dynamic-plugin
@@ -48,17 +48,43 @@ worker.
 For coordinated initialization set `coordinatedSnapshot: true` and add one
 paired bootstrap provider node
 from [`drasi-bootstrap-sqlite`](../../bootstrappers/sqlite)
-(`drasi.sqlite/coordinated-bootstrap`).
-Bind each query's actual progress under the provider's `source_progress` slot
-and connect its `snapshot` output to the source's `bootstrap` input. The source
-creates its own coordinator from its actual progress owners; there is no
-coordinator resource to declare. Connect the source's `snapshot` output to each
-query's `bootstrap` input; the source relays each query's session from the
-provider and adds its handover boundary. The paired factory accepts only
-`source` and `stream`. See the
+(`drasi.sqlite/coordinated-bootstrap`), and connect its `snapshot` output to
+the source's `bootstrap` input. The paired factory takes no configuration
+(`{}`) and no `source_progress` binding. The source creates its own
+coordinator from its port view; there is no coordinator resource to declare.
+Connect the source's `snapshot` output to each query's `bootstrap` input; the
+source relays each query's session from the provider, with that query's own
+progress, and adds its handover boundary. See the
 [Host contracts](../../host-sdk/README.md#source-bootstrap-coordination).
 For memory-backed queries, `drasi.sqlite/file-bootstrap` reads the file
 directly; keep writers quiescent until the queries finish loading.
+
+## Subscribers
+
+A journal source serves any number of subscribers. Queries subscribe, stop,
+return and unsubscribe while the source runs; none of these restarts the
+source or changes what the other subscribers receive.
+
+- **Late snapshot.** With `coordinatedSnapshot`, a query that subscribes
+  while the source runs gets a snapshot at the journal head, read on the
+  source's own connection. Writes and live output pause while it reads, for
+  at most `maxTransactionDurationMs`.
+- **Catch-up.** A returning persistent query reads the journal records after
+  its saved position. While the source runs, its paired provider reads them
+  through the source's worker, a page at a time, between the worker's other
+  work. Without `coordinatedSnapshot` the source re-reads its journal from the
+  query's position instead, and every other pipe drops what it already
+  delivered.
+- **Stopped subscribers.** A stopped query holds no journal history while
+  others run. While every subscriber is stopped, the journal keeps at most
+  `stoppedHistoryLimitBytes`. A query that returns behind the retired history
+  takes a new snapshot (AutoReset) or fails (Strict), alone.
+- **Binding.** Every journal mode re-reads, and coordinated ones also catch
+  up, so the graph's bind-time check never refuses a persistent query of a
+  journal source. The volatile factories keep no port view, so the check
+  does not apply to them.
+
+See [DESIGN.md](DESIGN.md#subscribers).
 
 `DrasiLib::get_source_schema` and `get_graph_schema` read the captured table
 schema through the source's schema reader while it runs.

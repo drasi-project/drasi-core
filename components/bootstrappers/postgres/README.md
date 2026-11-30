@@ -8,8 +8,8 @@ not register a dummy processing component or start a separate graph or service.
 | Factory | Use case | Progress and state |
 |---|---|---|
 | `drasi.postgres/snapshot` | Standalone read-only table snapshot, including for another live source or a memory query | No replication role, publication, slot, source-progress binding or CDC watermark |
-| `drasi.postgres/coordinated-bootstrap` | Initial state plus gap-free complete-transaction CDC | Actual persistent query owner and atomic handover state |
-| `drasi.postgres/coordinated-row-bootstrap` | Initial state plus gap-free ordinary per-row CDC | The same persistent ownership, with row-position watermarks |
+| `drasi.postgres/coordinated-bootstrap` | Each subscriber's initial state, or its catch-up, plus gap-free complete-transaction CDC | The requesting subscriber's progress, supplied by the source's coordinator, and atomic handover state |
+| `drasi.postgres/coordinated-row-bootstrap` | Each subscriber's initial state, or its catch-up, plus gap-free per-row CDC | The same, with row-position watermarks |
 
 Every factory declares its bootstrap output, which the graph checks when the
 provider's edge binds; see the
@@ -80,21 +80,23 @@ let coordinator = source_factory.create_source_bootstrap(
     source_id.clone(),
     source_configuration.clone(),
     scope.clone(),
-    PluginSourceBootstrapProgress::Single(actual_query_progress.clone()),
+    PluginSourceBootstrapProgress::Single(source_port_view.clone()),
 )?;
 let snapshot = bootstrap_plugin.bootstrap_factories()[0].create_paired_query_provider(
     query_id,
     serde_json::json!({}),
     scope,
-    actual_query_progress.clone(),
+    query_progress.clone(),
     coordinator.clone(),
     None, // or the query's labels
 )?;
 ```
 
-Factory construction is configuration-only. Credentials in a persisted recipe
-belong in a secret configuration reference, not in literal topology fields.
-Host-side ownership checks compare the actual query owner, not names or paths.
+The coordinator holds the source's port view; each provider is bound to its
+own query's progress. Factory construction is configuration-only. Credentials
+in a persisted recipe belong in a secret configuration reference, not in
+literal topology fields. Host-side ownership checks compare the actual query
+progress, not names or paths.
 
 ## Snapshot and WAL boundary
 
@@ -155,15 +157,21 @@ delayed:
   requiring it: it copies the source's own slot (managed, or the configured
   one) to catch a returning subscriber up, and starts a new subscriber with
   the live stream, without a snapshot.
+- Every source configuration declares this catch-up, and the source never
+  re-reads its stream for a returning subscriber. A persistent subscriber
+  must therefore bootstrap through this provider on the source's `bootstrap`
+  input; the graph refuses one that cannot reach it when its edge binds
+  (`CatchUpUnavailable`).
 
 Pre-migration completed positions without the managed-slot ownership field are
 not silently upgraded. They fail explicitly; this is not a state-transparent
 rollout onto an existing installation. Preserve its slot and durable data until
 an explicit transition is selected, rather than deleting state to force startup.
 
-The source uses `coordinatedSnapshot: true`. It waits for the committed
-position and verifies its binding against PostgreSQL before starting
-replication or sending feedback.
+The source uses `coordinatedSnapshot: true`. On its first start it waits for
+the first completed snapshot's position; later starts resume at once from its
+port view. It verifies the position's binding against PostgreSQL before
+starting replication or sending feedback.
 
 For ordinary row queries, select `drasi.postgres/coordinated-row-bootstrap`
 with `drasi.postgres/changes` and `persistent=true`. The initial row-sequence
