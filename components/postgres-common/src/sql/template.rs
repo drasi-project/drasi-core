@@ -234,14 +234,6 @@ impl CompiledTemplate {
     }
 }
 
-/// Render a template string directly. This compiles the template on every call
-/// and is intended for tests and one-off use; the runtime path uses a cached
-/// [`CompiledTemplate`] so the parse cost is not paid per event.
-#[cfg(test)]
-pub(crate) fn render_command(template: &str, context: &Value) -> Result<(String, Vec<Value>)> {
-    CompiledTemplate::compile(template)?.render(context)
-}
-
 /// Build the standard Handlebars context for a single diff, resolving the
 /// operation type. Returns `None` for `ResultDiff::Noop`.
 pub fn build_render_input(query_result: &QueryResult, diff: &ResultDiff) -> Option<RenderInput> {
@@ -321,10 +313,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn render(template: &str, context: &Value) -> Result<(String, Vec<Value>)> {
+        CompiledTemplate::compile(template)?.render(context)
+    }
+
     #[test]
     fn param_helper_collects_positional_bindings() {
         let ctx = json!({ "after": { "id": 1, "name": "Alice" } });
-        let (sql, params) = render_command(
+        let (sql, params) = render(
             "CALL add_user({{param after.id}}, {{param after.name}})",
             &ctx,
         )
@@ -337,7 +333,7 @@ mod tests {
     fn param_helper_repeats_values_positionally() {
         let ctx = json!({ "after": { "id": 7 } });
         let (sql, params) =
-            render_command("CALL touch({{param after.id}}, {{param after.id}})", &ctx).unwrap();
+            render("CALL touch({{param after.id}}, {{param after.id}})", &ctx).unwrap();
         assert_eq!(sql, "CALL touch($1, $2)");
         assert_eq!(params, vec![json!(7), json!(7)]);
     }
@@ -345,7 +341,7 @@ mod tests {
     #[test]
     fn param_helper_binds_whole_object_as_single_param() {
         let ctx = json!({ "after": { "a": 1, "b": [2, 3] } });
-        let (sql, params) = render_command("CALL ingest({{param after}})", &ctx).unwrap();
+        let (sql, params) = render("CALL ingest({{param after}})", &ctx).unwrap();
         assert_eq!(sql, "CALL ingest($1)");
         assert_eq!(params, vec![json!({ "a": 1, "b": [2, 3] })]);
     }
@@ -353,14 +349,14 @@ mod tests {
     #[test]
     fn missing_field_fails_render_under_strict_mode() {
         let ctx = json!({ "after": { "id": 1 } });
-        let result = render_command("CALL add_user({{param after.missing}})", &ctx);
+        let result = render("CALL add_user({{param after.missing}})", &ctx);
         assert!(result.is_err());
     }
 
     #[test]
     fn no_params_renders_bare_call() {
         let ctx = json!({ "after": {} });
-        let (sql, params) = render_command("CALL refresh_view()", &ctx).unwrap();
+        let (sql, params) = render("CALL refresh_view()", &ctx).unwrap();
         assert_eq!(sql, "CALL refresh_view()");
         assert!(params.is_empty());
     }

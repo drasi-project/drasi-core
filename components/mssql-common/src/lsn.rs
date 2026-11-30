@@ -102,7 +102,7 @@ impl Lsn {
 
     /// Convert LSN to bytes for StateStore persistence
     ///
-    /// Returns a Vec<u8> of length 10
+    /// Returns a `Vec<u8>` of length 10
     pub fn to_bytes(&self) -> Vec<u8> {
         self.0.to_vec()
     }

@@ -53,7 +53,7 @@ pub enum PostgresValue {
 }
 
 impl PostgresValue {
-    /// Convert to JSON (lossy for temporals). Prefer [`to_element_value`] for Drasi paths.
+    /// Convert to JSON (lossy for temporals). Prefer [`Self::to_element_value`] for Drasi paths.
     pub fn to_json(&self) -> JsonValue {
         match self {
             PostgresValue::Null => JsonValue::Null,

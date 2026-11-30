@@ -81,9 +81,11 @@ For **Protocol/Local** sources:
 
 Decide how the source recovers after a restart. Read "Declared services" in the source guide and "Optional read-only source progress" and "Optional graph-owned source admission" in the SDK guide. Choose one:
 
-1. **Committed source progress** (`source_progress`, one owner): for systems with a replayable log (CDC, binlog, change feed, offsets). The source encodes its position as bytes, publishes it with each change, and resumes from the committed position the host gives it at START. Determine:
+1. **Committed source progress** (`source_progress`, the source's own port view): for systems with a replayable log (CDC, binlog, change feed, offsets). The source serves any number of subscribers. It encodes its position as bytes, publishes it with each change, and resumes after its port view's confirmed position (the oldest position its running subscribers saved) at START. Determine:
    - the position encoding and how to compare positions;
    - whether the system can seek to an arbitrary position, and at what cost;
+   - how a returning subscriber catches up without delaying the others: a paired provider that reads the history after the subscriber's saved position (declare catch-up), or a re-read of the live stream (declare re-read). The graph refuses a durable subscriber of a source that declares neither (`CatchUpUnavailable`);
+   - how much history the source keeps while every subscriber is stopped (`history_unheld`), and the setting that limits it;
    - what happens when the position has expired (retention, vacuum): report a typed failure so the query's recovery policy (`Strict` or `AutoReset`) decides; never fall back silently to a different position.
 2. **Durable admission** (`source_admission`): for push sources (webhooks, gRPC, message receivers) whose input cannot be read again. The source admits input through a host-owned persistent journal and acknowledges its client only after the commit. Operators enable it with the `SourceDurability` shortcut (`{"enabled": true, "capacity": 10000, "provider": "disk"}`); `retention: PruneOldest` makes it lossy with reported gaps.
 3. **Volatile**: nothing is replayed after a restart. Declare it; persistent queries must not rely on it.

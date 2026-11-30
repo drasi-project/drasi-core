@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The published options of [`CdcSettings`](super::CdcSettings): the
+//! The published options of [`CdcSettings`]: the
 //! one description, default and bound of every flat setting, used by the
 //! source and by the bootstrap providers so their schemas cannot
 //! drift from each other or from the settings type.

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:9bdb524e04d4556e",
+  "source_fingerprint": "fnv1a64:3b3001a1738fec15",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -8249,7 +8249,7 @@
       "name": "drasi_contracts::progress::SourceProgressProvider",
       "kind": "trait",
       "file": "components/contracts/src/progress.rs",
-      "line": 83,
+      "line": 91,
       "condition": "",
       "fields": []
     },
@@ -8310,24 +8310,31 @@
           "condition": ""
         },
         {
+          "name": "history_unheld",
+          "declaration": "bool",
+          "variant": "",
+          "line": 57,
+          "condition": ""
+        },
+        {
           "name": "checkpoints",
           "declaration": "BTreeMap < SourceProgressKey , SourceCheckpoint >",
           "variant": "",
-          "line": 57,
+          "line": 65,
           "condition": ""
         },
         {
           "name": "transport_sequences",
           "declaration": "BTreeMap < StreamId , u64 >",
           "variant": "",
-          "line": 58,
+          "line": 66,
           "condition": ""
         },
         {
           "name": "failure",
           "declaration": "Option < Arc < str > >",
           "variant": "",
-          "line": 61,
+          "line": 69,
           "condition": ""
         }
       ]
@@ -8336,7 +8343,7 @@
       "name": "drasi_contracts::progress::SourceProgressUpdates",
       "kind": "trait",
       "file": "components/contracts/src/progress.rs",
-      "line": 64,
+      "line": 72,
       "condition": "",
       "fields": []
     },
@@ -8344,14 +8351,14 @@
       "name": "drasi_contracts::progress::SourceProgressView",
       "kind": "struct",
       "file": "components/contracts/src/progress.rs",
-      "line": 94,
+      "line": 102,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < dyn SourceProgressProvider >",
           "variant": "",
-          "line": 103,
+          "line": 111,
           "condition": ""
         }
       ]
@@ -30280,112 +30287,119 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::Inner",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 430,
+      "line": 437,
       "condition": "",
       "fields": [
         {
           "name": "producer",
           "declaration": "ComponentId",
           "variant": "",
-          "line": 431,
+          "line": 438,
           "condition": ""
         },
         {
           "name": "view",
           "declaration": "Arc < QuerySourceProgress >",
           "variant": "",
-          "line": 432,
+          "line": 439,
           "condition": ""
         },
         {
           "name": "keys",
           "declaration": "Vec < SourceProgressKey >",
           "variant": "",
-          "line": 433,
+          "line": 440,
           "condition": ""
         },
         {
           "name": "policy",
           "declaration": "Option < Arc < InputPositionPolicy > >",
           "variant": "",
-          "line": 436,
+          "line": 443,
           "condition": ""
         },
         {
           "name": "members",
           "declaration": "watch :: Sender < Arc < Members > >",
           "variant": "",
-          "line": 437,
+          "line": 444,
           "condition": ""
         },
         {
           "name": "journals_changed",
           "declaration": "Arc < Notify >",
           "variant": "",
-          "line": 438,
+          "line": 445,
           "condition": ""
         },
         {
           "name": "saved",
           "declaration": "tokio :: sync :: Mutex < Saved >",
           "variant": "",
-          "line": 439,
+          "line": 446,
           "condition": ""
         },
         {
           "name": "reserved",
           "declaration": "Mutex < BTreeMap < StreamId , u64 > >",
           "variant": "",
-          "line": 440,
+          "line": 447,
           "condition": ""
         },
         {
           "name": "sent",
           "declaration": "Mutex < BTreeMap < PortId , SourceCheckpoint > >",
           "variant": "",
-          "line": 442,
+          "line": 449,
           "condition": ""
         },
         {
           "name": "pins",
           "declaration": "Mutex < BTreeMap < ComponentId , Pin > >",
           "variant": "",
-          "line": 444,
+          "line": 451,
           "condition": ""
         },
         {
           "name": "pins_changed",
           "declaration": "Notify",
           "variant": "",
-          "line": 446,
+          "line": 453,
           "condition": ""
         },
         {
           "name": "rereads",
           "declaration": "AtomicU64",
           "variant": "",
-          "line": 447,
+          "line": 454,
+          "condition": ""
+        },
+        {
+          "name": "unheld",
+          "declaration": "AtomicBool",
+          "variant": "",
+          "line": 456,
           "condition": ""
         },
         {
           "name": "confirmed",
           "declaration": "Mutex < BTreeMap < SourceProgressKey , SourceCheckpoint > >",
           "variant": "",
-          "line": 449,
+          "line": 458,
           "condition": ""
         },
         {
           "name": "path_starts",
           "declaration": "Mutex < PathStarts >",
           "variant": "",
-          "line": 451,
+          "line": 460,
           "condition": ""
         },
         {
           "name": "shutdown",
           "declaration": "watch :: Sender < bool >",
           "variant": "",
-          "line": 456,
+          "line": 465,
           "condition": ""
         }
       ]
@@ -30394,21 +30408,21 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::JournalMember",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 373,
+      "line": 380,
       "condition": "",
       "fields": [
         {
           "name": "stored",
           "declaration": "Mutex < Option < (SourceProgressKey , SourceCheckpoint) > >",
           "variant": "",
-          "line": 375,
+          "line": 382,
           "condition": ""
         },
         {
           "name": "changed",
           "declaration": "Arc < Notify >",
           "variant": "",
-          "line": 376,
+          "line": 383,
           "condition": ""
         }
       ]
@@ -30417,21 +30431,21 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::MemberState",
       "kind": "enum",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 75,
+      "line": 82,
       "condition": "",
       "fields": [
         {
           "name": "checkpoints",
           "declaration": "BTreeMap < SourceProgressKey , SourceCheckpoint >",
           "variant": "Active",
-          "line": 83,
+          "line": 90,
           "condition": ""
         },
         {
           "name": "bootstrap_complete",
           "declaration": "bool",
           "variant": "Active",
-          "line": 84,
+          "line": 91,
           "condition": ""
         }
       ]
@@ -30440,21 +30454,21 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::Members",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 414,
+      "line": 421,
       "condition": "",
       "fields": [
         {
           "name": "subscribers",
           "declaration": "BTreeMap < ComponentId , Subscriber >",
           "variant": "",
-          "line": 416,
+          "line": 423,
           "condition": ""
         },
         {
           "name": "journals",
           "declaration": "BTreeMap < usize , Arc < JournalMember > >",
           "variant": "",
-          "line": 417,
+          "line": 424,
           "condition": ""
         }
       ]
@@ -30463,7 +30477,7 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::PathStarts",
       "kind": "type alias",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 462,
+      "line": 471,
       "condition": "",
       "fields": []
     },
@@ -30471,35 +30485,35 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::Pin",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 310,
+      "line": 317,
       "condition": "",
       "fields": [
         {
           "name": "edges",
           "declaration": "Vec < Arc < EdgeDelivery > >",
           "variant": "",
-          "line": 313,
+          "line": 320,
           "condition": ""
         },
         {
           "name": "owners",
           "declaration": "Vec < Arc < QuerySourceProgress > >",
           "variant": "",
-          "line": 315,
+          "line": 322,
           "condition": ""
         },
         {
           "name": "delivered",
           "declaration": "Vec < Option < Bytes > >",
           "variant": "",
-          "line": 317,
+          "line": 324,
           "condition": ""
         },
         {
           "name": "target",
           "declaration": "Option < SourceCheckpoint >",
           "variant": "",
-          "line": 319,
+          "line": 326,
           "condition": ""
         }
       ]
@@ -30508,21 +30522,21 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::PortView",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 465,
+      "line": 474,
       "condition": "",
       "fields": [
         {
           "name": "inner",
           "declaration": "Arc < Inner >",
           "variant": "",
-          "line": 467,
+          "line": 476,
           "condition": ""
         },
         {
           "name": "task",
           "declaration": "Mutex < Option < tokio :: task :: JoinHandle < () > > >",
           "variant": "",
-          "line": 468,
+          "line": 477,
           "condition": ""
         }
       ]
@@ -30531,28 +30545,28 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::Recorded",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 90,
+      "line": 97,
       "condition": "",
       "fields": [
         {
           "name": "checkpoints",
           "declaration": "BTreeMap < SourceProgressKey , SourceCheckpoint >",
           "variant": "",
-          "line": 93,
+          "line": 100,
           "condition": ""
         },
         {
           "name": "bootstrap_complete",
           "declaration": "bool",
           "variant": "",
-          "line": 95,
+          "line": 102,
           "condition": ""
         },
         {
           "name": "reserved",
           "declaration": "BTreeMap < StreamId , u64 >",
           "variant": "",
-          "line": 96,
+          "line": 103,
           "condition": ""
         }
       ]
@@ -30561,42 +30575,42 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::Saved",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 420,
+      "line": 427,
       "condition": "",
       "fields": [
         {
           "name": "loaded",
           "declaration": "bool",
           "variant": "",
-          "line": 421,
+          "line": 428,
           "condition": ""
         },
         {
           "name": "settled",
           "declaration": "bool",
           "variant": "",
-          "line": 422,
+          "line": 429,
           "condition": ""
         },
         {
           "name": "persistent",
           "declaration": "bool",
           "variant": "",
-          "line": 425,
+          "line": 432,
           "condition": ""
         },
         {
           "name": "store",
           "declaration": "Option < ComponentState >",
           "variant": "",
-          "line": 426,
+          "line": 433,
           "condition": ""
         },
         {
           "name": "recorded",
           "declaration": "Recorded",
           "variant": "",
-          "line": 427,
+          "line": 434,
           "condition": ""
         }
       ]
@@ -30605,21 +30619,21 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::StoredCheckpoint",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 108,
+      "line": 115,
       "condition": "",
       "fields": [
         {
           "name": "sequence",
           "declaration": "u64",
           "variant": "",
-          "line": 111,
+          "line": 118,
           "condition": ""
         },
         {
           "name": "position",
           "declaration": "Option < String >",
           "variant": "",
-          "line": 112,
+          "line": 119,
           "condition": ""
         }
       ]
@@ -30628,35 +30642,35 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::StoredView",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 99,
+      "line": 106,
       "condition": "",
       "fields": [
         {
           "name": "version",
           "declaration": "u32",
           "variant": "",
-          "line": 102,
+          "line": 109,
           "condition": ""
         },
         {
           "name": "checkpoints",
           "declaration": "Vec < (SourceProgressKey , StoredCheckpoint) >",
           "variant": "",
-          "line": 103,
+          "line": 110,
           "condition": ""
         },
         {
           "name": "bootstrap_complete",
           "declaration": "bool",
           "variant": "",
-          "line": 104,
+          "line": 111,
           "condition": ""
         },
         {
           "name": "reserved",
           "declaration": "BTreeMap < StreamId , u64 >",
           "variant": "",
-          "line": 105,
+          "line": 112,
           "condition": ""
         }
       ]
@@ -30665,21 +30679,21 @@
       "name": "drasi_lib::computation::v1::graph::port_progress::Subscriber",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/port_progress.rs",
-      "line": 407,
+      "line": 414,
       "condition": "",
       "fields": [
         {
           "name": "progress",
           "declaration": "Arc < QuerySourceProgress >",
           "variant": "",
-          "line": 410,
+          "line": 417,
           "condition": ""
         },
         {
           "name": "excluded",
           "declaration": "bool",
           "variant": "",
-          "line": 411,
+          "line": 418,
           "condition": ""
         }
       ]
@@ -56505,7 +56519,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 57,
+      "line": 65,
       "condition": ""
     },
     {
@@ -56515,7 +56529,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 58,
+      "line": 66,
       "condition": ""
     },
     {
@@ -56525,7 +56539,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 57,
+      "line": 65,
       "condition": ""
     },
     {
@@ -56535,7 +56549,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 103,
+      "line": 111,
       "condition": ""
     },
     {
@@ -74455,7 +74469,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / BTreeMap entries",
-      "line": 442,
+      "line": 449,
       "condition": ""
     },
     {
@@ -74465,7 +74479,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
-      "line": 436,
+      "line": 443,
       "condition": ""
     },
     {
@@ -74475,7 +74489,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / BTreeMap entries",
-      "line": 449,
+      "line": 458,
       "condition": ""
     },
     {
@@ -74485,7 +74499,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 433,
+      "line": 440,
       "condition": ""
     },
     {
@@ -74495,7 +74509,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / alias drasi_lib::computation::v1::graph::port_progress::PathStarts / BTreeMap entries / BTreeMap entries",
-      "line": 451,
+      "line": 460,
       "condition": ""
     },
     {
@@ -74505,7 +74519,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / alias drasi_lib::computation::v1::graph::port_progress::PathStarts / BTreeMap entries",
-      "line": 451,
+      "line": 460,
       "condition": ""
     },
     {
@@ -74515,7 +74529,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / BTreeMap entries",
-      "line": 444,
+      "line": 451,
       "condition": ""
     },
     {
@@ -74525,7 +74539,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 431,
+      "line": 438,
       "condition": ""
     },
     {
@@ -74535,7 +74549,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / alias drasi_lib::computation::v1::graph::port_progress::PathStarts / BTreeMap entries / Vec entries",
-      "line": 451,
+      "line": 460,
       "condition": ""
     },
     {
@@ -74545,7 +74559,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / BTreeMap entries",
-      "line": 440,
+      "line": 447,
       "condition": ""
     },
     {
@@ -74555,7 +74569,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / BTreeMap entries",
-      "line": 449,
+      "line": 458,
       "condition": ""
     },
     {
@@ -74565,7 +74579,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / alias drasi_lib::computation::v1::graph::port_progress::PathStarts / BTreeMap entries / BTreeMap entries",
-      "line": 451,
+      "line": 460,
       "condition": ""
     },
     {
@@ -74575,7 +74589,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / BTreeMap entries",
-      "line": 442,
+      "line": 449,
       "condition": ""
     },
     {
@@ -74585,7 +74599,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "watch latest value / shared strong",
-      "line": 437,
+      "line": 444,
       "condition": ""
     },
     {
@@ -74595,7 +74609,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Mutex / BTreeMap entries",
-      "line": 444,
+      "line": 451,
       "condition": ""
     },
     {
@@ -74605,7 +74619,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "Mutex",
-      "line": 439,
+      "line": 446,
       "condition": ""
     },
     {
@@ -74615,7 +74629,17 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 432,
+      "line": 439,
+      "condition": ""
+    },
+    {
+      "from": "drasi_lib::computation::v1::graph::port_progress::Inner",
+      "to": "std::sync::atomic::AtomicBool",
+      "field": "unheld",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 456,
       "condition": ""
     },
     {
@@ -74625,7 +74649,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 447,
+      "line": 454,
       "condition": ""
     },
     {
@@ -74635,7 +74659,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 438,
+      "line": 445,
       "condition": ""
     },
     {
@@ -74645,7 +74669,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 446,
+      "line": 453,
       "condition": ""
     },
     {
@@ -74655,7 +74679,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Mutex / Option",
-      "line": 375,
+      "line": 382,
       "condition": ""
     },
     {
@@ -74665,7 +74689,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Mutex / Option",
-      "line": 375,
+      "line": 382,
       "condition": ""
     },
     {
@@ -74675,7 +74699,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 376,
+      "line": 383,
       "condition": ""
     },
     {
@@ -74685,7 +74709,7 @@
       "variant": "Active",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 83,
+      "line": 90,
       "condition": ""
     },
     {
@@ -74695,7 +74719,7 @@
       "variant": "Active",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 83,
+      "line": 90,
       "condition": ""
     },
     {
@@ -74705,7 +74729,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 416,
+      "line": 423,
       "condition": ""
     },
     {
@@ -74715,7 +74739,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries / shared strong",
-      "line": 417,
+      "line": 424,
       "condition": ""
     },
     {
@@ -74725,7 +74749,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 416,
+      "line": 423,
       "condition": ""
     },
     {
@@ -74735,7 +74759,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries / Option",
-      "line": 317,
+      "line": 324,
       "condition": ""
     },
     {
@@ -74745,7 +74769,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 319,
+      "line": 326,
       "condition": ""
     },
     {
@@ -74755,7 +74779,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries / shared strong",
-      "line": 313,
+      "line": 320,
       "condition": ""
     },
     {
@@ -74765,7 +74789,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries / shared strong",
-      "line": 315,
+      "line": 322,
       "condition": ""
     },
     {
@@ -74775,7 +74799,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 467,
+      "line": 476,
       "condition": ""
     },
     {
@@ -74785,7 +74809,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Mutex / Option / task/future/callback handle; captures and output not inferred",
-      "line": 468,
+      "line": 477,
       "condition": ""
     },
     {
@@ -74795,7 +74819,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 93,
+      "line": 100,
       "condition": ""
     },
     {
@@ -74805,7 +74829,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 96,
+      "line": 103,
       "condition": ""
     },
     {
@@ -74815,7 +74839,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 93,
+      "line": 100,
       "condition": ""
     },
     {
@@ -74825,7 +74849,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 426,
+      "line": 433,
       "condition": ""
     },
     {
@@ -74835,7 +74859,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 427,
+      "line": 434,
       "condition": ""
     },
     {
@@ -74845,7 +74869,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 112,
+      "line": 119,
       "condition": ""
     },
     {
@@ -74855,7 +74879,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 103,
+      "line": 110,
       "condition": ""
     },
     {
@@ -74865,7 +74889,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 105,
+      "line": 112,
       "condition": ""
     },
     {
@@ -74875,7 +74899,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 103,
+      "line": 110,
       "condition": ""
     },
     {
@@ -74885,7 +74909,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 410,
+      "line": 417,
       "condition": ""
     },
     {
@@ -92320,7 +92344,7 @@
     },
     {
       "name": "drasi_contracts::progress",
-      "code_lines": 120,
+      "code_lines": 121,
       "types": 5,
       "files": [
         "components/contracts/src/progress.rs"
@@ -94312,7 +94336,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::graph::port_progress",
-      "code_lines": 1120,
+      "code_lines": 1149,
       "types": 12,
       "files": [
         "lib/src/computation/v1/graph/port_progress.rs"

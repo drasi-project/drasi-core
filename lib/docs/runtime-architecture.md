@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1623 named types**. Source fingerprint: `fnv1a64:9bdb524e04d4556e`.
+Generated from **419 source files**; **1623 named types**. Source fingerprint: `fnv1a64:3b3001a1738fec15`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -611,10 +611,10 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::producer_identity::GraphProducerIdentity` — struct; [source](../../components/contracts/src/producer_identity.rs#L10).
 - `drasi_contracts::producer_identity::GraphProducerProgress` — struct; [source](../../components/contracts/src/producer_identity.rs#L102).
 - `drasi_contracts::progress::SourceProgressKey` — enum; [source](../../components/contracts/src/progress.rs#L10).
-- `drasi_contracts::progress::SourceProgressProvider` — trait; [source](../../components/contracts/src/progress.rs#L83).
+- `drasi_contracts::progress::SourceProgressProvider` — trait; [source](../../components/contracts/src/progress.rs#L91).
 - `drasi_contracts::progress::SourceProgressSnapshot` — struct; [source](../../components/contracts/src/progress.rs#L35).
-- `drasi_contracts::progress::SourceProgressUpdates` — trait; [source](../../components/contracts/src/progress.rs#L64).
-- `drasi_contracts::progress::SourceProgressView` — struct; [source](../../components/contracts/src/progress.rs#L94).
+- `drasi_contracts::progress::SourceProgressUpdates` — trait; [source](../../components/contracts/src/progress.rs#L72).
+- `drasi_contracts::progress::SourceProgressView` — struct; [source](../../components/contracts/src/progress.rs#L102).
 - `drasi_contracts::query_codec::DecodedQueryRow` — struct; [source](../../components/contracts/src/query_codec.rs#L113).
 - `drasi_contracts::query_codec::ProjectionContext` — struct; [source](../../components/contracts/src/query_codec.rs#L164).
 - `drasi_contracts::query_codec::ProjectionOperation` — struct; [source](../../components/contracts/src/query_codec.rs#L157).
@@ -1349,18 +1349,18 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::graph::input_progress::InputOwner` — enum; [source](../../lib/src/computation/v1/graph/input_progress.rs#L45).
 - `drasi_lib::computation::v1::graph::input_progress::InputProgress` — struct; [source](../../lib/src/computation/v1/graph/input_progress.rs#L57).
 - `drasi_lib::computation::v1::graph::input_progress::PreparedInput` — struct; [source](../../lib/src/computation/v1/graph/input_progress.rs#L51).
-- `drasi_lib::computation::v1::graph::port_progress::Inner` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L430).
-- `drasi_lib::computation::v1::graph::port_progress::JournalMember` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L373).
-- `drasi_lib::computation::v1::graph::port_progress::MemberState` — enum; [source](../../lib/src/computation/v1/graph/port_progress.rs#L75).
-- `drasi_lib::computation::v1::graph::port_progress::Members` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L414).
-- `drasi_lib::computation::v1::graph::port_progress::PathStarts` — type alias; [source](../../lib/src/computation/v1/graph/port_progress.rs#L462).
-- `drasi_lib::computation::v1::graph::port_progress::Pin` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L310).
-- `drasi_lib::computation::v1::graph::port_progress::PortView` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L465).
-- `drasi_lib::computation::v1::graph::port_progress::Recorded` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L90).
-- `drasi_lib::computation::v1::graph::port_progress::Saved` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L420).
-- `drasi_lib::computation::v1::graph::port_progress::StoredCheckpoint` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L108).
-- `drasi_lib::computation::v1::graph::port_progress::StoredView` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L99).
-- `drasi_lib::computation::v1::graph::port_progress::Subscriber` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L407).
+- `drasi_lib::computation::v1::graph::port_progress::Inner` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L437).
+- `drasi_lib::computation::v1::graph::port_progress::JournalMember` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L380).
+- `drasi_lib::computation::v1::graph::port_progress::MemberState` — enum; [source](../../lib/src/computation/v1/graph/port_progress.rs#L82).
+- `drasi_lib::computation::v1::graph::port_progress::Members` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L421).
+- `drasi_lib::computation::v1::graph::port_progress::PathStarts` — type alias; [source](../../lib/src/computation/v1/graph/port_progress.rs#L471).
+- `drasi_lib::computation::v1::graph::port_progress::Pin` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L317).
+- `drasi_lib::computation::v1::graph::port_progress::PortView` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L474).
+- `drasi_lib::computation::v1::graph::port_progress::Recorded` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L97).
+- `drasi_lib::computation::v1::graph::port_progress::Saved` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L427).
+- `drasi_lib::computation::v1::graph::port_progress::StoredCheckpoint` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L115).
+- `drasi_lib::computation::v1::graph::port_progress::StoredView` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L106).
+- `drasi_lib::computation::v1::graph::port_progress::Subscriber` — struct; [source](../../lib/src/computation/v1/graph/port_progress.rs#L414).
 - `drasi_lib::computation::v1::graph::recovery::Coverage` — struct; [source](../../lib/src/computation/v1/graph/recovery.rs#L16).
 - `drasi_lib::computation::v1::graph::registry::GraphRegistrySnapshot` — struct; [source](../../lib/src/computation/v1/graph/registry.rs#L40).
 - `drasi_lib::computation::v1::graph::registry::MetadataChanges` — struct; [source](../../lib/src/computation/v1/graph/registry.rs#L18).
@@ -2014,7 +2014,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::ports` | 352 | 9 |
 | `drasi_contracts::primary_ports` | 81 | 1 |
 | `drasi_contracts::producer_identity` | 225 | 2 |
-| `drasi_contracts::progress` | 120 | 5 |
+| `drasi_contracts::progress` | 121 | 5 |
 | `drasi_contracts::query_codec` | 853 | 11 |
 | `drasi_contracts::query_configuration` | 143 | 5 |
 | `drasi_contracts::query_identity` | 182 | 3 |
@@ -2263,7 +2263,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::graph::execution` | 374 | 6 |
 | `drasi_lib::computation::v1::graph::identity` | 232 | 1 |
 | `drasi_lib::computation::v1::graph::input_progress` | 262 | 4 |
-| `drasi_lib::computation::v1::graph::port_progress` | 1120 | 12 |
+| `drasi_lib::computation::v1::graph::port_progress` | 1149 | 12 |
 | `drasi_lib::computation::v1::graph::position_binding` | 180 | 0 |
 | `drasi_lib::computation::v1::graph::recovery` | 566 | 1 |
 | `drasi_lib::computation::v1::graph::registry` | 337 | 2 |
