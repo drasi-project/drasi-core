@@ -1,18 +1,20 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Pairs a MySQL source configured with `startFrom: snapshot` with its
-//! coordinated bootstrap providers. The coordinator constructs the source and
-//! opens each query's provider from the same request, so both use one
-//! identity, stream, server id, table selection, keys and retention; the
-//! provider's configuration repeats none of them.
+//! Pairs a tracked MySQL `transactions` source with its paired bootstrap
+//! providers. The coordinator constructs the source and opens each query's
+//! provider from the same request, so both use one identity, stream, server
+//! id, table selection, keys and retention; the provider's configuration
+//! repeats none of them.
 //!
-//! The source serves any number of subscribers. A late subscriber takes its
-//! own coordinated snapshot while the source streams. A returning subscriber
-//! that the source has passed catches up through a second, finite binlog
-//! reader from the position it saved ([`MySqlCatchUp`]), so the source and
-//! its other subscribers are never delayed; when the server no longer
-//! retains that position, only that subscriber resets or fails.
+//! The source serves any number of subscribers. With `startFrom: snapshot` a
+//! late subscriber takes its own coordinated snapshot while the source
+//! streams; with `startFrom: position` a new subscriber takes no snapshot and
+//! starts with the live stream. In both, a returning subscriber that the
+//! source has passed catches up through a second, finite binlog reader from
+//! the position it saved ([`MySqlCatchUp`]), so the source and its other
+//! subscribers are never delayed; when the server no longer retains that
+//! position, only that subscriber resets or fails.
 
 use crate::{
     component::MySqlComponent,
@@ -28,7 +30,8 @@ use drasi_contracts::{
     SourceProgressView, StreamId,
 };
 use drasi_mysql_common::replication::{
-    coordination, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource, StartFrom,
+    coordination, live_start, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource,
+    StartFrom,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
@@ -41,16 +44,19 @@ pub fn protocol(mode: Mode) -> Option<BootstrapProtocol> {
     (mode == Mode::Transactions).then(|| coordination::protocol(coordination::TRANSACTIONS))
 }
 
-/// The source's coordination offer: a tracked source starting from a
-/// snapshot requires its paired provider's boundary before it streams, and
-/// its paired providers answer catch-up requests from the binlog.
+/// The source's coordination offer: its paired providers answer catch-up
+/// requests from the binlog. A tracked source starting from a snapshot also
+/// requires its paired provider's boundary before it streams; one starting
+/// from a position streams at once.
 pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
-    if config.settings.start_from != StartFrom::Snapshot {
-        return None;
-    }
+    let required = match config.settings.start_from {
+        StartFrom::Snapshot => true,
+        StartFrom::Position => false,
+        _ => return None,
+    };
     protocol(config.mode).map(|protocol| BootstrapCoordination {
         protocol,
-        required: true,
+        required,
         catch_up: true,
     })
 }
@@ -91,7 +97,7 @@ impl Coordinator {
         let protocol = offer(&config)
             .with_context(|| {
                 format!(
-                    "MySQL {:?} source coordinates bootstrap only with startFrom: snapshot",
+                    "MySQL {:?} source coordinates bootstrap only with startFrom: snapshot or position",
                     config.mode
                 )
             })?
@@ -165,7 +171,11 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             reader.component_id() == self.owner.component_id(),
             "MySQL live progress does not match the coordinator owner"
         );
-        let source = MySqlSource::with_published_bootstrap(id.clone(), stream, engine, reader)?;
+        let source = if self.config.settings.start_from == StartFrom::Snapshot {
+            MySqlSource::with_published_bootstrap(id.clone(), stream, engine, reader)?
+        } else {
+            MySqlSource::new(id.clone(), stream, engine, Some(reader))?
+        };
         Ok(Component::Source(Box::new(MySqlComponent {
             config: self.config.clone(),
             source: source.with_status(status_sink(&id)),
@@ -184,6 +194,9 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "MySQL bootstrap requires the actual progress of a subscriber of the source"
         );
+        if self.config.settings.start_from != StartFrom::Snapshot {
+            return Ok(Arc::new(LiveStart { progress }));
+        }
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&source)?;
@@ -274,6 +287,53 @@ impl DurableBootstrapProvider for Provider {
     }
 }
 
+/// A new subscriber of a source that starts from a position: it takes no
+/// snapshot and starts with the live stream, so its session completes at
+/// once with nothing.
+struct LiveStart {
+    progress: SourceProgressView,
+}
+
+#[async_trait]
+impl DurableBootstrapProvider for LiveStart {
+    fn validate_query_scope(
+        &self,
+        _instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
+        anyhow::ensure!(
+            self.progress.graph_id() == graph && self.progress.component_id() == query,
+            "MySQL live start belongs to another query"
+        );
+        Ok(())
+    }
+    fn recovery_reader(&self) -> Option<SourceProgressView> {
+        Some(self.progress.clone())
+    }
+    async fn prepare(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
+        Ok(BootstrapPreparation::Ready)
+    }
+    fn has_pending_snapshot(&self) -> Result<bool> {
+        Ok(false)
+    }
+    async fn snapshot(
+        &self,
+        _state: Option<&dyn BootstrapState>,
+    ) -> Result<ComputationBootstrapSnapshot> {
+        Ok(live_start())
+    }
+    async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {
+        Ok(Vec::new())
+    }
+    fn completion_state(&self) -> Result<Option<bytes::Bytes>> {
+        Ok(None)
+    }
+    async fn stop(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
 /// A returning query's catch-up from the binlog.
 struct CatchUpProvider {
     instance: String,
@@ -333,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_start_offers_and_requires_the_modes_protocol() -> Result<()> {
+    fn tracked_starts_offer_catch_up_and_a_snapshot_start_requires_its_provider() -> Result<()> {
         let offered = offer(&config(Mode::Transactions, "snapshot")?).context("offered")?;
         assert!(offered.required);
         assert!(
@@ -341,7 +401,11 @@ mod tests {
             "paired providers answer catch-up requests"
         );
         assert_eq!(Some(offered.protocol), protocol(Mode::Transactions));
-        assert_eq!(offer(&config(Mode::Transactions, "position")?), None);
+        let position = offer(&config(Mode::Transactions, "position")?).context("position")?;
+        assert!(
+            !position.required && position.catch_up,
+            "a position start streams at once and catches its subscribers up"
+        );
         for mode in [
             Mode::Changes,
             Mode::UntrackedTransactions,

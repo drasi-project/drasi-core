@@ -1260,6 +1260,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         // factory-created source's query bootstraps through the graph from
         // the shipped paired provider on the source's bootstrap input, which
         // the source's declared coordinator opens, so it can also catch up.
+        // A source started from a position gives its new query no snapshot.
         let snapshot = if initialize && !factory_created {
             Some(Arc::new(MySqlSnapshot::new(
                 source_id.clone(),
@@ -1277,7 +1278,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         if let Some(bootstrap) = &bootstrap {
             query = query.with_bootstrap(bootstrap.clone());
         }
-        if initialize && factory_created {
+        if factory_created {
             query = query.with_graph_bootstrap()?;
         }
         let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
@@ -1369,7 +1370,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 spec,
                 factory,
             );
-            if initialize {
+            {
                 let provider_id = ComponentId::try_new("5f0a3c1e-8d2b-5c47-9e61-2a7b4d8c0f13")?;
                 let node = Arc::new(
                     drasi_host_sdk::computation::PluginBootstrapNodeFactory::new(
@@ -1392,8 +1393,6 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                         ),
                         Box::new(BoundedPipeConfig { capacity: 1 }),
                     )
-            } else {
-                graph
             }
         } else {
             let source = if let Some(snapshot) = snapshot {

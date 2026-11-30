@@ -202,9 +202,20 @@ source's port view from the positions they save. With `startFrom: snapshot`:
   recorded position after a crash, and each durable query catches up from its
   own saved position when it recovers.
 
-A source with `startFrom: position` has no paired provider: a returning
-subscriber behind the source is not caught up, and fails typed at its first
-change.
+With `startFrom: position` the source declares the same coordination
+protocol without requiring it (`required: false`), and its paired providers
+answer the same catch-up requests:
+
+- **Subscribing.** A new subscriber takes no snapshot: its provider session
+  completes at once with nothing, and it starts with the live stream from
+  the moment its pipe is switched on, as before.
+- **Returning.** A durable subscriber that returns behind the source is
+  caught up through the same second binlog reader from the cursor it saved.
+  One that saved no cursor yet (it never received a transaction) gets
+  `ResetRequired`, as does one whose binlog is gone.
+- **Wiring.** Durable queries need the paired provider on the source's
+  `bootstrap` input and `bootstrap: true`; the graph refuses a durable query
+  that cannot catch up when its edge binds (`CatchUpUnavailable`).
 
 ## Positional profile
 

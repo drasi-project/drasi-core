@@ -20,7 +20,8 @@ provider's edge binds; see the
 
 The coordinated factory takes **no configuration**. It pairs with the
 MySQL source through its declared coordination protocol: `drasi.mysql/transactions`
-configured with `startFrom: snapshot` declares (and requires) that protocol.
+configured with `startFrom: snapshot` declares (and requires) that protocol;
+with `startFrom: position` it declares it without requiring it.
 Connect the provider node to that source's `bootstrap` input. The source's
 coordinator opens its query's provider from the source's own identity, stream, server id,
 tables, keys and retention, and connects with the source's current activation
@@ -34,7 +35,9 @@ The source serves any number of queries, and each opens its own provider:
   snapshot, also while the source streams for other queries. A memory query
   (volatile progress) takes one at every start; a durable query keeps its
   handover as durably as its progress. A handover saved before the query's
-  last reset is discarded, and the query takes a new snapshot.
+  last reset is discarded, and the query takes a new snapshot. A query of a
+  source started from a position takes no snapshot: its session completes at
+  once, and it starts with the live stream.
 - **Catch-up.** A returning durable query sends its saved position. The
   provider opens a second, finite binlog reader there (it registers no
   replica, so the source's own reader is untouched), reads up to the binlog
@@ -42,8 +45,10 @@ The source serves any number of queries, and each opens its own provider:
   the saved position, exactly as the source emitted it. Its handover is the
   last transaction it replayed. Labels do not apply: a query receives whole
   transactions, as from the source. When the server no longer retains the
-  saved position, the provider answers `ResetRequired`, and only that query
-  resets (`auto_reset`) or fails (`strict`).
+  saved position, or the query saved none yet, the provider answers
+  `ResetRequired`, and only that query resets (`auto_reset`) or fails
+  (`strict`). This works the same for sources started from a snapshot or a
+  position.
 
 The `snapshot` factory takes one flat camelCase object: the same shared
 settings as the MySQL source (see the source's

@@ -120,6 +120,15 @@ fn resume_offset(position: &Position) -> u32 {
     }
 }
 
+/// The bootstrap of a new subscriber of a source that starts from a binlog
+/// position: it takes no snapshot and starts with the live stream.
+pub fn live_start() -> ComputationBootstrapSnapshot {
+    ComputationBootstrapSnapshot {
+        changes: Box::pin(futures_util::stream::empty()),
+        watermarks: Vec::new(),
+    }
+}
+
 impl MySqlCatchUp {
     /// `progress` is the returning subscriber's progress and `after` its
     /// saved checkpoint for `source`.
@@ -218,8 +227,18 @@ impl MySqlCatchUp {
 
     /// Checks the saved cursor against the current catalog and the binlogs
     /// the server retains. A position the server no longer retains is
-    /// `ResetRequired`: only this subscriber resets or fails.
+    /// `ResetRequired`: only this subscriber resets or fails. So is a
+    /// subscriber of a source started from a position that saved no cursor
+    /// yet: nothing says where its missed changes begin.
     pub async fn prepare(&self) -> Result<BootstrapPreparation> {
+        if self.after.position.is_none() {
+            log::warn!(
+                "subscriber {} saved no MySQL cursor for {}; it cannot catch up",
+                self.progress.component_id(),
+                self.source
+            );
+            return Ok(BootstrapPreparation::ResetRequired);
+        }
         let position = self.cursor()?;
         let config = self.connection_config();
         let mut connection = Connection::connect(

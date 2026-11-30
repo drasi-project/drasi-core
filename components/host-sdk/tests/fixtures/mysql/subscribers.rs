@@ -695,6 +695,16 @@ fn branch(
 /// The source, its paired provider and `subscribers`, over the layout's
 /// RocksDB directories.
 async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
+    build_at(layout, subscribers, None).await
+}
+
+/// As [`build`]; with `position`, the source starts from that binlog file
+/// and offset (`startFrom: position`) instead of a coordinated snapshot.
+async fn build_at(
+    layout: &Layout,
+    subscribers: &[Subscriber],
+    position: Option<(String, u64)>,
+) -> Result<Graph> {
     let plugins = libraries(layout.dynamic)?;
     let source_factory = plugins[0]
         .factories()
@@ -714,7 +724,12 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
         })
         .cloned()
         .context("coordinated bootstrap")?;
-    let settings = source_settings(layout.port);
+    let mut settings = source_settings(layout.port);
+    if let Some((file, offset)) = position {
+        settings["startFrom"] = json!("position");
+        settings["startBinlogFile"] = json!(file);
+        settings["startBinlogPosition"] = json!(offset);
+    }
     let mut builder = provide(
         ComponentBatch::builder(),
         "settings",
@@ -1104,6 +1119,75 @@ async fn history_gone(dynamic: bool) -> Result<()> {
     }
     .await;
     finish(graph, &mut database, proof).await
+}
+
+/// A source started from a binlog position serves several subscribers
+/// through its paired provider: a new subscriber takes no snapshot and
+/// starts with the live stream; a durable one that returns behind the source
+/// is caught up through a second binlog reader from the cursor it saved,
+/// exactly once, while its sibling and the source's dump thread are
+/// untouched.
+async fn position_catch_up(dynamic: bool) -> Result<()> {
+    let mut database = Database::new().await?;
+    database.initialize().await?;
+    let directory = tempfile::tempdir()?;
+    let layout = layout(&database, &directory, dynamic);
+    let container = layout.container.clone();
+    sql(&container, "DELETE FROM items").await?;
+    let mut work = Workload::new();
+    work.rows.clear();
+    let status = sql(&container, "SHOW BINARY LOG STATUS").await?;
+    let mut fields = status.split('\t');
+    let file = fields.next().context("binlog file")?.to_owned();
+    let offset: u64 = fields.next().context("binlog offset")?.trim().parse()?;
+    let graph = build_at(
+        &layout,
+        &[durable("control"), strict("left")],
+        Some((file, offset)),
+    )
+    .await?;
+    let proof = async {
+        graph.start().await?;
+        let source = dump_threads(&container).await?;
+        work.commit(&container, "p0").await?;
+        work.commit(&container, "p1").await?;
+        graph.converge(&["control", "left"], &work).await?;
+        graph.core.stop_query_by_name(&name("left")).await?;
+        work.commit(&container, "p2").await?;
+        work.commit(&container, "p3").await?;
+        graph.converge(&["control"], &work).await?;
+        graph.core.start_query_by_name(&name("left")).await?;
+        graph.started("left").await?;
+        graph.converge(&["left"], &work).await?;
+        work.commit(&container, "p4").await?;
+        graph.converge(&["control", "left"], &work).await?;
+        for label in ["control", "left"] {
+            expect_windows(
+                &layout,
+                label,
+                &work,
+                std::slice::from_ref(&(0..work.count())),
+            )
+            .await?;
+            anyhow::ensure!(graph.reset_generation(label)? == 0, "{label} was reset");
+        }
+        same_dump_thread(&container, &source).await?;
+        Result::<()>::Ok(())
+    }
+    .await;
+    finish(graph, &mut database, proof).await
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[ignore = "requires Podman and three rebuilt MySQL libraries"]
+async fn mysql_position_subscribers_catch_up_through_a_second_reader_static_and_dynamic(
+) -> Result<()> {
+    for dynamic in [false, true] {
+        position_catch_up(dynamic)
+            .await
+            .with_context(|| format!("dynamic={dynamic}"))?;
+    }
+    Ok(())
 }
 
 /// A sole subscriber's history is gone when the instance starts again: the
