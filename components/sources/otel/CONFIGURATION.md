@@ -122,9 +122,9 @@ must not retry them.
 
 | Condition | gRPC | HTTP | Retry |
 |---|---|---|---|
-| Missing or wrong token | `UNAUTHENTICATED` | 401 | no |
+| Missing or wrong token | `UNAUTHENTICATED` | 401 + `WWW-Authenticate: Bearer` | no |
 | Rate limited | `RESOURCE_EXHAUSTED` | 429 + `Retry-After: 1` | yes |
-| Paused, stopping, overloaded, queue full at deadline | `UNAVAILABLE` | 503 + `Retry-After: 1` | yes |
+| Paused, stopping, overloaded, queue full at deadline, durable outcome unknown | `UNAVAILABLE` | 503 + `Retry-After: 1` | yes |
 | Request larger than `maxMessageBytes` | `OUT_OF_RANGE` | 413 | no |
 | Body not read before `timeoutMs` | — | 408 | yes |
 | Wrong `Content-Type` or `Content-Encoding` | — | 415 | no |

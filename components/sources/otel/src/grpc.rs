@@ -25,25 +25,18 @@ use crate::otlp::proto::collector::trace::v1::{
 };
 use crate::projection::{map_logs, map_metrics, map_traces};
 use drasi_network_common::grpc_incoming::{limited, IncomingOptions};
-use drasi_network_common::ingress::{Ingress, IngressError, IngressErrorKind};
+use drasi_network_common::ingress::{grpc_status, Ingress, IngressError, TimeoutStatus};
 use std::{net::IpAddr, sync::Arc, time::Duration};
 use tokio::net::TcpListener;
 use tonic::codec::CompressionEncoding;
 use tonic::service::interceptor::InterceptedService;
 use tonic::{Request, Response, Status};
 
-/// The gRPC status for an ingress refusal. `UNAVAILABLE` and
-/// `RESOURCE_EXHAUSTED` are retryable for OTLP exporters.
+/// The shared gRPC status for an ingress refusal. `UNAVAILABLE` and
+/// `RESOURCE_EXHAUSTED` are retryable for OTLP exporters, so an admission
+/// timeout is `UNAVAILABLE`.
 pub(crate) fn status(error: &IngressError) -> Status {
-    use IngressErrorKind::*;
-    let message = error.message.clone();
-    match error.kind {
-        Stopped | Paused | Overloaded | Uncertain | Timeout => Status::unavailable(message),
-        RateLimited => Status::resource_exhausted(message),
-        Unauthorized => Status::unauthenticated(message),
-        Invalid => Status::invalid_argument(message),
-        Failed => Status::internal(message),
-    }
+    grpc_status(error, TimeoutStatus::Unavailable)
 }
 
 /// The tonic deadline sits above the admission deadline, so a slow admission

@@ -5,7 +5,10 @@
 
 use crate::{
     config::HttpSourceConfig,
-    ingress::{Ingress as SharedIngress, IngressError, IngressErrorKind, Live, SourceRuntime},
+    ingress::{
+        set_refusal_headers, Ingress as SharedIngress, IngressError, IngressErrorKind, Live,
+        SourceRuntime,
+    },
     schema,
     server::{self, PeerAddress, ServerOptions},
     wire::{self, HttpSourceChange},
@@ -15,7 +18,7 @@ use async_trait::async_trait;
 use axum::{
     body::Bytes,
     extract::{Path, Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -348,22 +351,13 @@ pub(crate) struct EventResponse {
     pub events_processed: usize,
 }
 
-pub(crate) fn status(kind: IngressErrorKind) -> StatusCode {
-    use IngressErrorKind::*;
-    match kind {
-        Stopped | Paused | Overloaded | Timeout | Uncertain => StatusCode::SERVICE_UNAVAILABLE,
-        RateLimited => StatusCode::TOO_MANY_REQUESTS,
-        Unauthorized => StatusCode::UNAUTHORIZED,
-        Invalid => StatusCode::BAD_REQUEST,
-        Failed => StatusCode::INTERNAL_SERVER_ERROR,
-    }
-}
-
-/// A JSON failure body with the status and retry headers for `error`.
+/// A JSON failure body with the shared status and refusal headers for
+/// `error` (`drasi_network_common::ingress`).
 pub(crate) fn rejection(error: &IngressError, accepted: usize) -> Response {
     diag!(Debug, "HTTP request refused: accepted={accepted} {error}");
+    let status = error.kind.http_status();
     let mut response = (
-        status(error.kind),
+        status,
         Json(EventResponse {
             success: false,
             message: format!("Admission failed after {accepted} events"),
@@ -372,19 +366,7 @@ pub(crate) fn rejection(error: &IngressError, accepted: usize) -> Response {
         }),
     )
         .into_response();
-    let headers = response.headers_mut();
-    match error.kind {
-        IngressErrorKind::Paused
-        | IngressErrorKind::Overloaded
-        | IngressErrorKind::RateLimited
-        | IngressErrorKind::Stopped => {
-            headers.insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
-        }
-        IngressErrorKind::Unauthorized => {
-            headers.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
-        }
-        _ => {}
-    }
+    set_refusal_headers(status, response.headers_mut());
     response
 }
 
@@ -586,6 +568,7 @@ trait MapStatus {
 impl MapStatus for Response {
     fn map_status(mut self, status: StatusCode) -> Self {
         *self.status_mut() = status;
+        set_refusal_headers(status, self.headers_mut());
         self
     }
 }

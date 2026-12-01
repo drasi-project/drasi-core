@@ -49,8 +49,9 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-/// Why the ingress refused or failed a request. Transports map each kind to
-/// their own status codes.
+/// Why the ingress refused or failed a request. Every transport maps a kind
+/// to its protocol status the same way ([`IngressErrorKind::http_status`],
+/// [`set_refusal_headers`], [`IngressErrorKind::rpc_code`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IngressErrorKind {
     /// The activation is stopping or stopped.
@@ -109,6 +110,11 @@ impl std::fmt::Display for IngressError {
 }
 
 impl std::error::Error for IngressError {}
+
+mod refusal;
+#[cfg(feature = "grpc-listener")]
+pub use refusal::grpc_status;
+pub use refusal::{set_refusal_headers, TimeoutStatus, RETRY_AFTER_SECONDS};
 
 /// A failed batch admission and the number of leading events accepted first.
 #[derive(Debug)]

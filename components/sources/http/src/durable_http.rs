@@ -37,15 +37,13 @@ fn status(error: &AdmissionError) -> StatusCode {
     }
 }
 
-/// Adds `Retry-After: 1` to a refusal (429) that the client may retry
-/// unchanged: a busy source or a journal without capacity.
+/// Adds the shared refusal headers (`drasi_network_common::ingress`):
+/// `Retry-After` on every 429 (a busy source or a journal without capacity)
+/// and 503 (a closed source or an unknown outcome), which the client may
+/// retry unchanged.
 fn with_retry_after(mut response: Response) -> Response {
-    if response.status() == StatusCode::TOO_MANY_REQUESTS {
-        response.headers_mut().insert(
-            axum::http::header::RETRY_AFTER,
-            axum::http::HeaderValue::from_static("1"),
-        );
-    }
+    let status = response.status();
+    drasi_network_common::ingress::set_refusal_headers(status, response.headers_mut());
     response
 }
 

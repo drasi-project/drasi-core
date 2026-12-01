@@ -5,7 +5,7 @@
 
 use crate::{
     config::GrpcSourceConfig,
-    ingress::{Ingress, IngressError, IngressErrorKind, Live, SourceRuntime},
+    ingress::{Ingress, IngressError, Live, SourceRuntime},
     proto::source,
     wire,
 };
@@ -280,18 +280,10 @@ impl PluginSource for GrpcSource {
     }
 }
 
-/// The gRPC status for an ingress failure.
+/// The shared gRPC status for an ingress failure; an admission timeout is
+/// `DEADLINE_EXCEEDED`.
 pub(crate) fn status(error: &IngressError) -> Status {
-    use IngressErrorKind::*;
-    let message = error.message.clone();
-    match error.kind {
-        Stopped | Paused | Overloaded | Uncertain => Status::unavailable(message),
-        Timeout => Status::deadline_exceeded(message),
-        RateLimited => Status::resource_exhausted(message),
-        Unauthorized => Status::unauthenticated(message),
-        Invalid => Status::invalid_argument(message),
-        Failed => Status::internal(message),
-    }
+    crate::ingress::grpc_status(error, crate::ingress::TimeoutStatus::DeadlineExceeded)
 }
 
 fn admit_status(failure: crate::ingress::AdmitFailure) -> Status {

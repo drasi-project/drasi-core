@@ -36,7 +36,7 @@ use axum::{
 };
 use bytes::Bytes;
 use drasi_network_common::diag;
-use drasi_network_common::ingress::{Ingress, IngressError, IngressErrorKind};
+use drasi_network_common::ingress::{set_refusal_headers, Ingress, IngressError, TimeoutStatus};
 use drasi_network_common::server::PeerAddress;
 use prost::Message;
 use std::io::Read;
@@ -72,30 +72,18 @@ fn error(status: StatusCode, code: i32, message: &str) -> Response {
     response
         .headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(PROTOBUF));
-    if matches!(
-        status,
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-    ) {
-        response
-            .headers_mut()
-            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
-    }
+    set_refusal_headers(status, response.headers_mut());
     response
 }
 
-/// The HTTP status and `google.rpc.Code` for an ingress refusal.
+/// The shared HTTP status and `google.rpc.Code` for an ingress refusal; an
+/// admission timeout is `UNAVAILABLE`, which OTLP exporters retry.
 pub(crate) fn rejection(failure: &IngressError) -> Response {
-    use IngressErrorKind::*;
-    let (status, code) = match failure.kind {
-        Stopped | Paused | Overloaded | Uncertain | Timeout => {
-            (StatusCode::SERVICE_UNAVAILABLE, 14)
-        }
-        RateLimited => (StatusCode::TOO_MANY_REQUESTS, 8),
-        Unauthorized => (StatusCode::UNAUTHORIZED, 16),
-        Invalid => (StatusCode::BAD_REQUEST, 3),
-        Failed => (StatusCode::INTERNAL_SERVER_ERROR, 13),
-    };
-    error(status, code, &failure.message)
+    error(
+        failure.kind.http_status(),
+        failure.kind.rpc_code(TimeoutStatus::Unavailable),
+        &failure.message,
+    )
 }
 
 fn ok(body: Vec<u8>) -> Response {

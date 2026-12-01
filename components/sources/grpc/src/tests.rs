@@ -489,3 +489,15 @@ async fn idle_connections_are_closed_after_the_header_read_timeout() -> Result<(
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
+
+#[test]
+fn an_admission_timeout_is_deadline_exceeded() {
+    use drasi_network_common::ingress::{IngressError, IngressErrorKind};
+    let timeout = IngressError::new(IngressErrorKind::Timeout, "admission timeout");
+    assert_eq!(
+        crate::component::status(&timeout).code(),
+        Code::DeadlineExceeded
+    );
+    let paused = IngressError::paused();
+    assert_eq!(crate::component::status(&paused).code(), Code::Unavailable);
+}

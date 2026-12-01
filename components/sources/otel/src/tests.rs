@@ -879,3 +879,24 @@ async fn abort_stop_ends_promptly_and_dispose_requires_stop() -> Result<()> {
     assert!(channel(port).await.is_err(), "listener closed");
     Ok(())
 }
+
+#[test]
+fn an_admission_timeout_is_unavailable_on_both_transports() -> Result<()> {
+    use drasi_network_common::ingress::{IngressError, IngressErrorKind};
+    let timeout = IngressError::new(IngressErrorKind::Timeout, "admission timeout");
+    assert_eq!(crate::grpc::status(&timeout).code(), Code::Unavailable);
+    let response = crate::http::rejection(&timeout);
+    assert_eq!(response.status().as_u16(), 503);
+    assert_eq!(response.headers()["retry-after"].to_str()?, "1");
+    // A 401 names its scheme, as on every listener.
+    let unauthorized = crate::http::rejection(&IngressError::new(
+        IngressErrorKind::Unauthorized,
+        "missing token",
+    ));
+    assert_eq!(unauthorized.status().as_u16(), 401);
+    assert_eq!(
+        unauthorized.headers()["www-authenticate"].to_str()?,
+        "Bearer"
+    );
+    Ok(())
+}

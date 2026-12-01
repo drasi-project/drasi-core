@@ -117,11 +117,14 @@ A webhook receiver:
 |---|---|
 | 200 | All events accepted (volatile) or committed (durable) |
 | 400 | Invalid JSON, event, source ID or batch size |
-| 401 | Missing or invalid bearer token, or webhook authentication failed |
+| 401 | Missing or invalid bearer token, or webhook authentication failed (`WWW-Authenticate: Bearer`) |
 | 408 | The request body was not received within `timeoutMs` |
 | 413 | The body exceeds `maxMessageBytes` |
 | 429 | Per-client rate limit exceeded (`Retry-After: 1`) |
-| 503 | Paused, stopping, saturated, timed out, or durable outcome unknown (`Retry-After: 1` where retrying is safe) |
+| 503 | Paused, stopping, saturated, timed out, or durable outcome unknown (`Retry-After: 1`) |
+
+Every HTTP and gRPC listener maps a refusal the same way
+(`drasi_network_common::ingress`): every 429 and 503 carries `Retry-After: 1`.
 
 `GET /health` returns `{"status":"healthy"|"paused","service":"http-source","mode":"standard"|"webhook","admission":"volatile"|"durable"}`,
 or 503 once the source is stopping.
@@ -183,7 +186,7 @@ Session-protocol errors carry `{kind, message}`:
 | Status | Kinds |
 |---|---|
 | 429 | `Busy` (returned while paused), `CapacityExhausted` (journal still full at the deadline); both with `Retry-After: 1` |
-| 503 | `Closed`, `AcceptanceUnknown`, `MetadataUnknown` |
+| 503 | `Closed`, `AcceptanceUnknown`, `MetadataUnknown`; with `Retry-After: 1` |
 | 409 | `NotEnabled`, `Sequence`, `PayloadConflict`, `PendingObligations` |
 | 410 | `SessionExpired`, `ReceiptExpired` |
 | 400 | `Invalid`, `IdentifierTooLong` |

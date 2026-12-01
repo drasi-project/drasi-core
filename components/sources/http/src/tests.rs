@@ -550,3 +550,41 @@ fn unauthenticated_non_loopback_listeners_are_refused_at_construction() -> Resul
     .is_ok());
     Ok(())
 }
+
+#[test]
+fn refusals_use_the_shared_status_and_retry_headers() {
+    use crate::ingress::{IngressError, IngressErrorKind::*};
+    // Timeout and Uncertain answered 503 without Retry-After before the
+    // listeners shared one mapping.
+    for (kind, status, retry_after) in [
+        (Timeout, 503, true),
+        (Uncertain, 503, true),
+        (Paused, 503, true),
+        (Stopped, 503, true),
+        (Overloaded, 503, true),
+        (RateLimited, 429, true),
+        (Unauthorized, 401, false),
+        (Invalid, 400, false),
+        (Failed, 500, false),
+    ] {
+        let response = crate::component::rejection(&IngressError::new(kind, "refused"), 0);
+        assert_eq!(response.status().as_u16(), status, "{kind:?}");
+        assert_eq!(
+            response.headers().contains_key("retry-after"),
+            retry_after,
+            "{kind:?}"
+        );
+        assert_eq!(
+            response.headers().contains_key("www-authenticate"),
+            kind == Unauthorized,
+            "{kind:?}"
+        );
+    }
+    // The durable protocol's retryable 503s carry Retry-After too.
+    let closed = crate::durable_http::admission_response(Err(drasi_plugin_sdk::AdmissionError {
+        kind: drasi_plugin_sdk::AdmissionErrorKind::Closed,
+        message: "closed".into(),
+    }));
+    assert_eq!(closed.status().as_u16(), 503);
+    assert_eq!(closed.headers()["retry-after"], "1");
+}
