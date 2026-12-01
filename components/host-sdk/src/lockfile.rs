@@ -338,11 +338,58 @@ mod tests {
     fn test_lockfile_toml_format() {
         let mut lockfile = PluginLockfile::new();
         lockfile.insert("source/postgres".to_string(), sample_entry());
+        let mut signed = sample_entry();
+        signed.reference = "ghcr.io/drasi-project/reaction/log@sha256:def456".to_string();
+        signed.filename = "libdrasi_reaction_log.so".to_string();
+        signed.file_hash = Some("0f".repeat(32));
+        signed.git_commit = Some("4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string());
+        signed.build_timestamp = Some("2026-01-02T03:04:05Z".to_string());
+        signed.signature = Some(PluginSignatureInfo {
+            verified: true,
+            issuer: "https://token.actions.githubusercontent.com".to_string(),
+            subject: "https://github.com/drasi-project/drasi-core/.github/workflows/publish.yml@refs/heads/main".to_string(),
+        });
+        lockfile.insert("reaction/log".to_string(), signed);
 
+        // `plugins.lock` is written with this exact layout.
         let content = toml::to_string_pretty(&lockfile).unwrap();
-        assert!(content.contains("version = 1"));
-        assert!(content.contains("[plugins.\"source/postgres\"]"));
-        assert!(content.contains("sha256:abc123"));
+        assert_eq!(
+            content,
+            r#"version = 1
+
+[plugins."reaction/log"]
+reference = "ghcr.io/drasi-project/reaction/log@sha256:def456"
+version = "0.1.8"
+digest = "sha256:abc123"
+sdk_version = "0.3.1"
+abi_family = "computation"
+abi_version = "0.1.0"
+core_version = "0.3.3"
+lib_version = "0.3.8"
+platform = "linux/amd64"
+filename = "libdrasi_reaction_log.so"
+file_hash = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+git_commit = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+build_timestamp = "2026-01-02T03:04:05Z"
+
+[plugins."reaction/log".signature]
+verified = true
+issuer = "https://token.actions.githubusercontent.com"
+subject = "https://github.com/drasi-project/drasi-core/.github/workflows/publish.yml@refs/heads/main"
+
+[plugins."source/postgres"]
+reference = "ghcr.io/drasi-project/source/postgres@sha256:abc123"
+version = "0.1.8"
+digest = "sha256:abc123"
+sdk_version = "0.3.1"
+abi_family = "computation"
+abi_version = "0.1.0"
+core_version = "0.3.3"
+lib_version = "0.3.8"
+platform = "linux/amd64"
+filename = "libdrasi_source_postgres.so"
+"#
+        );
     }
 
     #[test]
