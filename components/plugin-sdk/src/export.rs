@@ -2218,8 +2218,8 @@ fn start_contextual_operation(
         ));
     }
     let context = if is_lifecycle(code) {
-        let mut context: wire::LifecycleRequest =
-            wire::decode(&input).map_err(|_| Failure::protocol("invalid lifecycle context"))?;
+        let mut context: wire::LifecycleRequest = wire::decode(&input)
+            .map_err(|error| Failure::undecodable("invalid lifecycle context", &error))?;
         if let Some(update) = context.update.as_mut() {
             update::validate_apply(&instance, update).map_err(Failure::from)?;
         }

@@ -635,7 +635,7 @@ async fn within(
 ) -> Result<Worker> {
     tokio::time::timeout(io, future)
         .await
-        .map_err(|_| anyhow::anyhow!("PostgreSQL connection setup exceeded ioTimeoutMs"))?
+        .context("PostgreSQL connection setup exceeded ioTimeoutMs")?
 }
 
 fn refused(reason: impl std::fmt::Display) -> ApplyError {
@@ -708,7 +708,7 @@ impl PluginComponent for PostgresTransactionSource {
                 drop_owned_slots(&config),
             )
             .await
-            .map_err(|_| anyhow::anyhow!("PostgreSQL slot removal timed out"))??;
+            .context("PostgreSQL slot removal timed out")??;
             if !dropped.is_empty() {
                 log::info!("Erased PostgreSQL slots {}", dropped.join(", "));
             }
@@ -843,7 +843,7 @@ impl SourceSchemaReader for SchemaReader {
         Ok(Some(
             tokio::time::timeout(timeout, describe_schema(&config))
                 .await
-                .map_err(|_| anyhow::anyhow!("PostgreSQL schema discovery timed out"))??,
+                .context("PostgreSQL schema discovery timed out")??,
         ))
     }
 }

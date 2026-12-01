@@ -16,7 +16,9 @@ unsafe extern "C" fn context(state: *mut c_void, input: BorrowedBytes) -> Reply 
         let state = unsafe { state_ref::<FactoryState>(state)? };
         let mut request: CreateRequest =
             wire::decode(unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? })
-                .map_err(|_| Failure::protocol("invalid activation credential context request"))?;
+                .map_err(|error| {
+                    Failure::undecodable("invalid activation credential context request", &error)
+                })?;
         request.activation_credentials_bound = true;
         validate_create_request(state, &request).map_err(Failure::from)?;
         let endpoint = state.plugin.definition.factories[state.index]

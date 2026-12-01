@@ -68,6 +68,41 @@ impl Failure {
         self.retryable = true;
         self
     }
+    /// A protocol failure for a message that could not be decoded: `what`,
+    /// then the decoding cause with every quoted value redacted. Decoding
+    /// messages quote the value they refused, and these messages can carry
+    /// activation credentials, resolved secrets or issued credentials.
+    pub fn undecodable(what: &str, error: &anyhow::Error) -> Self {
+        Self::protocol(undecodable(what, error))
+    }
+}
+
+/// `what`, then `error` with every quoted value redacted (see
+/// [`Failure::undecodable`]).
+pub(crate) fn undecodable(what: &str, error: &anyhow::Error) -> String {
+    format!("{what}: {}", redact_quoted(&format!("{error:#}")))
+}
+
+/// Replaces the contents of every double-quoted value in `text`.
+fn redact_quoted(text: &str) -> String {
+    let mut redacted = String::with_capacity(text.len());
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        redacted.push(character);
+        if character != '"' {
+            continue;
+        }
+        redacted.push_str("<redacted>\"");
+        let mut escaped = false;
+        for quoted in characters.by_ref() {
+            match quoted {
+                '\\' if !escaped => escaped = true,
+                '"' if !escaped => break,
+                _ => escaped = false,
+            }
+        }
+    }
+    redacted
 }
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1324,6 +1359,23 @@ mod tests {
         };
         assert_eq!(result.unwrap_err().code, status::CANCELLED);
         assert_eq!(released.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn undecodable_messages_keep_the_cause_without_quoted_values() {
+        let error =
+            anyhow::anyhow!(r#"invalid type: string "s3cr\"et", expected u64"#).context("decode");
+        let failure = Failure::undecodable("invalid lifecycle context", &error);
+        assert_eq!(failure.code, status::PROTOCOL);
+        assert_eq!(
+            failure.message,
+            r#"invalid lifecycle context: decode: invalid type: string "<redacted>", expected u64"#
+        );
+        let missing = anyhow::anyhow!("missing field `generation`");
+        assert_eq!(
+            Failure::undecodable("invalid lifecycle context", &missing).message,
+            "invalid lifecycle context: missing field `generation`"
+        );
     }
 
     #[test]

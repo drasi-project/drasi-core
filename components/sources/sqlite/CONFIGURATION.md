@@ -138,7 +138,7 @@ The REST fields are validated even while `restApi` is false.
 | Status | Meaning |
 |---|---|
 | 200 | committed (writes) or read |
-| 400 | invalid table, column, key or body; `/api/sql` SQL or authorizer error (message in `{"error"}`) |
+| 400 | invalid table, column, key, page or body; `/api/sql` SQL or authorizer error. The reason is in `{"error": …}` |
 | 401 | missing or wrong bearer token |
 | 404 | row or route not found (`/api/sql` when disabled) |
 | 413 | body larger than `maxRequestBytes` |

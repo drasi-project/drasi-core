@@ -75,7 +75,8 @@ impl IdentityResource {
         let payload = encode_request(&request)
             .map_err(|error| Failure::new(abi::status::INVALID_ARGUMENT, format!("{error:#}")))?;
         let reply = self.provider.request(&payload).await?;
-        decode_credentials(&reply).map_err(|_| Failure::protocol("invalid provider credentials"))
+        decode_credentials(&reply)
+            .map_err(|error| Failure::undecodable("invalid provider credentials", &error))
     }
 
     /// The activation credentials for a component's configured endpoint.

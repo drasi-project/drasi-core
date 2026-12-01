@@ -938,7 +938,7 @@ impl MySqlSource {
             }
             match tokio::time::timeout(io, self.prepare(snapshot))
                 .await
-                .map_err(|_| anyhow::anyhow!("MySQL connection setup exceeded ioTimeoutMs"))?
+                .context("MySQL connection setup exceeded ioTimeoutMs")?
             {
                 Ok(worker) => Ok(Some(worker)),
                 Err(error) if self.parks_on(&error) => {
@@ -1010,7 +1010,7 @@ impl MySqlSource {
             {
                 match tokio::time::timeout(self.config.timeout(), self.prepare(Some(snapshot)))
                     .await
-                    .map_err(|_| anyhow::anyhow!("MySQL connection setup exceeded ioTimeoutMs"))?
+                    .context("MySQL connection setup exceeded ioTimeoutMs")?
                 {
                     Ok(worker) => {
                         self.parked = false;

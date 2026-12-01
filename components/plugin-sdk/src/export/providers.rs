@@ -65,7 +65,7 @@ unsafe fn creation(
     let request = crate::providers::decode_create_request(unsafe {
         transport::borrowed_bytes(input, abi::providers::MAX_CREATE_BYTES)?
     })
-    .map_err(|_| Failure::protocol("invalid provider creation request"))?;
+    .map_err(|error| Failure::undecodable("invalid provider creation request", &error))?;
     request.validate(metadata).map_err(invalid)?;
     match factory {
         ProviderFactory::SecretStore(factory) => factory.validate(&request),
@@ -197,8 +197,10 @@ fn provider_failure(error: anyhow::Error) -> Failure {
 }
 
 async fn secret(store: &dyn SecretStore, payload: &[u8]) -> Result<Vec<u8>, Failure> {
-    let request = crate::secret_store::decode_request(payload)
-        .map_err(|_| ProviderError::invalid("invalid secret request").into_failure())?;
+    let request = crate::secret_store::decode_request(payload).map_err(|error| {
+        ProviderError::invalid(transport::undecodable("invalid secret request", &error))
+            .into_failure()
+    })?;
     let value = store
         .get_secret(&request.name)
         .await
@@ -208,8 +210,10 @@ async fn secret(store: &dyn SecretStore, payload: &[u8]) -> Result<Vec<u8>, Fail
 }
 
 async fn credentials(provider: &dyn IdentityProvider, payload: &[u8]) -> Result<Vec<u8>, Failure> {
-    let request = crate::identity::decode_request(payload)
-        .map_err(|_| ProviderError::invalid("invalid credential request").into_failure())?;
+    let request = crate::identity::decode_request(payload).map_err(|error| {
+        ProviderError::invalid(transport::undecodable("invalid credential request", &error))
+            .into_failure()
+    })?;
     let credentials = provider
         .get_credentials(&request)
         .await

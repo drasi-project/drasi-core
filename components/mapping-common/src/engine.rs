@@ -18,7 +18,7 @@ use crate::config::{
     EffectiveFromConfig, ElementTemplate, ElementType, OperationType, SourceMapping,
     TimestampFormat,
 };
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context as _, Result};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
@@ -337,7 +337,7 @@ impl Default for SourceMappingEngine {
 /// converter ([`ElementValue::from_external_json`]): large unsigned integers
 /// stay exact and Drasi's internal envelopes are never decoded.
 pub fn json_to_element_value(value: &JsonValue) -> Result<ElementValue> {
-    ElementValue::from_external_json(value).map_err(|_| anyhow!("Invalid number value"))
+    ElementValue::from_external_json(value).context("Invalid number value")
 }
 
 /// Register custom Handlebars helpers

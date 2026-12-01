@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -208,7 +208,7 @@ fn convert_json_to_element_value(
     value: &serde_json::Value,
 ) -> Result<drasi_core_types::models::ElementValue> {
     drasi_core_types::models::ElementValue::from_external_json(value)
-        .map_err(|_| anyhow::anyhow!("Invalid number value"))
+        .context("Invalid number value")
 }
 
 #[cfg(test)]

@@ -278,6 +278,20 @@ async fn reject_after_shutdown(
     next.run(request).await
 }
 
+/// Refuses a request it cannot run: paused or stopping become 503 (see
+/// [`failure`]); anything else is a 400 whose body names the reason.
+fn invalid(state: &RestApiState, error: &anyhow::Error) -> Response {
+    let response = failure(state, error);
+    if response.status() != StatusCode::INTERNAL_SERVER_ERROR {
+        return response;
+    }
+    (
+        StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({ "error": format!("{error:#}") })),
+    )
+        .into_response()
+}
+
 /// Maps a worker failure: paused or stopping become 503, anything else 500.
 fn failure(state: &RestApiState, error: &anyhow::Error) -> Response {
     if crate::execution::error::is_paused(error) {
@@ -331,7 +345,7 @@ async fn list_rows(
     Path(table): Path<String>,
     Query(page): Query<Page>,
 ) -> Result<Response, Response> {
-    validate_table(&state, &table).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    validate_table(&state, &table).map_err(|error| invalid(&state, &error))?;
     let Some(maximum) = state.page_limit else {
         let sql = format!("SELECT * FROM {}", quote_ident(&table));
         let rows = state
@@ -345,7 +359,7 @@ async fn list_rows(
     let offset = page.offset.unwrap_or(0);
     let keys = key_columns(&state, &table)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+        .map_err(|error| invalid(&state, &error))?;
     let order = keys
         .iter()
         .map(|column| quote_ident(column))
@@ -355,13 +369,13 @@ async fn list_rows(
         "SELECT * FROM {} ORDER BY {order} LIMIT ? OFFSET ?",
         quote_ident(&table)
     );
-    let bad = |_| StatusCode::BAD_REQUEST.into_response();
-    let fetch = i64::try_from(limit).map_err(bad)?;
-    let skip = i64::try_from(offset).map_err(bad)?;
+    let out_of_range = || invalid(&state, &anyhow!("page limit or offset is out of range"));
+    let fetch = i64::try_from(limit).map_err(|_| out_of_range())?;
+    let skip = i64::try_from(offset).map_err(|_| out_of_range())?;
     let next = offset
         .checked_add(limit)
         .and_then(|next| i64::try_from(next).ok())
-        .ok_or_else(|| StatusCode::BAD_REQUEST.into_response())?;
+        .ok_or_else(out_of_range)?;
     let rows = state
         .handle
         .query(
@@ -398,10 +412,10 @@ async fn get_row(
     State(state): State<Arc<RestApiState>>,
     Path((table, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, Response> {
-    validate_table(&state, &table).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    validate_table(&state, &table).map_err(|error| invalid(&state, &error))?;
     let (where_clause, params) = build_where_by_id(&state, &table, &id)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+        .map_err(|error| invalid(&state, &error))?;
     let sql = format!(
         "SELECT * FROM {} WHERE {}",
         quote_ident(&table),
@@ -425,8 +439,8 @@ async fn insert_row(
     Path(table): Path<String>,
     Json(data): Json<serde_json::Map<String, Value>>,
 ) -> Result<Json<Value>, Response> {
-    validate_table(&state, &table).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    validate_columns(&data).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    validate_table(&state, &table).map_err(|error| invalid(&state, &error))?;
+    validate_columns(&data).map_err(|error| invalid(&state, &error))?;
 
     let columns = data.keys().map(|c| quote_ident(c)).collect::<Vec<_>>();
     let placeholders = (0..data.len()).map(|_| "?").collect::<Vec<_>>();
@@ -453,11 +467,11 @@ async fn update_row(
     Path((table, id)): Path<(String, String)>,
     Json(data): Json<serde_json::Map<String, Value>>,
 ) -> Result<Json<Value>, Response> {
-    validate_table(&state, &table).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
-    validate_columns(&data).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    validate_table(&state, &table).map_err(|error| invalid(&state, &error))?;
+    validate_columns(&data).map_err(|error| invalid(&state, &error))?;
     let (where_clause, where_params) = build_where_by_id(&state, &table, &id)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+        .map_err(|error| invalid(&state, &error))?;
 
     let set_clause = data
         .keys()
@@ -488,10 +502,10 @@ async fn delete_row(
     State(state): State<Arc<RestApiState>>,
     Path((table, id)): Path<(String, String)>,
 ) -> Result<Json<Value>, Response> {
-    validate_table(&state, &table).map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+    validate_table(&state, &table).map_err(|error| invalid(&state, &error))?;
     let (where_clause, params) = build_where_by_id(&state, &table, &id)
         .await
-        .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+        .map_err(|error| invalid(&state, &error))?;
 
     let sql = format!("DELETE FROM {} WHERE {}", quote_ident(&table), where_clause);
     state
@@ -511,7 +525,7 @@ async fn batch_operations(
     for op in &request.operations {
         let (sql, params) = operation_to_parameterized_sql(&state, op)
             .await
-            .map_err(|_| StatusCode::BAD_REQUEST.into_response())?;
+            .map_err(|error| invalid(&state, &error))?;
         statements.push((sql, params));
     }
 
@@ -532,21 +546,7 @@ async fn sql_route(
     State(state): State<Arc<RestApiState>>,
     Json(request): Json<SqlRequest>,
 ) -> Result<Json<Value>, Response> {
-    let bad_request = |error: &anyhow::Error| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": format!("{error:#}") })),
-        )
-            .into_response()
-    };
-    let refused = |error: anyhow::Error| {
-        let response = failure(&state, &error);
-        if response.status() == StatusCode::INTERNAL_SERVER_ERROR {
-            bad_request(&error)
-        } else {
-            response
-        }
-    };
+    let refused = |error: anyhow::Error| invalid(&state, &error);
     match request {
         SqlRequest::Query(statement) => {
             let params = statement.params.iter().map(json_value_to_param).collect();
@@ -559,9 +559,7 @@ async fn sql_route(
         }
         SqlRequest::Execute(statements) => {
             if statements.is_empty() {
-                return Err(bad_request(&anyhow!(
-                    "execute requires at least one statement"
-                )));
+                return Err(refused(anyhow!("execute requires at least one statement")));
             }
             let statements = statements
                 .into_iter()
@@ -804,5 +802,77 @@ mod tests {
         let mut invalid = serde_json::Map::new();
         invalid.insert("bad-column".to_string(), Value::String("oops".to_string()));
         assert!(validate_columns(&invalid).is_err());
+    }
+
+    /// A client whose every database call fails; the routes below refuse
+    /// before reaching it.
+    struct Unreachable;
+
+    #[async_trait::async_trait]
+    impl SqliteRestClient for Unreachable {
+        async fn query(
+            &self,
+            _sql: String,
+            _params: Vec<SqliteParam>,
+        ) -> Result<Vec<serde_json::Map<String, Value>>> {
+            Err(anyhow!("unreachable"))
+        }
+        async fn execute(&self, _sql: String, _params: Vec<SqliteParam>) -> Result<usize> {
+            Err(anyhow!("unreachable"))
+        }
+        async fn execute_transaction(
+            &self,
+            _statements: Vec<(String, Vec<SqliteParam>)>,
+        ) -> Result<()> {
+            Err(anyhow!("unreachable"))
+        }
+        async fn key_columns(&self, _table: &str) -> Result<Vec<String>> {
+            Err(anyhow!("unreachable"))
+        }
+    }
+
+    /// Serves the routes and sends one raw HTTP/1.1 request; returns the
+    /// response head and body.
+    async fn exchange(stopping: bool, request: &str) -> (String, String) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (_stop, stopping) = watch::channel(stopping);
+        let options = RestOptions {
+            tables: Some(vec!["items".into()]),
+            table_keys: Vec::new(),
+            authorize: None,
+            max_body_bytes: 1024,
+            request_timeout: None,
+            paused: None,
+            stopping,
+            page_limit: None,
+            sql_api: false,
+            retry_after_secs: 1,
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router(Unreachable, options))
+                .await
+                .unwrap()
+        });
+        let mut connection = tokio::net::TcpStream::connect(address).await.unwrap();
+        connection.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        connection.read_to_string(&mut response).await.unwrap();
+        server.abort();
+        let (head, body) = response.split_once("\r\n\r\n").unwrap();
+        (head.to_ascii_lowercase(), body.to_owned())
+    }
+
+    #[tokio::test]
+    async fn a_refused_request_names_its_reason() {
+        let (head, body) = exchange(
+            false,
+            "GET /api/tables/secrets HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(head.starts_with("http/1.1 400"), "{head}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body, serde_json::json!({ "error": "table not allowed" }));
     }
 }
