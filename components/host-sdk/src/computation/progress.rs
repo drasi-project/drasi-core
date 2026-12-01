@@ -231,7 +231,7 @@ mod tests {
         transport::{take_reply, take_status, OperationFuture},
         HostSourceProgress,
     };
-    use futures_util::poll;
+    use futures::poll;
     use std::time::Duration;
 
     /// A source's own port view, the progress a source binds.

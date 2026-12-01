@@ -504,7 +504,7 @@ impl MySqlSnapshot {
             anyhow::bail!("MySQL snapshot startup was cancelled");
         }
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::try_unfold(
+            changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {
                     reader.shared.ensure_run(&reader.run)?;

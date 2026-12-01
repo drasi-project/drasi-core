@@ -659,7 +659,7 @@ mod tests {
         let registration = owned.inner.join.read().await;
         let start = owned.start();
         tokio::pin!(start);
-        assert!(futures_util::poll!(&mut start).is_pending());
+        assert!(futures::poll!(&mut start).is_pending());
         let error = owned
             .wait_until(tokio::time::Instant::now() + Duration::from_millis(20))
             .await
@@ -694,7 +694,7 @@ mod tests {
         {
             let start = owned.start();
             tokio::pin!(start);
-            assert!(futures_util::poll!(&mut start).is_pending());
+            assert!(futures::poll!(&mut start).is_pending());
         }
         drop(registration);
         owned.wait_for_completion().await?;

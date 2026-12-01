@@ -974,7 +974,7 @@ impl RawComponent {
         match fault {
             Fault::Pending => {
                 let mut operation = self.begin(code, &[])?;
-                assert!(futures_util::poll!(&mut operation).is_pending());
+                assert!(futures::poll!(&mut operation).is_pending());
                 operation.cancel()?;
                 assert_eq!(operation.await.unwrap_err().code, abi::status::CANCELLED);
             }
@@ -1229,7 +1229,7 @@ async fn borrowed_transact_preserves_lifecycle_fences_busy_revocation_and_cancel
                 let update = harness.approved()?;
                 harness.state.fail("apply", Fault::Pending);
                 let mut work = component.begin_apply(&update)?;
-                assert!(futures_util::poll!(&mut work).is_pending());
+                assert!(futures::poll!(&mut work).is_pending());
                 work.cancel()?;
                 assert_eq!(work.await.unwrap_err().code, abi::status::CANCELLED);
             }
@@ -1705,7 +1705,7 @@ async fn interrupted_and_damaging_updates_keep_explicit_intent_without_rollback(
         harness.state.fail("apply", fault);
         let mut operation = component.begin_apply(&update)?;
         if matches!(fault, Fault::Pending) {
-            assert!(futures_util::poll!(&mut operation).is_pending());
+            assert!(futures::poll!(&mut operation).is_pending());
             operation.cancel()?;
             assert_eq!(operation.await.unwrap_err().code, abi::status::CANCELLED);
         } else {
@@ -2020,7 +2020,7 @@ async fn independent_control_schema_and_output_calls_are_settled_before_cleanup(
     component.run(START).await?;
     harness.state.fail("next", Fault::Pending);
     let mut next = component.begin(NEXT, &[])?;
-    assert!(futures_util::poll!(&mut next).is_pending());
+    assert!(futures::poll!(&mut next).is_pending());
     let mut control = component.begin(CONTROL, &control_message()?)?;
     let mut schema = abi::OperationHandle::null();
     let mut read_handle = abi::output_reads::OutputReadHandle::null();
@@ -2045,9 +2045,9 @@ async fn independent_control_schema_and_output_calls_are_settled_before_cleanup(
     }
     let mut schema = unsafe { transport::OperationFuture::new(schema)? };
     let mut read = unsafe { transport::OperationFuture::new(read)? };
-    assert!(futures_util::poll!(&mut control).is_pending());
-    assert!(futures_util::poll!(&mut schema).is_pending());
-    assert!(futures_util::poll!(&mut read).is_pending());
+    assert!(futures::poll!(&mut control).is_pending());
+    assert!(futures::poll!(&mut schema).is_pending());
+    assert!(futures::poll!(&mut read).is_pending());
     assert_eq!(harness.state.readers.load(Ordering::SeqCst), 3);
     assert_eq!(
         component.begin(STOP, &[]).err().unwrap().code,
@@ -2055,7 +2055,7 @@ async fn independent_control_schema_and_output_calls_are_settled_before_cleanup(
     );
     drop(next);
     let mut stop = component.begin(STOP, &[])?;
-    assert!(futures_util::poll!(&mut stop).is_pending());
+    assert!(futures::poll!(&mut stop).is_pending());
     assert_eq!(harness.state.count("stop"), 0);
     assert_eq!(control.await.unwrap_err().code, abi::status::CLOSED);
     assert_eq!(schema.await.unwrap_err().code, abi::status::CLOSED);
@@ -2090,9 +2090,9 @@ async fn disposal_fences_accepted_independent_calls_even_without_initialization(
     })?;
     let component = harness.create()?;
     let mut control = component.begin(CONTROL, &control_message()?)?;
-    assert!(futures_util::poll!(&mut control).is_pending());
+    assert!(futures::poll!(&mut control).is_pending());
     let mut dispose = component.begin(DISPOSE, &[])?;
-    assert!(futures_util::poll!(&mut dispose).is_pending());
+    assert!(futures::poll!(&mut dispose).is_pending());
     assert_eq!(harness.state.count("dispose"), 0);
     drop(dispose);
     assert!(component.begin(CONTROL, &control_message()?).is_err());
@@ -2115,12 +2115,12 @@ async fn wakeups_remain_independent_and_service_run_is_not_a_lifecycle_alias() -
     component.run(INITIALIZE).await?;
     component.run(START).await?;
     let mut wake = component.begin(WAKE_WAIT, &[])?;
-    assert!(futures_util::poll!(&mut wake).is_pending());
+    assert!(futures::poll!(&mut wake).is_pending());
     assert!(!wire::decode::<bool>(
         &component.call(WAKE_PENDING, &[]).await?
     )?);
     let mut stop = component.begin(STOP, &[])?;
-    assert!(futures_util::poll!(&mut stop).is_pending());
+    assert!(futures::poll!(&mut stop).is_pending());
     assert_eq!(wake.await.unwrap_err().code, abi::status::CLOSED);
     stop.await?;
     component.run(DISPOSE).await?;
@@ -2195,10 +2195,10 @@ async fn worker_panic_fails_the_activation() -> anyhow::Result<()> {
     component.run(START).await?;
     let mut healthy = component.begin(WORKER_FAILURE, &[])?;
     tokio::task::yield_now().await;
-    assert!(futures_util::poll!(&mut healthy).is_pending());
+    assert!(futures::poll!(&mut healthy).is_pending());
     // Lifecycle work proceeds beside the independent wait, which STOP ends.
     let mut stop = component.begin(STOP, &[])?;
-    assert!(futures_util::poll!(&mut stop).is_pending());
+    assert!(futures::poll!(&mut stop).is_pending());
     assert_eq!(healthy.await.unwrap_err().code, abi::status::CLOSED);
     stop.await?;
     component.run(DISPOSE).await?;
@@ -2254,7 +2254,7 @@ async fn erasing_disposal_is_explicit_retried_with_fixed_intent_and_never_an_upd
         match fault {
             Fault::Pending => {
                 let mut operation = component.begin(DISPOSE, &erase(1))?;
-                assert!(futures_util::poll!(&mut operation).is_pending());
+                assert!(futures::poll!(&mut operation).is_pending());
                 operation.cancel()?;
                 assert_eq!(operation.await.unwrap_err().code, abi::status::CANCELLED);
             }

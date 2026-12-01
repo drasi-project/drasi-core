@@ -14,7 +14,7 @@
 //! logged and retried after a short pause.
 
 use crate::diag;
-use futures_util::Stream;
+use futures::Stream;
 use std::{
     future::Future,
     io,

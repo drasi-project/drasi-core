@@ -16,7 +16,7 @@ use crate::{
 use drasi_contracts::{AdmissionReceipt, ComponentId, ProducerSession, ProducerStatus};
 use drasi_network_common::diag;
 use drasi_plugin_sdk::{AdmissionError, AdmissionErrorKind};
-use futures_util::Stream;
+use futures::Stream;
 use std::pin::Pin;
 use tonic::{Request, Response, Status};
 

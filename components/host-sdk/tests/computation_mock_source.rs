@@ -17,7 +17,7 @@ use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::{contexts::scope, SourceConformance};
 use drasi_plugin_sdk::{BootstrapSession, Scope, ServedSource};
-use futures_util::TryStreamExt;
+use futures::TryStreamExt;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

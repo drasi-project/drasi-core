@@ -27,7 +27,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime};
 use drasi_core_types::models::{ElementPropertyMap, ElementValue};
-use futures_util::TryStreamExt;
+use futures::TryStreamExt;
 use std::{sync::Arc, time::Duration};
 use tiberius::{Query, Row};
 

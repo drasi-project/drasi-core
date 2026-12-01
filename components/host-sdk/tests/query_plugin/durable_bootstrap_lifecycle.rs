@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use futures_util::StreamExt;
+use futures::StreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) struct Gate {
@@ -68,7 +68,7 @@ impl ComputationBootstrapProvider for PausedProvider {
     ) -> Result<ComputationBootstrapSnapshot> {
         let mut snapshot = self.inner.snapshot_with_state(state).await?;
         let gate = self.gate.clone();
-        snapshot.changes = Box::pin(futures_util::stream::try_unfold(
+        snapshot.changes = Box::pin(futures::stream::try_unfold(
             (snapshot.changes, gate, 0usize),
             |(mut stream, gate, delivered)| async move {
                 if delivered == 1 && gate.hold.load(Ordering::Acquire) {

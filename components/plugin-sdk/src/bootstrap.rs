@@ -42,7 +42,7 @@ pub use drasi_contracts::{
     ElementIdentity, ElementNamespace,
 };
 use drasi_core_types::interface::StorageDurability;
-use futures_core::Stream;
+use futures::Stream;
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::c_void,
@@ -1102,7 +1102,7 @@ mod tests {
             _: Option<&dyn BootstrapState>,
         ) -> anyhow::Result<ComputationBootstrapSnapshot> {
             Ok(ComputationBootstrapSnapshot {
-                changes: Box::pin(futures_util::stream::empty()),
+                changes: Box::pin(futures::stream::empty()),
                 watermarks: Vec::new(),
             })
         }
@@ -1126,7 +1126,7 @@ mod tests {
         }
         async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
             Ok(ComputationBootstrapSnapshot {
-                changes: Box::pin(futures_util::stream::empty()),
+                changes: Box::pin(futures::stream::empty()),
                 watermarks: vec![BootstrapWatermark {
                     stream: StreamId::try_new("leak/out")?,
                     source_id: None,

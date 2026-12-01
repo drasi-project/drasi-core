@@ -665,7 +665,7 @@ async fn indexed_processing_close_cancels_started_work() -> anyhow::Result<()> {
         signal.notify_one();
         std::future::pending::<anyhow::Result<()>>().await
     }));
-    assert!(futures_util::poll!(operation.as_mut()).is_pending());
+    assert!(futures::poll!(operation.as_mut()).is_pending());
     tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
     tokio::time::timeout(Duration::from_secs(5), binding.close()).await??;
     assert_eq!(
@@ -866,11 +866,11 @@ async fn indexed_processing_cancelled_open_is_owned_until_stop() -> anyhow::Resu
             .expect("fixture UUID"),
     );
     let mut opening = Box::pin(binding.open());
-    assert!(futures_util::poll!(opening.as_mut()).is_pending());
+    assert!(futures::poll!(opening.as_mut()).is_pending());
     delayed.opened.notified().await;
     drop(opening);
     let mut closing = Box::pin(binding.close());
-    assert!(futures_util::poll!(closing.as_mut()).is_pending());
+    assert!(futures::poll!(closing.as_mut()).is_pending());
     delayed.release.notify_one();
     closing.await?;
     assert!(delayed.cancelled.load(Ordering::SeqCst));
@@ -889,7 +889,7 @@ async fn indexed_processing_dropped_open_keeps_cleanup_ownership() -> anyhow::Re
             .expect("fixture UUID"),
     );
     let mut opening = Box::pin(binding.open());
-    assert!(futures_util::poll!(opening.as_mut()).is_pending());
+    assert!(futures::poll!(opening.as_mut()).is_pending());
     delayed.opened.notified().await;
     drop(opening);
     drop(binding);

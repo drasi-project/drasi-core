@@ -17,7 +17,7 @@
 use super::*;
 use drasi_contracts::exchange::ResultDiff;
 use drasi_host_sdk::computation::PluginBootstrapNodeFactory;
-use futures_util::StreamExt;
+use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use shared_tests::databases::MYSQL_PASSWORD;
 use std::{collections::BTreeMap, io::Write};

@@ -249,7 +249,7 @@ impl ComputationBootstrapProvider for ScopedBootstrap {
             None,
         )?;
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::iter([Ok(envelope)])),
+            changes: Box::pin(futures::stream::iter([Ok(envelope)])),
             watermarks: Vec::new(),
         })
     }
@@ -367,7 +367,7 @@ impl ComputationBootstrapProvider for UnscopedBootstrap {
             None,
         )?;
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::iter([Ok(envelope)])),
+            changes: Box::pin(futures::stream::iter([Ok(envelope)])),
             watermarks: Vec::new(),
         })
     }

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use futures_util::StreamExt;
+use futures::StreamExt;
 use std::collections::BTreeMap;
 use tokio::sync::mpsc;
 

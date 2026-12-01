@@ -6,7 +6,7 @@ use drasi_host_sdk::computation::{
     PluginBootstrapFactory, PluginBootstrapNodeFactory, PluginSourceBootstrapProgress,
     PluginSourceBootstrapResource,
 };
-use futures_util::StreamExt;
+use futures::StreamExt;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -50,7 +50,7 @@ impl ComputationBootstrapProvider for GatedProvider {
         let mut snapshot = self.inner.snapshot_with_state(state).await?;
         if let Some(gate) = &self.gate {
             let gate = gate.clone();
-            snapshot.changes = Box::pin(futures_util::stream::try_unfold(
+            snapshot.changes = Box::pin(futures::stream::try_unfold(
                 (snapshot.changes, gate),
                 |(mut stream, gate)| async move {
                     gate.requests.fetch_add(1, Ordering::SeqCst);
@@ -195,7 +195,7 @@ impl ComponentFactory for PairedProviderNode {
                     labels.clone(),
                 )?;
                 // A provider that never prepared stops without native work.
-                futures_util::FutureExt::now_or_never(previous.stop())
+                futures::FutureExt::now_or_never(previous.stop())
                     .context("unprepared provider stop pended")??;
                 superseded
                     .lock()

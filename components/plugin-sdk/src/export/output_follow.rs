@@ -724,7 +724,7 @@ mod tests {
         .join();
         assert!(panicked.is_err() && lease.state.is_poisoned());
 
-        let waker = futures_util::task::noop_waker();
+        let waker = futures::task::noop_waker();
         let mut cx = Context::from_waker(&waker);
         let Poll::Ready(Err(failure)) = lease.poll_next(&mut cx, 0) else {
             panic!("a poisoned lease must report the failure, not continue")

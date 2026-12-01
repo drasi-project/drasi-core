@@ -518,7 +518,7 @@ async fn failed_updates_retry_the_exact_raw_intent_and_cancelled_updates_require
         if cancelled {
             fixture.shared.pend_next.store(true, Ordering::Release);
             let mut operation = fixture.begin_apply(&update)?;
-            assert!(futures_util::poll!(&mut operation).is_pending());
+            assert!(futures::poll!(&mut operation).is_pending());
             operation.cancel()?;
             assert_eq!(operation.await.unwrap_err().code, abi::status::CANCELLED);
             assert_eq!(

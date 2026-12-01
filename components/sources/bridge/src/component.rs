@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
     },
     HostAdmission, PluginComponent, PluginSource,
 };
-use futures_util::FutureExt;
+use futures::FutureExt;
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,

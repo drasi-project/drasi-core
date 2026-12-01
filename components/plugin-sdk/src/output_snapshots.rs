@@ -62,7 +62,7 @@ pub struct HostOutputSnapshot {
     /// The output's producer epoch and logical sequence at capture.
     pub cursor: OutputCursor,
     pub dataset: String,
-    pub records: Pin<Box<dyn futures_core::Stream<Item = anyhow::Result<Record>> + Send + 'static>>,
+    pub records: Pin<Box<dyn futures::Stream<Item = anyhow::Result<Record>> + Send + 'static>>,
 }
 
 struct RetainedSnapshots(OutputSnapshotsV1);
@@ -127,7 +127,7 @@ impl HostOutputSnapshots {
             endpoint: endpoint.clone(),
             cursor,
             dataset: header.dataset,
-            records: Box::pin(futures_util::stream::try_unfold(reader, move |reader| {
+            records: Box::pin(futures::stream::try_unfold(reader, move |reader| {
                 let schema = schema.clone();
                 async move {
                     let bytes = reader.request(operation::NEXT).await?;

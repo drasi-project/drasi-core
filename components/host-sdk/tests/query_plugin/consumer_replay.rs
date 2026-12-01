@@ -560,7 +560,7 @@ impl ComputationBootstrapProvider for MutableBootstrap {
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
         let rows = self.0.lock().expect("bootstrap rows").clone();
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::iter(rows.into_iter().map(Ok))),
+            changes: Box::pin(futures::stream::iter(rows.into_iter().map(Ok))),
             watermarks: Vec::new(),
         })
     }
@@ -791,9 +791,7 @@ struct Seeded;
 impl ComputationBootstrapProvider for Seeded {
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::iter([Ok(
-                change(1, "Alice")?.envelope
-            )])),
+            changes: Box::pin(futures::stream::iter([Ok(change(1, "Alice")?.envelope)])),
             watermarks: vec![BootstrapWatermark {
                 producer: None,
                 stream: StreamId::try_new("source/out")?,

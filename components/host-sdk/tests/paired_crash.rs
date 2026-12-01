@@ -91,7 +91,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{computation::v1::*, DrasiLib};
-use futures_util::StreamExt;
+use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -458,7 +458,7 @@ impl ComputationBootstrapProvider for FaultProvider {
     ) -> Result<ComputationBootstrapSnapshot> {
         let mut snapshot = self.inner.snapshot_with_state(state).await?;
         let faults = self.faults.clone();
-        snapshot.changes = Box::pin(futures_util::stream::try_unfold(
+        snapshot.changes = Box::pin(futures::stream::try_unfold(
             (snapshot.changes, faults, 0_usize),
             |(mut stream, faults, yielded)| async move {
                 let next = stream.next().await.transpose()?;

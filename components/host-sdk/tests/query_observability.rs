@@ -307,7 +307,7 @@ impl ComputationBootstrapProvider for Bootstrap {
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::iter((1..=3).map(|sequence| {
+            changes: Box::pin(futures::stream::iter((1..=3).map(|sequence| {
                 input(sequence, &["Item"], 1).map(|input| input.envelope)
             }))),
             watermarks: Vec::new(),
@@ -670,7 +670,7 @@ fn component_logging() -> Result<ComponentLogRuntime> {
 /// plugin's ordinary query factory and a result subscription. Its processing
 /// work runs on a host runtime thread while the transform is polled elsewhere.
 async fn query_processes_sequential_inputs(instance: &str) -> Result<()> {
-    use futures_util::StreamExt;
+    use futures::StreamExt;
     use std::collections::BTreeMap;
     const INPUTS: u64 = 5;
     const NAME: &str = "sequential";

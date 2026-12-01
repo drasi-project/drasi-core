@@ -973,7 +973,7 @@ pub(crate) fn events(
     slot: SubscriberSlot,
     heartbeat_interval: Duration,
     keep_alive_interval: Duration,
-) -> impl futures_util::Stream<Item = std::result::Result<Event, Infallible>> {
+) -> impl futures::Stream<Item = std::result::Result<Event, Infallible>> {
     async_stream::stream! {
         let _slot = slot;
         let mut heartbeat = tokio::time::interval(heartbeat_interval);
@@ -1134,11 +1134,11 @@ fn snapshot_body(
     snapshot: HostOutputSnapshot,
     cancel: CancellationToken,
     guard: tokio::sync::OwnedRwLockReadGuard<()>,
-) -> impl futures_util::Stream<Item = std::result::Result<String, std::io::Error>> + Send {
+) -> impl futures::Stream<Item = std::result::Result<String, std::io::Error>> + Send {
     let endpoint = snapshot.endpoint.clone();
     let mut records = snapshot.records;
     async_stream::try_stream! {
-        use futures_util::StreamExt;
+        use futures::StreamExt;
         let _guard = guard;
         yield String::from("[");
         let mut ordinal = 0u64;

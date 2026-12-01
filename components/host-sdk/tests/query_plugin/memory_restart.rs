@@ -165,7 +165,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
         }
         for (member, result) in members
             .iter()
-            .zip(futures_util::future::join_all(members.iter().map(|member| member.start())).await)
+            .zip(futures::future::join_all(members.iter().map(|member| member.start())).await)
         {
             result.with_context(|| format!("start {}: {:?}", member.id(), member.observed()))?;
         }

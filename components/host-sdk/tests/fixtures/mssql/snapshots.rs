@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use futures_util::StreamExt;
+use futures::StreamExt;
 
 fn scope() -> drasi_plugin_sdk::Scope {
     drasi_plugin_sdk::Scope {

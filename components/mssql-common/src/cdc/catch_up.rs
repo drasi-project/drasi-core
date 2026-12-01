@@ -260,7 +260,7 @@ impl DurableBootstrapProvider for CatchUp {
             stop: self.stop.subscribe(),
             reached: self.reached.clone(),
         };
-        let changes = futures_util::stream::try_unfold(read, |mut read| async move {
+        let changes = futures::stream::try_unfold(read, |mut read| async move {
             match read.next().await? {
                 Some(change) => Ok(Some((change, read))),
                 None => Ok(None),
@@ -369,7 +369,7 @@ impl Read {
 pub async fn next_record(
     snapshot: &mut ComputationBootstrapSnapshot,
 ) -> Option<Result<ChangeEnvelope>> {
-    use futures_util::StreamExt;
+    use futures::StreamExt;
     snapshot.changes.next().await
 }
 

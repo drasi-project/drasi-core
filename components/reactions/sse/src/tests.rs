@@ -25,7 +25,7 @@ use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
     PluginComponent, PluginManagement, PluginSink,
 };
-use futures_util::StreamExt;
+use futures::StreamExt;
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use tokio::time::Instant;
@@ -780,7 +780,7 @@ fn direct_sink(config: Value) -> Result<SseSink> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_cleanup_retains_the_server_and_blocks_restart() -> Result<()> {
-    use futures_util::FutureExt;
+    use futures::FutureExt;
     let mut sink = direct_sink(base(0))?;
     let (release, wait) = tokio::sync::oneshot::channel::<()>();
     let activation = test_support::activation(&sink.config)?;

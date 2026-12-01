@@ -200,7 +200,7 @@ impl ComputationBootstrapProvider for InterruptedMemoryBootstrap {
             changes.push(Err(anyhow::anyhow!("interrupted memory bootstrap")));
         }
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::iter(changes)),
+            changes: Box::pin(futures::stream::iter(changes)),
             watermarks: Vec::new(),
         })
     }

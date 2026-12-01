@@ -278,15 +278,13 @@ impl crate::DurableBootstrapProvider for Provider {
 
 struct PairedStream {
     inner: Pin<
-        Box<
-            dyn futures_core::Stream<Item = anyhow::Result<drasi_contracts::ChangeEnvelope>> + Send,
-        >,
+        Box<dyn futures::Stream<Item = anyhow::Result<drasi_contracts::ChangeEnvelope>> + Send>,
     >,
     lease: Arc<ProviderLease>,
     failed: bool,
 }
 
-impl futures_core::Stream for PairedStream {
+impl futures::Stream for PairedStream {
     type Item = anyhow::Result<drasi_contracts::ChangeEnvelope>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {

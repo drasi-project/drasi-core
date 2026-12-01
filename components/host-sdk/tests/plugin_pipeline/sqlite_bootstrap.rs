@@ -5,7 +5,7 @@ use super::*;
 use drasi_host_sdk::computation::PluginBootstrapProxy;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::Scope;
-use futures_util::{StreamExt, TryStreamExt};
+use futures::{StreamExt, TryStreamExt};
 use std::{collections::BTreeMap, net::TcpListener};
 
 const KIND: &str = "drasi.sqlite/file-bootstrap";

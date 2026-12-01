@@ -9,7 +9,7 @@ use bytes::Bytes;
 use drasi_host_sdk::computation::{
     PluginBootstrapProxy, PluginSourceBootstrapProgress, PluginSourceBootstrapResource,
 };
-use futures_util::StreamExt;
+use futures::StreamExt;
 
 fn seed(path: &Path, sql: &str) -> Result<()> {
     let connection = rusqlite::Connection::open(path.join("source.db"))?;
@@ -608,7 +608,7 @@ impl SnapshotObserver for Retained {
             *self.saved.lock().expect("test snapshot slot") = Some(snapshot);
             self.started.notify_one();
             return Ok(ComputationBootstrapSnapshot {
-                changes: Box::pin(futures_util::stream::pending()),
+                changes: Box::pin(futures::stream::pending()),
                 watermarks: Vec::new(),
             });
         }

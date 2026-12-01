@@ -395,7 +395,7 @@ unsafe extern "C" fn request(
                     biased;
                     _ = changed.changed() => return Err(retired()),
                     _ = closed.changed() => return Err(retired()),
-                    result = tokio::time::timeout(READ_TIMEOUT, futures_util::future::poll_fn(
+                    result = tokio::time::timeout(READ_TIMEOUT, futures::future::poll_fn(
                         |cx| transfer.poll(cx, code),
                     )) => match result {
                         Ok(result) => result?,

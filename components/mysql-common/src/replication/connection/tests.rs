@@ -136,7 +136,7 @@ async fn cancelled_reads_retain_each_header_and_payload_byte() -> Result<()> {
         peer.write_all(&[*byte]).await?;
         let read = packets.read();
         tokio::pin!(read);
-        assert!(futures_util::poll!(&mut read).is_pending());
+        assert!(futures::poll!(&mut read).is_pending());
     }
     peer.write_all(&[50]).await?;
     assert_eq!(packets.read().await?.as_ref(), &[10, 20, 30, 40, 50]);
@@ -183,7 +183,7 @@ async fn partial_packet_deadline_survives_cancellation_but_idle_does_not_expire(
     {
         let read = packets.read();
         tokio::pin!(read);
-        assert!(futures_util::poll!(&mut read).is_pending());
+        assert!(futures::poll!(&mut read).is_pending());
     }
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert!(packets
@@ -203,7 +203,7 @@ async fn cancelled_writes_resume_the_original_packet_without_interleaving() -> R
     {
         let write = packets.flush();
         tokio::pin!(write);
-        assert!(futures_util::poll!(&mut write).is_pending());
+        assert!(futures::poll!(&mut write).is_pending());
     }
     assert!(packets.queue(b"replacement").is_err());
     assert!(packets.reset_sequence().is_err());

@@ -3,7 +3,7 @@
 
 use super::*;
 use anyhow::{Context, Result};
-use futures_util::StreamExt;
+use futures::StreamExt;
 
 struct Graph {
     core: DrasiLib,

@@ -397,13 +397,10 @@ impl MySqlCatchUp {
             self.stream.clone(),
         );
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::try_unfold(
-                context,
-                |context| async move {
-                    let record = next(&context.0, &context.1, &context.2).await?;
-                    Ok(record.map(|record| (record, context)))
-                },
-            )),
+            changes: Box::pin(futures::stream::try_unfold(context, |context| async move {
+                let record = next(&context.0, &context.1, &context.2).await?;
+                Ok(record.map(|record| (record, context)))
+            })),
             watermarks: Vec::new(),
         })
     }

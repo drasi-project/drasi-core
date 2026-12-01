@@ -13,7 +13,7 @@ use super::{
 use crate::{client::Authentication, Lsn};
 use anyhow::{ensure, Context, Result};
 use drasi_core_types::models::SourceChange;
-use futures_util::TryStreamExt;
+use futures::TryStreamExt;
 use std::{
     future::Future,
     sync::{

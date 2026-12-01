@@ -19,7 +19,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_plugin_sdk as sdk;
-use futures_util::FutureExt;
+use futures::FutureExt;
 use tokio::sync::oneshot;
 
 use super::super::ProcessingBinding;
@@ -349,7 +349,7 @@ async fn cancelled_operation() -> anyhow::Result<()> {
     }
     let wakeup = scheduling.wakeup_source();
     let mut waiting = Box::pin(wakeup.wait());
-    assert!(futures_util::poll!(&mut waiting).is_pending());
+    assert!(futures::poll!(&mut waiting).is_pending());
     drop(work);
     binding.close().await?;
     assert!(

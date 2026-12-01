@@ -9,7 +9,7 @@ use axum::{
     routing::get,
 };
 use drasi_plugin_sdk::Scope;
-use futures_util::{StreamExt, TryStreamExt};
+use futures::{StreamExt, TryStreamExt};
 
 pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrary>> {
     if linked {

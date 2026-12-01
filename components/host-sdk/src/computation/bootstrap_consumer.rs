@@ -10,7 +10,7 @@ use drasi_lib::computation::v1::{
 };
 use drasi_plugin_abi::operation;
 use drasi_plugin_sdk::{bootstrap::Completed, wire, Scope};
-use futures_util::StreamExt;
+use futures::StreamExt;
 
 use super::proxy::RemoteComponent;
 

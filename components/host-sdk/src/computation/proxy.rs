@@ -778,7 +778,7 @@ mod position_policy_tests {
     use super::*;
     use drasi_contracts::MAX_SOURCE_POSITION_BYTES;
     use drasi_plugin_sdk as sdk;
-    use futures_util::poll;
+    use futures::poll;
 
     #[tokio::test(flavor = "current_thread")]
     async fn position_policy_is_independent_of_pending_processing_and_component_lifetime(

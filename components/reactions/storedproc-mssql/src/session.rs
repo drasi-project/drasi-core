@@ -20,7 +20,7 @@ use drasi_storedproc_common::{
     cursor::{valid_owner, CursorRow, Position, ProgressTable, PROGRESS_FORMAT_VERSION},
     driver::{CommitError, Connector, ErrorClass, Session, TransactionEnded},
 };
-use futures_util::TryStreamExt;
+use futures::TryStreamExt;
 use std::time::Duration;
 use tiberius::Query;
 

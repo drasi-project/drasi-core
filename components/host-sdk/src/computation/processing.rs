@@ -31,7 +31,7 @@ use drasi_plugin_sdk::{
     transport::{self, checked_table, take_status, Failure, OperationFuture},
     wire,
 };
-use futures_util::StreamExt;
+use futures::StreamExt;
 use ordered_float::OrderedFloat;
 use tokio::{runtime::Handle, sync::Notify, task::JoinHandle};
 use tokio_util::sync::CancellationToken;

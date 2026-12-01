@@ -13,7 +13,7 @@ impl ComputationBootstrapProvider for FreshSeed {
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
         self.0.store(true, Ordering::Release);
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::empty()),
+            changes: Box::pin(futures::stream::empty()),
             watermarks: Vec::new(),
         })
     }

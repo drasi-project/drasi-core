@@ -545,7 +545,7 @@ async fn full_journal_back_pressure_commits_whole_batches() -> Result<()> {
                 }
                 let send = async {
                     if let Some(client) = &mut client {
-                        let events = futures_util::stream::iter([1, 2, 3].map(durable_event));
+                        let events = futures::stream::iter([1, 2, 3].map(durable_event));
                         let mut responses = client.stream_events(events).await?.into_inner();
                         let mut counts = Vec::new();
                         while let Some(response) = responses.message().await? {

@@ -951,7 +951,7 @@ mod tests {
                 &[],
                 None,
             )?;
-            assert!(futures_util::poll!(&mut operation).is_pending());
+            assert!(futures::poll!(&mut operation).is_pending());
             let error = batch.finish().unwrap_err();
             assert_eq!(
                 error.downcast_ref::<Failure>().unwrap().code,

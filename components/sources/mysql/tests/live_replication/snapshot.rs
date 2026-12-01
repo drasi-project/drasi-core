@@ -8,7 +8,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_lib::computation::v1::*;
-use futures_util::StreamExt;
+use futures::StreamExt;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
@@ -126,7 +126,7 @@ impl ComputationBootstrapProvider for Paused {
         let mut count = 0;
         Ok(ComputationBootstrapSnapshot {
             changes: Box::pin(
-                futures_util::stream::once(async move {
+                futures::stream::once(async move {
                     release.notified().await;
                     snapshot.changes.inspect(move |_| {
                         count += 1;

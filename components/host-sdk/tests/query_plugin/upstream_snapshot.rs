@@ -21,7 +21,7 @@ impl ComputationBootstrapProvider for Seed {
             None,
         )?;
         Ok(ComputationBootstrapSnapshot {
-            changes: Box::pin(futures_util::stream::iter([Ok(change)])),
+            changes: Box::pin(futures::stream::iter([Ok(change)])),
             watermarks: Vec::new(),
         })
     }

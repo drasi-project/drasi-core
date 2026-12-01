@@ -8,7 +8,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_plugin_sdk::{self as sdk, Factory};
-use futures_util::poll;
+use futures::poll;
 use std::{
     num::{NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},

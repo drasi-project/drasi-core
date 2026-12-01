@@ -12,7 +12,7 @@ use drasi_contracts::{
     ProducerStatus, SystemMetadata,
 };
 use drasi_plugin_sdk::{AdmissionErrorKind, HostAdmission};
-use futures_util::{stream::FuturesUnordered, StreamExt};
+use futures::{stream::FuturesUnordered, StreamExt};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch, Mutex};
 use tokio_util::sync::CancellationToken;

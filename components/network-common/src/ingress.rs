@@ -33,7 +33,7 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::telemetry::{ExecutionContext, ExecutionScope};
 use drasi_plugin_sdk::{HostAdmission, Scope};
-use futures_util::FutureExt;
+use futures::FutureExt;
 use std::{
     collections::VecDeque,
     future::Future,

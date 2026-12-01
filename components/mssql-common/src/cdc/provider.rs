@@ -193,7 +193,7 @@ impl SnapshotProvider {
         drop(current);
         let stream = self.stream.clone();
         let active = self.generation.clone();
-        let changes = futures_util::stream::unfold(
+        let changes = futures::stream::unfold(
             (rows, run, active, stream, 0u64, false),
             move |(mut rows, run, active, stream, sequence, failed)| async move {
                 if failed {

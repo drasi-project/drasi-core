@@ -5,7 +5,7 @@ use super::*;
 use async_trait::async_trait;
 use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::{self as sdk, Credentials};
-use futures_util::poll;
+use futures::poll;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -951,7 +951,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
 /// START and an erasing DISPOSE, refreshed on every request, bounded and
 /// limited in flight.
 async fn on_demand_matrix() -> anyhow::Result<()> {
-    use futures_util::FutureExt as _;
+    use futures::FutureExt as _;
     let identity = PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?;
     for fixture in fixtures()? {
         (fixture.reset)();

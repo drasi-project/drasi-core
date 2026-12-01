@@ -24,7 +24,7 @@ use drasi_plugin_sdk::{
     ApplyUpdateRequest, HostAdmission, PluginComponent, PluginManagement, PluginSource, Scope,
     UpdateRequest,
 };
-use futures_util::Stream;
+use futures::Stream;
 use std::{net::IpAddr, pin::Pin, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::Semaphore};
 use tonic::{service::interceptor::InterceptedService, Request, Response, Status};

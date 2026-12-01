@@ -45,7 +45,7 @@ drasi-index-rocksdb = { workspace = true }
 drasi-lib.workspace = true
 drasi-mysql-common = { workspace = true, features = ["storedproc"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
-futures-util = "0.3"
+futures = "0.3"
 mysql_common = { version = "0.37", features = ["binlog"] }
 shared-tests = { path = "../../../shared-tests" }
 tempfile = "3"

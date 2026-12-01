@@ -13,7 +13,7 @@ use drasi_contracts::{
     workers::{SnapshotRun, SnapshotWorker},
     ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, OperationFailures, StreamId,
 };
-use futures_util::StreamExt;
+use futures::StreamExt;
 use std::{
     collections::BTreeSet,
     sync::{
@@ -174,7 +174,7 @@ impl StandaloneSnapshot {
             run,
             ended: false,
         };
-        let stream = futures_util::stream::unfold(reader, |mut reader| async move {
+        let stream = futures::stream::unfold(reader, |mut reader| async move {
             if reader.ended {
                 return None;
             }

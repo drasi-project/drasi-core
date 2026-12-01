@@ -449,7 +449,7 @@ mod durable {
     async fn export_until_accepted(
         channel: &QosChannel,
         port: u16,
-        export: impl Fn(String) -> futures_util::future::BoxFuture<'static, Result<()>>,
+        export: impl Fn(String) -> futures::future::BoxFuture<'static, Result<()>>,
         accepted: u64,
     ) -> Result<()> {
         tokio::time::timeout(DEADLINE, async {
@@ -464,7 +464,7 @@ mod durable {
         .await?
     }
 
-    fn metrics(endpoint: String) -> futures_util::future::BoxFuture<'static, Result<()>> {
+    fn metrics(endpoint: String) -> futures::future::BoxFuture<'static, Result<()>> {
         Box::pin(async move {
             MetricsServiceClient::connect(endpoint)
                 .await?
@@ -474,7 +474,7 @@ mod durable {
         })
     }
 
-    fn traces(endpoint: String) -> futures_util::future::BoxFuture<'static, Result<()>> {
+    fn traces(endpoint: String) -> futures::future::BoxFuture<'static, Result<()>> {
         Box::pin(async move {
             TraceServiceClient::connect(endpoint)
                 .await?

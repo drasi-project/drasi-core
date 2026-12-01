@@ -3,7 +3,7 @@
 
 use super::http_family::family_component;
 use super::*;
-use futures_util::FutureExt;
+use futures::FutureExt;
 
 const A_QUERY_ID: &str = "00000000-0000-0000-0000-000000000601";
 const B_QUERY_ID: &str = "00000000-0000-0000-0000-000000000602";

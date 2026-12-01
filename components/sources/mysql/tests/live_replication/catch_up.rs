@@ -12,7 +12,7 @@ use drasi_lib::computation::v1::{
     SourceTransactionCodec,
 };
 use drasi_mysql_common::replication::MySqlCatchUp;
-use futures_util::StreamExt;
+use futures::StreamExt;
 use std::sync::Arc;
 
 fn source_id() -> Result<ComponentId> {

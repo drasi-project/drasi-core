@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_lib::schema::{NodeSchema, SourceSchema};
-use futures_util::FutureExt;
+use futures::FutureExt;
 use std::sync::atomic::AtomicBool;
 use tokio::sync::Notify;
 

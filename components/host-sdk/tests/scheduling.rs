@@ -36,7 +36,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::computation::v1::*;
-use futures_util::FutureExt;
+use futures::FutureExt;
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
 

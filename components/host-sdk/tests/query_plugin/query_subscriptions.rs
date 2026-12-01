@@ -7,7 +7,7 @@ use drasi_lib::{
     queries::FetchError,
     DispatchMode,
 };
-use futures_util::{stream::BoxStream, StreamExt};
+use futures::{stream::BoxStream, StreamExt};
 
 const DEADLINE: Duration = Duration::from_secs(10);
 type Results = BoxStream<'static, drasi_lib::Result<Arc<QueryResult>>>;
