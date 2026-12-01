@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Event injection for tests (feature `test-support`).
+//! Event injection for this crate's tests.
 //!
 //! A test injects a [`SourceChange`] into a running mock source, either
 //! through [`injector`] for a source constructed in the same library, or by

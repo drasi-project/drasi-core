@@ -22,8 +22,7 @@ the same factories statically
 
 The source publishes the data schema of its data type. The bootstrap
 provider, connected to the source's bootstrap input, emits ten deterministic
-`Bootstrap` nodes in the source's namespace. With the `test-support` feature,
-tests can inject their own changes.
+`Bootstrap` nodes in the source's namespace.
 
 ```json
 {
@@ -38,11 +37,10 @@ and from then on sensor updates, relation strength updates and rewired
 chords.
 
 - **[DESIGN.md](DESIGN.md)**: generation model and data mapping, ordering,
-  lifecycle, management, bootstrap, test injection, limitations and
+  lifecycle, management, bootstrap, limitations and
   differences from `drasi-source-mock`.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with defaults, ranges
-  and update boundaries, examples, the bootstrap provider and the injection
-  control.
+  and update boundaries, examples and the bootstrap provider.
 
 The mock source is volatile: it owns no state, and a new component object
 starts its element IDs and sensors afresh.

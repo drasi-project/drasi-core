@@ -10,8 +10,7 @@
 //! with a live `CONNECTED_TO` mesh between the sensors. It publishes the
 //! data schema of its data type. The bootstrap provider emits ten
 //! deterministic `Bootstrap` nodes in the namespace of the source it serves.
-//! With the `test-support` feature, tests can inject their own changes (see
-//! [`injection`]).
+//! The crate's own tests can inject their own changes (see `injection`).
 //!
 //! The source is volatile: it owns no state, and a new object starts its
 //! element IDs and sensors afresh. See `DESIGN.md` and `CONFIGURATION.md`.
@@ -19,8 +18,8 @@
 mod bootstrap;
 mod config;
 mod generator;
-#[cfg(any(test, feature = "test-support"))]
-pub mod injection;
+#[cfg(test)]
+mod injection;
 mod source;
 #[cfg(test)]
 mod tests;
@@ -105,7 +104,7 @@ impl Factory for MockSourceFactory {
             completion: None,
             capabilities: Capabilities {
                 // Only injection uses the control channel.
-                control: cfg!(any(test, feature = "test-support")),
+                control: cfg!(test),
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 // The mock owns no state; its erasing dispose is a no-op.
@@ -125,10 +124,10 @@ impl Factory for MockSourceFactory {
             self.metadata().descriptor(request.id.clone())?,
             request.configuration.clone(),
         )?;
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(test)]
         let control_handler =
             Some(Arc::new(source.control()) as Arc<dyn drasi_plugin_sdk::PluginControlHandler>);
-        #[cfg(not(any(test, feature = "test-support")))]
+        #[cfg(not(test))]
         let control_handler = None;
         Ok(CreatedComponent {
             component: Component::Source(Box::new(source)),

@@ -16,9 +16,6 @@ crate-type = ["lib", "cdylib"]
 [features]
 default = []
 dynamic-plugin = []
-# Event injection for tests: `injection::injector` and the
-# `drasi.mock.inject` control notification.
-test-support = []
 
 [package.metadata.drasi-plugin]
 abi-family = "computation"

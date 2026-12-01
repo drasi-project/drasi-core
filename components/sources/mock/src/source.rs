@@ -28,14 +28,14 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::{Interval, MissedTickBehavior};
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 use crate::injection::{Injected, MockInjector};
 
-/// Without `test-support` nothing can inject, so the source never waits on it.
-#[cfg(not(any(test, feature = "test-support")))]
+/// Outside tests nothing can inject, so the source never waits on it.
+#[cfg(not(test))]
 struct Injected;
 
-#[cfg(not(any(test, feature = "test-support")))]
+#[cfg(not(test))]
 impl Injected {
     async fn recv(&mut self) -> SourceChange {
         std::future::pending().await
@@ -62,7 +62,7 @@ pub(crate) struct MockSource {
     activity: watch::Sender<Activity>,
     injected: Injected,
     schema: Arc<FixedSchema>,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     injector: MockInjector,
 }
 
@@ -73,9 +73,9 @@ impl MockSource {
     ) -> anyhow::Result<Self> {
         let configuration = MockSourceConfig::parse(configuration)?;
         let (activity, _) = watch::channel(Activity::Stopped);
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(test)]
         let (injector, injected) = crate::injection::channel(descriptor.id(), activity.subscribe());
-        #[cfg(not(any(test, feature = "test-support")))]
+        #[cfg(not(test))]
         let injected = Injected;
         Ok(Self {
             generator: Generator::new(configuration.data_type.clone(), descriptor.id().as_str()),
@@ -89,13 +89,13 @@ impl MockSource {
             injected,
             descriptor,
             configuration,
-            #[cfg(any(test, feature = "test-support"))]
+            #[cfg(test)]
             injector,
         })
     }
 
     /// The control handler accepting [`crate::injection::INJECT_CONTROL`].
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub(crate) fn control(&self) -> MockControl {
         MockControl(self.injector.clone())
     }
@@ -289,10 +289,10 @@ impl SourceSchemaReader for FixedSchema {
 }
 
 /// Accepts [`crate::injection::INJECT_CONTROL`] notifications.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 pub(crate) struct MockControl(MockInjector);
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 #[async_trait]
 impl drasi_plugin_sdk::PluginControlHandler for MockControl {
     async fn on_message(

@@ -1247,8 +1247,6 @@ drasi-transformer-query = { path = "../drasi-core/components/transformers/query"
 | `middleware-parse-json` (default) | Transform | Parse JSON strings into structured objects |
 | `middleware-unwind` (default) | Transform | Expand arrays into separate graph elements |
 | `middleware-jq` | Transform | Apply jq expressions to incoming data |
-| `middleware-bundled-jq` | Transform | Same as above, with jq compiled from source instead of the system `libjq` |
-| `middleware-all` | Convenience | Enable all middleware; jq links against the system `libjq` unless `middleware-bundled-jq` is also enabled |
 
 Hosts that construct graph middleware components themselves (for example the
 host-sdk `HostManagementResources` or the transactional transformer registry)
@@ -1257,7 +1255,8 @@ take the registry from the plugin:
 
 > **Note:** `middleware-jq` links against the system jq library
 > (macOS: `brew install jq` / Ubuntu: `sudo apt-get install libjq-dev`).
-> `middleware-bundled-jq` compiles jq from source instead and requires build tools:
+> To compile jq from source instead, also enable `drasi-middleware`'s
+> `bundled-jq` feature, which requires build tools:
 > macOS: `brew install autoconf automake libtool` /
 > Ubuntu: `sudo apt-get install autoconf automake libtool flex bison`
 

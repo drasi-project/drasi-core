@@ -81,19 +81,6 @@ Each bootstrap session emits ten `Bootstrap` nodes `bootstrap_1` …
 `bootstrap_10` (`value` = sequence, `name` = element ID) in the source's
 namespace and stream, unless the query's labels exclude `Bootstrap`.
 
-## Test injection (`test-support`)
-
-Build with `--features test-support` to inject changes:
-
-- in the same library: `drasi_source_mock::injection::injector(&id)`
-  then `inject(change)`, which returns `false` when refused;
-- through the control channel, including a loaded library:
-  `Custom { kind: "drasi.mock.inject", payload: <SourceChange as JSON> }`;
-  the handler fails when the change is refused.
-
-Changes are accepted only while the source is started and not paused, with at
-most 1024 waiting, and are emitted before generated changes.
-
 ## Operations runbook
 
 | Symptom | Cause |
@@ -102,4 +89,3 @@ most 1024 waiting, and are emitted before generated changes.
 | `mock intervalMs must be between 1 and 86400000` | `intervalMs` is 0 or too large. |
 | No relations with `mesh: true` | Fewer than two sensors, or not every sensor has been inserted yet (the first `sensorCount` ticks). |
 | `counter_1` appears again | The component was reconstructed; the source is volatile. |
-| Injection is refused | The source is not started, is paused, or 1024 changes are waiting; or the library was built without `test-support`. |

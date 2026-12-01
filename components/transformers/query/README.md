@@ -252,8 +252,8 @@ input origin and restores live bindings afterward; element identities are not
 rewritten to select a pipeline.
 
 The default query-plugin build includes map, relabel, unwind, promote, parse-json
-and decoder middleware. Enable `middleware-jq` for JQ, or
-`middleware-bundled-jq` when bundling it. A custom query library can pass its Core
+and decoder middleware. Enable `middleware-jq` for JQ (add
+`drasi-middleware`'s `bundled-jq` feature to compile jq from source). A custom query library can pass its Core
 registry to `plugin_with_middleware_registry`; factories and pipeline instances
 are retained rather than recreated per input. Host-process Rust registry entries
 are not automatically transferred across a dynamically loaded library boundary.

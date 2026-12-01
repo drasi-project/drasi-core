@@ -12,7 +12,8 @@ mock can move to plugins. The same library exports the paired
   any external system, until the source is stopped.
 - Publish the data schema of the configured data type.
 - Serve a fixed, deterministic bootstrap batch through the bootstrap provider.
-- Let tests inject their own changes (feature `test-support`).
+- Let its own unit tests inject changes (`injection`, compiled only for
+  tests).
 
 It is not a persistent or replayable source.
 
@@ -119,14 +120,14 @@ through the loaded library and keeps the bootstrap-regression role of issue
 
 ## Test injection
 
-With the `test-support` feature, `injection::injector(&component_id)` returns
-the injector of the most recently constructed live source with that ID in
-the same library, and the factory declares the control capability: a
-`Custom { kind: "drasi.mock.inject", payload }` notification, whose payload is
-a JSON `SourceChange`, injects through a loaded library as well. Injected
-changes are accepted only while the source is started and not paused, at
-most 1024 waiting. The conformance-kit probe uses this to offer events.
-Without the feature the source has no control handler.
+Only the crate's own unit tests can inject. In a test build,
+`injection::injector(&component_id)` returns the injector of the most
+recently constructed live source with that ID, and the factory declares the
+control capability: a `Custom { kind: "drasi.mock.inject", payload }`
+notification, whose payload is a JSON `SourceChange`, injects as well.
+Injected changes are accepted only while the source is started and not
+paused, at most 1024 waiting. Outside tests the source has no control
+handler.
 
 ## Failure model
 
@@ -151,4 +152,5 @@ Sequence exhaustion fails `next`.
 - Each change is its own envelope pulled by the Host, rather than dispatched
   by a source task.
 - `intervalMs` can be changed in place.
-- Injection is a test-support feature and requires a running source.
+- Injection exists only in the crate's own tests and requires a running
+  source.

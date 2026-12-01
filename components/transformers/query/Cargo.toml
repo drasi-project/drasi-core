@@ -20,8 +20,6 @@ middleware-promote = ["drasi-middleware/promote"]
 middleware-parse-json = ["drasi-middleware/parse_json"]
 middleware-decoder = ["drasi-middleware/decoder"]
 middleware-jq = ["drasi-middleware/jq"]
-middleware-bundled-jq = ["middleware-jq", "drasi-middleware/bundled-jq"]
-middleware-all = ["middleware-map", "middleware-relabel", "middleware-unwind", "middleware-promote", "middleware-parse-json", "middleware-decoder", "middleware-jq"]
 
 [package.metadata.drasi-plugin]
 abi-family = "computation"
