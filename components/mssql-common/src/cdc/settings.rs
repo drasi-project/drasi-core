@@ -103,13 +103,8 @@ pub struct CdcSettings {
     pub encryption: Encryption,
     #[serde(default)]
     pub trust_server_certificate: bool,
-    /// `tlsCaPem` (the shared client TLS key); renamed from `trustedCaPem`,
-    /// still accepted.
-    #[serde(
-        default,
-        alias = "trustedCaPem",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// `tlsCaPem` (the shared client TLS key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name_in_certificate: Option<String>,
@@ -391,14 +386,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_renamed_trusted_ca_pem_is_an_alias_of_tls_ca_pem() {
+    fn the_retired_trusted_ca_pem_is_refused() {
         let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        assert!(CdcSettings::from_value(json!({"database": "app", "trustedCaPem": pem})).is_err());
         let settings =
-            CdcSettings::from_value(json!({"database": "app", "trustedCaPem": pem})).unwrap();
+            CdcSettings::from_value(json!({"database": "app", "tlsCaPem": pem})).unwrap();
         assert_eq!(settings.tls_ca_pem.as_deref(), Some(pem));
-        let value = serde_json::to_value(&settings).unwrap();
-        assert_eq!(value["tlsCaPem"], pem);
-        assert!(value.get("trustedCaPem").is_none());
     }
 
     #[test]

@@ -254,11 +254,7 @@ impl RecoveryTransitionRequired {
                         resource.get::<crate::computation::v1::ConfigurationResolverResource>()?;
                     }
                     ResourceRole::Middleware => {
-                        if resource.is::<crate::computation::v1::QueryMiddlewareResource>() {
-                            resource.get::<crate::computation::v1::QueryMiddlewareResource>()?;
-                        } else {
-                            resource.get::<crate::computation::v1::MiddlewareRegistryResource>()?;
-                        }
+                        resource.get::<crate::computation::v1::QueryMiddlewareResource>()?;
                     }
                     _ => anyhow::bail!("resource does not support verified retirement"),
                 }

@@ -5,11 +5,6 @@
 //! same activation cannot succeed, so reconnection never retries them. The
 //! type is the shared [`drasi_contracts::SourceFailure`].
 
-/// The shared typed source failure, under its PostgreSQL name. Variants:
-/// `SchemaChanged`, `PositionUnavailable`, `Unsupported` and `StateInUse`
-/// (an owned replication slot is active).
-pub use drasi_contracts::SourceFailure as PostgresCdcError;
-
 /// The server's host name did not resolve. Name service outages are
 /// usually brief (a restarting pod behind a headless service returns
 /// NXDOMAIN until it is back), so reconnection retries this within its
@@ -35,7 +30,7 @@ impl std::error::Error for AddressUnresolved {
 /// Whether `error` is a failure that a new connection may cure: a transport
 /// failure ([`drasi_contracts::is_transport_failure`]), an unresolved host
 /// name, or a server shutdown/connection SQLSTATE. A permanent
-/// [`PostgresCdcError`] anywhere in the chain is never transient.
+/// [`drasi_contracts::SourceFailure`] anywhere in the chain is never transient.
 pub fn is_transient(error: &anyhow::Error) -> bool {
     if drasi_contracts::is_permanent_source_failure(error) {
         return false;
@@ -79,9 +74,12 @@ mod tests {
             &std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied").into()
         ));
         assert!(!is_transient(&anyhow::anyhow!("changed source binding")));
-        let permanent = anyhow::Error::new(PostgresCdcError::SchemaChanged("key".into())).context(
-            std::io::Error::new(std::io::ErrorKind::ConnectionReset, "x"),
-        );
+        let permanent =
+            anyhow::Error::new(drasi_contracts::SourceFailure::SchemaChanged("key".into()))
+                .context(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionReset,
+                    "x",
+                ));
         assert!(is_permanent(&permanent));
         assert!(!is_transient(&permanent));
         assert!(transient_sqlstate("57P01") && transient_sqlstate("53300"));

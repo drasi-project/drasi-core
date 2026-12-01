@@ -37,7 +37,8 @@ pub mod rows;
 pub mod schema;
 pub mod settings;
 pub mod transaction;
-pub use error::{is_transient, AddressUnresolved, PostgresCdcError};
+use drasi_contracts::SourceFailure;
+pub use error::{is_transient, AddressUnresolved};
 pub use settings::{
     quote_identifier, quote_literal, validate_slot_name, PostgresTableKey,
     PostgresTransactionConfig, SlotIdentity, SlotOwnership,
@@ -98,12 +99,12 @@ pub fn checkpoint(
 }
 
 /// Reports a committed cursor whose binding no longer matches as
-/// [`PostgresCdcError::SchemaChanged`].
+/// [`SourceFailure::SchemaChanged`].
 pub fn ensure_binding(committed: [u8; 32], current: [u8; 32]) -> Result<()> {
     if committed == current {
         return Ok(());
     }
-    Err(PostgresCdcError::SchemaChanged(
+    Err(SourceFailure::SchemaChanged(
         "the publication, slot, selected tables, key columns, replica identity or row filters differ from the committed cursor".into(),
     )
     .into())
@@ -312,7 +313,7 @@ pub async fn server_version(
     };
     let version = field(row, 0)?.parse::<u32>()?;
     if version < MINIMUM_SERVER_VERSION {
-        return Err(PostgresCdcError::Unsupported(format!(
+        return Err(SourceFailure::Unsupported(format!(
             "server version {version} is older than PostgreSQL 13"
         ))
         .into());
@@ -327,7 +328,7 @@ pub async fn server_version(
 /// key columns, key column types and replica identity, and any row filters.
 /// Non-key columns are deliberately excluded, so adding, dropping or retyping
 /// a non-key column does not invalidate committed cursors (decision D-7). A
-/// change to anything bound is reported as [`PostgresCdcError::SchemaChanged`]
+/// change to anything bound is reported as [`SourceFailure::SchemaChanged`]
 /// when a cursor is checked.
 pub async fn source_binding(
     connection: &mut Connection,
@@ -355,7 +356,7 @@ pub async fn source_binding(
         config.max_protocol_bytes,
     ).await?;
     let [flags] = flags.as_slice() else {
-        return Err(PostgresCdcError::Unsupported(format!(
+        return Err(SourceFailure::Unsupported(format!(
             "publication {} does not exist",
             config.publication
         ))
@@ -365,7 +366,7 @@ pub async fn source_binding(
         .map(|index| field(flags, index).map(|value| value == "true"))
         .collect::<Result<Vec<_>>>()?;
     if !(flags[0] && flags[1] && flags[2]) {
-        return Err(PostgresCdcError::Unsupported(
+        return Err(SourceFailure::Unsupported(
             "the publication must publish inserts, updates and deletes".into(),
         )
         .into());
@@ -373,7 +374,7 @@ pub async fn source_binding(
     // Decision D-9: a TRUNCATE cannot be represented as row changes, so a
     // publication that publishes it is refused before any cursor is used.
     if flags[3] {
-        return Err(PostgresCdcError::Unsupported(format!(
+        return Err(SourceFailure::Unsupported(format!(
             "publication {} publishes TRUNCATE; run ALTER PUBLICATION {} SET (publish = 'insert, update, delete')",
             config.publication,
             quote_identifier(&config.publication)
@@ -421,7 +422,7 @@ pub async fn source_binding(
     for (table, key) in &keys {
         let found = bound.get(table).map_or(0, |(_, columns)| columns.len());
         if found != key.len() {
-            return Err(PostgresCdcError::SchemaChanged(format!(
+            return Err(SourceFailure::SchemaChanged(format!(
                 "key columns of {}.{} are missing",
                 table.0, table.1
             ))
@@ -448,7 +449,7 @@ pub async fn source_binding(
 /// Checks the slot this configuration streams from: it must exist in this
 /// database, be persistent, and still retain its WAL (decision D-8: a finite
 /// `max_slot_wal_keep_size` is allowed, and an invalidated slot is reported
-/// as [`PostgresCdcError::PositionUnavailable`]).
+/// as [`SourceFailure::PositionUnavailable`]).
 pub async fn validate_retention(
     connection: &mut Connection,
     config: &PostgresTransactionConfig,
@@ -464,7 +465,7 @@ pub async fn validate_retention(
         )
         .await?;
     let [row] = rows.as_slice() else {
-        return Err(PostgresCdcError::PositionUnavailable(format!(
+        return Err(SourceFailure::PositionUnavailable(format!(
             "replication slot {} does not exist in database {}",
             config.slot_name(),
             config.database
@@ -472,20 +473,20 @@ pub async fn validate_retention(
         .into());
     };
     if field(row, 3)? != "pgoutput" {
-        return Err(PostgresCdcError::Unsupported(format!(
+        return Err(SourceFailure::Unsupported(format!(
             "replication slot {} does not use pgoutput",
             config.slot_name()
         ))
         .into());
     }
     if field(row, 1)? != "false" {
-        return Err(PostgresCdcError::Unsupported(
+        return Err(SourceFailure::Unsupported(
             "PostgreSQL requires a persistent replication slot".into(),
         )
         .into());
     }
     if field(row, 2)? == "lost" {
-        return Err(PostgresCdcError::PositionUnavailable(format!(
+        return Err(SourceFailure::PositionUnavailable(format!(
             "replication slot {} was invalidated and its WAL removed (wal_status = lost)",
             config.slot_name()
         ))
@@ -535,7 +536,7 @@ pub async fn ensure_slot(
         return Ok(false);
     }
     if !(may_create && config.creates_slot()) {
-        return Err(PostgresCdcError::PositionUnavailable(format!(
+        return Err(SourceFailure::PositionUnavailable(format!(
             "replication slot {slot} does not exist{}",
             if config.slot_ownership == SlotOwnership::Managed {
                 " and the committed cursor cannot be recovered without it"
@@ -588,7 +589,7 @@ pub async fn drop_owned_slots(config: &PostgresTransactionConfig) -> Result<Vec<
             continue;
         }
         if field(row, 1)? == "true" {
-            return Err(PostgresCdcError::StateInUse(slot).into());
+            return Err(SourceFailure::StateInUse(slot).into());
         }
         owned.push(slot);
     }
@@ -603,7 +604,7 @@ pub async fn drop_owned_slots(config: &PostgresTransactionConfig) -> Result<Vec<
             Ok(_) => log::info!("Dropped managed PostgreSQL replication slot {slot}"),
             Err(error) if sqlstate(&error) == Some("42704") => {}
             Err(error) if sqlstate(&error) == Some("55006") => {
-                return Err(PostgresCdcError::StateInUse(slot.clone()).into())
+                return Err(SourceFailure::StateInUse(slot.clone()).into())
             }
             Err(error) => return Err(error.context(format!("cannot drop replication slot {slot}"))),
         }
@@ -621,14 +622,14 @@ pub async fn slot_positions(
         .get_replication_slot_info(config.slot_name())
         .await?;
     if slot.output_plugin != "pgoutput" {
-        return Err(PostgresCdcError::Unsupported(format!(
+        return Err(SourceFailure::Unsupported(format!(
             "replication slot {} does not use pgoutput",
             config.slot_name()
         ))
         .into());
     }
     let retained = parse_lsn(slot.restart_lsn.as_deref().ok_or_else(|| {
-        PostgresCdcError::PositionUnavailable(format!(
+        SourceFailure::PositionUnavailable(format!(
             "replication slot {} retains no WAL",
             config.slot_name()
         ))
@@ -642,7 +643,7 @@ pub fn ensure_retained(retained: u64, confirmed: u64, resume: u64, feedback: u64
     if retained <= resume && confirmed <= feedback {
         return Ok(());
     }
-    Err(PostgresCdcError::PositionUnavailable(format!(
+    Err(SourceFailure::PositionUnavailable(format!(
         "the slot retains WAL from {} and confirmed {}, but the cursor resumes at {} with feedback {}",
         format_lsn(retained),
         format_lsn(confirmed),
@@ -672,12 +673,12 @@ pub async fn start_streaming(
         )
         .await
         .map_err(|error| match sqlstate(&error) {
-            Some("55000") => anyhow::Error::new(PostgresCdcError::PositionUnavailable(format!(
+            Some("55000") => anyhow::Error::new(SourceFailure::PositionUnavailable(format!(
                 "replication slot {} can no longer stream",
                 config.slot_name()
             )))
             .context(error),
-            Some("42704") => anyhow::Error::new(PostgresCdcError::PositionUnavailable(format!(
+            Some("42704") => anyhow::Error::new(SourceFailure::PositionUnavailable(format!(
                 "replication slot {} does not exist",
                 config.slot_name()
             ))),

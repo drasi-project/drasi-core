@@ -40,8 +40,8 @@ use super::{
     ConfigurationType, ConfigurationValue, ConstructedComponent, ConstructionContext,
     DurableMiddlewareOptions, FactoryDescriptor, GraphChangeCodec, GraphProducerIdentity,
     GraphProducerProgress, ImplementationIdentity, InputEnvelope, MiddlewareRecoveryError,
-    MiddlewareRegistryResource, OutputEnvelope, PipeCapability, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, QueryIndexProviderResource, QuerySourceProgress,
+    OutputEnvelope, PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    QueryIndexProviderResource, QueryMiddlewareResource, QuerySourceProgress,
     QuerySourceProgressResource, ResourceHandle, ResourceId, ResourceRequirement, ResourceRole,
     ResourceSpecification, StreamId, Transformer, WakeupSource,
 };
@@ -729,7 +729,7 @@ fn retryable_result(result: &anyhow::Result<Vec<OutputEnvelope>>) -> bool {
 }
 
 /// Builds a MiddlewareTransformer from `stream`, `middleware` and `pipeline`
-/// configuration fields and one `MiddlewareRegistryResource` dependency.
+/// configuration fields and one `QueryMiddlewareResource` dependency.
 /// `durability` additionally requires persistent `indexes`; `source_progress`
 /// optionally exposes the middleware's own committed input boundary.
 pub struct MiddlewareTransformerFactory {
@@ -812,7 +812,7 @@ impl Default for MiddlewareTransformerFactory {
                 dependencies: BTreeMap::from([
                     (
                         Arc::from("middleware"),
-                        ResourceRequirement::exactly_one::<MiddlewareRegistryResource>(
+                        ResourceRequirement::exactly_one::<QueryMiddlewareResource>(
                             ResourceRole::Middleware,
                         ),
                     ),
@@ -937,7 +937,7 @@ impl ComponentFactory for MiddlewareTransformerFactory {
             let configs: Vec<SourceMiddlewareConfig> = serde_json::from_value(value.clone())?;
             for id in spec.dependencies.get("middleware").into_iter().flatten() {
                 if let Some(resource) = resources.get(id) {
-                    let registry = resource.get::<MiddlewareRegistryResource>()?;
+                    let registry = resource.get::<QueryMiddlewareResource>()?;
                     validate_middleware_configs(&configs, Some(&registry.0))?;
                 }
             }
@@ -983,7 +983,7 @@ impl ComponentFactory for MiddlewareTransformerFactory {
         context: ConstructionContext,
     ) -> Result<ConstructedComponent, ComponentCreationError> {
         let registry = context
-            .resources::<MiddlewareRegistryResource>("middleware")
+            .resources::<QueryMiddlewareResource>("middleware")
             .map_err(ComponentCreationError::terminal)?
             .pop()
             .ok_or_else(|| {

@@ -15,7 +15,7 @@ use crate::{
 use anyhow::{ensure, Result};
 use drasi_contracts::SinkOutputs;
 use drasi_mssql_common::sql::RenderedCommand;
-use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ActivationCredentials, ConfigDefinition};
+use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ConfigDefinition, Credentials};
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::{Settings, StoredProcBackend};
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -87,7 +87,7 @@ impl StoredProcBackend for MsSql {
     /// Entra ID access token for `https://database.windows.net/`.
     fn login(
         config: &MsSqlStoredProcConfig,
-        credentials: Option<ActivationCredentials>,
+        credentials: Option<Credentials>,
         credentials_bound: bool,
     ) -> Result<Authentication> {
         let Some(credentials) = credentials else {
@@ -106,7 +106,7 @@ impl StoredProcBackend for MsSql {
         );
         credentials.validate()?;
         match credentials {
-            ActivationCredentials::UsernamePassword { username, password } => {
+            Credentials::UsernamePassword { username, password } => {
                 ensure!(
                     !username.is_empty() && !password.is_empty(),
                     "the identity provider returned an empty SQL login or password"
@@ -116,14 +116,14 @@ impl StoredProcBackend for MsSql {
                     password,
                 })
             }
-            ActivationCredentials::Token { token, .. } => {
+            Credentials::Token { token, .. } => {
                 ensure!(
                     !token.is_empty(),
                     "the identity provider returned an empty access token"
                 );
                 Ok(Authentication::AccessToken { token })
             }
-            ActivationCredentials::Certificate { .. } => {
+            Credentials::Certificate { .. } => {
                 anyhow::bail!("SQL Server components do not support certificate credentials")
             }
         }

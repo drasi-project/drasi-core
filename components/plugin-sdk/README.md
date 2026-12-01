@@ -756,7 +756,7 @@ through `StartContext::credentials()` or `take_credentials()`. Credentialed
 startup is therefore part of the normal START operation, with the same
 ownership, busy/role gates, panic containment, progress activation, schema
 generation and retained STOP cleanup as any other start.
-`ActivationCredentials` is the identity category's `Credentials`:
+The credentials are the identity category's `Credentials`:
 `UsernamePassword`, `Token` (with an optional `expires_at_ms`) or `Certificate`
 (`cert_pem`, `key_pem`, optional `username`). `try_into_auth_pair` returns a
 username and secret and fails with `UnsupportedCredentials` for a certificate,

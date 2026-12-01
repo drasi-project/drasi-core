@@ -507,7 +507,7 @@ pub struct LifecycleRequest {
     /// START and an erasing DISPOSE, only for activation-credential
     /// factories.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credentials: Option<crate::ActivationCredentials>,
+    pub credentials: Option<crate::Credentials>,
     /// START only, for sources: `Some(true)` when no consumer has a saved
     /// live position or a completed configured bootstrap, so this is the source's very
     /// first start; `Some(false)` when one does; `None` when the host does not
@@ -612,7 +612,7 @@ impl LifecycleRequest {
         self
     }
 
-    pub fn with_credentials(mut self, credentials: crate::ActivationCredentials) -> Self {
+    pub fn with_credentials(mut self, credentials: crate::Credentials) -> Self {
         self.credentials = Some(credentials);
         self
     }

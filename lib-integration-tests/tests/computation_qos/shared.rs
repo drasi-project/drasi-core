@@ -898,7 +898,7 @@ fn shared_graph_with_pipes(
                         Arc::new(MiddlewareTransformerFactory::default()),
                         ResourceHandle::new(
                             ResourceRole::Middleware,
-                            Arc::new(MiddlewareRegistryResource(middleware)),
+                            Arc::new(QueryMiddlewareResource(middleware)),
                         ),
                     )
                 } else {

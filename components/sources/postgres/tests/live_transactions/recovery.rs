@@ -7,11 +7,12 @@
 
 use super::*;
 use crate::lifecycle_ctx;
+use drasi_contracts::SourceFailure;
 use drasi_plugin_sdk::{
     lifecycle::{DisposeContext, DisposeReason, StartContext, StateIntent},
-    ActivationCredentials, PluginComponent as _, PluginSource as _,
+    Credentials, PluginComponent as _, PluginSource as _,
 };
-use drasi_postgres_common::replication::{rows::RowPosition, PostgresCdcError};
+use drasi_postgres_common::replication::rows::RowPosition;
 use drasi_source_postgres::PostgresTransactionSource as PluginSource;
 
 fn plugin_transactions(
@@ -249,8 +250,8 @@ async fn postgres_runtime_truncate_fails_typed_without_partial_publication() -> 
         matches!(
             error
                 .chain()
-                .find_map(|cause| cause.downcast_ref::<PostgresCdcError>()),
-            Some(PostgresCdcError::Unsupported(_))
+                .find_map(|cause| cause.downcast_ref::<SourceFailure>()),
+            Some(SourceFailure::Unsupported(_))
         ),
         "{error:#}"
     );
@@ -332,8 +333,8 @@ async fn postgres_oversized_row_transaction_streams_and_resumes_mid_transaction(
     database.shutdown().await
 }
 
-fn credentials() -> ActivationCredentials {
-    ActivationCredentials::UsernamePassword {
+fn credentials() -> Credentials {
+    Credentials::UsernamePassword {
         username: "postgres".into(),
         password: POSTGRES_PASSWORD.into(),
     }

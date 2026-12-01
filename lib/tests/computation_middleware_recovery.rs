@@ -1249,7 +1249,7 @@ fn declarative_durability_requires_persistent_dependencies_and_lossless_transpor
             registry_id,
             ResourceHandle::new(
                 ResourceRole::Middleware,
-                Arc::new(MiddlewareRegistryResource(registry(Arc::new(
+                Arc::new(QueryMiddlewareResource(registry(Arc::new(
                     ProbeState::default(),
                 )))),
             ),
@@ -2398,7 +2398,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
             ResourceRole::Middleware,
             ResourceHandle::new(
                 ResourceRole::Middleware,
-                Arc::new(MiddlewareRegistryResource(registry.clone())),
+                Arc::new(QueryMiddlewareResource(registry.clone())),
             ),
         ),
         (

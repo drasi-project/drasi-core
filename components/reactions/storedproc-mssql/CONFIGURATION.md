@@ -17,7 +17,7 @@ configuration is one flat camelCase object; unknown fields are rejected.
 | `password` | string | none | ≤ 1024 bytes | without an identity binding | **yes** | Restart |
 | `encryption` | string | `required` | `required`, `loginOnly`, `disabled` | no | no | Restart |
 | `trustServerCertificate` | boolean | `false` | — | no | no | Restart |
-| `tlsCaPem` | string | none | PEM certificates, ≤ 256 KiB. Formerly `trustedCaPem` (still accepted). No client certificate: the Tiberius driver cannot present one | no | no | Restart |
+| `tlsCaPem` | string | none | PEM certificates, ≤ 256 KiB. No client certificate: the Tiberius driver cannot present one | no | no | Restart |
 | `hostNameInCertificate` | string | `host` | host name | no | no | Restart |
 | `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `dbo`) or `schema.table`, lowercase identifiers (schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | no | Unsupported |
 | `maxStreams` | integer | `4096` | 1–1 000 000 | no | no | InPlace |

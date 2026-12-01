@@ -27,6 +27,7 @@
 //! ([`ServerVerification`], offered by MySQL) weakens it.
 
 use crate::config::SecretString;
+use crate::config::MAX_PEM_BYTES;
 use anyhow::{ensure, Context, Result};
 use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use rustls::{
@@ -51,8 +52,6 @@ pub const CA_PEM: &str = "tlsCaPem";
 pub const CLIENT_CERTIFICATE_PEM: &str = "tlsClientCertificatePem";
 /// The configuration key of the client certificate's private key (secret).
 pub const CLIENT_PRIVATE_KEY_PEM: &str = "tlsClientPrivateKeyPem";
-/// Largest accepted PEM value of any client TLS setting.
-pub const MAX_PEM_BYTES: usize = crate::config::MAX_PEM_BYTES;
 
 /// Whether a PostgreSQL or MySQL connection uses TLS: the `sslMode`
 /// setting, with the same three values for every component. Each component

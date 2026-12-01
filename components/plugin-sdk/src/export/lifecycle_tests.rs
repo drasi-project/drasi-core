@@ -1462,13 +1462,15 @@ async fn lifecycle_operations_require_a_matching_context_before_any_hook() -> an
     component.run(INITIALIZE).await?;
     protocol(
         START,
-        wire::encode(&component.context(START).with_credentials(
-            crate::ActivationCredentials::Token {
-                username: "test-user".into(),
-                token: "test-credential".into(),
-                expires_at_ms: None,
-            },
-        ))?,
+        wire::encode(
+            &component
+                .context(START)
+                .with_credentials(crate::Credentials::Token {
+                    username: "test-user".into(),
+                    token: "test-credential".into(),
+                    expires_at_ms: None,
+                }),
+        )?,
     );
     component.run(START).await?;
     protocol(STOP, wire::encode(&component.context(PAUSE))?);
@@ -2444,7 +2446,7 @@ async fn credential_bound_updates_recheck_the_same_description_only_factory_plan
             .call(
                 START,
                 &wire::encode(&component.context(START).with_credentials(
-                    crate::ActivationCredentials::Token {
+                    crate::Credentials::Token {
                         username: "test-user".into(),
                         token: "test-credential".into(),
                         expires_at_ms: None,

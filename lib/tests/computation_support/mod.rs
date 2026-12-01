@@ -126,7 +126,7 @@ pub fn changes_with_schema(
     .expect("validated batch")
 }
 
-pub fn values(envelope: &Envelope) -> Vec<u16> {
+pub fn values(envelope: &ChangeEnvelope) -> Vec<u16> {
     envelope
         .changes()
         .operations()
@@ -189,7 +189,12 @@ pub fn annotation(id: &ComponentId, label: &str) -> ContextEntry {
     .expect("context contribution")
 }
 
-pub fn root(producer: &ComponentId, namespace: &str, sequence: u64, readings: &[u16]) -> Envelope {
+pub fn root(
+    producer: &ComponentId,
+    namespace: &str,
+    sequence: u64,
+    readings: &[u16],
+) -> ChangeEnvelope {
     // Deliberately opaque, non-UTF8 IDs, not the optional emission_id convention.
     let mut opaque_id = vec![0xff, 0, 0xfe];
     opaque_id.extend_from_slice(&sequence.to_le_bytes());
@@ -204,7 +209,7 @@ pub fn root(producer: &ComponentId, namespace: &str, sequence: u64, readings: &[
     envelope
 }
 
-pub fn output(envelope: Envelope) -> OutputEnvelope {
+pub fn output(envelope: ChangeEnvelope) -> OutputEnvelope {
     OutputEnvelope {
         execution_context: Default::default(),
         port: port("out"),
@@ -213,12 +218,12 @@ pub fn output(envelope: Envelope) -> OutputEnvelope {
 }
 
 pub fn derived(
-    input: &Envelope,
+    input: &ChangeEnvelope,
     producer: &ComponentId,
     namespace: &str,
     sequence: u64,
     changes: ChangeSetRef,
-) -> Envelope {
+) -> ChangeEnvelope {
     let mut envelope = input.derive(
         emission_id(&stream(namespace), sequence).expect("derived ID"),
         changes,

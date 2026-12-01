@@ -62,7 +62,7 @@ pub mod transport;
 pub mod update_planning;
 pub mod wire;
 
-pub use activation_credentials::{ActivationCredentialContext, ActivationCredentials};
+pub use activation_credentials::ActivationCredentialContext;
 pub use admission::{AdmissionError, AdmissionErrorKind, HostAdmission};
 pub use bootstrap::{
     BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory, BootstrapFactoryMetadata,

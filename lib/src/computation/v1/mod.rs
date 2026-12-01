@@ -284,7 +284,6 @@ mod query_identity;
 pub use query_identity::*;
 mod query_configuration;
 mod query_construction;
-pub use query_configuration::QueryMiddlewareResource as MiddlewareRegistryResource;
 pub use query_configuration::*;
 pub use query_construction::{
     QueryAuthoring, QueryConstruction, QueryConstructor, QueryFactoryNotRegistered,

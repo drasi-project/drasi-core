@@ -301,7 +301,7 @@ fn factory_checks_definitions_and_registry_without_running_middleware() {
         resource.clone(),
         ResourceHandle::new(
             ResourceRole::Middleware,
-            Arc::new(MiddlewareRegistryResource(Arc::new(registry))),
+            Arc::new(QueryMiddlewareResource(Arc::new(registry))),
         ),
     )]);
     let factory = MiddlewareTransformerFactory::default();

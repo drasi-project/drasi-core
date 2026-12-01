@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::lifecycle_ctx;
-use drasi_postgres_common::replication::PostgresCdcError;
+use drasi_contracts::SourceFailure;
 use drasi_source_postgres::SlotOwnership;
 use serde_json::json;
 
@@ -32,10 +32,10 @@ async fn slots(database: &Database, pattern: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-fn cdc_error(error: &anyhow::Error) -> Option<&PostgresCdcError> {
+fn cdc_error(error: &anyhow::Error) -> Option<&SourceFailure> {
     error
         .chain()
-        .find_map(|cause| cause.downcast_ref::<PostgresCdcError>())
+        .find_map(|cause| cause.downcast_ref::<SourceFailure>())
 }
 
 async fn walsender_pid(database: &Database, slot: &str) -> Result<Option<i32>> {
@@ -99,7 +99,7 @@ async fn postgres_erase_drops_only_managed_slots_idempotently_and_refuses_active
         .await
         .expect_err("an active owned slot is never dropped");
     assert!(
-        matches!(cdc_error(&error), Some(PostgresCdcError::StateInUse(_))),
+        matches!(cdc_error(&error), Some(SourceFailure::StateInUse(_))),
         "{error:#}"
     );
     source.stop(&lifecycle_ctx::stop()).await?;
@@ -154,7 +154,7 @@ async fn postgres_missing_external_slot_and_truncate_publication_fail_before_str
     assert!(
         matches!(
             cdc_error(&error),
-            Some(PostgresCdcError::PositionUnavailable(_))
+            Some(SourceFailure::PositionUnavailable(_))
         ),
         "{error:#}"
     );
@@ -172,7 +172,7 @@ async fn postgres_missing_external_slot_and_truncate_publication_fail_before_str
         .await
         .expect_err("a TRUNCATE-publishing publication is refused");
     assert!(
-        matches!(cdc_error(&error), Some(PostgresCdcError::Unsupported(detail)) if detail.contains("TRUNCATE")),
+        matches!(cdc_error(&error), Some(SourceFailure::Unsupported(detail)) if detail.contains("TRUNCATE")),
         "{error:#}"
     );
     source.stop(&lifecycle_ctx::stop()).await?;
@@ -235,7 +235,7 @@ async fn postgres_non_key_columns_can_change_but_replica_identity_changes_fence_
         .await
         .expect_err("a replica identity change invalidates the committed cursor");
     assert!(
-        matches!(cdc_error(&error), Some(PostgresCdcError::SchemaChanged(_))),
+        matches!(cdc_error(&error), Some(SourceFailure::SchemaChanged(_))),
         "{error:#}"
     );
     source.stop(&lifecycle_ctx::stop()).await?;
@@ -272,7 +272,7 @@ async fn postgres_table_joining_an_all_tables_publication_is_a_typed_schema_chan
         .await?
         .expect_err("an unselected new table stops the source");
     assert!(
-        matches!(cdc_error(&error), Some(PostgresCdcError::SchemaChanged(detail)) if detail.contains("joined")),
+        matches!(cdc_error(&error), Some(SourceFailure::SchemaChanged(detail)) if detail.contains("joined")),
         "{error:#}"
     );
     source.stop(&lifecycle_ctx::stop()).await?;

@@ -16,6 +16,7 @@ use crate::live::Shared;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
+use drasi_contracts::SourceFailure;
 use drasi_contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope,
     ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec, SourceProgressKey,
@@ -31,7 +32,7 @@ use drasi_postgres_common::{
     replication::{
         checkpoint, connect, field, quote_literal, read_position, row_element, slot_exists,
         source_binding, validate_managed_slot, validate_retention, Connection, Position,
-        PostgresCdcError, PostgresTransactionConfig, TableKeys,
+        PostgresTransactionConfig, TableKeys,
     },
     snapshot::{CursorReader, RelationPolicy, SnapshotTable},
 };
@@ -293,7 +294,7 @@ impl PostgresSnapshot {
         let (slot, temporary) = match known {
             Some(slot) => {
                 if !slot_exists(&mut connection, &base, &slot).await? {
-                    return Err(PostgresCdcError::PositionUnavailable(format!(
+                    return Err(SourceFailure::PositionUnavailable(format!(
                         "the source's replication slot {slot} no longer exists"
                     ))
                     .into());

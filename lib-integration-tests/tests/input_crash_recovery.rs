@@ -682,7 +682,7 @@ async fn fixture(
                 registry.clone(),
                 ResourceHandle::new(
                     ResourceRole::Middleware,
-                    Arc::new(MiddlewareRegistryResource(Arc::new(
+                    Arc::new(QueryMiddlewareResource(Arc::new(
                         drasi_core::middleware::MiddlewareTypeRegistry::new(),
                     ))),
                 ),

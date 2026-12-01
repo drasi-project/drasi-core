@@ -36,8 +36,7 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource,
-    UpdateRequest,
+    ApplyUpdateRequest, Credentials, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
 };
 use std::{
     collections::VecDeque,
@@ -195,7 +194,7 @@ impl MsSqlSource {
     fn authentication(
         &self,
         settings: &CdcSettings,
-        credentials: Option<ActivationCredentials>,
+        credentials: Option<Credentials>,
     ) -> Result<Authentication> {
         match credentials {
             Some(credentials) => {
@@ -205,7 +204,7 @@ impl MsSqlSource {
                 );
                 credentials.validate()?;
                 match credentials {
-                    ActivationCredentials::UsernamePassword { username, password } => {
+                    Credentials::UsernamePassword { username, password } => {
                         ensure!(
                             !username.is_empty() && !password.is_empty(),
                             "the identity provider returned an empty SQL login or password"
@@ -215,14 +214,14 @@ impl MsSqlSource {
                             password,
                         })
                     }
-                    ActivationCredentials::Token { token, .. } => {
+                    Credentials::Token { token, .. } => {
                         ensure!(
                             !token.is_empty(),
                             "the identity provider returned an empty access token"
                         );
                         Ok(Authentication::AccessToken { token })
                     }
-                    ActivationCredentials::Certificate { .. } => anyhow::bail!(
+                    Credentials::Certificate { .. } => anyhow::bail!(
                         "SQL Server components do not support certificate credentials"
                     ),
                 }

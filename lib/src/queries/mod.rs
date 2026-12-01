@@ -23,7 +23,6 @@
 
 pub mod label_extractor;
 pub mod manager;
-pub use crate::query_results as output_state;
 pub mod traits;
 
 #[cfg(test)]
@@ -32,10 +31,10 @@ mod tests;
 #[cfg(test)]
 mod joins_test;
 
-pub use label_extractor::*;
-pub use manager::*;
-pub use output_state::{
+pub use crate::query_results::{
     output_epoch_hash, FetchError, KeyedSnapshotRow, OutboxGap, OutboxResponse, OutboxStream,
     QueryResultSubscription, SnapshotResponse, SnapshotStream,
 };
+pub use label_extractor::*;
+pub use manager::*;
 pub use traits::Query;

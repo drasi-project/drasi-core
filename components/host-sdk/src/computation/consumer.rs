@@ -22,10 +22,6 @@ use drasi_plugin_sdk::{
 };
 use std::{num::NonZeroUsize, sync::Arc};
 
-/// Actual graph-owned delivery binding; neither the provider nor its options
-/// are exposed to the plugin. Ordinary sinks do not require this resource.
-pub type PluginConsumerResource = ConsumerDeliveryResource;
-
 /// Opt-in sink whose progress/transactions remain owned by DeliveryRunner.
 /// No consumer ledger or request machinery is constructed by ordinary factories.
 pub struct PluginConsumerProxy {

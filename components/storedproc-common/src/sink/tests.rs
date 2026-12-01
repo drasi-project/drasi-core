@@ -132,7 +132,7 @@ impl StoredProcBackend for Memory {
 
     fn login(
         config: &Config,
-        credentials: Option<ActivationCredentials>,
+        credentials: Option<Credentials>,
         credentials_bound: bool,
     ) -> Result<String> {
         match (credentials, credentials_bound) {
@@ -228,8 +228,8 @@ fn erase() -> DisposeContext {
     DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1).expect("dispose")
 }
 
-fn credentials() -> ActivationCredentials {
-    ActivationCredentials::UsernamePassword {
+fn credentials() -> Credentials {
+    Credentials::UsernamePassword {
         username: "provided".into(),
         password: "secret".into(),
     }

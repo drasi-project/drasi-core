@@ -40,9 +40,9 @@ use drasi_plugin_sdk::{
         StopMode, UpdateBoundary,
     },
     update_planning::BoundaryPlanner,
-    ActivationCredentialContext, ActivationCredentials, ApplyUpdateRequest, Capabilities,
-    Component, ConfigDefinition, ConfigDetails, ConsumerMode, ControlSender, CreateRequest,
-    CreatedComponent, Factory, FactoryMetadata, PluginComponent, PluginManagement, UpdateRequest,
+    ActivationCredentialContext, ApplyUpdateRequest, Capabilities, Component, ConfigDefinition,
+    ConfigDetails, ConsumerMode, ControlSender, CreateRequest, CreatedComponent, Credentials,
+    Factory, FactoryMetadata, PluginComponent, PluginManagement, UpdateRequest,
 };
 use drasi_reaction_common::OperationType;
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -120,7 +120,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
     /// configured account when there are none.
     fn login(
         config: &Self::Config,
-        credentials: Option<ActivationCredentials>,
+        credentials: Option<Credentials>,
         credentials_bound: bool,
     ) -> Result<Self::Login>;
     fn connector(

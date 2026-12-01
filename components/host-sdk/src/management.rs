@@ -82,7 +82,6 @@ enum Recipe {
     ConsumerDelivery(ConsumerDeliveryConfig),
     OutputSnapshots(OutputSnapshotsConfig),
     Middleware,
-    QueryMiddleware,
     TransactionalTransformers,
     Qos {
         definition: QosChannelDefinition,
@@ -278,7 +277,7 @@ impl ConsumerDeliveryConfig {
         );
         Ok(ResourceHandle::new(
             ResourceRole::IndexBackend,
-            Arc::new(crate::computation::PluginConsumerResource {
+            Arc::new(drasi_lib::computation::v1::ConsumerDeliveryResource {
                 provider: plugin_services::consumer_provider(instance, graph, provider),
                 options: self.options(),
             }),
@@ -930,10 +929,6 @@ impl ManagementResourceResolver for HostManagementResources {
                 unreachable!("source progress resolved with dependencies")
             }
             Recipe::Middleware => ResourceHandle::new(
-                ResourceRole::Middleware,
-                Arc::new(MiddlewareRegistryResource(self.middleware.clone())),
-            ),
-            Recipe::QueryMiddleware => ResourceHandle::new(
                 ResourceRole::Middleware,
                 Arc::new(QueryMiddlewareResource(self.middleware.clone())),
             ),

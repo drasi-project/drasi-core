@@ -74,7 +74,7 @@ async fn complete(graph: &mut ComputationGraph) {
     assert_eq!(graph.state(), GraphState::Completed);
 }
 
-fn assert_contributors(envelope: &Envelope, expected: &[(ComponentId, &str)]) {
+fn assert_contributors(envelope: &ChangeEnvelope, expected: &[(ComponentId, &str)]) {
     // The graph marks a relay's second and later outputs from one input
     // (`graph/relay-fanout`); only the components' own context is compared.
     let actual = envelope
@@ -834,7 +834,7 @@ async fn fanin_scenario() {
                         &[base + u16::try_from(index).expect("index")],
                     );
                     output(
-                        Envelope::new(
+                        ChangeEnvelope::new(
                             root.id().clone(),
                             root.changes().clone(),
                             SystemMetadata::new(stream(producer), sequence).with_timestamp(
@@ -923,7 +923,7 @@ enum Fault {
     DuplicateIdentity,
 }
 
-fn invalid_emission(producer: &str, fault: Fault, input: &Envelope) -> OutputEnvelope {
+fn invalid_emission(producer: &str, fault: Fault, input: &ChangeEnvelope) -> OutputEnvelope {
     let sequence = match fault {
         Fault::EqualSequence => 10,
         Fault::RegressingSequence => 9,

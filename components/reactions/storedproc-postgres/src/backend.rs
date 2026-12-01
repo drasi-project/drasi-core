@@ -12,7 +12,7 @@ use crate::{
 };
 use anyhow::Result;
 use drasi_contracts::SinkOutputs;
-use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ActivationCredentials, ConfigDefinition};
+use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ConfigDefinition, Credentials};
 use drasi_postgres_common::storedproc::session::{qualified, PgSession};
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::{sink::Command, Settings, StoredProcBackend};
@@ -80,7 +80,7 @@ impl StoredProcBackend for Postgres {
     /// activation.
     fn login(
         config: &PostgresStoredProcConfig,
-        credentials: Option<ActivationCredentials>,
+        credentials: Option<Credentials>,
         _credentials_bound: bool,
     ) -> Result<Login> {
         let Some(credentials) = credentials else {

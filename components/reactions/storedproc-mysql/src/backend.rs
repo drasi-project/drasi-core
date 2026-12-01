@@ -17,7 +17,7 @@ use drasi_mysql_common::{
         session::Endpoint,
     },
 };
-use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ActivationCredentials, ConfigDefinition};
+use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ConfigDefinition, Credentials};
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::{Settings, StoredProcBackend};
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -127,7 +127,7 @@ impl StoredProcBackend for MySql {
     /// configured account is used and credentials are refused.
     fn login(
         config: &MySqlStoredProcConfig,
-        credentials: Option<ActivationCredentials>,
+        credentials: Option<Credentials>,
         credentials_bound: bool,
     ) -> Result<Endpoint> {
         match (credentials_bound, credentials) {

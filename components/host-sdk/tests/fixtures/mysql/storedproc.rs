@@ -50,7 +50,7 @@ pub(crate) fn declare_delivery(
             resource("delivery"),
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(computation::PluginConsumerResource {
+                Arc::new(drasi_lib::computation::v1::ConsumerDeliveryResource {
                     provider: rocks(path)?,
                     options: delivery_options(),
                 }),
@@ -776,7 +776,7 @@ async fn graph_refuses_volatile_queries(
                 resource("delivery"),
                 ResourceHandle::new(
                     ResourceRole::IndexBackend,
-                    Arc::new(computation::PluginConsumerResource {
+                    Arc::new(drasi_lib::computation::v1::ConsumerDeliveryResource {
                         provider: rocks(&directory.path().join("delivery"))?,
                         options: delivery_options(),
                     }),

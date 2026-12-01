@@ -134,7 +134,7 @@ impl MySqlConnectionConfig {
         ] {
             anyhow::ensure!(
                 pem.as_ref().is_none_or(|pem| !pem.is_empty()
-                    && pem.len() <= settings::MAX_PEM_BYTES
+                    && pem.len() <= drasi_network_common::config::MAX_PEM_BYTES
                     && pem.len() <= max_bytes),
                 "MySQL TLS PEM material must fit the protocol limit and 256 KiB"
             );

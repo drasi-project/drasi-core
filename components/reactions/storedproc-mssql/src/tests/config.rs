@@ -299,18 +299,16 @@ fn encryption_maps_to_tiberius_levels() {
 }
 
 #[test]
-fn the_renamed_trusted_ca_pem_is_an_alias_of_tls_ca_pem() -> Result<()> {
+fn the_retired_trusted_ca_pem_is_refused() -> Result<()> {
     let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
-    let mut renamed = config();
-    renamed["trustedCaPem"] = json!(pem);
-    let parsed = MsSqlStoredProcConfig::parse(renamed)?;
-    assert_eq!(parsed.tls_ca_pem.as_deref(), Some(pem));
-    let exposed = serde_json::to_value(&parsed)?;
-    assert_eq!(exposed["tlsCaPem"], pem);
-    assert!(exposed.get("trustedCaPem").is_none());
-    let mut both = config();
-    both["trustedCaPem"] = json!(pem);
-    both["tlsCaPem"] = json!(pem);
-    assert!(MsSqlStoredProcConfig::parse(both).is_err(), "one name only");
+    let mut retired = config();
+    retired["trustedCaPem"] = json!(pem);
+    assert!(MsSqlStoredProcConfig::parse(retired).is_err());
+    let mut current = config();
+    current["tlsCaPem"] = json!(pem);
+    assert_eq!(
+        MsSqlStoredProcConfig::parse(current)?.tls_ca_pem.as_deref(),
+        Some(pem)
+    );
     Ok(())
 }

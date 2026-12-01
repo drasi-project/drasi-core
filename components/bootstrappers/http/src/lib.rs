@@ -14,7 +14,6 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-pub use drasi_http_common::bootstrap::config as settings;
 pub use snapshot::{definition, HttpBootstrapConfig, HttpBootstrapProvider};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");

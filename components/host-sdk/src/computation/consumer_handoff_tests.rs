@@ -471,7 +471,7 @@ async fn storage_failure_case(
             resource,
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(PluginConsumerResource {
+                Arc::new(ConsumerDeliveryResource {
                     provider: Arc::new(FaultProvider {
                         inner: inner.clone(),
                         boundary: boundary.clone(),

@@ -100,7 +100,7 @@ fn envelope(
     producer: &ComponentId,
     namespace: &str,
     readings: &[u16],
-) -> Envelope {
+) -> ChangeEnvelope {
     let mut envelope = ChangeEnvelope::new(
         EnvelopeId::try_new(
             producer.as_str(),

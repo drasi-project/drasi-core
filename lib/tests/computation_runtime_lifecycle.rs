@@ -63,9 +63,9 @@ fn schema() -> SchemaDescriptor {
     .expect("valid empty schema")
 }
 
-fn envelope(sequence: u64) -> Envelope {
+fn envelope(sequence: u64) -> ChangeEnvelope {
     let stream = StreamId::try_new("source/out").expect("valid fixture stream");
-    Envelope::new(
+    ChangeEnvelope::new(
         emission_id(&stream, sequence).expect("valid emission ID"),
         ChangeSet::try_new(
             ChangeSetId::try_new("test", Bytes::from_static(b"empty")).expect("valid changeset ID"),
@@ -123,7 +123,7 @@ struct Fixture {
     name: String,
     signals: Signals,
     behavior: Behavior,
-    values: VecDeque<Envelope>,
+    values: VecDeque<ChangeEnvelope>,
     sequence: u64,
     completion: SinkCompletion,
 }

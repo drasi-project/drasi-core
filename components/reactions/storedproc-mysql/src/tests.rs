@@ -12,7 +12,7 @@ use drasi_contracts::{
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     testing::SinkConformance,
-    ActivationCredentials, Component, ConsumerMode, ControlSender, CreateRequest, CreatedComponent,
+    Component, ConsumerMode, ControlSender, CreateRequest, CreatedComponent, Credentials,
     ExportedPlugin, Factory, FactoryMetadata, Scope, UpdateRequest,
 };
 use drasi_reaction_common::OperationType;
@@ -413,13 +413,11 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
         "bound startup cannot fall back to literals"
     );
     assert!(sink
-        .start(&mut lifecycle_ctx::start_with(
-            ActivationCredentials::Token {
-                username: String::new(),
-                token: "transient-only".into(),
-                expires_at_ms: None,
-            }
-        ))
+        .start(&mut lifecycle_ctx::start_with(Credentials::Token {
+            username: String::new(),
+            token: "transient-only".into(),
+            expires_at_ms: None,
+        }))
         .await
         .is_err());
     assert_eq!(sink.configuration()?, original);

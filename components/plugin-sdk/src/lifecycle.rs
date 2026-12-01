@@ -18,7 +18,7 @@ pub use drasi_contracts::lifecycle::{
 pub use drasi_contracts::pause::{PauseControl, PauseGate, PauseState};
 use tokio::{sync::watch, task::JoinSet};
 
-use crate::ActivationCredentials;
+use crate::Credentials;
 use drasi_contracts::PortId;
 
 macro_rules! scoped_context {
@@ -53,7 +53,7 @@ pub struct InitializeContext {
 #[non_exhaustive]
 pub struct StartContext {
     scope: OperationScope,
-    credentials: Option<ActivationCredentials>,
+    credentials: Option<Credentials>,
     fresh_start: Option<bool>,
     unconnected_inputs: bool,
     state_subscribers: bool,
@@ -90,7 +90,7 @@ pub struct DisposeContext {
     reason: DisposeReason,
     intent: StateIntent,
     attempt: u32,
-    credentials: Option<ActivationCredentials>,
+    credentials: Option<Credentials>,
 }
 
 /// Context for [`crate::PluginManagement::apply`].
@@ -116,7 +116,7 @@ impl InitializeContext {
 }
 
 impl StartContext {
-    pub fn new(scope: OperationScope, credentials: Option<ActivationCredentials>) -> Self {
+    pub fn new(scope: OperationScope, credentials: Option<Credentials>) -> Self {
         Self {
             scope,
             credentials,
@@ -179,12 +179,12 @@ impl StartContext {
 
     /// Resolved activation credentials, present only when the factory declares
     /// activation credentials. Never persist them or copy them into configuration.
-    pub fn credentials(&self) -> Option<&ActivationCredentials> {
+    pub fn credentials(&self) -> Option<&Credentials> {
         self.credentials.as_ref()
     }
 
     /// Takes ownership of the credentials, leaving none in the context.
-    pub fn take_credentials(&mut self) -> Option<ActivationCredentials> {
+    pub fn take_credentials(&mut self) -> Option<Credentials> {
         self.credentials.take()
     }
 
@@ -250,7 +250,7 @@ impl DisposeContext {
     }
 
     /// Attach freshly resolved activation credentials for an `Erase` dispose.
-    pub fn with_credentials(mut self, credentials: Option<ActivationCredentials>) -> Self {
+    pub fn with_credentials(mut self, credentials: Option<Credentials>) -> Self {
         self.credentials = credentials;
         self
     }
@@ -261,12 +261,12 @@ impl DisposeContext {
     /// even when the component never started in this process, so the host
     /// supplies the same credentials a start would receive. Never persist
     /// them or copy them into configuration.
-    pub fn credentials(&self) -> Option<&ActivationCredentials> {
+    pub fn credentials(&self) -> Option<&Credentials> {
         self.credentials.as_ref()
     }
 
     /// Takes ownership of the credentials, leaving none in the context.
-    pub fn take_credentials(&mut self) -> Option<ActivationCredentials> {
+    pub fn take_credentials(&mut self) -> Option<Credentials> {
         self.credentials.take()
     }
 

@@ -10,7 +10,7 @@
 //! [`ConnectionSettings`], so the TLS, trust and authentication rules are
 //! implemented once. Classification never inspects message text.
 
-use drasi_network_common::client_tls::{self, ClientTls};
+use drasi_network_common::client_tls::ClientTls;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tiberius::{AuthMethod, Client, Config};
@@ -20,8 +20,6 @@ use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 /// A Tiberius client over a Tokio TCP stream.
 pub type SqlClient = Client<Compat<TcpStream>>;
 
-/// Largest accepted `tlsCaPem` bundle (the shared client TLS limit).
-pub const MAX_PEM_BYTES: usize = client_tls::MAX_PEM_BYTES;
 /// Longest accepted host name.
 pub const MAX_HOST_BYTES: usize = 253;
 /// Longest SQL Server identifier (database names included).

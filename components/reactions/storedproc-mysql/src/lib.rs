@@ -66,7 +66,7 @@ pub(crate) mod lifecycle_ctx {
     pub(crate) fn start() -> StartContext {
         StartContext::new(scope(), None)
     }
-    pub(crate) fn start_with(credentials: drasi_plugin_sdk::ActivationCredentials) -> StartContext {
+    pub(crate) fn start_with(credentials: drasi_plugin_sdk::Credentials) -> StartContext {
         StartContext::new(scope(), Some(credentials))
     }
     pub(crate) fn stop() -> StopContext {

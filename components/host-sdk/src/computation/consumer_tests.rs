@@ -589,7 +589,7 @@ async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> any
             resource,
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(PluginConsumerResource {
+                Arc::new(ConsumerDeliveryResource {
                     provider: provider(&directory.path().join("progress"))?,
                     options: options(),
                 }),
@@ -675,7 +675,7 @@ async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
                 delivery,
                 ResourceHandle::new(
                     ResourceRole::IndexBackend,
-                    Arc::new(PluginConsumerResource {
+                    Arc::new(ConsumerDeliveryResource {
                         provider: provider(&directory.path().join("progress"))?,
                         options: options(),
                     }),
@@ -887,7 +887,7 @@ async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> an
                 &BTreeMap::from([(indexes.id.clone(), dependency)]),
             )
             .await?;
-        let resource = binding.get::<PluginConsumerResource>()?;
+        let resource = binding.get::<ConsumerDeliveryResource>()?;
         assert_eq!(
             count(resource.provider.as_ref()).await?,
             existing.then_some(ElementValue::Integer(3))

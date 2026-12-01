@@ -40,7 +40,7 @@ pub use bootstrap::{PluginBootstrapFactories, PluginBootstrapFactory, PluginBoot
 pub use bootstrap_consumer::PluginBootstrapResource;
 pub use bootstrap_coordination::{PluginSourceBootstrapProgress, PluginSourceBootstrapResource};
 pub use bootstrap_node::PluginBootstrapNodeFactory;
-pub use consumer::{PluginConsumerProxy, PluginConsumerResource};
+pub use consumer::PluginConsumerProxy;
 /// Computation ABI version this host loads.
 pub use drasi_plugin_abi::ABI_VERSION;
 pub use drasi_plugin_sdk::bootstrap::BootstrapFactoryMetadata;
@@ -53,7 +53,6 @@ pub use drasi_plugin_sdk::metadata::{
     ProviderCategory, ProviderFactoryMetadata,
 };
 pub use drasi_plugin_sdk::providers::{IndexProviderRequest, ProviderCreateRequest, ProviderScope};
-pub use drasi_plugin_sdk::transport::Failure as PluginFailure;
 pub use factory::runtime_configuration_schema;
 pub use factory::{PluginComponentFactory, PluginServices};
 pub use identity::{IdentityResource, MAX_CREDENTIAL_REQUESTS};

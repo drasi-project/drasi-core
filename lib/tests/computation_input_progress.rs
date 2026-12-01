@@ -429,7 +429,7 @@ async fn source_transformer_and_sink_groups_use_actual_volatile_boundaries_multi
 
 struct Continued {
     descriptor: ComponentDescriptor,
-    input: Option<Envelope>,
+    input: Option<ChangeEnvelope>,
     sequence: u64,
     completed: mpsc::Sender<u64>,
     release: Arc<Notify>,

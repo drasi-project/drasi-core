@@ -28,8 +28,7 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource,
-    UpdateRequest,
+    ApplyUpdateRequest, Credentials, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
 };
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_live_config, row_position};
 use drasi_postgres_common::{
@@ -249,9 +248,9 @@ impl PostgresTransactionSource {
 
     /// Binds the configuration an activation or erasure connects with:
     /// host-supplied credentials replace the configured user and password.
-    fn activate(&self, credentials: Option<ActivationCredentials>) -> Result<()> {
+    fn activate(&self, credentials: Option<Credentials>) -> Result<()> {
         let config = match credentials
-            .map(ActivationCredentials::try_into_auth_pair)
+            .map(Credentials::try_into_auth_pair)
             .transpose()?
         {
             Some((user, password)) => self.config.with_credentials(user, password),

@@ -988,7 +988,7 @@ mod query_core_tests {
 mod output_state_integration_tests {
     use crate::channels::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
-    use crate::queries::output_state::FetchError;
+    use crate::query_results::FetchError;
     use crate::test_helpers::managers::{QueryManager, SourceManager};
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,

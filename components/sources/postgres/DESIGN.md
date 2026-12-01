@@ -232,7 +232,7 @@ retention and the binding, then resumes at the committed cursor:
 - rows rewind to the port view's confirmed row cursor.
 
 Output after the cursor is replayed, exactly as after a restart; each edge
-drops what it already delivered. Permanent failures (`PostgresCdcError`,
+drops what it already delivered. Permanent failures (`SourceFailure`,
 decoding errors, a fenced or reset view, exceeded limits) never reconnect. Host-name resolution
 failures (`AddressUnresolved`) are transient: a restarting server behind a
 headless Kubernetes Service returns NXDOMAIN for a while.

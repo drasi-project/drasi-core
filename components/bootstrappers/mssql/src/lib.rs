@@ -327,8 +327,8 @@ mod tests {
         let mut nested = value();
         nested["tableKeys"] = serde_json::json!([{"table": "dbo.Items", "key_columns": ["id"]}]);
         assert!(
-            Configuration::from_value(&nested).is_ok(),
-            "`key_columns` is the shared TableKey's alias of `keyColumns`"
+            Configuration::from_value(&nested).is_err(),
+            "the shared TableKey accepts only `keyColumns`"
         );
         nested["tableKeys"] =
             serde_json::json!([{"table": "dbo.Items", "keyColumns": ["id"], "extra": 1}]);

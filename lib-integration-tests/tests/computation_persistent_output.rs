@@ -24,8 +24,8 @@ use drasi_lib::{
         StreamId,
     },
     config::QueryConfig,
-    queries::output_state::SnapshotStream,
     queries::{FetchError, SnapshotResponse},
+    query_results::SnapshotStream,
     DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
 };
 use std::{

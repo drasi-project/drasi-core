@@ -65,12 +65,12 @@ fails when it returns.
 | `sslMode` | `disable`, `prefer`, `require` | `prefer` | see [TLS](#tls) | | restart |
 | `tlsVerify` | `full`, `chain`, `none` | `full` | see [TLS](#tls) | | restart |
 | `tlsCaPem` | PEM | none | ≤ 256 KiB and `maxProtocolBytes` | | restart |
-| `tlsClientCertificatePem` | PEM | none | with `tlsClientPrivateKeyPem`; ≤ 256 KiB; an `sslMode` other than `disable`. Formerly `tlsClientCertPem` (still accepted) | | restart |
-| `tlsClientPrivateKeyPem` | PEM (PKCS#8, PKCS#1 or SEC1) | none | with `tlsClientCertificatePem`; ≤ 256 KiB. Formerly `tlsClientKeyPem` (still accepted) | yes | restart |
+| `tlsClientCertificatePem` | PEM | none | with `tlsClientPrivateKeyPem`; ≤ 256 KiB; an `sslMode` other than `disable` | | restart |
+| `tlsClientPrivateKeyPem` | PEM (PKCS#8, PKCS#1 or SEC1) | none | with `tlsClientCertificatePem`; ≤ 256 KiB | yes | restart |
 | `serverId` | integer | derived from the component ID | 1..2^32-1, unique among replicas | | restart |
 | `heartbeatIntervalMs` | integer | `30000` | ≥ 1 | | restart |
 | `tables` | array of names | `[]` (all supported base tables) | distinct, 1-64 chars | | unsupported |
-| `tableKeys` | `[{table, keyColumns}]` (`key_columns` is accepted as an alias) | `[]` | | | unsupported |
+| `tableKeys` | `[{table, keyColumns}]` | `[]` | | | unsupported |
 | `startFrom` | `end`, `beginning`, `gtid`, `position`, `snapshot` | `end` | | | restart (untracked, or before the first checkpoint) |
 | `startGtidSet` | string | none | `startFrom: gtid` | | as `startFrom` |
 | `startBinlogFile` / `startBinlogPosition` | string / integer | none | `startFrom: position`, position ≥ 4 | | as `startFrom` |

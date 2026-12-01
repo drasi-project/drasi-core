@@ -330,18 +330,14 @@ async fn completed_snapshot_refuses_missing_history_or_changed_publication_witho
             .start(&lifecycle_ctx::start())
             .await
             .expect_err("changed recovery boundary");
-        let typed = error.chain().find_map(|cause| {
-            cause.downcast_ref::<drasi_postgres_common::replication::PostgresCdcError>()
-        });
+        let typed = error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<drasi_contracts::SourceFailure>());
         if damage == "missing-slot" {
             assert!(
                 matches!(
                     typed,
-                    Some(
-                        drasi_postgres_common::replication::PostgresCdcError::PositionUnavailable(
-                            _
-                        )
-                    )
+                    Some(drasi_contracts::SourceFailure::PositionUnavailable(_))
                 ),
                 "{error:#}"
             );
@@ -349,7 +345,7 @@ async fn completed_snapshot_refuses_missing_history_or_changed_publication_witho
             assert!(
                 matches!(
                     typed,
-                    Some(drasi_postgres_common::replication::PostgresCdcError::SchemaChanged(_))
+                    Some(drasi_contracts::SourceFailure::SchemaChanged(_))
                 ),
                 "{error:#}"
             );

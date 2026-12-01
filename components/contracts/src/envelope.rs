@@ -341,9 +341,6 @@ pub struct ChangeEnvelope {
     context: ProcessingContext,
 }
 
-/// Compatibility name for the original v1 envelope contract.
-pub type Envelope = ChangeEnvelope;
-
 impl ChangeEnvelope {
     /// Frame/unframe a session reply without deriving a new event or dropping
     /// the retained event's annotations, lineage or emission identity.

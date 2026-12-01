@@ -9,8 +9,8 @@ use drasi_mssql_common::sql::MAX_BOUND_PARAMETERS;
 use drasi_plugin_sdk::{
     lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode},
     testing::{contexts, create_request},
-    ActivationCredentials, Component, ConsumerMode, ControlSender, ExportedPlugin, Factory,
-    PluginComponent, Scope,
+    Component, ConsumerMode, ControlSender, Credentials, ExportedPlugin, Factory, PluginComponent,
+    Scope,
 };
 use drasi_storedproc_common::StoredProcBackend;
 
@@ -134,7 +134,7 @@ fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> 
     assert!(
         MsSql::login(
             literal.config(),
-            Some(ActivationCredentials::UsernamePassword {
+            Some(Credentials::UsernamePassword {
                 username: "x".into(),
                 password: "y".into()
             }),
@@ -152,7 +152,7 @@ fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> 
     assert_eq!(
         MsSql::login(
             bound.config(),
-            Some(ActivationCredentials::UsernamePassword {
+            Some(Credentials::UsernamePassword {
                 username: "provider-user".into(),
                 password: "provider-secret".into(),
             }),
@@ -166,7 +166,7 @@ fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> 
     assert_eq!(
         MsSql::login(
             bound.config(),
-            Some(ActivationCredentials::Token {
+            Some(Credentials::Token {
                 username: "ignored".into(),
                 token: "eyJ0eXAi".into(),
                 expires_at_ms: None,
@@ -178,11 +178,11 @@ fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> 
         }
     );
     for empty in [
-        ActivationCredentials::UsernamePassword {
+        Credentials::UsernamePassword {
             username: String::new(),
             password: "x".into(),
         },
-        ActivationCredentials::Token {
+        Credentials::Token {
             username: "u".into(),
             token: String::new(),
             expires_at_ms: None,

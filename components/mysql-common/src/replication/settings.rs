@@ -47,9 +47,6 @@ pub const DEFAULT_RECONNECT_BUDGET_MS: u64 = 300_000;
 pub const MAX_RECONNECT_BUDGET_MS: u64 = 86_400_000;
 /// Default `FLUSH TABLES WITH READ LOCK` wait of a coordinated snapshot.
 pub const DEFAULT_SNAPSHOT_LOCK_TIMEOUT_MS: u64 = 10_000;
-/// Largest accepted PEM bundle (CA, client certificate or client key): the
-/// shared client TLS limit.
-pub const MAX_PEM_BYTES: usize = drasi_network_common::client_tls::MAX_PEM_BYTES;
 /// Longest MySQL schema or table identifier, in characters.
 pub const MAX_IDENTIFIER_CHARS: usize = 64;
 
@@ -92,21 +89,11 @@ pub struct MySqlSourceSettings {
     /// Additional trusted CA certificates (PEM).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
-    /// Client certificate chain (PEM) for mutual TLS. Renamed from
-    /// `tlsClientCertPem`, still accepted.
-    #[serde(
-        default,
-        alias = "tlsClientCertPem",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// Client certificate chain (PEM) for mutual TLS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
-    /// Private key (PEM) of the client certificate. Secret. Renamed from
-    /// `tlsClientKeyPem`, still accepted.
-    #[serde(
-        default,
-        alias = "tlsClientKeyPem",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// Private key (PEM) of the client certificate. Secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<String>,
     /// Replica server ID. Derived from the component ID when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -555,18 +542,28 @@ mod tests {
             .self_signed(&key)
             .unwrap()
             .pem();
+        for (certificate_key, private_key_key) in [
+            ("tlsClientCertPem", "tlsClientPrivateKeyPem"),
+            ("tlsClientCertificatePem", "tlsClientKeyPem"),
+        ] {
+            assert!(
+                serde_json::from_value::<MySqlSourceSettings>(serde_json::json!({
+                    "database": "app", "user": "u",
+                    certificate_key: certificate, private_key_key: key.serialize_pem()
+                }))
+                .is_err(),
+                "the retired key in {certificate_key}/{private_key_key} is refused"
+            );
+        }
         let settings: MySqlSourceSettings = serde_json::from_value(serde_json::json!({
             "database": "app", "user": "u",
-            "tlsClientCertPem": certificate, "tlsClientKeyPem": key.serialize_pem()
+            "tlsClientCertificatePem": certificate, "tlsClientPrivateKeyPem": key.serialize_pem()
         }))
         .unwrap();
         settings.validate_static().unwrap();
         let exposed = serde_json::to_value(&settings).unwrap();
         assert!(exposed.get("tlsClientCertificatePem").is_some());
         assert!(exposed.get("tlsClientPrivateKeyPem").is_some());
-        assert!(
-            exposed.get("tlsClientCertPem").is_none() && exposed.get("tlsClientKeyPem").is_none()
-        );
     }
 
     #[test]

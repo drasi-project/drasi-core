@@ -315,7 +315,7 @@ impl Sink {
     }
     async fn start_with_credentials(
         &mut self,
-        credentials: sdk::ActivationCredentials,
+        credentials: sdk::Credentials,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.bound,
@@ -328,7 +328,7 @@ impl Sink {
             }
             return Ok(());
         }
-        let kind = if matches!(&credentials, sdk::ActivationCredentials::Token { .. }) {
+        let kind = if matches!(&credentials, sdk::Credentials::Token { .. }) {
             2
         } else {
             1

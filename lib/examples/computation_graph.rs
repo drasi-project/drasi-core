@@ -104,7 +104,7 @@ fn reading_changes(producer: &str, sequence: u64, id: u8, value: u16) -> Result<
     )
 }
 
-fn readings(envelope: &Envelope) -> anyhow::Result<Vec<(u8, u16)>> {
+fn readings(envelope: &ChangeEnvelope) -> anyhow::Result<Vec<(u8, u16)>> {
     envelope
         .changes()
         .operations()
@@ -226,7 +226,7 @@ impl EnvelopeSource for FiniteReadings {
             .checked_add(1)
             .context("source sequence exhausted")?;
         let id = u8::try_from(self.cursor + 1).context("too many example readings")?;
-        let envelope = Envelope::new(
+        let envelope = ChangeEnvelope::new(
             emission_id(&self.stream, self.sequence)?,
             reading_changes(self.stream.as_str(), self.sequence, id, value)?,
             SystemMetadata::new(self.stream.clone(), self.sequence),

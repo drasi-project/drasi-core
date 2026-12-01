@@ -159,7 +159,7 @@ impl Transactions {
                 {
                     self.validate_keys(&relation)?;
                 } else if !self.filtered {
-                    return Err(PostgresCdcError::SchemaChanged(format!(
+                    return Err(SourceFailure::SchemaChanged(format!(
                         "table {}.{} joined the publication",
                         relation.namespace, relation.name
                     ))
@@ -254,7 +254,7 @@ impl Transactions {
                         .keys
                         .contains_key(&(relation.namespace.clone(), relation.name.clone()))
                     {
-                        return Err(PostgresCdcError::Unsupported(format!(
+                        return Err(SourceFailure::Unsupported(format!(
                             "TRUNCATE of selected table {}.{} cannot be represented as row changes; \
                              publish only insert, update and delete, then remove the source with \
                              erase and add it again to rebuild from a new snapshot",
@@ -284,7 +284,7 @@ impl Transactions {
             let carried = relation.columns.iter().find(|column| &column.name == key);
             match carried {
                 None => {
-                    return Err(PostgresCdcError::SchemaChanged(format!(
+                    return Err(SourceFailure::SchemaChanged(format!(
                         "key column {key} is missing from {}.{}",
                         relation.namespace, relation.name
                     ))
@@ -293,7 +293,7 @@ impl Transactions {
                 Some(column)
                     if relation.replica_identity != ReplicaIdentity::Full && !column.is_key =>
                 {
-                    return Err(PostgresCdcError::SchemaChanged(format!(
+                    return Err(SourceFailure::SchemaChanged(format!(
                         "the replica identity of {}.{} does not carry key column {key}",
                         relation.namespace, relation.name
                     ))

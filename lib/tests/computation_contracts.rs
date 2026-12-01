@@ -226,8 +226,8 @@ fn stream(name: &str) -> StreamId {
     StreamId::try_new(name).expect("valid fixture stream ID")
 }
 
-fn envelope(sequence: u64, operations: Vec<ChangeOperation>) -> Envelope {
-    Envelope::new(
+fn envelope(sequence: u64, operations: Vec<ChangeOperation>) -> ChangeEnvelope {
+    ChangeEnvelope::new(
         event_id(sequence),
         changes(operations),
         SystemMetadata::new(stream("source/out"), sequence),
@@ -717,7 +717,7 @@ fn context_branches_append_without_mutating_siblings_and_share_data() {
 #[test]
 fn derivation_preserves_input_lineage_metadata_and_branch_context() {
     let timestamp = chrono::DateTime::from_timestamp(123, 0).unwrap();
-    let root = Envelope::new(
+    let root = ChangeEnvelope::new(
         event_id(41),
         changes(vec![added(0)]),
         SystemMetadata::new(stream("input/out"), 41)
@@ -926,7 +926,7 @@ macro_rules! component_lifecycle {
 
 struct CustomSource {
     lifecycle: Lifecycle,
-    events: VecDeque<Envelope>,
+    events: VecDeque<ChangeEnvelope>,
 }
 component_lifecycle!(CustomSource);
 
@@ -1212,13 +1212,13 @@ async fn transport_acceptance_delivery_and_handling_ack_are_separate() {
         Err(PipeError::ReceiverTaken)
     ));
     let sender = pipe.sender();
-    let first = Envelope::new(
+    let first = ChangeEnvelope::new(
         event_id(1),
         changes(vec![]),
         SystemMetadata::new(stream("source/out"), 1)
             .with_timestamp(chrono::DateTime::from_timestamp(200, 0).unwrap()),
     );
-    let second = Envelope::new(
+    let second = ChangeEnvelope::new(
         event_id(2),
         changes(vec![]),
         SystemMetadata::new(stream("source/out"), 2)
@@ -1320,7 +1320,7 @@ async fn cancelling_waiting_receive_keeps_the_next_volatile_event_available() {
 #[test]
 fn public_data_and_trait_objects_are_send_and_sync() {
     fn assert_send_sync<T: Send + Sync + ?Sized>() {}
-    assert_send_sync::<Envelope>();
+    assert_send_sync::<ChangeEnvelope>();
     assert_send_sync::<ChangeSet>();
     assert_send_sync::<ProcessingContext>();
     assert_send_sync::<dyn RecordValidator>();

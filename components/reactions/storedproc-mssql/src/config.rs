@@ -38,8 +38,6 @@ pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 15_000;
 pub const MAX_CONNECT_TIMEOUT_MS: u64 = 300_000;
 /// Default bound on closing the connection at Stop and Dispose.
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = settings::DEFAULT_SHUTDOWN_TIMEOUT_MS;
-/// Upper bound on `tlsCaPem`.
-pub const MAX_PEM_BYTES: usize = drasi_mssql_common::client::MAX_PEM_BYTES;
 
 fn port() -> u16 {
     DEFAULT_PORT
@@ -80,11 +78,7 @@ pub struct MsSqlStoredProcConfig {
     pub encryption: Encryption,
     #[serde(default)]
     pub trust_server_certificate: bool,
-    #[serde(
-        default,
-        alias = "trustedCaPem",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name_in_certificate: Option<String>,

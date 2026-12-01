@@ -570,12 +570,11 @@ async fn erase_authenticates_with_fresh_dispose_credentials_without_a_start() {
         seen.lock().unwrap().is_empty(),
         "connected without credentials"
     );
-    let fresh = dispose_ctx(StateIntent::Erase, 2).with_credentials(Some(
-        ActivationCredentials::UsernamePassword {
+    let fresh =
+        dispose_ctx(StateIntent::Erase, 2).with_credentials(Some(Credentials::UsernamePassword {
             username: "provider".into(),
             password: "fresh".into(),
-        },
-    ));
+        }));
     step(source.dispose(&fresh)).await.unwrap();
     assert_eq!(
         seen.lock().unwrap().as_slice(),
@@ -676,7 +675,7 @@ async fn activation_identities_replace_literals_and_tokens_are_access_tokens() {
         .source
         .authentication(
             &settings,
-            Some(ActivationCredentials::Token {
+            Some(Credentials::Token {
                 username: String::new(),
                 token: "eyJ".into(),
                 expires_at_ms: None,
@@ -686,7 +685,7 @@ async fn activation_identities_replace_literals_and_tokens_are_access_tokens() {
     assert!(matches!(token, Authentication::AccessToken { .. }));
     let mut ctx = StartContext::new(
         scope(Some(STEP)),
-        Some(ActivationCredentials::UsernamePassword {
+        Some(Credentials::UsernamePassword {
             username: "provider".into(),
             password: "secret".into(),
         }),
@@ -700,7 +699,7 @@ async fn activation_identities_replace_literals_and_tokens_are_access_tokens() {
         .source
         .authentication(
             &settings,
-            Some(ActivationCredentials::UsernamePassword {
+            Some(Credentials::UsernamePassword {
                 username: "u".into(),
                 password: "p".into()
             })

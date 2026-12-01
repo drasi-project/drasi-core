@@ -29,8 +29,6 @@ pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = settings::DEFAULT_SHUTDOWN_TIMEOUT_
 pub const MAX_DURATION_MS: u64 = settings::MAX_DURATION_MS;
 /// `statement_timeout` is a 32-bit millisecond setting.
 pub const MAX_COMMAND_TIMEOUT_MS: u64 = i32::MAX as u64;
-/// Largest accepted PEM value (the shared client TLS limit).
-pub const MAX_PEM_BYTES: usize = drasi_network_common::client_tls::MAX_PEM_BYTES;
 /// Largest accepted credential field.
 pub const MAX_CREDENTIAL_BYTES: usize = 4096;
 

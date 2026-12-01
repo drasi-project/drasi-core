@@ -233,9 +233,9 @@ impl PluginComponentFactory {
         if services.consumer.is_some() {
             descriptor.dependencies.insert(
                 "consumer".into(),
-                ResourceRequirement::exactly_one::<super::PluginConsumerResource>(
-                    ResourceRole::IndexBackend,
-                ),
+                ResourceRequirement::exactly_one::<
+                    drasi_lib::computation::v1::ConsumerDeliveryResource,
+                >(ResourceRole::IndexBackend),
             );
         }
         if services.output_snapshot_reads {
@@ -1699,7 +1699,7 @@ impl ComponentFactory for PluginComponentFactory {
         };
         if self.consumer_mode().is_some() {
             let resource = context
-                .resources::<super::PluginConsumerResource>("consumer")
+                .resources::<drasi_lib::computation::v1::ConsumerDeliveryResource>("consumer")
                 .map_err(ComponentCreationError::terminal)?
                 .pop()
                 .ok_or_else(|| {
@@ -1724,7 +1724,7 @@ impl ComponentFactory for PluginComponentFactory {
         }
         let proxy = self.construct(request, bindings).map_err(|error| {
             if error
-                .downcast_ref::<super::PluginFailure>()
+                .downcast_ref::<drasi_plugin_sdk::transport::Failure>()
                 .is_some_and(|failure| {
                     super::proxy::plugin_failure_disposition(failure)
                         == FailureDisposition::Retryable

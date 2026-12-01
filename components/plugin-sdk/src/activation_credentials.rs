@@ -69,10 +69,6 @@ impl ActivationCredentialContext {
     }
 }
 
-/// A single activation's credentials: the identity category's
-/// [`crate::identity::Credentials`], including certificates.
-pub type ActivationCredentials = crate::identity::Credentials;
-
 #[cfg(test)]
 mod tests {
     use super::*;
