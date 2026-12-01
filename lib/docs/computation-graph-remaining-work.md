@@ -54,7 +54,7 @@ listed under [Closed entries](#closed-entries).
 | Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
 | Sinks | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
-| Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
+| Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [`drasi.stdevp` panics](#cw-135), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
 | Scaling and maintainability | [Removed-component bookkeeping](#cw-33), [memory limits](#cw-29), [disk work](#cw-28), [processing repetition](#cw-32), [controller split and management code](#cw-34) |
 | Codebase health | [Dependencies](#cw-126), [drifted copies](#cw-127), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133) |
 | Public API, dependencies and release | [API curation](#cw-69), [mitigated dependencies](#cw-66), [capabilities and delegation](#cw-72), [release documentation](#cw-73) |
@@ -94,6 +94,17 @@ current Core. Each moves to the plugin model in its own repository; the
 | learning-drasi-server | Move the tutorials to the plugin sources, reactions and query plugin ([SW-25](../../../drasi-server/docs/remaining-work.md#sw-25) for the PostgreSQL source); rewrite or retire tutorials built on families without a plugin. |
 | test-infra | Move the e2e framework, its test sources and reactions and the Building Comfort workflows ([CW-36](#cw-36)) to the plugin model and the query plugin; drop the Azure Core 0.20 dependency path when the e2e framework no longer needs it ([CW-66](#cw-66)). |
 | Clients | `drasi-server/examples/sse-cli`, `drasi-server/examples/playground` (and its devcontainer), `drasi-server/examples/react`, `drasi-server/dev-tools/vscode`, `drasi-server/dev-tools/react` and `learning-drasi-server/tutorials/sse-cli`: follow Drasi Server's new configuration, plugin kinds and result formats. |
+
+<a id="phase-2-dependencies"></a>
+
+**Drasi Server dependencies.** Core now uses reqwest 0.13 (with
+`rustls-no-provider` and ring), axum 0.8, tower 0.5, tower-http 0.6 and
+thiserror 2 ([CW-126](#cw-126)). Drasi Server builds Core through path
+dependencies, so it has to regenerate its lock, and it should move from
+axum 0.7 and reqwest 0.12 to axum 0.8 and reqwest 0.13 so that its graph has
+one version of each. Server installs no crypto provider at run time, so the
+Host SDK registry's OCI client installs ring as the process default the first
+time it is created, unless Server installs one first.
 
 <a id="phase-2-publishing"></a>
 
@@ -2020,6 +2031,33 @@ bootstrap ports for plugins).
 **Done when:** each listed chain either bootstraps end to end in a test or is
 refused at binding with a documented reason.
 
+<a id="cw-135"></a>
+
+### Stop `drasi.stdevp` panicking on an empty list or NaN (CW-135)
+
+**Kind:** Issue. **Area:** Core query functions. **Priority:** Low.
+**Effort:** Small.
+
+`drasi.stdevp` skips Null and non-numeric list elements, then computes the
+population standard deviation. It panics when nothing numeric is left (an
+empty list, or one holding only Null or non-numeric values) and when an
+element is NaN, because the variance sum is then not `>= 0`. These are the
+assertions of the `statistical` crate, kept exactly when the crate was removed
+([CW-126](#cw-126)).
+
+**What remains:** return a value or a typed `FunctionError` instead of
+panicking. Decide what an empty list gives (Cypher's `stDevP` aggregate
+returns 0 over no values; Null is the other choice) and return NaN for NaN
+input. Add tests for both cases.
+
+**Example:** `RETURN drasi.stdevp([])` panics inside query evaluation instead
+of returning a result or an error.
+
+**Evidence:** `drasi-core/core/src/evaluation/functions/drasi/stdevp.rs`
+(`population_standard_deviation`).
+
+**Done when:** neither input panics, and the chosen results are tested.
+
 <a id="native-plugins-shared-work"></a>
 
 ## Plugins: shared work
@@ -2124,7 +2162,7 @@ battery of tests that shows, as far as tests can, that it behaves as its
 plugin type requires and as it declares, and that it does so reliably. Such a
 harness, run against every in-repo plugin, would have caught
 [CW-121](#cw-121) to [CW-123](#cw-123) and the drift that [CW-127](#cw-127)
-fixes.
+fixed.
 
 **In place:**
 
@@ -2304,64 +2342,56 @@ the supported live changes.
 Sink delivery already has one model: a sink classifies a failed delivery with
 `DeliveryFailure` (transient, permanent or skipped), and the graph retries a
 transient failure in place with bounded backoff. The stored-procedure sinks
-make one attempt per call and rely on it. The retries that plugins make
-themselves still use separate helpers: network sinks share
-`network-common/src/retry.rs` for their own attempts within one delivery, the
-PostgreSQL, MySQL and SQL Server sources share `BackoffPolicy` from
-`contracts/src/reconnect.rs` for reconnects, the bridge sink retries
-with a fixed delay ([BS-01](#bs-01)), and the PostgreSQL connection code
-recognises an existing replication slot by matching the error message text
-(`already exists` in `postgres-common/src/connection.rs`) rather than its
-SQLSTATE.
+make one attempt per call and rely on it.
 
-The copies have drifted apart, which makes this part of the
-[drifted copies](#cw-127) work:
+**Done** (`568af54b`, part of [CW-127](#cw-127)): one backoff policy,
+`drasi_contracts::reconnect`, in a family-neutral crate:
 
-- `contracts::reconnect` (`BackoffPolicy`) and `network-common::retry`
-  (`Retry`) use the same full-jitter algorithm, with the `jitter` function
-  copied; the only difference is that a requested delay *replaces* the
-  backoff in `network-common`.
-- DrasiLib's sink delivery (`graph/sink_delivery.rs`, `backoff`) uses "equal
-  jitter" (the upper half of the ceiling) and waits for
-  `max(backoff, min(retry_after, MAX_RETRY_AFTER))`, so a requested delay
-  *raises* the backoff.
-- The HTTP bootstrap provider (`http-common/src/bootstrap/reader.rs`,
-  `fetch_and_parse_with_retry`) doubles its delay with no jitter and no time
-  budget, retries every failure and ignores 429 and `Retry-After`.
-- SQL Server's snapshot cleanup loop (`mssql-common/src/cdc/snapshot.rs`)
-  doubles with no jitter.
-- The reconnect constants (`RECONNECT_BASE` 250 ms, `RECONNECT_MAX` 30 s) are
-  copied in the PostgreSQL and SQL Server source workers and in
-  `mysql-common`'s replication source.
+- Equal jitter: retry `n` waits a uniform time between half and all of its
+  ceiling, `initial * 2^n` capped at `max`, so no retry follows a failure at
+  once.
+- A requested delay such as `Retry-After` raises the backoff and never lowers
+  it (`Backoff::next_delay_after`). The graph still caps a destination's
+  requested delay at 600 s, and a budgeted sequence ends when the next delay
+  would pass its budget.
+- Users: DrasiLib's sink delivery (`graph/sink_delivery.rs`, `backoff`), the
+  network sinks' own attempts (`network-common/src/retry.rs` is now a thin
+  wrapper with the sink ceilings, 100 ms to 5 s), SQL Server's snapshot
+  cleanup, and the PostgreSQL, MySQL and SQL Server source workers'
+  reconnects (`BackoffPolicy::reconnect` with the shared `RECONNECT_INITIAL`
+  250 ms and `RECONNECT_MAX` 30 s).
 
 **What remains:**
 
-- Move the retry and backoff policy to a family-neutral crate usable by
-  sources, initial-data providers and sinks (`contracts::reconnect`, with a
-  requested-delay option), remove `network-common`'s copy, and adopt it in
-  each plugin that retries, including the HTTP bootstrap provider.
-- Decide whether `Retry-After` replaces or raises the backoff, and make
-  DrasiLib's sink delivery and the network sinks agree.
+- The HTTP bootstrap provider (`http-common/src/bootstrap/reader.rs`,
+  `fetch_and_parse_with_retry`) still doubles its delay with no jitter and no
+  time budget, retries every failure and ignores 429 and `Retry-After`.
+  `http-common` can now depend on `drasi-contracts`; move it to
+  `BackoffPolicy` and `next_delay_after` ([CW-127](#cw-127)).
+- The bridge sink retries with a fixed delay ([BS-01](#bs-01)).
+- The SQLite REST API sets its own `Retry-After` ([CW-127](#cw-127)).
 - A typed error taxonomy (transient, permanent, configuration, authentication)
   that maps onto `DeliveryFailure` for deliveries and onto `LifecycleError`
-  kinds for activation failures, replacing message-text matching.
+  kinds for activation failures, replacing message-text matching. For example,
+  the PostgreSQL connection code recognises an existing replication slot by
+  matching `already exists` in the error message
+  (`postgres-common/src/connection.rs`) rather than its SQLSTATE.
 
-**Example:** the network sinks, the database sources and the bridge sink each
-implement retry delays separately, with different ceilings and jitter.
+**Example:** an HTTP bootstrap endpoint that answers 429 with
+`Retry-After: 30` is retried after the provider's own doubling delay, not
+after 30 s.
 
-**Evidence:** `drasi-core/components/network-common/src/retry.rs`;
-`drasi-core/components/contracts/src/reconnect.rs`;
-`drasi-core/components/reactions/bridge/src/component.rs:305-320`;
+**Evidence:** `drasi-core/components/contracts/src/reconnect.rs`;
+`drasi-core/components/network-common/src/retry.rs`;
 `drasi-core/components/http-common/src/bootstrap/reader.rs`;
-`drasi-core/components/mssql-common/src/cdc/snapshot.rs`;
+`drasi-core/components/reactions/bridge/src/component.rs:253-317`;
 `drasi-core/components/postgres-common/src/connection.rs`;
 `drasi-core/components/storedproc-common/src/driver.rs:12-16`;
 `drasi-core/lib/src/computation/v1/graph/sink_delivery.rs` (the graph's
 delivery-failure model).
 
-**Done when:** one policy crate is used by every plugin that retries, with
-one rule for requested delays, and errors are classified by type, not message
-text.
+**Done when:** every plugin that retries uses `drasi_contracts::reconnect`,
+and errors are classified by type, not message text.
 
 <a id="sink-x-03"></a>
 <a id="sink-x-04"></a>
@@ -4602,8 +4632,8 @@ exhausts the attempts and fails the input. Shared with Source BR-01 and BR-09.
 
 **What remains:**
 
-- Use the shared retry policy: exponential backoff with full jitter and a
-  total budget.
+- Use the shared retry policy (`drasi_contracts::reconnect`): exponential
+  backoff with equal jitter and a total budget.
 - Treat receiver `Busy`/`Paused` as a cancellable wait.
 - Make sleeps observe stop.
 
@@ -5168,9 +5198,12 @@ here:
    leftover template engines, connection stacks and helpers are gone, the
    copied DrasiLib test modules share `lib/tests/support`, and the workspace
    warns on unused code (`unused = "warn"` in `Cargo.toml`).
-2. Standardise dependencies: [CW-126](#cw-126).
+2. Standardise dependencies: [CW-126](#cw-126). Done for TLS and the major
+   library versions; SQL Server's TLS exception, toml, utoipa, bincode and
+   smaller moves remain.
 3. Fix the copies that have drifted apart, which are behaviour bugs:
-   [CW-127](#cw-127).
+   [CW-127](#cw-127). Done except the HTTP bootstrap provider's retry and the
+   SQLite REST API's `Retry-After`.
 4. Consolidate the remaining copies: [CW-128](#cw-128).
 5. Split the controller and slim query hosting: [CW-34](#cw-34).
 
@@ -5184,78 +5217,77 @@ The books and guides are refreshed once at the end: [CW-134](#cw-134).
 ### Standardise on one TLS stack and one version of each library (CW-126)
 
 **Kind:** Maintainability improvement. **Area:** Core workspace, plugins and
-CI; coordinated with Drasi Server. **Priority:** Medium. **Effort:** Large.
+CI; coordinated with Drasi Server. **Priority:** Medium. **Effort:** Medium.
 
-The workspace compiles four TLS stacks (rustls with ring, rustls with
-aws-lc-rs, native-tls and, on Linux, vendored OpenSSL), two versions of
-several major libraries and two serde binary formats. Dozens of crates are
-locked at more than one version; `deny.toml` sets
-`multiple-versions = "allow"`, so CI does not report them. Drasi Server builds
-Core through path dependencies in one dependency graph and one lock file, so
-Server's choices constrain Core's.
+Drasi Server builds Core through path dependencies in one dependency graph and
+one lock file, so Server's choices constrain Core's.
 
-**What remains, TLS:** standardise on rustls with ring.
+**Done:**
 
-- **PostgreSQL** (`postgres-common`, the PostgreSQL source and the PostgreSQL
-  stored-procedure sink): move from `postgres-native-tls` to
-  `tokio-postgres-rustls`. Keep the current behaviour: the `sslmode` semantics
-  including no-verify, the CA PEM, and the client identity
-  (`Identity::from_pkcs8` in `postgres-common/src/replication.rs` and
-  `reactions/storedproc-postgres/src/connection.rs`).
-- **MySQL replication** (`mysql-common`, `tokio-native-tls`): move to rustls
-  with ring; `mysql_async` in the same crate already uses it. Keep the
-  client-certificate support (`replication/connection.rs`).
-- **SQL Server** (tiberius: `mssql-common`, the SQL Server source, bootstrap
-  provider and stored-procedure sink): **rustls without aws-lc-rs is not
-  possible with tiberius 0.13.** Its rustls backend imports
-  `crypto::aws_lc_rs` and falls back to it when no process default is set,
-  and its `tokio-rustls` dependency keeps the default features, which include
-  aws-lc-rs. Choose one: keep native-tls and vendored OpenSSL for SQL Server
-  only; accept aws-lc-rs in the SQL Server plugins and install ring as the
-  process default before connecting; or patch tiberius. Today native-tls is
-  the default and `rustls` is offered because macOS Secure Transport rejects
-  SQL Server 2022's handshake. The two features are mutually exclusive
-  (tiberius fails with E0428/E0252), and each crate must select its backend
-  itself rather than rely on feature unification (#626).
-- **Vendored OpenSSL** (a cfg-linux `openssl` dependency in `postgres-common`,
-  `mssql-common`, `mysql-common` and the PostgreSQL stored-procedure sink): it exists only because native-tls uses OpenSSL on Linux and the
-  manylinux build image has no OpenSSL headers (#615, #976). Remove it from a
-  crate in the same change that removes native-tls there, not before. Then
-  remove the CI OpenSSL setup (`Dockerfile.cross-musl`,
+- **TLS** (`7fbee0bb`, `3b5b6648`). Every plugin except the SQL Server ones
+  uses rustls with the ring provider passed explicitly. PostgreSQL
+  (replication, snapshots and the stored-procedure sink) and MySQL
+  replication moved from native-tls to rustls through
+  `drasi-network-common`'s `client-tls` feature, which trusts the OS store
+  plus configured CAs and keeps the `sslmode` and client-certificate
+  behaviour; their vendored OpenSSL went with it. Every reqwest client is
+  built from a ring configuration (`drasi-http-common`'s `client` feature).
+  `oci-client` (the Host SDK's `registry` feature and `xtask`) installs ring
+  as the process default only when none is installed. aws-lc-rs is in no
+  default build graph.
+- **Versions** (`3b5b6648`, `35b53677`, `98f415d7`). Core's graph has one
+  reqwest (0.13, `rustls-no-provider`), axum (0.8), tower (0.5), tower-http
+  (0.6), handlebars (6, only in `template-common` and `mapping-common`),
+  prost (0.14), redis (0.27), uuid (1) and priority-queue (2). Core's own
+  crates use thiserror 2. `statistical` is replaced by the same arithmetic in
+  `drasi.stdevp` ([CW-135](#cw-135)).
+- **Counts.** `cargo tree -d --workspace` lists 35 crates at more than one
+  version (53 before); Cargo.lock has 763 packages (800 before).
+- The code-name check allows the `rustls-native-certs` names (`9babb67e`).
+
+**What remains:**
+
+- **SQL Server TLS, a recorded exception.** The SQL Server source, bootstrap
+  provider and stored-procedure sink (`mssql-common`) keep native-tls and a
+  cfg-linux vendored OpenSSL, because tiberius 0.13's rustls backend needs
+  aws-lc-rs. So the CI OpenSSL setup stays (`Dockerfile.cross-musl`,
   `Dockerfile.cross-musl-aarch64`, `Dockerfile.cross-gnu-aarch64`,
-  `Dockerfile.cross-windows-gnu` with `no-quic`, and the vcpkg/MSVC step in
-  `publish-plugins.yml`), after checking that nothing else needs it.
-- **aws-lc-rs through reqwest 0.13** (`oci-client` 0.16 in the Host SDK's
-  `registry` feature and in `xtask`): low value. Set `oci-client`
-  `default-features = false` and use reqwest 0.13 with `rustls-no-provider`
-  and an explicit ring provider. Drasi Server keeps aws-lc-rs on purpose (for
-  its build-dependencies and its security baseline, aws-lc-rs ≥ 1.18.0), so
-  this does not remove it from Server builds.
-- **Keep the crypto provider explicit.** If ring and aws-lc-rs are both
-  compiled into one `cdylib`, `CryptoProvider::get_default()` auto-detection
-  panics (issue #781: linux-gnu plugins panicked at start). Every rustls client
-  passes ring explicitly today (`bridge-common/src/transport.rs`,
-  `network-common/src/security.rs`); each new one (`tokio-postgres-rustls`,
-  reqwest with `rustls-no-provider`) must do the same, or plugin
-  initialization must install a process default again. Respect Server's floor
-  of rustls ≥ 0.23.45 (RUSTSEC-2026-0285).
-
-**What remains, library versions:**
-
-| Change | Where | Constraint |
-|---|---|---|
-| axum 0.7 → 0.8, tower 0.4 → 0.5, tower-http 0.5 → 0.6 | `http-common`, `network-common`, `sqlite-common`, the HTTP and OTel sources, the HTTP and SSE sinks, `host-sdk` dev, two examples | Path syntax `/:x` → `/{x}` and extractor changes. No Core axum type reaches Server; Server stays on axum 0.7, tower-http 0.5 and utoipa 4 `axum_extras` until it moves, so its graph keeps both versions until then. |
-| reqwest 0.12 → 0.13 | own crates (0.13 already arrives through `oci-client`) | In 0.13 `rustls` means aws-lc-rs plus the platform verifier; use `rustls-no-provider` with a ring configuration. The platform verifier uses the OS trust store, so minimal and musl containers need a CA bundle. Set `default-features = false` in the `host-sdk` dev and `lib-integration-tests` entries, which turn on native-tls. |
-| handlebars 5 → 6 | `template-common`, `http-common` (renamed `handlebars-reaction`), `grpc-common`; `mapping-common` is on 6 | Helper and error APIs change; compare rendered output with the existing template tests. Server is already on 6. Only `template-common` and `mapping-common` should depend on handlebars ([CW-127](#cw-127) removes the other two checks). |
-| thiserror 1 → 2 | `core`, `core-types`, `query-ast`, `bridge-common`, the HTTP sink | Derive-only, so mechanical. Version 1 stays in the tree through tiberius, `mysql_async`, `jsonpath-rust` and `x509-parser`. |
-| prost 0.12 → 0.14 | `index-rocksdb`, `index-garnet` | The stored values are protobuf and the wire format does not change. Do not require more than Server's `prost = "=0.14.4"`. |
-| redis 0.25 → 0.27; priority-queue 1 → 2; notify 6 → 8 | `index-garnet` and `query-perf`; `core`; the Host SDK's `watcher` feature | No constraint found. |
-| utoipa 4 → 5 (drops syn 1) | workspace | Server uses utoipa 4 with swagger-ui 6 but consumes no `core-types` `openapi` schema, so no utoipa type crosses repositories. |
-| Drop `statistical` | `core` | Only `mean` and `population_standard_deviation` are used; it is the only reason for rand 0.6 and num 0.2. Move own crates from rand 0.8 to 0.9 or 0.10. |
-| `lazy_static`, `once_cell` → std `LazyLock`/`OnceLock` | `core-types`, `core` | Supported by the 1.95 toolchain. |
-| One fast hasher, one futures crate, one time crate | `core` (`hashers`), `query-common` (`fnv`); `futures` vs `futures-util`; `core-types`' `time` parsing | Use one hasher (for example `rustc-hash`), one of `futures`/`futures-util`, and chrono only. |
-| `serde_yaml` 0.9 (deprecated) | `lib`, `http-common`, `host-sdk` | Plan one move, for example to `serde_norway`. |
-| bincode → rmp-serde | `contracts`, `core-types`, `lib`, `sqlite-common`, the SQLite bootstrap provider, both index crates | **A persisted format.** bincode defines the index value encoding (`storage_models/stored_value.rs` in both index crates), the source-transaction frame overheads (`STORED_FRAME_OVERHEAD`, `STORED_OPERATION_OVERHEAD` in `contracts/src/source_transaction.rs`) and the schema encoding `drasi-query-row-bincode1` (`contracts/src/query_codec.rs`); `sqlite-common` and the SQLite bootstrap provider size byte budgets with `bincode::serialized_size`. Switching needs new format or schema versions or a reset of stored data ([CW-18](#cw-18)), plus `set_max_depth`, because rmp-serde limits nesting to 1024 by default and bincode has no limit ([CW-19](#cw-19)). rmp-serde is the right target: the plugin ABI wire is already bounded MessagePack. |
+  `Dockerfile.cross-windows-gnu`, and the vcpkg/MSVC step in
+  `publish-plugins.yml`). The Windows vcpkg step looks unused, because the
+  `openssl` dependency is cfg-linux; check that before removing it. The
+  exception ends when tiberius offers rustls with a chosen provider, or with a
+  patched tiberius.
+- **toml 0.8 → 1** (the Host SDK): removes the toml_edit, toml_datetime and
+  winnow duplicates, but `to_string_pretty` may format `plugins.lock`
+  differently. Compare the output before moving.
+- **utoipa 4 → 5** (workspace): removes syn 1, but utoipa 5 emits OpenAPI 3.1
+  with different nullable and schema output. Server uses utoipa 4 but consumes
+  no `core-types` `openapi` schema.
+- **Duplicates that come from third-party crates**: rand 0.8, 0.9 and 0.10;
+  sha2, digest, hmac and crypto-common 0.10 and 0.11; base64; getrandom;
+  hashbrown; itertools; nom 7; rustc-hash 1; thiserror 1 (tiberius,
+  `mysql_common`, `jsonpath-rust`, `x509-parser`); socket2 0.5 (redis 0.27),
+  and others. Moving Core's own crates does not remove them; they go when
+  those crates move. Consider setting `deny.toml`'s
+  `multiple-versions = "allow"` to `warn` once the list is short.
+- **Not started:** `lazy_static` and `once_cell` → std `LazyLock`/`OnceLock`
+  (`core-types`, `core`); one fast hasher, one of `futures`/`futures-util` and
+  chrono only for time; `serde_yaml` 0.9 (deprecated; `lib`, `http-common`,
+  `host-sdk`); notify 6 → 8 (the Host SDK's `watcher` feature).
+- **bincode → rmp-serde** is **a persisted-format change**. bincode defines the
+  index value encoding (`storage_models/stored_value.rs` in both index
+  crates), the source-transaction frame overheads (`STORED_FRAME_OVERHEAD`,
+  `STORED_OPERATION_OVERHEAD` in `contracts/src/source_transaction.rs`) and
+  the schema encoding `drasi-query-row-bincode1`
+  (`contracts/src/query_codec.rs`); `sqlite-common` and the SQLite bootstrap
+  provider size byte budgets with `bincode::serialized_size`. Switching needs
+  new format or schema versions or a reset of stored data ([CW-18](#cw-18)),
+  plus `set_max_depth`, because rmp-serde limits nesting to 1024 by default
+  and bincode has no limit ([CW-19](#cw-19)).
+- **Drasi Server** has to regenerate its lock and move to axum 0.8 and
+  reqwest 0.13 ([Phase 2](#phase-2)). Until it installs a crypto provider
+  itself, the Host SDK registry's OCI client installs ring as its process
+  default.
 
 **Keep:**
 
@@ -5271,98 +5303,73 @@ Server's choices constrain Core's.
 - the toolchain floor, Rust 1.95.0 (`rust-toolchain.toml`, `rust-version`):
   every new version must build on it, and a pin below a version that needs a
   newer compiler must say so in a comment;
-- the allocator bans in `deny.toml` (issue #378). Consider setting
-  `multiple-versions` to `warn` once the versions above are aligned.
+- the allocator bans in `deny.toml` (issue #378);
+- an explicit crypto provider in every rustls client. If ring and aws-lc-rs
+  are both compiled into one `cdylib`, `CryptoProvider::get_default()`
+  auto-detection panics (issue #781). Respect Server's floor of
+  rustls ≥ 0.23.45 (RUSTSEC-2026-0285).
 
 Verify each step with per-package builds (`cargo check -p <crate>` for each
 feature set, including the CI sets), because workspace feature unification
 can hide a crate that no longer selects a feature it needs (#626).
 
 **Evidence:** `drasi-core/Cargo.toml` and the member manifests;
-`drasi-core/deny.toml`; `drasi-server/Cargo.toml`;
-`drasi-server/docs/observability-baseline.md`;
+`drasi-core/deny.toml`; `drasi-core/components/network-common/src/client_tls.rs`;
+`drasi-core/components/http-common/src/client.rs`;
+`drasi-server/Cargo.toml`; `drasi-server/docs/observability-baseline.md`;
 `drasi-server/docs/server-security-dependencies.md`.
 
-**Done when:** every plugin uses rustls with ring and an explicit provider
-(or SQL Server's recorded exception), native-tls and vendored OpenSSL are
-gone wherever rustls replaced them, each library above has one version in
-Core's graph, persisted bincode data is versioned or refused, and Drasi Server
-builds against the result.
+**Done when:** the SQL Server exception is resolved or kept by decision, each
+library above has one version in Core's own crates, persisted bincode data is
+versioned or refused, and Drasi Server builds against the result.
 
 <a id="cw-127"></a>
 
 ### Make the copies that have drifted apart behave the same (CW-127)
 
-**Kind:** Issue. **Area:** Sinks, sources and shared plugin crates.
-**Priority:** Medium. **Effort:** Medium.
+**Kind:** Issue. **Area:** HTTP bootstrap provider and SQLite REST API.
+**Priority:** Medium. **Effort:** Small.
 
-Several pieces of plugin logic were copied rather than shared, and the copies
-now behave differently. A user sees different results for the same
-configuration depending on the plugin.
+**Done:** each of these now has one shared implementation, with tests in every
+affected plugin that pin the chosen behaviour:
+
+| Behaviour | Commit | Shared implementation |
+|---|---|---|
+| Choosing a sink's output template and validating its routes: per operation, the full alias, then the alias's last dotted segment, then `defaultTemplate`; the first route that configures the operation wins, even with an empty template; a route key is accepted only if some output can reach it | `ef314291` | `drasi_template_common::routing` (`select`, `has_route`, `validate_routes`) |
+| Template checks: only `template-common`'s strict check, at configuration and at render; `http-common` and `grpc-common` no longer depend on handlebars | `39db4cab`, `98f415d7` (Handlebars 6) | `template-common` |
+| Stored-procedure update checks: a `graph_id` change is unsupported, the proposed configuration must accept the proposed outputs, and only a preserving `Recreate` reconstructs, in all three sinks | `808292ba` | `drasi_storedproc_common::update` |
+| Ingress refusal to HTTP and gRPC status: every 429 and 503 carries `Retry-After: 1` and every 401 `WWW-Authenticate: Bearer`; an admission timeout is `DEADLINE_EXCEEDED` for the gRPC source and `UNAVAILABLE` for OTLP, by an explicit option | `56bdd00f` | `drasi_network_common::ingress` (`http_status`, `set_refusal_headers`, `rpc_code`, `grpc_status`, `TimeoutStatus`) |
+| Backoff ([Source X-05](#source-x-05)) | `568af54b` | `drasi_contracts::reconnect` |
+| JSON → element value: an unsigned integer above `i64::MAX` stays exact, external objects are never decoded as the internal date-time envelope, and the bootstrap mapping reports a value it cannot convert instead of dropping it | `0d7ae53e` | `ElementValue::from_external_json` in `core-types` |
+
+User-visible changes, recorded in the plugins' CONFIGURATION and DESIGN
+documents: the SSE sink falls back to `defaultTemplate` per operation and
+refuses deeper dotted route suffixes; the log sink accepts only the full alias
+or the last segment as a route; an empty MySQL route template calls nothing;
+Handlebars 6 comparison helpers accept non-integers. The durable HTTP and
+durable gRPC paths keep their own `AdmissionErrorKind` status tables, because
+409 and 410 and their gRPC equivalents are protocol-specific; durable HTTP
+uses the shared refusal headers.
 
 **What remains:**
 
-1. **Choosing a sink's output template** is written about ten times:
+1. **The HTTP bootstrap provider's retry**
+   (`http-common/src/bootstrap/reader.rs`, `fetch_and_parse_with_retry`)
+   still doubles its delay up to 60 s with no jitter, retries every failure
+   and ignores 429 and `Retry-After`. `http-common` can now depend on
+   `drasi-contracts`: replace the loop with a `BackoffPolicy` (the configured
+   retry delay as `initial`, the 60 s maximum, the configured retry count as
+   `max_attempts`) and `next_delay_after` with the parsed `Retry-After`
+   ([Source X-05](#source-x-05)).
+2. **The SQLite REST API** (`sqlite-common/src/rest_api.rs`) keeps its own
+   refusals: 503 with a configurable `retry_after_secs` while paused, 503
+   without `Retry-After` while stopping, and 504 at its request deadline.
+   `sqlite-common` does not depend on `network-common`. Decide whether the
+   stopping 503 carries `Retry-After`, and with which value, or record the
+   difference as deliberate.
 
-   | Where | Fallback | Empty template | Route validation |
-   |---|---|---|---|
-   | `reaction-common/src/templates.rs` `TemplateRouting` (shared) | alias, then the default (no last-segment step) | returned as is | none |
-   | `http-common/src/reaction/config.rs` (overrides the shared rule) | alias, last segment, default | returned | last segment |
-   | `reactions/grpc/src/render.rs` | per operation: alias, last segment, default | skipped when compiled | — |
-   | `reactions/sse/src/render.rs` | **per route, not per operation**: a route without `deleted` does not fall back to the default's `deleted` | — | accepts **any dotted suffix** (`alias.ends_with(".{route}")`), so route `b.c` validates for alias `a.b.c` but never resolves |
-   | `reactions/log/src/render.rs` | exact match, or a unique dotted suffix of any depth; ambiguity refused | — | strict |
-   | `reactions/storedproc-postgres/src/config.rs`; `mssql-common/src/sql.rs` (SQL Server sink) | per operation: alias, last segment, default | **stops** at an empty template | per sink |
-   | `mysql-common/src/storedproc.rs` (MySQL sink) | the same | **skips** an empty template and falls through to the default | per sink |
-
-   Extend `TemplateRouting` with one per-operation resolver that has the
-   last-segment step, one rule for empty templates, and a
-   `validate_routes(routes, aliases)` that uses the same matching rule.
-   Decide whether the log sink's unique-suffix rule becomes the general rule.
-   Pin the chosen behaviour with tests in each sink, because it can change
-   which template fires.
-2. **Template checks.** `http-common` (`reaction/config.rs`,
-   `validate_template_str`) and `grpc-common` (`output/config.rs`,
-   `validate_template`) still compile templates with their own lenient
-   Handlebars 5 check, separate from `template-common`'s strict check, which
-   runs again at render. Validate only through `template-common`, so a
-   template accepted at configuration is accepted at render; this also removes
-   their handlebars dependency ([CW-126](#cw-126)).
-3. **Stored-procedure update checks.** Only the PostgreSQL sink refuses a
-   change to `graph_id`, although the progress cursor's owner depends on it in
-   all three sinks, and only it rejects an `update_directive` other than
-   `Recreate` + `Preserve` (`reactions/storedproc-postgres/src/lib.rs`). The
-   SQL Server sink's update assessment (`reactions/storedproc-mssql/src/management.rs`)
-   does not call `validate_outputs`. Apply all three checks in all three
-   sinks, through shared helpers in `storedproc-common` ([CW-128](#cw-128)
-   shares the rest of the scaffolding).
-4. **Ingress refusal to protocol status.** `IngressErrorKind` is shared, but
-   each listener maps it itself: the HTTP source sets `Retry-After: 1` only
-   for Paused, Overloaded, RateLimited and Stopped, not for Timeout and
-   Uncertain, which also return 503; the OTel HTTP listener sets
-   `Retry-After` on any 429 or 503; the gRPC source maps Timeout to
-   `DEADLINE_EXCEEDED` while the OTel gRPC listener maps it to `UNAVAILABLE`;
-   the durable HTTP path (`sources/http/src/durable_http.rs`) and the SQLite
-   REST API (`sqlite-common/src/rest_api.rs`) have their own 429 and 503
-   responses. Add `http_response(kind)` and `grpc_status(kind, …)` to
-   `network-common::ingress`, with OTel's timeout choice as an explicit option.
-5. **Backoff.** Three jitter rules and two treatments of `Retry-After`; see
-   [Source X-05](#source-x-05).
-6. **Precision loss.** Three JSON → `ElementValue` converters
-   (`mapping-common/src/engine.rs`, `http-common/src/models.rs`,
-   `http-common/src/bootstrap/response.rs`, which also drops values silently)
-   turn an unsigned integer above `i64::MAX` into a float. `core-types`
-   (`From<&serde_json::Value>` for `ElementValue`) keeps it as an unsigned
-   integer. Use one converter in `mapping-common` from `http-common`, keep
-   large unsigned values exact, and add a flag that skips `core-types`'
-   internal date-time envelope decoding for external payloads.
-
-**Example:** a stored-procedure sink with `routes.orders.added` set to an
-empty template calls no procedure on PostgreSQL, but calls the default
-template's procedure on MySQL.
-
-**Done when:** each item uses one shared implementation or a recorded
-deliberate difference, and tests in every affected plugin pin the chosen
-behaviour.
+**Done when:** both items use the shared implementation or a recorded
+deliberate difference, with tests.
 
 <a id="cw-128"></a>
 
@@ -5390,8 +5397,9 @@ drifted only in details, but each fix has to be made several times.
   Server `trustedCaPem`); size limits are 64 KiB or 256 KiB; the PostgreSQL
   source, the MySQL sink and SQL Server have no mutual TLS; the sources
   default to opportunistic TLS and the sinks to verified `require`. Add one
-  `ClientTls` type with adapters for rustls, native-tls and Tiberius,
-  together with [CW-126](#cw-126)'s TLS move. Renamed fields need aliases.
+  `ClientTls` type on `drasi-network-common`'s `client-tls`, which the
+  PostgreSQL and MySQL connections already use ([CW-126](#cw-126)), with an
+  adapter for Tiberius. Renamed fields need aliases.
 - **Database reconnect loops** (the PostgreSQL and SQL Server source workers
   and `mysql-common`'s replication source) and their transient-error checks.
   Only MySQL reports `Reconnecting` and `Ready`; PostgreSQL reconnects even
@@ -5674,16 +5682,18 @@ before pooling fixtures or relaxing test serialization.
 
 ### Fix the tests that fail intermittently (CW-124)
 
-**Kind:** Test reliability. **Area:** Core graph, durable pipes and the Host
-SDK SQLite fixture. **Priority:** Medium. **Effort:** Small to medium.
+**Kind:** Test reliability. **Area:** Core graph, durable pipes, the Host
+SDK SQLite fixture and the SQL Server source. **Priority:** Medium. **Effort:** Small to medium.
 
-The `ci` nextest profile retries these tests ([CW-37](#cw-37)), which reports
-them as FLAKY instead of failing the run. None is a known product defect.
+The `ci` nextest profile retries most of these tests ([CW-37](#cw-37)), which
+reports them as FLAKY instead of failing the run; the QoS and SQL Server tests
+below have no retry. None is a known product defect.
 
 | Test | What happens | What remains |
 |---|---|---|
-| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/fixtures/sqlite/subscribers.rs`) | Fails about 1 in 5 full host-sdk runs; passes 10 of 10 alone. The crash child exits once the query rows converge, while the last envelope can still be in the in-memory pipe between the `control` query and the test's recorder, which by design does not survive a crash. | Fix the test: wait until the recorder has the last envelope before `process::exit`, or record through a durable edge. Then remove its retry. |
+| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/fixtures/sqlite/subscribers.rs`) | Fails about 1 in 5 full host-sdk runs and 4 in 10 runs of the `sqlite_components` binary; passes 10 of 10 alone. The crash child exits once the query rows converge, while the last envelope can still be in the in-memory pipe between the `control` query and the test's recorder, which by design does not survive a crash (5 envelopes where 6 were expected), or after the recorder wrote it but before the query confirmed it, so it is replayed (7 envelopes). The exit can also fall between the two writes of the recorder's `writeln!`, leaving a line without its newline (`trailing characters at line 1`). | Fix the test: wait until the recorder has the last envelope before `process::exit`, or record through a durable edge; remove duplicates by content rather than transport sequence; write each line and its newline with one `write_all`. Then remove its retry. |
 | `replay::shared::shared_graph_cancelled_commit_reconstructs_all_output_branches` (`drasi-core/lib-integration-tests/tests/computation_qos/`) | Failed once in a full `make test` run; passed 150 of 150 alone and 20 of 20 whole-binary runs. Cause unknown. | Reproduce under load and find the cause. |
+| `component::tests::transport_failures_reconnect_without_loss_and_permanent_failures_do_not` (`drasi-core/components/sources/mssql/src/component_tests.rs`) | Failed about 2 in 30 runs under `--stress-count` while other work loaded the machine (8 in 40 with the earlier full-jitter backoff); passed 30 of 30 alone on a quiet machine and in two full `make test` runs. After the reconnect, the capture-instance change is reported as `PositionLost` instead of `SchemaChanged` (`component_tests.rs:403`). | Find why the source sometimes reports the lost position before the schema change, then fix the test or the source. |
 | `sustained_multihop_churn::multi_thread` (`drasi-core/lib/tests/computation_reconciliation.rs`), and the admission-retention, QoS-subscription and query-responsiveness tests | Fail only under heavy machine load; pass 10 of 10 alone and never failed in three full runs on an otherwise idle machine. | Replace fixed wall-clock deadlines with progress-based waits, then remove their retries. |
 
 **Evidence:** `drasi-core/.config/nextest.toml` (the `ci` profile's
@@ -7052,7 +7062,7 @@ not a requirement.
 | <a id="cr-c04"></a>CR-C04 | Present | Duration ordering still treats each month as 30 days, with the questioning comments in all four comparisons. This is an approximation, not calendar-aware ordering. | `core/src/evaluation/expressions/mod.rs:764`, `896`, `1052`, `1184` | - |
 | <a id="cr-c05"></a>CR-C05 | Uncertain | `collect` reversal still removes the first equal occurrence. The provisional comment remains; whether a different occurrence identity or ordering rule is required is not established. | `core/src/evaluation/functions/aggregation/collect.rs:109-116` | [CW-12](#cw-12): related aggregation investigations, not the same reported defect |
 | <a id="cr-c06"></a>CR-C06 | Uncertain | Temporal averaging still covers durations, not broader date/time types. The comment questions whether averaging dates/times makes sense; no requirement for those types is established. | `core/src/evaluation/functions/aggregation/avg.rs:111-119` | [CW-12](#cw-12): related aggregation area |
-| <a id="cr-c07"></a>CR-C07 | Uncertain | The question whether `drasi.stdevp` should be an aggregate remains. It is still a scalar function over a list. | `core/src/evaluation/functions/drasi/stdevp.rs:26-28` | - |
+| <a id="cr-c07"></a>CR-C07 | Uncertain | The question whether `drasi.stdevp` should be an aggregate remains. It is still a scalar function over a list. | `core/src/evaluation/functions/drasi/stdevp.rs:25-27` | [CW-135](#cw-135): its panics on an empty list or NaN |
 | <a id="cr-c08"></a>CR-C08 | Uncertain | The custom map representation question moved to `core-types`. Objects still use `BTreeMap<String, VariableValue>`; the comment proposes no concrete replacement or demonstrated defect. | `core-types/src/evaluation/variable_value/mod.rs:43` | [CW-69](#cw-69): public collection-type exposure |
 | <a id="cr-c09"></a>CR-C09 | Uncertain | The positive/negative integer representation question also moved to `core-types`. `PosInt(u64)` and `NegInt(i64)` remain; the questioning comment does not establish that the representation is wrong. | `core-types/src/evaluation/variable_value/integer.rs:26-29` | [CW-69](#cw-69): deliberate public value contracts |
 | <a id="cr-c10"></a>CR-C10 | Present | Element values still cannot preserve IANA timezone names. The shared representation omits them, and conversion back to evaluation values supplies `None`. | `core-types/src/models/element_value.rs:47`, `208` | [CW-18](#cw-18): value-format consequences if this representation changes |
