@@ -149,6 +149,20 @@ fn configuration_round_trips_with_published_defaults() -> Result<()> {
     Ok(())
 }
 
+/// `prefer` would silently send data unencrypted to a server without TLS,
+/// so the sink refuses it, even to a loopback host with plaintext allowed.
+#[test]
+fn prefer_is_refused() {
+    let mut configuration = settings();
+    configuration["host"] = json!("127.0.0.1");
+    configuration["allowRemotePlaintext"] = json!(true);
+    configuration["sslMode"] = json!("prefer");
+    let error = consumer(&request(configuration))
+        .err()
+        .expect("prefer is refused");
+    assert!(format!("{error:#}").contains("sslMode prefer"), "{error:#}");
+}
+
 #[test]
 fn construction_rejects_unsafe_templates_and_invalid_settings() {
     for (field, value) in [

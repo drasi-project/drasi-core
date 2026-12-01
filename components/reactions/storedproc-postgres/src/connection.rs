@@ -78,12 +78,14 @@ impl PgConnector {
             ))
         };
         Ok(match config.ssl_mode {
-            mode @ (TlsMode::Prefer | TlsMode::Require) => {
-                settings.ssl_mode(if mode == TlsMode::Require {
-                    tokio_postgres::config::SslMode::Require
-                } else {
-                    tokio_postgres::config::SslMode::Prefer
-                });
+            // Configuration validation refuses `prefer`.
+            TlsMode::Prefer => {
+                return Err(ConnectError::permanent(anyhow::anyhow!(
+                    drasi_storedproc_common::settings::PREFER_REFUSED
+                )))
+            }
+            TlsMode::Require => {
+                settings.ssl_mode(tokio_postgres::config::SslMode::Require);
                 let connector = tls_connector(config).map_err(ConnectError::permanent)?;
                 let (client, connection) = tokio::time::timeout(limit, settings.connect(connector))
                     .await

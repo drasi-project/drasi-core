@@ -114,9 +114,9 @@ pub struct PostgresStoredProcConfig {
     /// Secret. Optional when the host supplies activation credentials.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub password: String,
-    /// Verified TLS (`require`, the default), opportunistic TLS (`prefer`)
-    /// or plaintext (`disable`). `prefer` and `disable` are refused for a
-    /// non-loopback host unless `allow_remote_plaintext` is set.
+    /// Verified TLS (`require`, the default) or plaintext (`disable`), which
+    /// is refused for a non-loopback host unless `allow_remote_plaintext` is
+    /// set. `prefer` is refused.
     #[serde(default = "default_ssl_mode")]
     pub ssl_mode: TlsMode,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -195,7 +195,7 @@ impl PostgresStoredProcConfig {
             Field::new("database", String, true, "Database that holds the procedures and the progress table.").default_description("Required; no default."),
             Field::new("user", String, true, "Login role. Replaced for one activation by host activation credentials.").default_description("Required; no default."),
             Field::new("password", String, false, "Password of user. Replaced for one activation by host activation credentials.").secret().default_description("Empty."),
-            TlsMode::option(default_ssl_mode(), settings::SSL_MODE_DETAIL),
+            settings::ssl_mode_option(),
             Field::new("allowRemotePlaintext", Boolean, false, settings::ALLOW_REMOTE_PLAINTEXT).default(false),
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. An unaliased output is named after its producing component. The alias selects the route and appears in the template context.").default(json!({})).constraint(Constraint::output_aliases()),
             Field::new("routes", Object, false, "Per-output-alias commands: {alias: {added?, updated?, deleted?: {template}}}. A key matches the full alias or its last dotted segment.").default(json!({})).constraint(Constraint::try_new(json!({"type": "object", "additionalProperties": command_schema()})).expect("constant route schema")),
@@ -251,14 +251,14 @@ impl PostgresStoredProcConfig {
         settings::validate_duration("shutdownTimeoutMs", self.shutdown_timeout_ms)?;
         settings::validate_max_streams(self.max_streams)?;
         self.table()?;
+        ensure!(self.ssl_mode != TlsMode::Prefer, settings::PREFER_REFUSED);
         let tls = self.client_tls();
         ensure!(
-            self.ssl_mode.uses_tls() || !tls.is_configured(),
-            "client TLS settings require sslMode prefer or require"
+            self.ssl_mode == TlsMode::Require || !tls.is_configured(),
+            "client TLS settings require sslMode require"
         );
         tls.validate()?;
         settings::validate_transport(
-            self.ssl_mode,
             self.ssl_mode == TlsMode::Require,
             self.allow_remote_plaintext,
             &self.host,

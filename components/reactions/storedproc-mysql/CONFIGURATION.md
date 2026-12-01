@@ -18,10 +18,10 @@ limits are gone. There is no migration path; re-create the component.
 | `database` | string | required | letters, digits, `_`; at most 64 | no | Unsupported |
 | `user` | string | empty | required unless activation credentials are bound | no | Restart |
 | `password` | string | empty | ignored with activation credentials | **yes** | Restart |
-| `sslMode` | string | `require` | `require` (TLS with certificate chain and host-name verification), `prefer` (TLS when the server offers it, verified the same way; plaintext otherwise), `disable` (plaintext). `prefer` and `disable` are refused for a non-loopback `host` unless `allowRemotePlaintext`. The same values as the PostgreSQL and MySQL sources | no | Restart |
-| `allowRemotePlaintext` | boolean | `false` | permits `sslMode: disable` or `prefer` to a host other than `localhost` or a loopback address | no | Restart |
-| `tlsCaPem` | string | none | PEM, at most 256 KiB; requires `sslMode: prefer` or `require` | no | Restart |
-| `tlsClientCertificatePem` | string | none | PEM client certificate chain for mutual TLS, at most 256 KiB; requires `tlsClientPrivateKeyPem` and `sslMode: prefer` or `require` | no | Restart |
+| `sslMode` | string | `require` | `require` (TLS with certificate chain and host-name verification), `disable` (plaintext; refused for a non-loopback `host` unless `allowRemotePlaintext`). `prefer`, which the sources accept, is refused: a sink would silently send data unencrypted to a server that does not offer TLS | no | Restart |
+| `allowRemotePlaintext` | boolean | `false` | permits `sslMode: disable` to a host other than `localhost` or a loopback address | no | Restart |
+| `tlsCaPem` | string | none | PEM, at most 256 KiB; requires `sslMode: require` | no | Restart |
+| `tlsClientCertificatePem` | string | none | PEM client certificate chain for mutual TLS, at most 256 KiB; requires `tlsClientPrivateKeyPem` and `sslMode: require` | no | Restart |
 | `tlsClientPrivateKeyPem` | string | none | PEM private key (PKCS#8, PKCS#1 or SEC1) of `tlsClientCertificatePem` | **yes** | Restart |
 | `outputs` | object | `{}` | alias → `{component, port?}` | no | Replace |
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?}`; each `{template}`; keys must match an output | no | In place |

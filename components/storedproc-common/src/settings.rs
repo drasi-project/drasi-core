@@ -18,6 +18,8 @@
 
 use crate::cursor::{DEFAULT_MAX_STREAMS, MAX_STREAMS_LIMIT};
 use anyhow::{ensure, Result};
+use drasi_plugin_sdk::{ConfigOption, ConfigType};
+use serde_json::json;
 use std::time::Duration;
 
 /// The default bound on closing or retiring the session.
@@ -61,27 +63,41 @@ pub fn validate_duration(name: &str, value: u64) -> Result<Duration> {
 }
 
 /// The `allowRemotePlaintext` description shared by the sinks.
-pub const ALLOW_REMOTE_PLAINTEXT: &str = "Permit an sslMode other than require (disable, or \
-    prefer with a server that does not offer TLS) for a host that is not localhost or a \
-    loopback address. Data and authentication may then travel unencrypted.";
+pub const ALLOW_REMOTE_PLAINTEXT: &str = "Permit sslMode disable for a host that is not \
+    localhost or a loopback address. Data and authentication then travel unencrypted.";
 
-/// The `sslMode` detail shared by the sinks, appended to the shared
-/// description (`TlsMode::option` in `drasi-network-common`).
-pub const SSL_MODE_DETAIL: &str = "disable and prefer are refused for a non-loopback host \
-    unless allowRemotePlaintext is true.";
+/// Why the sinks refuse `sslMode: prefer`, which the sources accept.
+pub const PREFER_REFUSED: &str = "sslMode prefer is refused by the stored-procedure sinks: it \
+    would silently send data unencrypted to a server that does not offer TLS; use sslMode \
+    require, or disable (with allowRemotePlaintext for a non-loopback host)";
 
-/// Secure by default: a connection that may be plaintext (`ssl_mode` is the
-/// configured `sslMode`, and `requires_tls` whether it is `require`) goes
-/// only to this machine unless explicitly allowed.
+/// The published `sslMode` option of the sinks: `require` (the default) or
+/// `disable`, the values of the shared `TlsMode` (`drasi-network-common`)
+/// without `prefer` ([`PREFER_REFUSED`]).
+pub fn ssl_mode_option() -> ConfigOption {
+    ConfigOption::new(
+        "sslMode",
+        ConfigType::String,
+        false,
+        "require: verified TLS (trusted chain and matching host name, verify-full). disable: \
+         plaintext, refused for a non-loopback host unless allowRemotePlaintext is true. prefer \
+         is refused: a sink would silently send data unencrypted to a server that does not \
+         offer TLS.",
+    )
+    .default("require")
+    .allowed([json!("require"), json!("disable")])
+}
+
+/// Secure by default: plaintext (`requires_tls` is false) only to this
+/// machine unless explicitly allowed.
 pub fn validate_transport(
-    ssl_mode: impl std::fmt::Display,
     requires_tls: bool,
     allow_remote_plaintext: bool,
     host: &str,
 ) -> Result<()> {
     ensure!(
         requires_tls || allow_remote_plaintext || is_loopback_host(host),
-        "sslMode {ssl_mode} may send credentials and data unencrypted to the non-loopback host \
+        "sslMode disable sends credentials and data unencrypted to the non-loopback host \
          '{host}'; use sslMode require or set allowRemotePlaintext"
     );
     Ok(())
@@ -117,12 +133,10 @@ mod tests {
     #[test]
     fn plaintext_is_refused_for_remote_hosts_unless_allowed() {
         for host in ["localhost", "127.0.0.1", "::1", "[::1]"] {
-            validate_transport("disable", false, false, host).unwrap();
+            validate_transport(false, false, host).unwrap();
         }
-        for mode in ["disable", "prefer"] {
-            assert!(validate_transport(mode, false, false, "db.example").is_err());
-            validate_transport(mode, false, true, "db.example").unwrap();
-        }
-        validate_transport("require", true, false, "db.example").unwrap();
+        assert!(validate_transport(false, false, "db.example").is_err());
+        validate_transport(false, true, "db.example").unwrap();
+        validate_transport(true, false, "db.example").unwrap();
     }
 }

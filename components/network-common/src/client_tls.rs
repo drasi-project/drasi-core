@@ -19,7 +19,8 @@
 //!
 //! **Mode.** The PostgreSQL and MySQL sources, bootstrap providers and sinks
 //! share one `sslMode` setting ([`TlsMode`]: `disable`, `prefer`,
-//! `require`), each with its own documented default. SQL Server keeps its
+//! `require`), each with its own documented default; the sinks refuse
+//! `prefer`, which would silently send data unencrypted. SQL Server keeps its
 //! own `encryption` setting and HTTP and gRPC the URL scheme. When a
 //! connection uses TLS, [`ServerVerification::Full`] (the default) checks the
 //! chain and the host name; only an explicit `tlsVerify`

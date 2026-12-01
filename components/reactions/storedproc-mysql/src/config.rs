@@ -78,9 +78,9 @@ pub struct MySqlStoredProcConfig {
     /// Secret. Empty when activation credentials supply the account.
     #[serde(default)]
     pub password: String,
-    /// Verified TLS (`require`, the default), opportunistic TLS (`prefer`)
-    /// or plaintext (`disable`). `prefer` and `disable` are refused for a
-    /// non-loopback host unless `allow_remote_plaintext` is set.
+    /// Verified TLS (`require`, the default) or plaintext (`disable`), which
+    /// is refused for a non-loopback host unless `allow_remote_plaintext` is
+    /// set. `prefer` is refused.
     #[serde(default = "default_ssl_mode")]
     pub ssl_mode: TlsMode,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -228,14 +228,14 @@ impl MySqlStoredProcConfig {
             (MIN_PROTOCOL_BYTES..=MAX_PROTOCOL_BYTES).contains(&self.max_protocol_bytes),
             "maxProtocolBytes must be in {MIN_PROTOCOL_BYTES}..={MAX_PROTOCOL_BYTES}"
         );
+        ensure!(self.ssl_mode != TlsMode::Prefer, settings::PREFER_REFUSED);
         let tls = self.client_tls();
         ensure!(
-            self.ssl_mode.uses_tls() || !tls.is_configured(),
-            "client TLS settings require sslMode prefer or require"
+            self.ssl_mode == TlsMode::Require || !tls.is_configured(),
+            "client TLS settings require sslMode require"
         );
         tls.validate()?;
         settings::validate_transport(
-            self.ssl_mode,
             self.ssl_mode == TlsMode::Require,
             self.allow_remote_plaintext,
             &self.host,
@@ -346,7 +346,7 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         Field::new("database", String, true, "Database that holds the procedures and the delivery progress table (letters, digits and underscores).").default_description("Required; no default."),
         Field::new("user", String, false, "MySQL account. Required unless the component binds activation credentials (an identity provider), which then supply the account at each Start.").default_description("Required unless activation credentials are bound."),
         Field::new("password", String, false, "Password for user. Ignored when activation credentials are bound.").secret().default_description("Empty."),
-        TlsMode::option(default_ssl_mode(), settings::SSL_MODE_DETAIL),
+        settings::ssl_mode_option(),
         Field::new("allowRemotePlaintext", Boolean, false, settings::ALLOW_REMOTE_PLAINTEXT).default(false),
         Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. Routes are keyed by alias.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
         Field::new("routes", Object, false, &format!("Per-output-alias command templates. {template} A route key matches an alias or its last dotted segment.")).default(json!({})),
