@@ -23,10 +23,7 @@ use drasi_http_common::webhook::{
     },
     route_matcher::{convert_method, find_matching_mappings, headers_to_map, RouteMatcher},
 };
-use drasi_network_common::{
-    diag,
-    security::{self, Authenticator, RequestSignature},
-};
+use drasi_network_common::security::{self, Authenticator, RequestSignature};
 use std::sync::Arc;
 
 /// Header carrying an explicit producer session for durable webhooks.
@@ -106,7 +103,7 @@ impl Webhooks {
 /// Applies the route's error policy to a mapping or routing problem. Never
 /// used for authentication, capacity or admission failures.
 fn mapping_error(behavior: &ErrorBehavior, status: StatusCode, message: &str) -> Response {
-    diag!(Debug, "HTTP webhook rejected or skipped: {message}");
+    log::debug!("HTTP webhook rejected or skipped: {message}");
     match behavior {
         ErrorBehavior::Reject => {
             let mut response = invalid(message);
@@ -182,8 +179,7 @@ pub(crate) async fn handle(
     // Authentication failures are always 401 with a generic message, whatever
     // the error policy: callers learn nothing about the configured secrets.
     if let Err(reason) = webhooks.verify(route, &headers, &body) {
-        diag!(
-            Debug,
+        log::debug!(
             "HTTP webhook authentication failed for {}: {reason}",
             uri.path()
         );
@@ -249,7 +245,7 @@ pub(crate) async fn handle(
         {
             Ok(change) => changes.push(change),
             Err(error) => {
-                diag!(Debug, "HTTP webhook mapping failed: {error:#}");
+                log::debug!("HTTP webhook mapping failed: {error:#}");
                 errors.push(error.to_string());
             }
         }

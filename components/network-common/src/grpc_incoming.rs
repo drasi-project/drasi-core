@@ -13,7 +13,6 @@
 //! another. Accept errors (for example running out of file descriptors) are
 //! logged and retried after a short pause.
 
-use crate::diag;
 use futures::Stream;
 use std::{
     future::Future,
@@ -171,7 +170,7 @@ pub fn limited(
             match event {
                 Event::Accepted(Ok((stream, peer))) => {
                     let Ok(permit) = slots.clone().try_acquire_owned() else {
-                        diag!(Debug, "gRPC connection limit reached; closing connection from {peer}");
+                        log::debug!("gRPC connection limit reached; closing connection from {peer}");
                         drop(stream);
                         continue;
                     };
@@ -193,11 +192,11 @@ pub fn limited(
                                 match tokio::time::timeout_at(deadline, accept).await {
                                     Ok(Ok(stream)) => Some(connection(Transport::Tls(Box::new(stream)))),
                                     Ok(Err(error)) => {
-                                        diag!(Debug, "gRPC TLS handshake with {peer} failed: {error}");
+                                        log::debug!("gRPC TLS handshake with {peer} failed: {error}");
                                         None
                                     }
                                     Err(_) => {
-                                        diag!(Debug, "gRPC TLS handshake with {peer} timed out");
+                                        log::debug!("gRPC TLS handshake with {peer} timed out");
                                         None
                                     }
                                 }
@@ -206,7 +205,7 @@ pub fn limited(
                     }
                 }
                 Event::Accepted(Err(error)) => {
-                    diag!(Warn, "gRPC accept failed: {error}");
+                    log::warn!("gRPC accept failed: {error}");
                     tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
                 }
                 Event::Ready(Some(connection)) => yield Ok(connection),

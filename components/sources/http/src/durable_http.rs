@@ -21,7 +21,6 @@ use axum::{
     Json, Router,
 };
 use drasi_contracts::{ComponentId, ProducerSession};
-use drasi_network_common::diag;
 use drasi_plugin_sdk::{AdmissionError, AdmissionErrorKind};
 use serde::{de::DeserializeOwned, Deserialize};
 use std::sync::Arc;
@@ -48,7 +47,7 @@ fn with_retry_after(mut response: Response) -> Response {
 }
 
 fn error_response(error: AdmissionError) -> Response {
-    diag!(Debug, "durable HTTP request failed: {error}");
+    log::debug!("durable HTTP request failed: {error}");
     with_retry_after((status(&error), Json(serde_json::json!({ "error": error }))).into_response())
 }
 
@@ -271,8 +270,7 @@ pub(crate) fn admission_response(result: Result<BatchOutcome, AdmissionError>) -
     match result {
         Ok(outcome) => {
             let code = outcome.error.as_ref().map_or(StatusCode::OK, |error| {
-                diag!(
-                    Debug,
+                log::debug!(
                     "durable HTTP admission stopped after {} receipts: {error}",
                     outcome.receipts.len()
                 );
@@ -281,7 +279,7 @@ pub(crate) fn admission_response(result: Result<BatchOutcome, AdmissionError>) -
             with_retry_after((code, Json(outcome)).into_response())
         }
         Err(error) => {
-            diag!(Debug, "durable HTTP admission rejected: {error}");
+            log::debug!("durable HTTP admission rejected: {error}");
             with_retry_after(
                 (
                     status(&error),

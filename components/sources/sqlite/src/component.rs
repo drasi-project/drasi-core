@@ -369,8 +369,7 @@ impl PluginComponent for SqliteSource {
         };
         let stopped = self.runtime.stop(mode, ctx.deadline()).await?;
         if stopped.lost_volatile_transactions > 0 {
-            drasi_network_common::diag!(
-                Warn,
+            log::warn!(
                 "SQLite source {} stopped with {} committed volatile transaction(s) undelivered",
                 self.descriptor.id(),
                 stopped.lost_volatile_transactions
@@ -413,8 +412,7 @@ impl PluginComponent for SqliteSource {
                 })?
                 .map_err(|error| LifecycleError::new(LifecycleErrorKind::Retryable, error))?;
         if erased == Erased::NotOwned {
-            drasi_network_common::diag!(
-                Info,
+            log::info!(
                 "SQLite journal in {} belongs to another source; erase left it in place",
                 self.engine
                     .path

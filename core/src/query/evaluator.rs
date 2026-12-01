@@ -206,12 +206,11 @@ impl QueryEvaluator {
         if let Some(latest) = latest.filter(|latest| {
             ordering == ChangeOrdering::EventTime && metadata.effective_from < *latest
         }) {
-            tracing::warn!(
-                source_id = %metadata.reference.namespace,
-                element_id = %metadata.reference.element_id,
-                incoming_source_time = metadata.effective_from,
-                stored_source_time = latest,
-                "Skipped stale source change"
+            log::warn!(
+                "Skipped stale source change: source_id={} element_id={} incoming_source_time={} stored_source_time={latest}",
+                metadata.reference.namespace,
+                metadata.reference.element_id,
+                metadata.effective_from,
             );
             return Ok(MutationAdmission::Skip);
         }

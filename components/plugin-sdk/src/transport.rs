@@ -867,7 +867,7 @@ impl Future for OperationFuture {
 impl Drop for OperationFuture {
     fn drop(&mut self) {
         let _call = self.calls.lock().unwrap_or_else(|error| {
-            eprintln!("Operation call lock is poisoned during release");
+            log::warn!("Operation call lock is poisoned during release");
             error.into_inner()
         });
         self.active.store(false, Ordering::Release);

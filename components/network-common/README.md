@@ -19,7 +19,6 @@ contains no component implementation, plugin export or registered factory.
 | `wire` | protocol features | HTTP and gRPC change conversion, and sink output projection |
 | `batching` | sink and `ingress` features | The one adaptive batching configuration (`AdaptiveBatchSettings`, the published `adaptive` object), its validator and the sink host-batching policy |
 | `client_tls` | `client-tls` (enabled by the sink features) | `ClientTls`, the one client TLS settings type of every outbound connection (database sources and sinks, HTTP and gRPC sinks): the `tlsCaPem`, `tlsClientCertificatePem` and secret `tlsClientPrivateKeyPem` fields, one 256 KiB limit per PEM value, one validation and the field declarations; and rustls client connections for database protocols (PostgreSQL, MySQL): the explicit ring provider, the system trust store plus configured CAs, full (the default), chain-only or no server verification, and PKCS#8, PKCS#1 or SEC1 client keys |
-| `diag!` | always | Logging through `log` when the host installed a logger, otherwise warnings and errors to standard error |
 
 Each component owns its configuration type, defaults and validation, and builds
 an `IngressConfig` from it. `http-source`, `grpc-source`, `http-sink` and

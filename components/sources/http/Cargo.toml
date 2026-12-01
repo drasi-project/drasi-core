@@ -26,6 +26,7 @@ drasi-contracts = { workspace = true }
 drasi-core-types = { workspace = true }
 drasi-http-common = { workspace = true, features = ["webhook"] }
 anyhow = "1"
+log = "0.4"
 async-trait = "0.1"
 axum = "0.8"
 http-body-util = "0.1"

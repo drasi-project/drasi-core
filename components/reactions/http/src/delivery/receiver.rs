@@ -15,7 +15,7 @@ use axum::{
 };
 use drasi_contracts::{DeliveryHandler, EnvelopeCodec, InputEnvelope, ReplayRejection};
 use drasi_lib::computation::v1::{DeliveryError, DeliveryRunner};
-use drasi_network_common::{config::sanitize, diag};
+use drasi_network_common::config::sanitize;
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
@@ -96,8 +96,7 @@ impl HttpDeliveryEndpoint {
 /// Logs the internal cause and answers with only a generic description of
 /// the status, so clients learn nothing about internal state.
 fn failure(status: StatusCode, error: anyhow::Error) -> Response {
-    diag!(
-        Warn,
+    log::warn!(
         "HTTP delivery request failed: status={} error={}",
         status.as_u16(),
         sanitize(&format!("{error:#}"))

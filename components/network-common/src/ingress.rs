@@ -781,8 +781,7 @@ impl SourceRuntime {
             let address = listener
                 .local_addr()
                 .context("read bound listener address")?;
-            crate::diag!(
-                Info,
+            log::info!(
                 "listener started: component={} address={address}",
                 self.descriptor.id()
             );
@@ -854,14 +853,11 @@ impl SourceRuntime {
                     Ok(()) => "listener ended unexpectedly".to_owned(),
                     Err(error) => format!("{error:#}"),
                 };
-                crate::diag!(
-                    Error,
-                    "listener failed: component={component} reason={reason}"
-                );
+                log::error!("listener failed: component={component} reason={reason}");
                 if let Some(admission) = admission {
                     truncate(&mut reason, 4096);
                     if let Err(error) = admission.report_failure(&reason) {
-                        crate::diag!(Error, "listener failure could not reach graph: {error}");
+                        log::error!("listener failure could not reach graph: {error}");
                     }
                 }
             }
@@ -970,9 +966,7 @@ impl SourceRuntime {
         }
         let discarded = self.discarded.len() - discarded_before;
         if discarded > 0 {
-            crate::diag!(
-                Warn,
-                "volatile ingress stopped with acknowledged but unprocessed events: component={} discarded={discarded}",
+            log::warn!("volatile ingress stopped with acknowledged but unprocessed events: component={} discarded={discarded}",
                 self.descriptor.id()
             );
         }

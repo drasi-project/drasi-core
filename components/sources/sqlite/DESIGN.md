@@ -448,8 +448,8 @@ refuse `walMode`: they keep `DELETE` mode with an exclusive lock.
 
 ## Observability
 
-Logs go through the `log` facade; a dynamically loaded library falls back to
-standard error for warnings and errors (`drasi_network_common::diag!`).
+Logs go through the `log` facade; a dynamically loaded library forwards them
+to the host's logger through the SDK's logging bridge.
 Per-request REST rejections log at debug level. Readiness is reported through
 the `ControlSender`: `ready` after a successful start, `not_ready` when the
 worker or listener fails. The SDK has no metric facility yet, so counters

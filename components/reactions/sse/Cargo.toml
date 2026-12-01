@@ -26,6 +26,7 @@ drasi-network-common = { workspace = true, features = ["listener"] }
 drasi-contracts = { workspace = true }
 drasi-reaction-common = { workspace = true, features = ["sse"] }
 anyhow = "1"
+log = "0.4"
 async-trait = "0.1"
 async-stream = "0.3"
 axum = "0.8"

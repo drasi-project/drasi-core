@@ -27,6 +27,7 @@ drasi-network-common = { workspace = true, features = ["ingress", "grpc-listener
 drasi-contracts = { workspace = true }
 drasi-core-types = { workspace = true }
 anyhow = "1"
+log = "0.4"
 async-trait = "0.1"
 axum = "0.8"
 bytes = "1"

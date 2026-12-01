@@ -827,6 +827,8 @@ impl log::Log for PluginLogger {
             if let Some(host) = crate::diagnostics::host_logger() {
                 host.log(record);
             } else if record.target() == "drasi::telemetry_loss" {
+                // This is the logger: with no host logger and no binding,
+                // a telemetry-loss report has nowhere else to go.
                 if let Some(message) = formatted(*record.args(), MAX_TELEMETRY_TEXT_BYTES) {
                     eprintln!("{message}");
                 }

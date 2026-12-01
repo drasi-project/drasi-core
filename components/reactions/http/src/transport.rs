@@ -15,7 +15,6 @@ use drasi_contracts::DeliveryFailure;
 use drasi_network_common::{
     client_tls::ClientTls,
     config::{sanitize, DELIVERY_ID_HEADER},
-    diag,
     http_client::{self, HttpVersion},
     retry::{parse_retry_after, Retry, RetryPolicy},
 };
@@ -190,8 +189,7 @@ pub(crate) async fn deliver(
             return Err(classify(error, requested)
                 .context(format!("HTTP delivery failed after {attempts} attempts")));
         };
-        diag!(
-            Warn,
+        log::warn!(
             "HTTP delivery retry: output={} delivery={} attempt={} delay_ms={} error={}",
             sanitize(label),
             sanitize(delivery_id),

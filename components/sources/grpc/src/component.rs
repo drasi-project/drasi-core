@@ -12,10 +12,7 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{ComponentDescriptor, OutputEnvelope};
-use drasi_network_common::{
-    diag,
-    update::{ensure_same_component, BoundaryPlanner},
-};
+use drasi_network_common::update::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
@@ -382,7 +379,7 @@ impl source::source_service_server::SourceService for SourceService {
         let change = match converted {
             Ok(change) => change,
             Err(error) => {
-                diag!(Debug, "gRPC invalid event: {error:#}");
+                log::debug!("gRPC invalid event: {error:#}");
                 return Ok(Response::new(source::SubmitEventResponse {
                     success: false,
                     message: "Invalid event data".into(),
@@ -423,7 +420,7 @@ impl source::source_service_server::SourceService for SourceService {
                 let change = match wire::grpc_change(event, &ingress.source_id) {
                     Ok(change) => change,
                     Err(error) => {
-                        diag!(Debug, "gRPC stream invalid event: {error:#}");
+                        log::debug!("gRPC stream invalid event: {error:#}");
                         yield source::StreamEventResponse {
                             success: false, message: "Invalid event data".into(), error: error.to_string(), events_processed,
                         };

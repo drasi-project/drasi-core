@@ -26,10 +26,7 @@ use axum::{
 };
 use drasi_contracts::{ComponentDescriptor, ComponentId, OutputEnvelope, SourceSchemaReader};
 use drasi_core_types::schema::SourceSchema;
-use drasi_network_common::{
-    diag,
-    update::{ensure_same_component, BoundaryPlanner},
-};
+use drasi_network_common::update::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
@@ -354,7 +351,7 @@ pub(crate) struct EventResponse {
 /// A JSON failure body with the shared status and refusal headers for
 /// `error` (`drasi_network_common::ingress`).
 pub(crate) fn rejection(error: &IngressError, accepted: usize) -> Response {
-    diag!(Debug, "HTTP request refused: accepted={accepted} {error}");
+    log::debug!("HTTP request refused: accepted={accepted} {error}");
     let status = error.kind.http_status();
     let mut response = (
         status,

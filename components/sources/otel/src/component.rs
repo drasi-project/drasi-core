@@ -9,7 +9,6 @@ use crate::grpc::{self, GrpcOptions};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{ComponentDescriptor, GraphChangeCodec, OutputEnvelope};
-use drasi_network_common::diag;
 use drasi_network_common::grpc_incoming::IncomingOptions;
 use drasi_network_common::ingress::{Ingress, SourceRuntime};
 use drasi_network_common::server::{self, ServerOptions};
@@ -250,8 +249,7 @@ impl PluginComponent for OtelSource {
         if result.is_ok() {
             self.reconcile_discarded().await;
             let counters = self.engine.counters();
-            diag!(
-                Info,
+            log::info!(
                 "OTel source stopped: component={} accepted={} rejected={} dropped={} expired={}",
                 self.runtime.descriptor.id(),
                 counters.accepted,
@@ -279,9 +277,7 @@ impl OtelSource {
         for output in self.runtime.take_discarded() {
             match GraphChangeCodec::decode_changes(&output.envelope) {
                 Ok(decoded) => changes.extend(decoded),
-                Err(error) => diag!(
-                    Warn,
-                    "OTel source could not reconcile a discarded envelope: component={} error={error}",
+                Err(error) => log::warn!("OTel source could not reconcile a discarded envelope: component={} error={error}",
                     self.runtime.descriptor.id()
                 ),
             }
@@ -290,9 +286,7 @@ impl OtelSource {
             return;
         }
         let reconciled = self.engine.reconcile_discarded(&changes).await;
-        diag!(
-            Info,
-            "OTel source reconciled discarded changes: component={} changes={} elements={reconciled}",
+        log::info!("OTel source reconciled discarded changes: component={} changes={} elements={reconciled}",
             self.runtime.descriptor.id(),
             changes.len()
         );
@@ -408,7 +402,7 @@ async fn serve(
                 _ = ingress.shutdown.cancelled() => break,
                 _ = interval.tick() => {
                     if let Err(failure) = engine.sweep(&ingress).await {
-                        diag!(Debug, "TTL sweep deferred: component={} reason={failure}", ingress.source_id);
+                        log::debug!("TTL sweep deferred: component={} reason={failure}", ingress.source_id);
                     }
                 }
             }

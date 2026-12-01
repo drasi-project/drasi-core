@@ -242,7 +242,8 @@ refuses a stale plan or the wrong boundary and leaves the object unchanged.
 - **Long outages:** under `strict`, one `handle` retries for at most
   `retryBudgetMs` (plus one attempt) and then fails the input, which the host
   retries later. Lower `retryBudgetMs` to make Stop Drain finish sooner.
-- **Logs:** target `drasi.network`. Retries and skips are warnings with
+- **Logs:** through the `log` facade, with the module path as the target
+  (`drasi_reaction_http::…`). Retries and skips are warnings with
   component, output, delivery ID or sequence and the sanitized error (bodies
   and secrets are never logged).
 - **Troubleshooting:**

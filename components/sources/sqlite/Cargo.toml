@@ -29,6 +29,7 @@ drasi-core-types.workspace = true
 drasi-sqlite-common = { workspace = true, features = ["rest"] }
 drasi-network-common = { workspace = true, features = ["listener"] }
 anyhow = "1"
+log = "0.4"
 async-trait = "0.1"
 bytes = "1"
 futures = "0.3"

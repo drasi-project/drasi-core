@@ -270,9 +270,9 @@ is rejected during assessment and changes nothing.
   `tlsPrivateKeyPem`. This is a Stop update and restarts the listener.
 - **Capacity:** buffered request memory is at most about `ingressCapacity ×
   maxMessageBytes`. Lower either for small hosts.
-- **Logs:** a statically linked host receives the source's logs through its
-  logger (target `drasi.network`). A dynamically loaded library writes
-  warnings and errors to standard error.
+- **Logs:** through the `log` facade, with the module path as the target
+  (`drasi_source_http::…`, `drasi_network_common::…`); a dynamically loaded
+  library forwards them to the host's logger.
 - **Troubleshooting:**
 
   | Symptom | Cause |

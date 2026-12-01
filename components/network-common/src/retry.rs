@@ -115,8 +115,7 @@ impl<'a> InputOutcome<'a> {
         if !permanent || self.policy == PermanentFailurePolicy::Stall {
             return Err(error);
         }
-        crate::diag!(
-            Warn,
+        log::warn!(
             "skipping an undeliverable change: component={} output={} sequence={sequence} error={}",
             self.component,
             crate::config::sanitize(output),

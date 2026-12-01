@@ -253,8 +253,8 @@ clients reconnect and reload snapshots.
   subscriber and the bound is reached: raise `maxPaths` or route to fewer
   paths.
 - `503` with `Retry-After` during an update is a pause; clients should retry.
-- Set the `drasi.network` log target to `debug` to see connection refusals,
-  pruning and TLS handshake failures.
+- Set the `drasi_reaction_sse` and `drasi_network_common` log targets to
+  `debug` to see connection refusals, pruning and TLS handshake failures.
 
 ## Legacy configuration mapping
 

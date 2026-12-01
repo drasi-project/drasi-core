@@ -256,8 +256,8 @@ unchanged.
 
 ## Observability
 
-Logging uses the `log` facade through `network-common`'s `diag!`; loaded as a
-library, the SDK's logging bridge forwards records to the host's logger.
+Logging uses the `log` facade; loaded as a library, the SDK's logging bridge
+forwards records to the host's logger.
 Retries log at warning level with the attempt number and the sanitized status;
 skips under `onPermanentFailure: skip` log at
 warning level with the output, sequence and sanitized error. There are no

@@ -25,7 +25,6 @@ use drasi_grpc_common::{
 use drasi_network_common::{
     batching::AdaptivePolicy,
     config::{delivery_id, sanitize, COMPONENT_HEADER, DELIVERY_ID_HEADER, PORT_HEADER},
-    diag,
     retry::{InputOutcome, Retry, RetryPolicy},
     update::{ensure_same_component, inputs_changed, BoundaryPlanner},
     wire,
@@ -237,8 +236,7 @@ impl GrpcSink {
                     )),
                 ));
             };
-            diag!(
-                Warn,
+            log::warn!(
                 "gRPC sink connect retry: component={} attempt={} error={}",
                 self.descriptor.id(),
                 retry.attempt(),
@@ -466,8 +464,7 @@ impl GrpcSink {
                     retry.attempt()
                 )));
             };
-            diag!(
-                Warn,
+            log::warn!(
                 "gRPC sink retry: component={} output={} attempt={} error={error:#}",
                 self.descriptor.id(),
                 sanitize(&batch.key.endpoint()),

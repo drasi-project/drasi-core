@@ -419,7 +419,7 @@ impl Remote {
                 generation,
             ))
         } {
-            tracing::error!(%error, "bootstrap cancellation request failed; cleanup remains required");
+            log::error!("bootstrap cancellation request failed; cleanup remains required: {error}");
         }
     }
     fn guard(self: &Arc<Self>) -> anyhow::Result<CallGuard> {

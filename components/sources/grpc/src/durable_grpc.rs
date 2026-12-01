@@ -14,7 +14,6 @@ use crate::{
     wire,
 };
 use drasi_contracts::{AdmissionReceipt, ComponentId, ProducerSession, ProducerStatus};
-use drasi_network_common::diag;
 use drasi_plugin_sdk::{AdmissionError, AdmissionErrorKind};
 use futures::Stream;
 use std::pin::Pin;
@@ -75,7 +74,7 @@ impl From<AdmissionError> for proto::AdmissionError {
 }
 
 fn failed(error: AdmissionError) -> proto::AdmissionError {
-    diag!(Debug, "durable gRPC request failed: {error}");
+    log::debug!("durable gRPC request failed: {error}");
     error.into()
 }
 

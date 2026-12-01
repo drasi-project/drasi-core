@@ -22,7 +22,6 @@ use drasi_contracts::{
     *,
 };
 use drasi_network_common::{
-    diag,
     security::{Authenticator, RateLimiter},
     server::{self, PeerAddress, ServerOptions},
 };
@@ -447,10 +446,7 @@ impl PluginComponent for SseSink {
         };
         let router = router(activation.clone());
         let component = self.descriptor.id().clone();
-        diag!(
-            Info,
-            "SSE listener started: component={component} address={address}"
-        );
+        log::info!("SSE listener started: component={component} address={address}");
         let running = self.running.insert(Running {
             activation,
             server: RwLock::new(None),
@@ -462,8 +458,7 @@ impl PluginComponent for SseSink {
             let result =
                 server::serve(listener, router, stopped.clone().cancelled_owned(), options).await;
             if !stopped.is_cancelled() {
-                diag!(
-                    Error,
+                log::error!(
                     "SSE listener ended unexpectedly: component={component} result={result:?}"
                 );
             }
@@ -532,8 +527,7 @@ impl PluginComponent for SseSink {
         // retains cleanup responsibility for the next attempt.
         let outcome = match join_owned_worker_gracefully(running.server.get_mut(), budget).await {
             Ok(WorkerCompletion::Completed(Err(error))) => {
-                diag!(
-                    Warn,
+                log::warn!(
                     "SSE listener had failed before stop: component={} error={error:#}",
                     self.descriptor.id()
                 );
@@ -547,8 +541,7 @@ impl PluginComponent for SseSink {
             }
             // The SDK reported the panic to the graph when it happened.
             Err(WorkerCleanupError::Join(error)) if error.is_panic() => {
-                diag!(
-                    Warn,
+                log::warn!(
                     "SSE listener had panicked before stop: component={}",
                     self.descriptor.id()
                 );
@@ -666,10 +659,7 @@ impl PluginSink for SseSink {
         };
         if paths.entries.len() + missing(&paths) > self.config.max_paths {
             let pruned = paths.prune_idle(&targeted);
-            diag!(
-                Debug,
-                "SSE pruned idle dynamic paths: component={component} count={pruned}"
-            );
+            log::debug!("SSE pruned idle dynamic paths: component={component} count={pruned}");
         }
         anyhow::ensure!(
             paths.entries.len() + missing(&paths) <= self.config.max_paths,
@@ -998,7 +988,7 @@ pub(crate) fn events(
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                     Err(broadcast::error::RecvError::Lagged(count)) => {
-                        diag!(Warn, "SSE subscriber lagged by {count} events; closing for reconnect and snapshot");
+                        log::warn!("SSE subscriber lagged by {count} events; closing for reconnect and snapshot");
                         break;
                     }
                 },
@@ -1100,7 +1090,7 @@ async fn snapshot_response(activation: &Activation, alias: String) -> Response {
         snapshot = snapshots.snapshot(&endpoint, &schema) => match snapshot {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                diag!(Warn, "SSE snapshot for {endpoint} failed: {error:#}");
+                log::warn!("SSE snapshot for {endpoint} failed: {error:#}");
                 let (code, message) = snapshot_failure(&error);
                 return status(code, message);
             }
@@ -1161,7 +1151,7 @@ fn snapshot_body(
                     Ok(change.to_json()?.to_string())
                 })
                 .map_err(|error| {
-                    diag!(Warn, "SSE snapshot stream for {endpoint} failed: {error:#}");
+                    log::warn!("SSE snapshot stream for {endpoint} failed: {error:#}");
                     std::io::Error::other("SSE output snapshot stream failed")
                 })?;
             yield if ordinal == 0 { encoded } else { format!(",{encoded}") };

@@ -28,6 +28,7 @@ drasi-contracts = { workspace = true }
 drasi-http-common = { workspace = true, features = ["reaction"] }
 drasi-lib = { workspace = true, optional = true }
 anyhow = "1"
+log = "0.4"
 bytes = "1"
 async-trait = "0.1"
 axum = "0.8"

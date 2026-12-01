@@ -706,7 +706,9 @@ impl Drop for Batch {
     fn drop(&mut self) {
         if self.active {
             if let Err(error) = self.finish() {
-                tracing::error!(%error, "consumer batch cleanup failed; component cleanup remains required");
+                log::error!(
+                    "consumer batch cleanup failed; component cleanup remains required: {error}"
+                );
             }
         }
     }

@@ -9,7 +9,6 @@
 //! activation stops accepting and lets in-flight requests finish (Drain);
 //! aborting the serving task drops all connection tasks (Abort).
 
-use crate::diag;
 use axum::Router;
 use hyper::{body::Incoming, Request};
 use hyper_util::{
@@ -76,16 +75,13 @@ pub async fn serve(
         let (stream, peer) = match accepted {
             Ok(accepted) => accepted,
             Err(error) => {
-                diag!(Warn, "HTTP accept failed: {error}");
+                log::warn!("HTTP accept failed: {error}");
                 tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
                 continue;
             }
         };
         let Ok(permit) = connections.clone().try_acquire_owned() else {
-            diag!(
-                Debug,
-                "HTTP connection limit reached; closing connection from {peer}"
-            );
+            log::debug!("HTTP connection limit reached; closing connection from {peer}");
             drop(stream);
             continue;
         };
@@ -110,11 +106,11 @@ pub async fn serve(
                             watcher.watch(connection).await
                         }
                         Ok(Err(error)) => {
-                            diag!(Debug, "TLS handshake with {peer} failed: {error}");
+                            log::debug!("TLS handshake with {peer} failed: {error}");
                             return;
                         }
                         Err(_) => {
-                            diag!(Debug, "TLS handshake with {peer} timed out");
+                            log::debug!("TLS handshake with {peer} timed out");
                             return;
                         }
                     }
@@ -126,10 +122,7 @@ pub async fn serve(
                 }
             };
             if let Err(error) = result {
-                diag!(
-                    Debug,
-                    "HTTP connection from {peer} ended with an error: {error}"
-                );
+                log::debug!("HTTP connection from {peer} ended with an error: {error}");
             }
         });
     }

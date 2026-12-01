@@ -239,11 +239,11 @@ proxy.
 
 ## Observability
 
-Logs use the shared `diag!` facade with target `drasi.network`: listener start
-(Info), unexpected listener exit (Error), snapshot failures
-and lagging subscribers (Warn), pruning (Debug). In a dynamically loaded
-library without a host logger, warnings and errors go to standard error. There
-are no metrics yet.
+Logs use the `log` facade, with the module path as the target: listener
+start (Info), unexpected listener exit (Error), snapshot failures and lagging
+subscribers (Warn), pruning (Debug). A dynamically loaded library forwards
+them to the host's logger through the SDK's logging bridge. There are no
+metrics yet.
 
 ## Known limitations
 

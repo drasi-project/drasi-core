@@ -282,6 +282,8 @@ impl ComponentInfoVisitor {
         let component_id = match ComponentId::try_new(component_id) {
             Ok(id) => id,
             Err(error) => {
+                // This layer is the component log sink; `log` would route the
+                // warning back through it, so emit a parentless tracing event.
                 tracing::warn!(parent: None, "Invalid component log identity: {error}");
                 return Some(ComponentSpanContext::Invalid);
             }

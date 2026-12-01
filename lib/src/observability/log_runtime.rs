@@ -200,6 +200,8 @@ impl RuntimeInner {
 impl Drop for RuntimeInner {
     fn drop(&mut self) {
         self.close();
+        // The component log runtime is the logger, so it cannot report its own
+        // shutdown or losses through `log`.
         match self.thread.get_mut() {
             Ok(Some(_)) => eprintln!(
                 "drasi-lib: component logging dropped without awaited shutdown; drain requested"
@@ -215,6 +217,7 @@ impl Drop for RuntimeInner {
 fn loss(counter: &AtomicU64, reason: &str) {
     let count = counter.fetch_add(1, Ordering::Relaxed).saturating_add(1);
     if count.is_power_of_two() {
+        // Logging through `log` would feed the transport that is losing records.
         eprintln!("drasi-lib: component log transport {reason}; {count} records lost");
     }
 }

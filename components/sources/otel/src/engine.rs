@@ -22,7 +22,6 @@ use crate::config::Projection;
 use crate::projection::MapOutcome;
 use crate::state::{delete_change, groups, GroupOutcome, GroupUndo, ProjectionState};
 use drasi_core_types::models::SourceChange;
-use drasi_network_common::diag;
 use drasi_network_common::ingress::IngressErrorKind;
 use drasi_network_common::ingress::{Ingress, IngressError, Live};
 use drasi_plugin_sdk::ComponentStateService;
@@ -210,8 +209,7 @@ impl Engine {
         }
         drop(state);
         if dropped > 0 {
-            diag!(
-                Debug,
+            log::debug!(
                 "OTLP groups dropped at a cardinality cap: component={} dropped={dropped}",
                 self.namespace
             );

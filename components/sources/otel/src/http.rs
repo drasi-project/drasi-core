@@ -35,7 +35,6 @@ use axum::{
     Router,
 };
 use bytes::Bytes;
-use drasi_network_common::diag;
 use drasi_network_common::ingress::{set_refusal_headers, Ingress, IngressError, TimeoutStatus};
 use drasi_network_common::server::PeerAddress;
 use prost::Message;
@@ -154,10 +153,7 @@ async fn decode<T: Message + Default>(http: &Http, request: Request) -> Result<T
         bytes
     };
     T::decode(bytes).map_err(|failure| {
-        diag!(
-            Debug,
-            "OTLP/HTTP body is not a valid export request: {failure}"
-        );
+        log::debug!("OTLP/HTTP body is not a valid export request: {failure}");
         Box::new(error(
             StatusCode::BAD_REQUEST,
             3,

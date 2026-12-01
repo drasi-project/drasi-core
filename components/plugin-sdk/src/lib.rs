@@ -192,6 +192,7 @@ macro_rules! export_computation_plugin {
         ) -> *const $crate::abi::telemetry::PluginTelemetryV2 {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Err(error) = $crate::telemetry_bridge::initialize_plugin_logging() {
+                    // Logging itself failed to start, so standard error is the only channel.
                     eprintln!("telemetry initialization failed: {error}");
                     return std::ptr::null();
                 }

@@ -302,10 +302,9 @@ Start builds the new client.
 
 ## Observability
 
-Logs go through the `log` facade (target `drasi.network`) when the host
-installed a logger for the library. A dynamically loaded library has no logger,
-so warnings and errors go to standard error and lower levels are dropped.
-Retries and skips are logged at warning level with component, output, delivery
+Logs go through the `log` facade, with the module path as the target; a
+dynamically loaded library forwards them to the host's logger through the
+SDK's logging bridge. Retries and skips are logged at warning level with component, output, delivery
 ID or sequence and the sanitized error.
 
 ## Known limitations
