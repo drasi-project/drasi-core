@@ -184,7 +184,7 @@ async fn finish(graph: Graph, database: &mut Database, proof: Result<()>) -> Res
 }
 
 async fn positional_live(dynamic: bool, gtid: bool) -> Result<()> {
-    let mut database = Database::start(gtid, true).await?;
+    let mut database = Database::shared(gtid, true).await?;
     database
         .initialize_columns(
             "id INT PRIMARY KEY,value VARCHAR(80) NOT NULL,wide BIGINT UNSIGNED,raw_value VARBINARY(8)",
@@ -301,7 +301,7 @@ async fn positional_live_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 async fn positional_historical_catalog_fence(dynamic: bool) -> Result<()> {
-    let mut database = Database::start(false, true).await?;
+    let mut database = Database::shared(false, true).await?;
     database
         .initialize_columns(
             "id BIGINT UNSIGNED PRIMARY KEY,value VARCHAR(80) CHARACTER SET latin1 NOT NULL",
@@ -315,12 +315,13 @@ async fn positional_historical_catalog_fence(dynamic: bool) -> Result<()> {
         .context("historical binlog position")?
         .parse()?;
     database
-        .sql(
+        .sql(&format!(
             "INSERT INTO items VALUES(18446744073709551615,CONVERT(0xC3A9 USING latin1)); \
         DELETE FROM items WHERE id=18446744073709551615; \
-        USE mysql; ALTER TABLE test.items MODIFY id BIGINT NOT NULL, \
+        USE mysql; ALTER TABLE {}.items MODIFY id BIGINT NOT NULL, \
         CHANGE value renamed VARCHAR(80) CHARACTER SET utf8mb4 NOT NULL",
-        )
+            database.name
+        ))
         .await?;
     let plugins = libraries(dynamic)?;
     let mut settings = database.source_settings();
@@ -530,7 +531,13 @@ async fn mysql57_roles_multi_thread_static_and_dynamic() -> Result<()> {
 }
 
 async fn configured_start(dynamic: bool, gtid: bool) -> Result<()> {
-    let mut database = Database::with_gtid(gtid).await?;
+    // Without GTIDs the source reads the server's binary logs from the
+    // beginning, so it gets a server of its own.
+    let mut database = if gtid {
+        Database::shared(true, false).await?
+    } else {
+        Database::new().await?
+    };
     database.initialize().await?;
     let plugins = libraries(dynamic)?;
     let mut settings = database.source_settings();
@@ -710,7 +717,7 @@ async fn manual_keys(dynamic: bool) -> Result<()> {
 }
 
 async fn database_wide(dynamic: bool) -> Result<()> {
-    let mut database = Database::new().await?;
+    let mut database = Database::shared(false, false).await?;
     database.initialize().await?;
     let plugins = libraries(dynamic)?;
     let mut settings = database.source_settings();

@@ -599,7 +599,7 @@ async fn tracked_graph(
 }
 
 async fn transactions(dynamic: bool) -> Result<()> {
-    let mut database = Database::new().await?;
+    let mut database = Database::shared(false, false).await?;
     database.initialize().await?;
     database.sql("INSERT INTO items VALUES(2,'second')").await?;
     let plugin_libraries = libraries(dynamic)?;
@@ -743,7 +743,12 @@ async fn transactions(dynamic: bool) -> Result<()> {
 }
 
 async fn strict_history(dynamic: bool, schema_change: bool) -> Result<()> {
-    let mut database = Database::new().await?;
+    // Purging the binary logs needs a server of its own.
+    let mut database = if schema_change {
+        Database::shared(false, false).await?
+    } else {
+        Database::new().await?
+    };
     database.initialize().await?;
     let plugin_libraries = libraries(dynamic)?;
     let path = tempfile::tempdir()?;
@@ -842,7 +847,13 @@ fn combine<const N: usize>(operation: &str, outcomes: [Result<()>; N]) -> Result
 }
 
 async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
-    let mut database = Database::new().await?;
+    // Without transactions the test also runs the procedure lifecycle, which
+    // kills the sink's sessions, on a server of its own.
+    let mut database = if transactions {
+        Database::shared(false, false).await?
+    } else {
+        Database::new().await?
+    };
     database.initialize().await?;
     if !transactions {
         database
