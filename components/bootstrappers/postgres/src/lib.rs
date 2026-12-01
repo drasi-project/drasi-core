@@ -21,10 +21,10 @@ mod standalone;
 use anyhow::Result;
 use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
-    QueryScope,
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
     HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
+    QueryScope,
 };
 use drasi_postgres_common::replication::coordination;
 use std::sync::Arc;
