@@ -1001,12 +1001,13 @@ fn replay(base: &BTreeMap<i64, String>, envelopes: &[Delivered]) -> Result<BTree
 fn load(name: &str) -> Result<Arc<PluginLibrary>> {
     let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
+        // The staged libraries in the target directory, whichever profile
+        // built this test (`make` uses `test-host-base`).
         None => std::env::current_exe()?
-            .parent()
-            .context("test executable directory")?
-            .parent()
-            .context("library directory")?
-            .join("plugins"),
+            .ancestors()
+            .nth(3)
+            .context("target directory")?
+            .join("debug/plugins"),
     };
     let library = directory.join(format!(
         "{}drasi_{name}{}",

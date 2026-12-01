@@ -83,6 +83,14 @@ MSSQL_PACKAGES := drasi-source-mssql \
                         drasi-reaction-storedproc-mssql
 SQLITE_PACKAGES := drasi-bootstrap-sqlite drasi-source-sqlite
 HOST_TEST_FEATURES := test-support,registry,fetcher,watcher
+# Each Host SDK feature selection builds in its own Cargo profile (Cargo.toml),
+# apart from the workspace tests in `dev`: Cargo keeps one build of each plugin
+# crate per profile, so selections that shared one rebuilt the plugin crates
+# and relinked their tests on every run. HOST_SDK_BASE is the Host SDK without
+# features; the fixtures of `build-test-plugins` are built the same way.
+HOST_SDK := --cargo-profile test-host -p drasi-host-sdk --features $(HOST_TEST_FEATURES)
+HOST_SDK_OTEL := --cargo-profile test-host-otel -p drasi-host-sdk --features otel-context
+HOST_SDK_BASE := --cargo-profile test-host-base -p drasi-host-sdk
 
 # Tests run under cargo-nextest (https://nexte.st): one process per test, in
 # parallel. Serial groups, slow-test timeouts and the CI retry profile live in
@@ -96,9 +104,9 @@ test:
 	$(NEXTEST) -p drasi-core-types -p drasi-contracts -p drasi-plugin-abi -p drasi-plugin-sdk --lib
 	$(MAKE) build-test-plugins
 	$(NEXTEST) --workspace --exclude drasi-host-sdk
-	$(NEXTEST) -p drasi-host-sdk --features $(HOST_TEST_FEATURES)
-	$(NEXTEST) -p drasi-host-sdk --features otel-context $(HOST_OTEL_TESTS)
-	$(NEXTEST) -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS)
+	$(NEXTEST) $(HOST_SDK)
+	$(NEXTEST) $(HOST_SDK_OTEL) $(HOST_OTEL_TESTS)
+	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
 	$(MAKE) test-libtest
 	$(MAKE) test-doc
 
@@ -111,7 +119,7 @@ test-libtest:
 # Doctests for the same crates and features as `test`.
 test-doc:
 	cargo test --locked --workspace --exclude drasi-host-sdk --doc --no-fail-fast
-	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
+	cargo test --locked --profile test-host -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
 
 # Fallback: the previous serial run with libtest, one test at a time and one
 # test binary after another. Use it to rule out parallelism when a test fails
@@ -120,9 +128,9 @@ test-serial:
 	cargo test --locked -p drasi-core-types -p drasi-contracts -p drasi-plugin-abi -p drasi-plugin-sdk --lib
 	$(MAKE) build-test-plugins
 	cargo test --locked --workspace --exclude drasi-host-sdk --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --features otel-context $(HOST_OTEL_TESTS) -- --test-threads=1
-	cargo test --locked -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS) -- --test-threads=1
+	cargo test --locked --profile test-host -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --no-fail-fast -- --test-threads=1
+	cargo test --locked --profile test-host-otel -p drasi-host-sdk --features otel-context $(HOST_OTEL_TESTS) -- --test-threads=1
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS) -- --test-threads=1
 
 build-test-plugins: build-telemetry-fixtures
 	bash .github/scripts/build-test-plugins.sh
@@ -130,10 +138,10 @@ build-test-plugins: build-telemetry-fixtures
 # Build test plugins, then run host-sdk integration tests.
 test-host-sdk: build-test-plugins
 	@echo "=== Running host-sdk integration tests ==="
-	$(NEXTEST) -p drasi-host-sdk --features $(HOST_TEST_FEATURES)
-	$(NEXTEST) -p drasi-host-sdk --features otel-context $(HOST_OTEL_TESTS)
-	$(NEXTEST) -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS)
-	cargo test --locked -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
+	$(NEXTEST) $(HOST_SDK)
+	$(NEXTEST) $(HOST_SDK_OTEL) $(HOST_OTEL_TESTS)
+	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
+	cargo test --locked --profile test-host -p drasi-host-sdk --features $(HOST_TEST_FEATURES) --doc --no-fail-fast
 	@echo "=== host-sdk integration tests passed ==="
 
 # Run each plugin's unit tests with its dynamic-library exports enabled. One
@@ -158,18 +166,18 @@ build-context-fixtures:
 	cargo build -p drasi-plugin-sdk --example execution_context_fixture --example execution_context_base_fixture --features otel-context --locked
 
 test-plugin-context: build-context-fixtures
-	$(NEXTEST) -p drasi-host-sdk --features otel-context --test plugin_execution_context
+	$(NEXTEST) $(HOST_SDK_OTEL) --test plugin_execution_context
 
 build-telemetry-fixtures: build-context-fixtures
 	cargo build -p drasi-plugin-sdk --example telemetry_fixture --example handled_branch_fixture --example handled_branch_v2_fixture --no-default-features --locked
 
 test-plugin-telemetry: build-telemetry-fixtures test-query-observability
-	$(NEXTEST) -p drasi-host-sdk --features otel-context --test plugin_telemetry --test plugin_execution_context --test plugin_handled_branch_latency
-	$(NEXTEST) -p drasi-host-sdk --no-default-features $(HOST_NO_DEFAULT_TESTS)
+	$(NEXTEST) $(HOST_SDK_OTEL) --test plugin_telemetry --test plugin_execution_context --test plugin_handled_branch_latency
+	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features $(HOST_NO_DEFAULT_TESTS)
 
 test-query-observability: build-test-plugins
-	$(NEXTEST) -p drasi-host-sdk --features otel-context --test query_observability
-	$(NEXTEST) -p drasi-host-sdk --no-default-features --test query_observability
+	$(NEXTEST) $(HOST_SDK_OTEL) --test query_observability
+	$(NEXTEST) $(HOST_SDK_BASE) --no-default-features --test query_observability
 
 .PHONY: test-handled-branch-ownership
 test-handled-branch-ownership:
@@ -202,26 +210,26 @@ observability-demo-suite-smoke:
 
 test-mssql-plugins: build-test-plugins
 	$(NEXTEST) $(foreach package,$(MSSQL_PACKAGES),-p $(package)) --lib
-	cargo test --locked -p drasi-host-sdk --test mssql_components -- --include-ignored --test-threads=1
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test mssql_components -- --include-ignored --test-threads=1
 
 test-network-plugins: build-test-plugins
 	$(NEXTEST) -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel
 	cargo test --locked -p drasi-network-common -p drasi-reaction-sse -p drasi-source-otel --doc
-	$(NEXTEST) -p drasi-host-sdk --test network_loopback --test network_wire --test otel_loopback
+	$(NEXTEST) $(HOST_SDK_BASE) --test network_loopback --test network_wire --test otel_loopback
 
 test-mysql-plugins: build-test-plugins
 	$(NEXTEST) $(foreach package,$(MYSQL_PACKAGES),-p $(package)) --lib
-	cargo test --locked -p drasi-host-sdk --test mysql_components -- --include-ignored --test-threads=1
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test mysql_components -- --include-ignored --test-threads=1
 
 test-storedproc-crash: build-test-plugins
-	cargo test --locked -p drasi-host-sdk --test storedproc_crash -- --include-ignored --test-threads=1
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test storedproc_crash -- --include-ignored --test-threads=1
 
 test-paired-crash: build-test-plugins
-	cargo test --locked -p drasi-host-sdk --test paired_crash -- --include-ignored --test-threads=1
+	cargo test --locked --profile test-host-base -p drasi-host-sdk --test paired_crash -- --include-ignored --test-threads=1
 
 test-sqlite-plugins: build-test-plugins
 	$(NEXTEST) $(foreach package,$(SQLITE_PACKAGES),-p $(package)) --lib
-	$(NEXTEST) -p drasi-host-sdk --test sqlite_components
+	$(NEXTEST) $(HOST_SDK_BASE) --test sqlite_components
 
 # === Plugin Build & Publish (via xtask) ===
 

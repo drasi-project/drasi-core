@@ -183,5 +183,7 @@ jobs:
         if: contains(matrix.extra, 'plugins')
         run: make build-test-plugins
 
+      # Host SDK suites build in the Cargo profile of the Host SDK fixtures that
+      # `make build-test-plugins` built (`test-host-base`, see Cargo.toml).
       - name: Run ignored integration tests
-        run: cargo test --locked -p ${{ matrix.package }} --test ${{ matrix.test }} -- --ignored --nocapture --test-threads=1
+        run: cargo test --locked ${{ matrix.package == 'drasi-host-sdk' && '--profile test-host-base' || '' }} -p ${{ matrix.package }} --test ${{ matrix.test }} -- --ignored --nocapture --test-threads=1

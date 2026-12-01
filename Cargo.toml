@@ -203,3 +203,26 @@ lto = true
 # Your code still gets full debug info; only third-party crates are stripped
 [profile.dev.package."*"]
 debug = false
+
+# Test-build profiles (dev settings in their own output folders). A plugin
+# crate is also a cdylib, so its outputs have no hash in their file names and
+# Cargo keeps one build of it per profile: two package or feature selections
+# sharing a profile replace each other's build, and each switch recompiles
+# the plugin crates and relinks every test that uses them. `make test`
+# therefore builds each selection that compiles the plugin crates in its own
+# profile: the workspace in `dev`, the plugin libraries with their
+# `dynamic-plugin` exports (.github/scripts/build-test-plugins.sh) in
+# `test-plugins`, and the Host SDK with its test features, with
+# `otel-context`, and without features in `test-host`, `test-host-otel` and
+# `test-host-base`.
+[profile.test-plugins]
+inherits = "dev"
+
+[profile.test-host]
+inherits = "dev"
+
+[profile.test-host-otel]
+inherits = "dev"
+
+[profile.test-host-base]
+inherits = "dev"
