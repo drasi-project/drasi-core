@@ -16,42 +16,24 @@
 //!   move every stream's cursor. Remove the component (Erase) and add a new
 //!   one instead.
 
-use crate::config::PostgresStoredProcConfig;
+use crate::{backend::Postgres, config::PostgresStoredProcConfig};
 use anyhow::Result;
-use drasi_contracts::SinkOutputs;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
-    update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner},
+    update_planning::BoundaryPlanner,
     UpdateRequest,
 };
-use drasi_storedproc_common::settings;
 
-/// Classifies every field of `current` against `proposed`.
-pub fn plan(
-    current: &PostgresStoredProcConfig,
-    proposed: &PostgresStoredProcConfig,
-    inputs_changed: bool,
-) -> Assessment {
+/// Classifies the PostgreSQL fields: the login and transport (Stop) and the
+/// routes (Pause). The shared rules (`drasi_storedproc_common::sink::plan`)
+/// classify the cursor identity, the edges, the guarantees, `maxStreams`
+/// and the timeouts.
+pub(crate) fn fields(
+    planner: &mut BoundaryPlanner,
+    c: &PostgresStoredProcConfig,
+    p: &PostgresStoredProcConfig,
+) {
     use UpdateBoundary::*;
-    let (c, p) = (current, proposed);
-    for (field, changed) in [
-        ("host", c.host != p.host),
-        ("port", c.port != p.port),
-        ("database", c.database != p.database),
-        ("progressTable", c.table().ok() != p.table().ok()),
-    ] {
-        if changed {
-            return Assessment::unsupported(settings::cursor_identity_changed(field));
-        }
-    }
-    let mut planner = BoundaryPlanner::default();
-    planner.field("inputs", inputs_changed, Replace);
-    planner.field("outputs", c.outputs != p.outputs, Replace);
-    planner.field(
-        "onPermanentFailure",
-        c.on_permanent_failure != p.on_permanent_failure,
-        Replace,
-    );
     planner.field("user", c.user != p.user, Stop);
     planner.field("password", c.password != p.password, Stop);
     planner.field("sslMode", c.ssl_mode != p.ssl_mode, Stop);
@@ -71,54 +53,25 @@ pub fn plan(
         c.tls_client_private_key_pem != p.tls_client_private_key_pem,
         Stop,
     );
-    planner.field(
-        "connectTimeoutMs",
-        c.connect_timeout_ms != p.connect_timeout_ms,
-        Pause,
-    );
-    planner.field(
-        "deliveryGuarantee",
-        c.delivery_guarantee != p.delivery_guarantee,
-        Replace,
-    );
     planner.field("routes", c.routes != p.routes, Pause);
     planner.field(
         "defaultTemplate",
         c.default_template != p.default_template,
         Pause,
     );
-    planner.field("maxStreams", c.max_streams != p.max_streams, Pause);
-    planner.field(
-        "commandTimeoutMs",
-        c.command_timeout_ms != p.command_timeout_ms,
-        Pause,
-    );
-    planner.field(
-        "shutdownTimeoutMs",
-        c.shutdown_timeout_ms != p.shutdown_timeout_ms,
-        Pause,
-    );
-    planner.assessment()
+}
+
+/// Classifies every field of `current` against `proposed`.
+pub fn plan(
+    current: &PostgresStoredProcConfig,
+    proposed: &PostgresStoredProcConfig,
+    inputs_changed: bool,
+) -> Assessment {
+    drasi_storedproc_common::sink::plan::<Postgres>(current, proposed, inputs_changed)
 }
 
 /// Pure planning used by the factory and the live instance. The proposed
 /// configuration must be valid for the proposed incoming edges.
 pub fn assess(request: &UpdateRequest) -> Result<Assessment> {
-    ensure_same_component(request)?;
-    fn graph(request: &drasi_plugin_sdk::CreateRequest) -> Option<&str> {
-        request.scope.as_ref().map(|scope| scope.graph_id.as_str())
-    }
-    drasi_storedproc_common::update::assess(
-        (graph(&request.current), graph(&request.proposed)),
-        (
-            &request.current.configuration,
-            &request.proposed.configuration,
-        ),
-        |value| PostgresStoredProcConfig::parse(value.clone()),
-        |proposed| {
-            let outputs = SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
-            proposed.validate_outputs(&outputs)
-        },
-        |current, proposed| plan(current, proposed, inputs_changed(request)),
-    )
+    drasi_storedproc_common::update::assess::<Postgres>(request)
 }

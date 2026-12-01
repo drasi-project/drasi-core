@@ -12,15 +12,12 @@ use drasi_postgres_common::delivery::progress::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
 };
 use drasi_reaction_common::OperationType;
-use drasi_storedproc_common::settings;
 pub use drasi_storedproc_common::settings::{is_loopback_host, SslMode};
-use drasi_template_common::{ParameterTemplate, Placeholder};
+use drasi_storedproc_common::{settings, Commands};
+use drasi_template_common::Placeholder;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{
-    collections::{BTreeMap, HashMap},
-    time::Duration,
-};
+use std::{collections::BTreeMap, time::Duration};
 
 pub const DEFAULT_HOST: &str = "localhost";
 pub const DEFAULT_PORT: u16 = 5432;
@@ -279,12 +276,43 @@ impl PostgresStoredProcConfig {
         }
         settings::validate_transport(self.ssl_mode, self.allow_remote_plaintext, &self.host)?;
         self.outputs.validate()?;
-        let commands = Commands::compile(self)?;
+        let commands = Commands::compile(Placeholder::Dollar, self.templates())?;
         ensure!(
-            !commands.compiled.is_empty(),
+            !commands.is_empty(),
             "PostgreSQL sink requires at least one nonempty stored-procedure template"
         );
         Ok(())
+    }
+
+    /// Every configured template with a description of where it is.
+    pub fn templates(&self) -> Vec<(String, &str)> {
+        self.routes
+            .iter()
+            .map(|(alias, route)| (format!("routes.{alias}"), route))
+            .chain(
+                self.default_template
+                    .iter()
+                    .map(|route| ("defaultTemplate".to_owned(), route)),
+            )
+            .flat_map(|(location, route)| {
+                route
+                    .specs()
+                    .map(move |spec| (location.clone(), spec.template.as_str()))
+            })
+            .collect()
+    }
+
+    /// The shared rule (`drasi_template_common::routing`): full alias, then
+    /// its last dotted segment, then the default, per operation. The first
+    /// configured spec wins, even an empty one, which calls nothing.
+    pub fn template(&self, alias: &str, operation: OperationType) -> Option<&str> {
+        drasi_template_common::routing::select(
+            &self.routes,
+            self.default_template.as_ref(),
+            alias,
+            |route| route.select(operation),
+        )
+        .map(|spec| spec.template.as_str())
     }
 
     /// Checks that depend on the incoming edges: every route must name an
@@ -317,70 +345,5 @@ impl PostgresStoredProcConfig {
 
     pub fn shutdown_timeout(&self) -> Duration {
         Duration::from_millis(self.shutdown_timeout_ms)
-    }
-}
-
-/// Compiled command templates and their routing.
-pub(crate) struct Commands {
-    routes: BTreeMap<String, CommandRoute>,
-    default: Option<CommandRoute>,
-    compiled: HashMap<String, ParameterTemplate>,
-}
-
-/// The command chosen for one operation.
-pub(crate) enum Command<'a> {
-    /// No template is configured (or it is empty) for this operation.
-    None,
-    Template(&'a ParameterTemplate),
-}
-
-impl Commands {
-    pub(crate) fn compile(config: &PostgresStoredProcConfig) -> Result<Self> {
-        let mut compiled = HashMap::new();
-        for (name, route) in config
-            .routes
-            .iter()
-            .map(|(alias, route)| (format!("routes.{alias}"), route))
-            .chain(
-                config
-                    .default_template
-                    .iter()
-                    .map(|route| ("defaultTemplate".to_owned(), route)),
-            )
-        {
-            for spec in route.specs() {
-                if !spec.template.trim().is_empty() && !compiled.contains_key(&spec.template) {
-                    compiled.insert(
-                        spec.template.clone(),
-                        ParameterTemplate::compile(&spec.template, Placeholder::Dollar)
-                            .with_context(|| format!("invalid command template in {name}"))?,
-                    );
-                }
-            }
-        }
-        Ok(Self {
-            routes: config.routes.clone(),
-            default: config.default_template.clone(),
-            compiled,
-        })
-    }
-
-    /// The shared rule (`drasi_template_common::routing`): full alias, then
-    /// its last dotted segment, then the default, per operation. The first
-    /// configured spec wins, even an empty one, which calls nothing.
-    pub(crate) fn resolve(&self, alias: &str, operation: OperationType) -> Command<'_> {
-        let spec = drasi_template_common::routing::select(
-            &self.routes,
-            self.default.as_ref(),
-            alias,
-            |route| route.select(operation),
-        );
-        match spec {
-            Some(spec) if !spec.template.trim().is_empty() => self
-                .compiled
-                .get(&spec.template)
-                .map_or(Command::None, Command::Template),
-            _ => Command::None,
-        }
     }
 }

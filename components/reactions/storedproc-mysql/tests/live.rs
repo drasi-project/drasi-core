@@ -11,11 +11,11 @@ use drasi_contracts::{delivery_failure_class, DeliveryFailureClass, PermanentFai
 use drasi_mysql_common::{
     replication::{catalog::field, connection::Connection},
     storedproc::{
-        config::MySqlStoredProcConfig,
         delivery::{quoted, Effect, MySqlConnector, Timeouts},
         session::{self, Endpoint},
     },
 };
+use drasi_reaction_storedproc_mysql::MySqlStoredProcConfig;
 use drasi_storedproc_common::{
     conformance::{run_protocol_table, Backend, Probe, ReplyDropper, STREAM_A},
     driver::{Delivery, Outcome},
@@ -41,7 +41,7 @@ fn endpoint(port: u16) -> Result<Endpoint> {
         "password": PASSWORD, "sslMode": "disable",
         "defaultTemplate": {"added": {"template": "CALL x({{param after.id}})"}}
     }))?;
-    Endpoint::new(&config, "root".into(), PASSWORD.into())
+    drasi_reaction_storedproc_mysql::endpoint(&config, "root".into(), PASSWORD.into())
 }
 
 async fn connect(port: u16) -> Result<Connection> {

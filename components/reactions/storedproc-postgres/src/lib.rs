@@ -9,37 +9,36 @@
 //! attempt committed is recognised and not repeated. See `DESIGN.md` and
 //! `CONFIGURATION.md` in this crate.
 
-mod component;
+mod backend;
 pub mod config;
 mod connection;
 pub mod management;
 
-use anyhow::{Context, Result};
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, SinkCompletion, SinkOutputs,
-};
-use drasi_plugin_sdk::{
-    lifecycle::Assessment, ActivationCredentialContext, Capabilities, Component, ConfigDetails,
-    ConsumerMode, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    PluginDefinition, UpdateRequest,
-};
+use anyhow::Result;
+use drasi_contracts::GraphChangeCodec;
+use drasi_plugin_sdk::PluginDefinition;
+use drasi_storedproc_common::{StoredProcFactory, StoredProcSink};
 use std::sync::Arc;
 
-pub use component::{PostgresStoredProcSink, RenderError};
+pub use backend::Postgres;
 pub use config::{CommandRoute, CommandSpec, PostgresStoredProcConfig, SslMode};
 pub use connection::{ConnectError, APPLICATION_NAME};
 pub use drasi_postgres_common::delivery::progress::{
     create_table_sql, disposition_of_code, qualified, Disposition, ProgressTable,
     ProgressTableError, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, PROGRESS_FORMAT_VERSION,
 };
-pub use drasi_storedproc_common::owner;
+pub use drasi_storedproc_common::{owner, RenderError};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const POSTGRES_SINK: &str = "drasi.postgres/storedproc";
 
 /// Factory for `drasi.postgres/storedproc`.
-pub struct PostgresStoredProcFactory;
+pub type PostgresStoredProcFactory = StoredProcFactory<Postgres>;
+/// The factory value, used like a unit struct.
+#[allow(non_upper_case_globals)]
+pub const PostgresStoredProcFactory: PostgresStoredProcFactory = StoredProcFactory::new();
+/// The PostgreSQL stored-procedure consumer.
+pub type PostgresStoredProcSink = StoredProcSink<Postgres>;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
@@ -52,124 +51,6 @@ pub fn plugin() -> Result<PluginDefinition> {
 
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_computation_plugin!(plugin());
-
-fn input_port() -> PortDescriptor {
-    PortDescriptor::new(
-        PortId::try_new("in").expect("constant port"),
-        PortDirection::Input,
-        GraphChangeCodec::schema().descriptor().clone(),
-        PipeRequirements::default(),
-    )
-}
-
-impl PostgresStoredProcFactory {
-    /// Constructs the consumer for a creation request without I/O.
-    pub fn build(&self, request: &CreateRequest) -> Result<PostgresStoredProcSink> {
-        drasi_storedproc_common::update::ensure_preserving_reconstruction(
-            "PostgreSQL sink",
-            request
-                .update_directive
-                .as_ref()
-                .map(|directive| (directive.plan.mode, directive.plan.data)),
-        )?;
-        let config = PostgresStoredProcConfig::parse(request.configuration.clone())?;
-        let scope = request.scope.as_ref().context(
-            "PostgreSQL sink requires its construction scope: the graph identity names the \
-             destination cursor owner",
-        )?;
-        let owner = owner(&scope.graph_id, request.id.as_str());
-        let outputs = SinkOutputs::from_inputs(&request.inputs, &config.outputs)?;
-        PostgresStoredProcSink::new(
-            self.metadata().descriptor(request.id.clone())?,
-            config,
-            outputs,
-            owner,
-        )
-    }
-}
-
-impl Factory for PostgresStoredProcFactory {
-    /// A consumer whose inputs deliver with its configured
-    /// `deliveryGuarantee` and which applies its `onPermanentFailure`.
-    fn describe(
-        &self,
-        request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        let config = PostgresStoredProcConfig::parse(request.request.configuration.clone())?;
-        Ok(request.consumer(config.delivery_guarantee, config.on_permanent_failure))
-    }
-    fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by the factory tests.
-            implementation: ImplementationIdentity::try_new(POSTGRES_SINK, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: PostgresStoredProcConfig::definition().schema(),
-            ports: vec![input_port()],
-            completion: Some(SinkCompletion::Handled),
-            capabilities: Capabilities {
-                binds_inputs: true,
-                management: true,
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
-                erases_owned_state: true,
-                services: drasi_plugin_sdk::HostServices {
-                    consumer: Some(ConsumerMode::External),
-                    activation_credentials: true,
-                    ..Default::default()
-                },
-                ..Capabilities::default()
-            },
-        }
-    }
-
-    fn configuration_details(&self) -> ConfigDetails {
-        PostgresStoredProcConfig::definition().details()
-    }
-
-    fn create(
-        &self,
-        request: &CreateRequest,
-        _control: ControlSender,
-        _services: drasi_plugin_sdk::ServiceBindings,
-    ) -> Result<CreatedComponent> {
-        Ok(Component::Consumer(Box::new(self.build(request)?)).into())
-    }
-    fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
-        Some(self)
-    }
-    fn activation_credentials(
-        &self,
-    ) -> Option<&dyn drasi_plugin_sdk::ActivationCredentialEndpoint> {
-        Some(self)
-    }
-}
-
-impl drasi_plugin_sdk::UpdatePlanner for PostgresStoredProcFactory {
-    fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
-        management::assess(request)
-    }
-}
-
-impl drasi_plugin_sdk::ActivationCredentialEndpoint for PostgresStoredProcFactory {
-    /// The configured endpoint; pure configuration inspection.
-    fn activation_credential_context(
-        &self,
-        request: &CreateRequest,
-    ) -> Result<ActivationCredentialContext> {
-        let config = PostgresStoredProcConfig::parse(request.configuration.clone())?;
-        let context = ActivationCredentialContext {
-            hostname: config.host,
-            port: config.port,
-        };
-        context.validate()?;
-        Ok(context)
-    }
-}
 
 #[cfg(test)]
 mod tests;

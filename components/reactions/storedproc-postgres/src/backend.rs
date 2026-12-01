@@ -1,0 +1,145 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! What PostgreSQL contributes to the shared stored-procedure sink
+//! (`drasi_storedproc_common::sink`): the configuration, the login, the
+//! connector and `$n` placeholders bound as JSON values.
+
+use crate::{
+    config::PostgresStoredProcConfig,
+    connection::{Login, PgConnector},
+    management, POSTGRES_SINK,
+};
+use anyhow::Result;
+use drasi_contracts::SinkOutputs;
+use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ActivationCredentials, ConfigDefinition};
+use drasi_postgres_common::delivery::progress::{qualified, PgSession};
+use drasi_reaction_common::OperationType;
+use drasi_storedproc_common::{sink::Command, Settings, StoredProcBackend};
+use drasi_template_common::{BoundCommand, Placeholder};
+use serde_json::Value;
+
+/// The PostgreSQL backend of the stored-procedure sink.
+pub struct Postgres;
+
+impl StoredProcBackend for Postgres {
+    type Config = PostgresStoredProcConfig;
+    type Login = Login;
+    type Session = PgSession;
+    type Connector = PgConnector;
+
+    const NAME: &'static str = "PostgreSQL sink";
+    const IMPLEMENTATION: &'static str = POSTGRES_SINK;
+    const PLACEHOLDER: Placeholder = Placeholder::Dollar;
+
+    fn definition() -> ConfigDefinition {
+        PostgresStoredProcConfig::definition()
+    }
+
+    fn parse(value: &Value, _credentials_bound: bool) -> Result<PostgresStoredProcConfig> {
+        PostgresStoredProcConfig::parse(value.clone())
+    }
+
+    fn settings(config: &PostgresStoredProcConfig) -> Settings<'_> {
+        Settings {
+            host: &config.host,
+            port: config.port,
+            database: &config.database,
+            progress_table: &config.progress_table,
+            outputs: &config.outputs,
+            delivery_guarantee: config.delivery_guarantee,
+            on_permanent_failure: config.on_permanent_failure,
+            max_streams: config.max_streams,
+            command_timeout_ms: config.command_timeout_ms,
+            connect_timeout_ms: config.connect_timeout_ms,
+            shutdown_timeout_ms: config.shutdown_timeout_ms,
+        }
+    }
+
+    fn validate_outputs(config: &PostgresStoredProcConfig, outputs: &SinkOutputs) -> Result<()> {
+        config.validate_outputs(outputs)
+    }
+
+    fn templates(config: &PostgresStoredProcConfig) -> Vec<(String, &str)> {
+        config.templates()
+    }
+
+    fn template<'a>(
+        config: &'a PostgresStoredProcConfig,
+        alias: &str,
+        operation: OperationType,
+    ) -> Option<&'a str> {
+        config.template(alias, operation)
+    }
+
+    fn command(command: BoundCommand) -> Result<Command<Self>> {
+        Ok((command.sql, command.parameters))
+    }
+
+    /// Host activation credentials replace the configured login for one
+    /// activation.
+    fn login(
+        config: &PostgresStoredProcConfig,
+        credentials: Option<ActivationCredentials>,
+        _credentials_bound: bool,
+    ) -> Result<Login> {
+        let Some(credentials) = credentials else {
+            return Ok(Login {
+                user: config.user.clone(),
+                password: config.password.clone(),
+            });
+        };
+        credentials.validate()?;
+        let (user, password) = credentials.try_into_auth_pair()?;
+        anyhow::ensure!(
+            !user.is_empty() && !user.contains('\0') && !password.contains('\0'),
+            "activation credentials need a nonempty user without NUL"
+        );
+        Ok(Login { user, password })
+    }
+
+    fn connector(
+        config: &PostgresStoredProcConfig,
+        login: &Login,
+        owner: &str,
+    ) -> Result<PgConnector> {
+        Ok(PgConnector::new(
+            config.clone(),
+            login.clone(),
+            owner.to_owned(),
+        ))
+    }
+
+    fn plan(
+        planner: &mut BoundaryPlanner,
+        current: &PostgresStoredProcConfig,
+        proposed: &PostgresStoredProcConfig,
+    ) {
+        management::fields(planner, current, proposed);
+    }
+
+    fn erase_statements(config: &PostgresStoredProcConfig, owner: &str) -> Result<String> {
+        let table = config.table()?;
+        Ok(format!(
+            "DELETE FROM {} WHERE owner = '{owner}'; DELETE FROM {} WHERE owner = '{owner}';",
+            qualified(&table.dead_letter()),
+            qualified(&table)
+        ))
+    }
+
+    /// The statement bound is a session setting: the next operation
+    /// reconnects with it.
+    fn reconnects(current: &PostgresStoredProcConfig, proposed: &PostgresStoredProcConfig) -> bool {
+        current.command_timeout_ms != proposed.command_timeout_ms
+    }
+
+    fn reconfigure(
+        connector: &mut PgConnector,
+        proposed: &PostgresStoredProcConfig,
+        _login: &Login,
+        _owner: &str,
+    ) -> Result<()> {
+        connector.set_config(proposed.clone());
+        Ok(())
+    }
+}

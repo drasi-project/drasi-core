@@ -43,9 +43,9 @@ the task that drives it. It runs no other worker and opens no listener.
 
 | Piece | Location | Responsibility |
 |---|---|---|
-| Factory | `src/lib.rs` | Metadata, published configuration details, describe (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O |
-| `PostgresStoredProcConfig`, `Commands` | `src/config.rs` | Fields, defaults, validation, template compilation and routing |
-| `PostgresStoredProcSink` | `src/component.rs` | Lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
+| Factory and sink | `src/lib.rs`, `storedproc-common::sink` | `PostgresStoredProcFactory` and `PostgresStoredProcSink` are the shared `StoredProcFactory` and `StoredProcSink`: metadata, published configuration details, describe (guarantee and `onPermanentFailure`), assess, activation credentials, construction without I/O, lifecycle hooks, management apply, `DeliveryHandler`, command rendering |
+| `Postgres` | `src/backend.rs` | What PostgreSQL contributes to the shared sink: configuration, login, connector, `$n` parameters |
+| `PostgresStoredProcConfig` | `src/config.rs` | Fields, defaults, validation and routing |
 | `PgConnector` | `src/connection.rs` | One connection attempt (TLS, timeouts) producing a `PgSession` |
 | Planning | `src/management.rs` | Field-by-field update classification |
 | `PgSession`, `ProgressTable`, SQLSTATE classification | `postgres-common/src/delivery/progress.rs` | The PostgreSQL `Session` of the shared protocol: format-4 cursor and dead-letter SQL, table preparation, Erase, commit-outcome and transaction-control detection |
@@ -262,7 +262,7 @@ input.
 | `pause` | Host-driven (D-6): the runner calls no `handle` while paused and awaits or drops the in-flight one. The connection driver only answers the sink's own commands and produces no work, so nothing needs gating. In-place updates require a completed pause. |
 | `resume` | Clears the pause flag. |
 | `stop` | `Drain`: closes the idle connection gracefully within `min(ctx.deadline(), shutdownTimeoutMs)`. `Abort` or an expired close drops the socket (PostgreSQL rolls back anything open). Nothing outlives Stop. An earlier connection failure is never reported as a Stop failure. |
-| `dispose` | `Erase` first deletes `WHERE owner = <this owner>` from the progress and dead-letter tables over a fresh connection (idempotent: missing tables or no rows succeed), using the last activation's login if one was supplied; failures are retryable and the host retries with the same intent. Then (both intents) the connection is released. |
+| `dispose` | `Erase` first deletes `WHERE owner = <this owner>` from the progress and dead-letter tables over a fresh connection (idempotent: missing tables or no rows succeed), using the last activation's login if one was supplied, within cancellation and the lifecycle deadline; connection failures and an expired deadline are retryable (the host retries with the same intent), other failures terminal. Then (both intents) the connection is released. |
 
 The connection driver task belongs to the session: it is created by start or
 by a reconnect inside `handle` and aborted when the session is discarded or

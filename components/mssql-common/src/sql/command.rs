@@ -1,18 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A command template compiled once and rendered many times.
+//! A rendered SQL Server command and its parameter limit.
 //!
-//! A [`CommandTemplate`] is compiled once (at component construction) by the
-//! shared template engine (`drasi-template-common`) under
-//! its parameter-only rule: strict rendering, the shared helper set, and
-//! `{{param …}}` as the only way to emit a value, bound as `@P1…@Pn`. It also
-//! enforces the SQL Server parameter limit for one command, so a command that
-//! the server would refuse fails before any effect, with a clear and
-//! permanent error.
+//! Commands are compiled once and rendered by the shared template engine
+//! (`drasi-template-common`) under its parameter-only rule, bound as
+//! `@P1…@Pn`. [`RenderedCommand::checked`] enforces the SQL Server parameter
+//! limit for one command, so a command that the server would refuse fails
+//! before any effect, with a clear and permanent error.
 
 use anyhow::Result;
-use drasi_template_common::{ParameterTemplate, Placeholder};
+use drasi_template_common::BoundCommand;
 use serde_json::Value;
 
 /// SQL Server accepts at most 2 100 parameters in one RPC request. Tiberius
@@ -52,114 +50,51 @@ pub struct RenderedCommand {
     pub parameters: Vec<Value>,
 }
 
-/// A compiled, reusable command template.
-pub struct CommandTemplate {
-    template: ParameterTemplate,
-}
-
-impl CommandTemplate {
-    /// Compiles `source` under the parameter-only rule. An empty or
-    /// whitespace-only source renders nothing.
-    pub fn compile(source: &str) -> Result<Self> {
-        Ok(Self {
-            template: ParameterTemplate::compile(source, Placeholder::AtP)?,
-        })
-    }
-
-    /// Renders one command. Returns `None` when the template is empty or
-    /// renders only whitespace (a condition excluded the change).
-    ///
-    /// Fails on a missing field (strict mode) and with
-    /// [`ParameterLimitExceeded`] when the command binds too many values.
-    pub fn render(&self, context: &Value) -> Result<Option<RenderedCommand>> {
-        if self.template.is_empty() {
-            return Ok(None);
-        }
-        let rendered = self.template.render(context)?;
-        if rendered.sql.trim().is_empty() {
-            return Ok(None);
-        }
-        if rendered.parameters.len() > MAX_BOUND_PARAMETERS {
+impl RenderedCommand {
+    /// A command rendered with `@Pn` placeholders (`Placeholder::AtP`),
+    /// refused with [`ParameterLimitExceeded`] when it binds more than
+    /// [`MAX_BOUND_PARAMETERS`] values.
+    pub fn checked(command: BoundCommand) -> Result<Self> {
+        if command.parameters.len() > MAX_BOUND_PARAMETERS {
             return Err(ParameterLimitExceeded {
-                count: rendered.parameters.len(),
+                count: command.parameters.len(),
             }
             .into());
         }
-        Ok(Some(RenderedCommand {
-            sql: rendered.sql,
-            parameters: rendered.parameters,
-        }))
+        Ok(Self {
+            sql: command.sql,
+            parameters: command.parameters,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_template_common::{ParameterTemplate, Placeholder};
     use serde_json::json;
-
-    fn context(value: Value) -> Value {
-        value
-    }
-
-    #[test]
-    fn compiled_templates_render_repeatedly_with_fresh_parameters() -> Result<()> {
-        let template =
-            CommandTemplate::compile("EXEC p {{param after.id}}, {{param (json after)}}")?;
-        for id in [1, 2] {
-            let rendered = template
-                .render(&context(json!({"after": {"id": id}})))?
-                .expect("command");
-            assert_eq!(rendered.sql, "EXEC p @P1, @P2");
-            assert_eq!(
-                rendered.parameters,
-                vec![json!(id), json!(format!("{{\"id\":{id}}}"))]
-            );
-        }
-        assert!(template.render(&context(json!({"after": {}}))).is_err());
-        let rendered = template
-            .render(&context(json!({"after": {"id": 3}})))?
-            .expect("command");
-        assert_eq!(
-            rendered.parameters.len(),
-            2,
-            "a failed render leaks nothing"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn empty_and_excluded_commands_render_nothing() -> Result<()> {
-        assert!(CommandTemplate::compile("  ")?
-            .render(&json!({}))?
-            .is_none());
-        let conditional =
-            CommandTemplate::compile("{{#if after.on}}EXEC p {{param after.id}}{{/if}}")?;
-        assert!(conditional
-            .render(&context(json!({"after": {"on": false, "id": 1}})))?
-            .is_none());
-        Ok(())
-    }
 
     #[test]
     fn the_parameter_limit_is_enforced_per_command() -> Result<()> {
         let values: Vec<u64> = (0..MAX_BOUND_PARAMETERS as u64 + 1).collect();
-        let template =
-            CommandTemplate::compile("EXEC p {{#each after.values}}{{param this}},{{/each}}")?;
-        let error = template
-            .render(&context(json!({"after": {"values": values}})))
-            .expect_err("over the limit");
+        let template = ParameterTemplate::compile(
+            "EXEC p {{#each after.values}}{{param this}},{{/each}}",
+            Placeholder::AtP,
+        )?;
+        let error =
+            RenderedCommand::checked(template.render(&json!({"after": {"values": values}}))?)
+                .expect_err("over the limit");
         assert_eq!(
             error.downcast_ref::<ParameterLimitExceeded>(),
             Some(&ParameterLimitExceeded {
                 count: MAX_BOUND_PARAMETERS + 1
             })
         );
-        let rendered = template
-            .render(&context(
-                json!({"after": {"values": &values[..MAX_BOUND_PARAMETERS]}}),
-            ))?
-            .expect("command");
+        let rendered = RenderedCommand::checked(
+            template.render(&json!({"after": {"values": &values[..MAX_BOUND_PARAMETERS]}}))?,
+        )?;
         assert_eq!(rendered.parameters.len(), MAX_BOUND_PARAMETERS);
+        assert!(rendered.sql.starts_with("EXEC p @P1,@P2,"));
         Ok(())
     }
 }

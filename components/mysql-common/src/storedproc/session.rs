@@ -10,19 +10,14 @@
 //! the server no longer lists it. Only then can a replacement session run,
 //! so an abandoned transaction can never commit or hold locks behind a retry.
 
-use super::config::MySqlStoredProcConfig;
 use crate::replication::{
     connection::Connection,
     session::{server_id, SessionCleanup},
-    MySqlConnectionConfig, MySqlTlsMode,
+    MySqlConnectionConfig,
 };
 use anyhow::{Context, Result};
 use drasi_contracts::lifecycle::CancellationToken;
-use std::{
-    collections::BTreeSet,
-    num::{NonZeroU32, NonZeroU64},
-    time::Duration,
-};
+use std::{collections::BTreeSet, time::Duration};
 use tokio::time::Instant;
 
 /// The protocol-level I/O timeout of the session. Every command is bounded
@@ -39,29 +34,13 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    pub fn new(config: &MySqlStoredProcConfig, user: String, password: String) -> Result<Self> {
-        let connection = MySqlConnectionConfig {
-            host: config.host.clone(),
-            port: config.port,
-            database: config.database.clone(),
-            user,
-            password,
-            ssl_mode: match config.ssl_mode {
-                super::config::SslMode::Require => MySqlTlsMode::RequireVerifyFull,
-                super::config::SslMode::Disable => MySqlTlsMode::Disabled,
-            },
-            tls_ca_pem: config.tls_ca_pem.clone(),
-            tls_client_cert_pem: None,
-            tls_client_key_pem: None,
-            // A SQL session never registers as a replica; the shared
-            // connection settings require these binlog-only values.
-            server_id: NonZeroU32::MAX,
-            heartbeat_interval_ms: NonZeroU64::MAX,
-        };
-        connection.validate(config.max_protocol_bytes)?;
+    /// The endpoint of `connection` (a SQL session: its replica settings are
+    /// ignored), whose packets are bounded by `max_bytes`.
+    pub fn new(connection: MySqlConnectionConfig, max_bytes: usize) -> Result<Self> {
+        connection.validate(max_bytes)?;
         Ok(Self {
             connection,
-            max_bytes: config.max_protocol_bytes,
+            max_bytes,
         })
     }
 }

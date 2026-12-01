@@ -11,24 +11,35 @@
 //!   the single retry model and the atomic skip of the declared
 //!   `onPermanentFailure: skip` policy.
 //! * [`context`]: the template context (including `deliveryId`).
+//! * [`commands`]: the command templates, compiled once with the database's
+//!   placeholder.
+//! * [`sink`]: the sink itself, implemented once over a database
+//!   [`sink::StoredProcBackend`]: factory, update planning, lifecycle,
+//!   erase and delivery.
 //! * [`settings`]: configuration rules every sink applies the same way.
 //! * [`update`]: the update rules every sink applies before it classifies
 //!   its fields (graph identity, outputs, reconstruction directive).
 //!
-//! Each database implements only `Session` (SQL and error classification).
+//! Each database implements only its `Session` (SQL and error
+//! classification), its configuration, login and connector, and the
+//! conversion of bound values.
 
+pub mod commands;
 pub mod context;
 pub mod cursor;
 pub mod driver;
 pub mod settings;
+pub mod sink;
 pub mod update;
 
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 
+pub use commands::{Commands, RenderError};
 pub use context::OperationContext;
 pub use cursor::{owner, CursorError, CursorRow, Position, ProgressTable, PROGRESS_FORMAT_VERSION};
 pub use driver::{
     CommitError, Connector, Delivery, ErrorClass, EscapedEffect, Outcome, Session, SessionLost,
     TransactionEnded,
 };
+pub use sink::{Settings, StoredProcBackend, StoredProcFactory, StoredProcSink};

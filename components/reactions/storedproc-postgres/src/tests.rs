@@ -2,11 +2,16 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::config::{Command, Commands};
+use anyhow::Context;
 use drasi_contracts::ComponentUpdateData;
 use drasi_contracts::{
     lifecycle::{CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode},
     ComponentId, InputBinding, OutputEndpoint, PortId, StreamId,
+};
+use drasi_contracts::{ComponentRole, SinkCompletion};
+use drasi_plugin_sdk::{
+    lifecycle::Assessment, ActivationCredentialContext, ConsumerMode, CreateRequest, Factory,
+    UpdateRequest,
 };
 use drasi_plugin_sdk::{
     lifecycle::{
@@ -431,10 +436,11 @@ fn routes_resolve_alias_then_last_segment_then_default() -> Result<()> {
             "deleted": {"template": "CALL default_delete()"}
         }
     }))?;
-    let commands = Commands::compile(&config)?;
-    let render = |alias: &str, operation| match commands.resolve(alias, operation) {
-        Command::Template(template) => Some(template.render(&json!({})).unwrap().sql),
-        Command::None => None,
+    let render = |alias: &str, operation| {
+        config
+            .template(alias, operation)
+            .filter(|template| !template.trim().is_empty())
+            .map(str::to_owned)
     };
     assert_eq!(
         render("app.people", OperationType::Add).as_deref(),

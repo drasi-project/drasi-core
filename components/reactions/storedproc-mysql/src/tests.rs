@@ -4,12 +4,19 @@
 use crate::lifecycle_ctx;
 
 use super::*;
-use drasi_contracts::{ComponentId, InputBinding, OutputEndpoint, PortId, StreamId};
+use anyhow::Context;
+use drasi_contracts::{
+    ComponentDescriptor, ComponentId, ComponentRole, InputBinding, OutputEndpoint, PortId,
+    SinkCompletion, SinkOutputs, StreamId,
+};
 use drasi_plugin_sdk::{
-    lifecycle::UpdateBoundary, testing::SinkConformance, ActivationCredentials, ExportedPlugin,
-    Scope,
+    lifecycle::{Assessment, UpdateBoundary},
+    testing::SinkConformance,
+    ActivationCredentials, Component, ConsumerMode, ControlSender, CreateRequest, CreatedComponent,
+    ExportedPlugin, Factory, FactoryMetadata, Scope, UpdateRequest,
 };
 use drasi_reaction_common::OperationType;
+use drasi_storedproc_common::sink::input_port;
 use serde_json::{json, Value};
 
 const OUTPUT_COMPONENT_ID: &str = "05a0315c-fc56-5d56-ab43-c9391eddf076";
@@ -82,7 +89,7 @@ fn factory_is_an_external_consumer_with_flat_published_configuration() -> Result
     assert_eq!(metadata.role, ComponentRole::Sink);
     assert_eq!(metadata.completion, Some(SinkCompletion::Handled));
     assert!(metadata.capabilities.erases_owned_state && metadata.capabilities.management);
-    assert_eq!(metadata.ports, MySqlStoredProcSink::ports()?);
+    assert_eq!(metadata.ports, vec![input_port()]);
     assert_eq!(metadata.ports[0].id().as_str(), "in");
     let fields = &metadata.configuration.fields;
     assert!(fields["password"].secret);
@@ -101,8 +108,6 @@ fn factory_is_an_external_consumer_with_flat_published_configuration() -> Result
     assert!(!fields.contains_key("settings"));
     let details = factory.configuration_details();
     details.validate_schema(&metadata.configuration)?;
-    let id = ComponentId::generate();
-    assert_eq!(MySqlStoredProcSink::describe(id.clone())?.id(), &id);
     Ok(())
 }
 
@@ -203,16 +208,14 @@ fn owner_is_derived_from_graph_and_component() -> Result<()> {
     let expected = owner("graph", SINK_ID);
     assert_eq!(expected.len(), 64);
     assert_ne!(expected, owner("other-graph", SINK_ID));
+    let config = MySqlStoredProcConfig::parse(settings())?;
+    let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
     let sink = MySqlStoredProcSink::new(
-        ComponentId::try_new(SINK_ID)?,
-        MySqlStoredProcConfig::parse(settings())?,
+        ComponentDescriptor::try_new(ComponentId::try_new(SINK_ID)?, vec![input_port()])?,
+        config,
+        outputs,
+        expected.clone(),
         false,
-        &inputs(),
-        DeliveryScope::new(
-            "instance".into(),
-            "graph".into(),
-            ComponentId::try_new(SINK_ID)?,
-        )?,
     )?;
     assert_eq!(sink.owner(), expected);
     Ok(())
@@ -423,5 +426,24 @@ async fn a_cancelled_start_opens_nothing_and_stays_startable() -> Result<()> {
     let error = sink.start(&mut ctx).await.expect_err("cancelled");
     assert!(error.is_retryable());
     sink.stop(&lifecycle_ctx::stop()).await?;
+    Ok(())
+}
+
+#[test]
+fn commands_are_trimmed_and_bind_positional_parameters() -> Result<()> {
+    use drasi_storedproc_common::StoredProcBackend;
+    let effect = MySql::command(drasi_template_common::BoundCommand {
+        sql: "  CALL x(?, ?, ?)\n".into(),
+        parameters: vec![json!(true), json!("a"), json!(null)],
+    })?;
+    assert_eq!(effect.sql, "CALL x(?, ?, ?)");
+    assert_eq!(
+        effect.parameters,
+        [
+            mysql_common::Value::Int(1),
+            mysql_common::Value::Bytes(b"a".to_vec()),
+            mysql_common::Value::NULL
+        ]
+    );
     Ok(())
 }

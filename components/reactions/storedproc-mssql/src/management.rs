@@ -24,11 +24,11 @@
 //! are checked by the rules every stored-procedure sink shares
 //! (`drasi_storedproc_common::update`).
 
-use crate::config::MsSqlStoredProcConfig;
+use crate::{backend::MsSql, config::MsSqlStoredProcConfig};
 use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
-    update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner},
+    update_planning::BoundaryPlanner,
     UpdateRequest,
 };
 
@@ -65,30 +65,16 @@ pub(crate) fn changes_connection_settings(
         || current.connect_timeout_ms != proposed.connect_timeout_ms
 }
 
-/// Plans an update between two valid configurations.
-pub fn plan(
-    current: &MsSqlStoredProcConfig,
-    proposed: &MsSqlStoredProcConfig,
-    inputs_changed: bool,
-) -> Assessment {
+/// Classifies the SQL Server fields: the login and transport (Stop) and the
+/// routes (Pause). The shared rules (`drasi_storedproc_common::sink::plan`)
+/// classify the cursor identity, the edges, the guarantees, `maxStreams`
+/// and the timeouts.
+pub(crate) fn fields(
+    planner: &mut BoundaryPlanner,
+    c: &MsSqlStoredProcConfig,
+    p: &MsSqlStoredProcConfig,
+) {
     use UpdateBoundary::*;
-    let (c, p) = (current, proposed);
-    for (field, changed) in [
-        ("host", c.host != p.host),
-        ("port", c.port != p.port),
-        ("database", c.database != p.database),
-        (
-            "progressTable",
-            c.progress_table().ok() != p.progress_table().ok(),
-        ),
-    ] {
-        if changed {
-            return Assessment::unsupported(
-                drasi_storedproc_common::settings::cursor_identity_changed(field),
-            );
-        }
-    }
-    let mut planner = BoundaryPlanner::default();
     planner.field("user", c.user != p.user, Stop);
     planner.field("password", c.password != p.password, Stop);
     planner.field("encryption", c.encryption != p.encryption, Stop);
@@ -103,63 +89,24 @@ pub fn plan(
         c.host_name_in_certificate != p.host_name_in_certificate,
         Stop,
     );
-    planner.field("maxStreams", c.max_streams != p.max_streams, Pause);
-    planner.field(
-        "deliveryGuarantee",
-        c.delivery_guarantee != p.delivery_guarantee,
-        Replace,
-    );
-    planner.field(
-        "onPermanentFailure",
-        c.on_permanent_failure != p.on_permanent_failure,
-        Replace,
-    );
-    planner.field("outputs", c.outputs != p.outputs, Replace);
     planner.field("routes", c.routes != p.routes, Pause);
     planner.field(
         "defaultTemplate",
         c.default_template != p.default_template,
         Pause,
     );
-    planner.field(
-        "commandTimeoutMs",
-        c.command_timeout_ms != p.command_timeout_ms,
-        Pause,
-    );
-    planner.field(
-        "connectTimeoutMs",
-        c.connect_timeout_ms != p.connect_timeout_ms,
-        Pause,
-    );
-    planner.field(
-        "shutdownTimeoutMs",
-        c.shutdown_timeout_ms != p.shutdown_timeout_ms,
-        Pause,
-    );
-    planner.field("inputs", inputs_changed, Replace);
-    planner.assessment()
+}
+
+/// Plans an update between two valid configurations.
+pub fn plan(
+    current: &MsSqlStoredProcConfig,
+    proposed: &MsSqlStoredProcConfig,
+    inputs_changed: bool,
+) -> Assessment {
+    drasi_storedproc_common::sink::plan::<MsSql>(current, proposed, inputs_changed)
 }
 
 /// Pure assessment of a host update request.
 pub fn assess(request: &UpdateRequest) -> Result<Assessment> {
-    ensure_same_component(request)?;
-    fn graph(request: &drasi_plugin_sdk::CreateRequest) -> Option<&str> {
-        request.scope.as_ref().map(|scope| scope.graph_id.as_str())
-    }
-    drasi_storedproc_common::update::assess(
-        (graph(&request.current), graph(&request.proposed)),
-        (
-            &request.current.configuration,
-            &request.proposed.configuration,
-        ),
-        |value| MsSqlStoredProcConfig::parse(value.clone()),
-        |proposed| {
-            let outputs = drasi_contracts::SinkOutputs::from_inputs(
-                &request.proposed.inputs,
-                &proposed.outputs,
-            )?;
-            proposed.validate_outputs(&outputs)
-        },
-        |current, proposed| plan(current, proposed, inputs_changed(request)),
-    )
+    drasi_storedproc_common::update::assess::<MsSql>(request)
 }

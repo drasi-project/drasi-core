@@ -11,7 +11,7 @@ use drasi_network_common::client_tls::{self, ClientIdentity, ServerVerification}
 pub use drasi_postgres_common::delivery::progress::ConnectError;
 use drasi_postgres_common::delivery::progress::{Driver, PgSession};
 use drasi_storedproc_common::driver::Connector;
-use std::{fmt, time::Duration};
+use std::fmt;
 use tokio_postgres::{Client, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -23,7 +23,7 @@ pub(crate) type DriverResult = Result<(), tokio_postgres::Error>;
 /// A user/password pair used for this activation: the configured one, or
 /// host activation credentials that replace it.
 #[derive(Clone)]
-pub(crate) struct Login {
+pub struct Login {
     pub user: String,
     pub password: String,
 }
@@ -36,14 +36,14 @@ impl fmt::Debug for Login {
 
 /// Opens sessions for one activation: the configuration's endpoint with
 /// the activation's login, bound to this sink's owner and progress table.
-pub(crate) struct PgConnector {
+pub struct PgConnector {
     config: PostgresStoredProcConfig,
     login: Login,
     owner: String,
 }
 
 impl PgConnector {
-    pub(crate) fn new(config: PostgresStoredProcConfig, login: Login, owner: String) -> Self {
+    pub fn new(config: PostgresStoredProcConfig, login: Login, owner: String) -> Self {
         Self {
             config,
             login,
@@ -52,7 +52,7 @@ impl PgConnector {
     }
 
     /// Settings read per connection (in-place updates).
-    pub(crate) fn set_config(&mut self, config: PostgresStoredProcConfig) {
+    pub fn set_config(&mut self, config: PostgresStoredProcConfig) {
         self.config = config;
     }
 
@@ -147,14 +147,4 @@ async fn drive(
         log::warn!("PostgreSQL sink connection ended: {error}");
     }
     result
-}
-
-/// `limit`, shortened to end no later than `deadline`.
-pub(crate) fn bounded(limit: Duration, deadline: Option<tokio::time::Instant>) -> Duration {
-    match deadline {
-        Some(deadline) => {
-            limit.min(deadline.saturating_duration_since(tokio::time::Instant::now()))
-        }
-        None => limit,
-    }
 }

@@ -15,12 +15,12 @@ parameterized T-SQL batch, for each graph change it receives.
 | Part | File | Role |
 |---|---|---|
 | Configuration | `src/config.rs` | Flat camelCase settings, published defaults, validation, template rule |
-| Factory | `src/lib.rs` | Metadata, `ConsumerMode::External`, `assess`, activation credentials |
-| Component | `src/component.rs` | Lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering |
-| Protocol | `src/delivery.rs` | Cursor decisions, transaction per operation, retry and classification |
+| Factory and sink | `src/lib.rs`, `storedproc-common::sink` | `MsSqlStoredProcFactory` and `MsSqlStoredProcSink` are the shared `StoredProcFactory` and `StoredProcSink` (metadata, `ConsumerMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
+| Backend | `src/backend.rs` | `MsSql`: what SQL Server contributes to the shared sink (configuration, SQL or Entra ID login, connector, `@Pn` parameter limit, transport warning) |
+| Classification | `src/delivery.rs` | SQL Server error numbers for the shared protocol |
 | Session | `src/session.rs` | The protocol's statements over one Tiberius connection |
-| Planning | `src/management.rs` | Update boundaries for every field |
-| Shared | `mssql-common::sql` | `CommandTemplate` (compiled once), parameter binding, `connect` |
+| Planning | `src/management.rs` | Update boundaries for the SQL Server fields; the shared rules classify the rest |
+| Shared | `mssql-common::sql` | `RenderedCommand::checked` (the parameter limit), parameter binding, `connect` |
 
 The sink is an **external consumer**. The host `DeliveryRunner` records each
 input before any effect and calls `handle` once per operation (one change).
@@ -48,9 +48,9 @@ properties it sets, and an unknown `before` is absent rather than null.
 ## Templates and the injection rule
 
 Templates are **parameter-only** (SMS-01). At construction every template is
-compiled once into a `CommandTemplate` by the shared template engine
-(`drasi-template-common`, `ParameterTemplate` with `@P1…@Pn`
-placeholders), which applies the parameter-only rule shared by the three
+compiled once by the shared template engine (`drasi-template-common`,
+`ParameterTemplate` with `@P1…@Pn` placeholders, through
+`storedproc-common`'s `Commands`), which applies the parameter-only rule shared by the three
 stored-procedure sinks. The following are rejected:
 
 * plain interpolation `{{x}}`, anywhere in the SQL text;
@@ -222,7 +222,7 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 | `pause` / `resume` | Host-driven (D-6): the runner calls no `handle` while paused and settles the in-flight one. The idle connection stays open. |
 | `handle` | One operation, as described above. |
 | `stop` | `Drain` closes the idle connection gracefully within the deadline (at most `shutdownTimeoutMs`); `Abort` drops it. The host never runs `handle` during Stop, so there is no in-flight statement and nothing is retained. An earlier delivery failure is never reported here. |
-| `dispose` | Drops any connection. `Erase` deletes this owner's rows on a short-lived connection, using the last activation's credentials (kept in memory only) or the literal credentials. |
+| `dispose` | Closes any connection within `shutdownTimeoutMs` and the deadline. `Erase` deletes this owner's rows on a short-lived connection, using the last activation's credentials (kept in memory only) or the literal credentials. |
 
 ## Authentication
 

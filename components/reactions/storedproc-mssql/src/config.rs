@@ -9,12 +9,12 @@
 //! secret and never prints through `Debug`; serialization returns it because
 //! `configuration()` is the persistence hook.
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
-use drasi_mssql_common::sql::CommandTemplate;
 use drasi_reaction_common::{OperationType, QueryConfig};
 pub use drasi_storedproc_common::cursor::ProgressTable;
-use drasi_storedproc_common::settings;
+use drasi_storedproc_common::{settings, Commands};
+use drasi_template_common::Placeholder;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, time::Duration};
@@ -197,16 +197,8 @@ impl MsSqlStoredProcConfig {
         );
         settings::validate_duration("shutdownTimeoutMs", self.shutdown_timeout_ms)?;
         self.outputs.validate()?;
-        let mut configured = 0;
-        for (template, location) in self.templates() {
-            if template.trim().is_empty() {
-                continue;
-            }
-            configured += 1;
-            CommandTemplate::compile(template).with_context(|| format!("{location} template"))?;
-        }
         ensure!(
-            configured > 0,
+            !Commands::compile(Placeholder::AtP, self.templates())?.is_empty(),
             "configure at least one command template in routes or defaultTemplate"
         );
         Ok(())
@@ -254,9 +246,9 @@ impl MsSqlStoredProcConfig {
     }
 
     /// Every configured template with a description of where it is.
-    pub(crate) fn templates(&self) -> Vec<(&str, String)> {
+    pub fn templates(&self) -> Vec<(String, &str)> {
         fn add<'a>(
-            templates: &mut Vec<(&'a str, String)>,
+            templates: &mut Vec<(String, &'a str)>,
             config: &'a QueryConfig,
             location: &str,
         ) {
@@ -266,7 +258,7 @@ impl MsSqlStoredProcConfig {
                 ("deleted", &config.deleted),
             ] {
                 if let Some(spec) = spec {
-                    templates.push((spec.template.as_str(), format!("{location}.{operation}")));
+                    templates.push((format!("{location}.{operation}"), spec.template.as_str()));
                 }
             }
         }
@@ -286,7 +278,7 @@ impl MsSqlStoredProcConfig {
     /// full alias, then the alias's last dotted segment, then
     /// `defaultTemplate`. The first configured template wins, even an empty
     /// one, which calls nothing.
-    pub(crate) fn template_for(&self, alias: &str, operation: OperationType) -> Option<&str> {
+    pub fn template_for(&self, alias: &str, operation: OperationType) -> Option<&str> {
         drasi_mssql_common::sql::routing::select(
             &self.routes,
             self.default_template.as_ref(),

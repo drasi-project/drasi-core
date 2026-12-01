@@ -12,34 +12,43 @@
 //! * A reconstruction keeps the destination cursor: only a `Recreate` plan
 //!   that preserves data is accepted.
 
+use crate::sink::{plan, StoredProcBackend};
 use anyhow::{Context, Result};
-use drasi_contracts::{lifecycle::Assessment, ComponentUpdateData, ComponentUpdateMode};
-use serde_json::Value;
+use drasi_contracts::{
+    lifecycle::Assessment, ComponentUpdateData, ComponentUpdateMode, SinkOutputs,
+};
+use drasi_plugin_sdk::{
+    update_planning::{ensure_same_component, inputs_changed},
+    CreateRequest, UpdateRequest,
+};
 
 /// Why a graph identity change is unsupported.
 pub const GRAPH_IDENTITY_CHANGED: &str =
     "the graph identity determines the destination cursor owner";
 
-/// Applies the shared rules, then the sink's own field classification
-/// (`plan`), in this order: a changed graph identity (`graphs`, the current
-/// and proposed `scope.graph_id`) is unsupported; then both configurations
-/// are parsed with `parse`; then the proposed configuration must accept the
-/// proposed incoming edges (`validate_outputs`). A parse or output failure
-/// is an error.
-pub fn assess<C>(
-    graphs: (Option<&str>, Option<&str>),
-    configurations: (&Value, &Value),
-    parse: impl Fn(&Value) -> Result<C>,
-    validate_outputs: impl FnOnce(&C) -> Result<()>,
-    plan: impl FnOnce(&C, &C) -> Assessment,
-) -> Result<Assessment> {
-    if graphs.0 != graphs.1 {
+/// Applies the shared rules, then the field classification ([`plan`]), in
+/// this order: the request must keep the component's identity; a changed
+/// graph identity (`scope.graph_id`) is unsupported; then both
+/// configurations are parsed, each with its own activation-credential
+/// binding; then the proposed configuration must accept the proposed
+/// incoming edges. A parse or output failure is an error.
+pub fn assess<B: StoredProcBackend>(request: &UpdateRequest) -> Result<Assessment> {
+    ensure_same_component(request)?;
+    fn graph(request: &CreateRequest) -> Option<&str> {
+        request.scope.as_ref().map(|scope| scope.graph_id.as_str())
+    }
+    if graph(&request.current) != graph(&request.proposed) {
         return Ok(Assessment::unsupported(GRAPH_IDENTITY_CHANGED));
     }
-    let current = parse(configurations.0).context("current configuration")?;
-    let proposed = parse(configurations.1).context("proposed configuration")?;
-    validate_outputs(&proposed)?;
-    Ok(plan(&current, &proposed))
+    let parse = |request: &CreateRequest| {
+        B::parse(&request.configuration, request.activation_credentials_bound)
+    };
+    let current = parse(&request.current).context("current configuration")?;
+    let proposed = parse(&request.proposed).context("proposed configuration")?;
+    let outputs =
+        SinkOutputs::from_inputs(&request.proposed.inputs, B::settings(&proposed).outputs)?;
+    B::validate_outputs(&proposed, &outputs)?;
+    Ok(plan::<B>(&current, &proposed, inputs_changed(request)))
 }
 
 /// A reconstruction directive must keep the destination cursor: only
@@ -62,48 +71,6 @@ pub fn ensure_preserving_reconstruction(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::lifecycle::UpdateBoundary;
-    use serde_json::json;
-
-    fn assess_with(graphs: (Option<&str>, Option<&str>), proposed: Value) -> Result<Assessment> {
-        assess(
-            graphs,
-            (&json!("current"), &proposed),
-            |value| {
-                anyhow::ensure!(value != "unparsable", "bad");
-                Ok(value.as_str().unwrap_or_default().to_owned())
-            },
-            |proposed: &String| {
-                anyhow::ensure!(proposed != "unrouted", "route names no output");
-                Ok(())
-            },
-            pause,
-        )
-    }
-
-    fn pause(_: &String, _: &String) -> Assessment {
-        Assessment::supported(UpdateBoundary::Pause, ComponentUpdateData::Preserve)
-    }
-
-    #[test]
-    fn graph_identity_outputs_and_parsing_are_checked_before_planning() -> Result<()> {
-        let same = (Some("g"), Some("g"));
-        assert_eq!(
-            assess_with(same, json!("ok"))?,
-            pause(&String::new(), &String::new())
-        );
-        for graphs in [(Some("g"), Some("h")), (Some("g"), None), (None, Some("g"))] {
-            // The identity is checked first, even for an invalid proposal.
-            assert_eq!(
-                assess_with(graphs, json!("unrouted"))?,
-                Assessment::unsupported(GRAPH_IDENTITY_CHANGED)
-            );
-        }
-        let error = assess_with(same, json!("unparsable")).expect_err("parse");
-        assert!(format!("{error:#}").contains("proposed configuration"));
-        assert!(assess_with(same, json!("unrouted")).is_err());
-        Ok(())
-    }
 
     #[test]
     fn only_a_preserving_recreate_reconstructs() {

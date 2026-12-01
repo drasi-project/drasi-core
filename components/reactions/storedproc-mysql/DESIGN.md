@@ -7,13 +7,15 @@ query. It is an **external consumer** of the host `DeliveryRunner`
 (`ConsumerMode::External`) with a **destination cursor**: each operation's
 procedure effect and its receipt commit in one MySQL transaction.
 
-The runtime lives in `drasi-mysql-common` (`storedproc::{config, delivery,
-render, session, runtime}`) so the plugin crate stays a thin factory,
-lifecycle and management layer. The cursor protocol, its failure rules and the
-atomic skip are shared with the PostgreSQL and SQL Server sinks
-(`drasi-storedproc-common`,
-[README](../../storedproc-common/README.md)); `storedproc::delivery`
-implements only its MySQL `Session` (SQL, the KILL proof, error codes).
+The factory, lifecycle, management, erase and delivery are the shared
+stored-procedure sink (`drasi-storedproc-common`'s `StoredProcFactory` and
+`StoredProcSink`, [README](../../storedproc-common/README.md)), as are the
+cursor protocol, its failure rules and the atomic skip. This crate supplies
+the `MySql` backend (`src/backend.rs`: configuration in `src/config.rs`, the
+endpoint login, `?` parameters) and its update planning
+(`src/management.rs`). `drasi-mysql-common`'s `storedproc::{delivery,
+session}` implements only the MySQL `Session` and connector (SQL, the KILL
+proof, error codes).
 
 ## Purpose and scope
 

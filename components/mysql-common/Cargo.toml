@@ -28,12 +28,11 @@ categories = ["database"]
 workspace = true
 
 [features]
-# The stored-procedure sink: routing, parameter conversion and delivery.
+# The stored-procedure sink's session: destination-cursor delivery and
+# parameter conversion.
 storedproc = [
     "dep:drasi-storedproc-common",
     "dep:thiserror",
-    "dep:drasi-reaction-common",
-    "dep:drasi-template-common",
 ]
 
 [dependencies]
@@ -41,9 +40,7 @@ drasi-core-types.workspace = true
 drasi-contracts = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["client-tls"] }
-drasi-reaction-common = { workspace = true, optional = true }
 drasi-storedproc-common = { workspace = true, optional = true }
-drasi-template-common = { workspace = true, optional = true }
 thiserror = { version = "2", optional = true }
 anyhow = "1.0"
 log = "0.4"

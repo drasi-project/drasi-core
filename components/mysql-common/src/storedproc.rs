@@ -12,19 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Parameter conversion for the MySQL stored procedure reaction.
-//!
-//! Commands render through the shared parameter-only template engine
-//! ([`render`]) and are chosen by the shared routing rule
-//! (`drasi_template_common::routing`); this module converts each bound JSON
-//! value to a positional MySQL parameter.
+//! The MySQL session of the stored-procedure sink: the destination-cursor
+//! [`delivery::MySqlSession`] and [`delivery::MySqlConnector`] (with the
+//! session KILL proof), and the conversion of each bound JSON value to a
+//! positional MySQL parameter. The sink itself is the shared
+//! `drasi_storedproc_common::sink`.
 
 use serde_json::Value;
 
-pub mod config;
 pub mod delivery;
-pub mod render;
-pub mod runtime;
 pub mod session;
 
 pub fn parameter(value: &Value) -> mysql_common::Value {

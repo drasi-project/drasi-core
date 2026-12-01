@@ -52,13 +52,28 @@ pub(crate) fn config() -> Value {
 }
 
 pub(crate) fn sink(configuration: Value) -> Result<crate::MsSqlStoredProcSink> {
-    crate::MsSqlStoredProcSink::new(
-        ComponentId::try_new(SINK_ID)?,
-        GRAPH,
-        crate::MsSqlStoredProcConfig::parse(configuration)?,
-        &inputs(),
-        false,
-    )
+    sink_with(configuration, &inputs(), false)
+}
+
+/// A sink built from its configuration, incoming edges and credential binding.
+pub(crate) fn sink_with(
+    configuration: Value,
+    inputs: &[InputBinding],
+    credentials_bound: bool,
+) -> Result<crate::MsSqlStoredProcSink> {
+    let mut request = drasi_plugin_sdk::testing::create_request(
+        &crate::MsSqlStoredProcFactory,
+        &ComponentId::try_new(SINK_ID)?,
+        configuration,
+    );
+    request.inputs = inputs.to_vec();
+    request.scope = Some(drasi_plugin_sdk::Scope {
+        instance_id: "instance".into(),
+        graph_id: GRAPH.into(),
+        generation: 1,
+    });
+    request.activation_credentials_bound = credentials_bound;
+    crate::MsSqlStoredProcFactory.build(&request)
 }
 
 fn metadata(id: &str) -> ElementMetadata {

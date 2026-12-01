@@ -219,14 +219,7 @@ fn routes_must_name_a_bound_output() {
     short["outputs"] = json!({"source.q": {"component": OUTPUT_ID, "port": "out"}});
     short["routes"] = json!({"q": {"added": {"template": "EXEC dbo.p"}}});
     assert!(sink(short).is_ok(), "the last dotted segment matches");
-    assert!(crate::MsSqlStoredProcSink::new(
-        ComponentId::try_new(SINK_ID).expect("id"),
-        GRAPH,
-        MsSqlStoredProcConfig::parse(config()).expect("config"),
-        &[],
-        false,
-    )
-    .is_err());
+    assert!(sink_with(config(), &[], false).is_err());
 }
 
 #[test]

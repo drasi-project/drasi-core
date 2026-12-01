@@ -4,15 +4,14 @@
 //! SQL Server command rendering and parameter binding. Routing is the
 //! shared rule of every sink, re-exported as [`routing`].
 //!
-//! The stored-procedure sink compiles a [`CommandTemplate`] once with the
-//! shared template engine and its parameter-only rule
-//! (`drasi-template-common`).
+//! The stored-procedure sink renders commands with the shared template
+//! engine and its parameter-only rule (`drasi-template-common`) and checks
+//! them with [`RenderedCommand::checked`].
 
 mod command;
 mod connect;
 pub use command::{
-    CommandTemplate, ParameterLimitExceeded, RenderedCommand, MAX_BOUND_PARAMETERS,
-    MAX_RPC_PARAMETERS,
+    ParameterLimitExceeded, RenderedCommand, MAX_BOUND_PARAMETERS, MAX_RPC_PARAMETERS,
 };
 pub use connect::{connect, SqlClient};
 /// The shared rule that chooses a command template and checks route keys.
