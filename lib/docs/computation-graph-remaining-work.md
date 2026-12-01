@@ -6144,6 +6144,14 @@ suite (merging DrasiLib's 84 test programs follows):
 
 The rest stays here, including:
 
+- **MySQL suite, still about 15 minutes.** Run 2–3 of its tests at once
+  (each test has its own server or database; the Podman machine's CPUs sit
+  idle while one server starts). Share servers for the subscriber tests too.
+- **MySQL 5.7.** Find out why it is supported: it reached end of life in
+  October 2023, and its tests run an emulated Intel image on ARM machines
+  (about 19 s per server start against 7 s for 8.4). Decide whether to end
+  support or move its tests to an occasional job.
+
 - one `tests/system` crate for the cross-plugin tests (`mysql_components`,
   `mssql_components`, `sqlite_components`, `network_loopback`, `paired_crash`,
   `storedproc_crash`, `otel_loopback`, `postgres_http_bootstrap`) and
