@@ -317,12 +317,10 @@ pub fn classify_cause(cause: &(dyn std::error::Error + 'static)) -> Option<Failu
     if let Some(error) = cause.downcast_ref::<tiberius::error::Error>() {
         return Some(classify_tiberius(error));
     }
-    if cause.downcast_ref::<std::io::Error>().is_some()
-        || cause
-            .downcast_ref::<tokio::time::error::Elapsed>()
-            .is_some()
-        || cause.downcast_ref::<ConnectTimeout>().is_some()
-    {
+    if cause.is::<std::io::Error>() || cause.is::<tokio::time::error::Elapsed>() {
+        return Some(transport_class(drasi_contracts::is_transport_cause(cause)));
+    }
+    if cause.is::<ConnectTimeout>() {
         return Some(FailureClass::Retryable { reconnect: true });
     }
     None
@@ -343,10 +341,20 @@ fn classify_tiberius(error: &tiberius::error::Error) -> FailureClass {
         Error::Server(token) => classify_server_code(token.code()),
         // A broken or desynchronised connection: the server rolls back the
         // open transaction when it closes, so a retry after reconnect is safe.
-        Error::Io { .. } | Error::Protocol(_) | Error::Routing { .. } => {
-            FailureClass::Retryable { reconnect: true }
-        }
+        Error::Io { kind, .. } => transport_class(drasi_contracts::is_transport_io_kind(*kind)),
+        Error::Protocol(_) | Error::Routing { .. } => FailureClass::Retryable { reconnect: true },
         _ => FailureClass::Permanent,
+    }
+}
+
+/// A transport failure reconnects; an I/O error that describes the request
+/// or the local configuration ([`drasi_contracts::is_transport_failure`]) is
+/// permanent.
+fn transport_class(transport: bool) -> FailureClass {
+    if transport {
+        FailureClass::Retryable { reconnect: true }
+    } else {
+        FailureClass::Permanent
     }
 }
 

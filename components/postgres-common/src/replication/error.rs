@@ -32,38 +32,21 @@ impl std::error::Error for AddressUnresolved {
     }
 }
 
-/// Whether `error` is, or wraps, a permanent [`PostgresCdcError`].
-pub fn is_permanent(error: &anyhow::Error) -> bool {
-    error.chain().any(|cause| cause.is::<PostgresCdcError>())
-}
-
-/// Whether `error` is a transport failure that a new connection may cure:
-/// an I/O failure, a timeout, or a server shutdown/connection SQLSTATE.
+/// Whether `error` is a failure that a new connection may cure: a transport
+/// failure ([`drasi_contracts::is_transport_failure`]), an unresolved host
+/// name, or a server shutdown/connection SQLSTATE. A permanent
+/// [`PostgresCdcError`] anywhere in the chain is never transient.
 pub fn is_transient(error: &anyhow::Error) -> bool {
-    use std::io::ErrorKind;
-    if is_permanent(error) {
+    if drasi_contracts::is_permanent_source_failure(error) {
         return false;
     }
-    error.chain().any(|cause| {
-        cause.downcast_ref::<std::io::Error>().is_some_and(|error| {
-            matches!(
-                error.kind(),
-                ErrorKind::ConnectionRefused
-                    | ErrorKind::ConnectionReset
-                    | ErrorKind::ConnectionAborted
-                    | ErrorKind::NotConnected
-                    | ErrorKind::BrokenPipe
-                    | ErrorKind::TimedOut
-                    | ErrorKind::UnexpectedEof
-                    | ErrorKind::HostUnreachable
-                    | ErrorKind::NetworkUnreachable
-            )
-        }) || cause.is::<AddressUnresolved>()
-            || cause.is::<tokio::time::error::Elapsed>()
-            || cause
-                .downcast_ref::<crate::protocol::ErrorResponse>()
-                .is_some_and(|error| transient_sqlstate(&error.code))
-    })
+    drasi_contracts::is_transport_failure(error)
+        || error.chain().any(|cause| {
+            cause.is::<AddressUnresolved>()
+                || cause
+                    .downcast_ref::<crate::protocol::ErrorResponse>()
+                    .is_some_and(|error| transient_sqlstate(&error.code))
+        })
 }
 
 /// Server shutdown, crash recovery, connection failures and a slot briefly
@@ -78,6 +61,7 @@ pub fn transient_sqlstate(code: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::is_permanent_source_failure as is_permanent;
 
     #[test]
     fn classification_separates_transport_failures_from_permanent_ones() {

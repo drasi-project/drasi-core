@@ -37,7 +37,7 @@ pub mod rows;
 pub mod schema;
 pub mod settings;
 pub mod transaction;
-pub use error::{is_permanent, is_transient, AddressUnresolved, PostgresCdcError};
+pub use error::{is_transient, AddressUnresolved, PostgresCdcError};
 pub use settings::{
     quote_identifier, quote_literal, validate_slot_name, PostgresTableKey,
     PostgresTransactionConfig, SlotIdentity, SlotOwnership,

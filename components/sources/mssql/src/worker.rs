@@ -8,7 +8,8 @@
 //!
 //! - **Pause** is honoured at a page boundary: never while a query is in
 //!   flight. The worker then acknowledges, holds any queued changes and reads
-//!   nothing until Resume. A reconnecting worker counts as paused.
+//!   nothing until Resume. A reconnecting worker acknowledges a pause and
+//!   reopens nothing until Resume.
 //! - **Stop** abandons a query in flight at once, in both modes, and drops
 //!   its connection: a read blocked on an unresponsive server never holds
 //!   the stop (Tiberius cannot send a TDS ATTENTION, so SQL Server ends the
@@ -16,8 +17,10 @@
 //!   moved, so nothing is lost. An idle `Drain` closes the session
 //!   gracefully; `Abort` cancels the task.
 //! - **Reconnect:** a transport failure (by type or SQL Server error number)
-//!   drops the session and reconnects with full-jitter backoff until
-//!   `reconnectBudgetMs` is spent, revalidating the binding, then resumes at
+//!   drops the session and reconnects with jittered backoff until
+//!   `reconnectBudgetMs` is spent (each reopen bounded by the connect and
+//!   command timeouts; nothing reopens while paused), revalidating the
+//!   binding, then resumes at
 //!   the read cursor. Everything before that cursor is already queued in
 //!   this worker, so nothing is lost or replayed; after a restart the source
 //!   resumes at the progress owner's committed cursor instead. Typed
@@ -42,8 +45,8 @@ use crate::progress::Owner;
 use anyhow::{Context, Result};
 use drasi_contracts::pause::{PauseGate, PauseState};
 use drasi_contracts::{
-    reconnect::BackoffPolicy, ComponentId, GraphChangeCodec, OutputEnvelope, PortId,
-    SourceProgressUpdates, StreamId,
+    reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
+    ComponentId, GraphChangeCodec, OutputEnvelope, PortId, SourceProgressUpdates, StreamId,
 };
 use drasi_mssql_common::cdc::{
     error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
@@ -183,8 +186,22 @@ impl Worker {
                     }
                     self.cursor = Some(page.boundary);
                 }
-                Err(error) if is_transient(&error) => self.reconnect(error).await?,
-                Err(error) => return Err(error),
+                Err(error) => {
+                    let reconnection = Reconnection {
+                        database: "SQL Server",
+                        budget: settings.reconnect_budget(),
+                        reopen_timeout: settings
+                            .connect_timeout()
+                            .saturating_add(settings.command_timeout()),
+                        deliberate: false,
+                    };
+                    let reconnected = self
+                        .until_stopped(|worker| reconnect_loop(worker, error, reconnection))
+                        .await;
+                    if reconnected.transpose()?.is_none() {
+                        return Ok(());
+                    }
+                }
             }
         }
     }
@@ -225,56 +242,6 @@ impl Worker {
             _ = tokio::time::sleep(delay) => {}
             _ = self.pause.pause_requested() => {}
             _ = self.shutdown.changed() => {}
-        }
-    }
-
-    /// Sleeps without a session, acknowledging any pause meanwhile: nothing
-    /// is read or emitted while reconnecting. Returns early on Stop.
-    async fn idle_disconnected(&mut self, delay: Duration) {
-        let until = tokio::time::Instant::now() + delay;
-        loop {
-            self.pause.sync();
-            tokio::select! {
-                _ = tokio::time::sleep_until(until) => return,
-                _ = self.shutdown.changed() => return,
-                _ = self.pause.changed() => {}
-            }
-        }
-    }
-
-    /// Reconnects after a transport failure, within `reconnectBudgetMs`.
-    async fn reconnect(&mut self, error: anyhow::Error) -> Result<()> {
-        // Dropping the session closes a connection whose state is unknown.
-        self.session = None;
-        let budget = self.shared.settings()?.reconnect_budget();
-        if budget.is_zero() {
-            return Err(error.context("SQL Server connection failed and reconnectBudgetMs is 0"));
-        }
-        let mut backoff = BackoffPolicy::reconnect(budget).start();
-        let mut failure = error;
-        loop {
-            let Some(delay) = backoff.next_delay() else {
-                return Err(failure.context("SQL Server reconnect budget exhausted"));
-            };
-            let attempt = backoff.attempt();
-            log::warn!(
-                "SQL Server connection interrupted; reconnect attempt {attempt} in {delay:?}: {failure:#}"
-            );
-            self.idle_disconnected(delay).await;
-            if self.stopping() {
-                return Ok(());
-            }
-            let Some(reopened) = self.until_stopped(|worker| worker.reopen()).await else {
-                return Ok(());
-            };
-            match reopened {
-                Ok(()) => {
-                    log::info!("SQL Server source reconnected after {attempt} attempt(s)");
-                    return Ok(());
-                }
-                Err(error) if is_transient(&error) => failure = error,
-                Err(error) => return Err(error),
-            }
         }
     }
 
@@ -332,6 +299,35 @@ impl Worker {
                 self.emitted = Some(cursor);
                 Ok(envelope)
             }
+        }
+    }
+}
+
+impl Reconnect for Worker {
+    fn pause_gate(&mut self) -> &mut PauseGate {
+        &mut self.pause
+    }
+
+    fn is_transient(&self, error: &anyhow::Error) -> bool {
+        is_transient(error)
+    }
+
+    async fn disconnect(&mut self) {
+        // Dropping the session closes a connection whose state is unknown.
+        self.session = None;
+    }
+
+    async fn reopen(&mut self) -> Result<()> {
+        Worker::reopen(self).await
+    }
+
+    fn report(&mut self, status: ReconnectStatus) {
+        let source = &self.source;
+        match status {
+            ReconnectStatus::Reconnecting(error) => {
+                log::warn!("SQL Server source {source} is reconnecting: {error}")
+            }
+            ReconnectStatus::Ready => log::info!("SQL Server source {source} is streaming"),
         }
     }
 }

@@ -22,13 +22,14 @@ pub fn server_error(error: &anyhow::Error) -> Option<&MySqlServerError> {
         .find_map(|cause| cause.downcast_ref::<MySqlServerError>())
 }
 
-/// A transport-level failure: an I/O error or an elapsed timeout.
+/// A transport-level failure ([`drasi_contracts::is_transport_failure`]) or
+/// a dead peer.
 fn transport(error: &anyhow::Error) -> bool {
-    error.chain().take(CHAIN_LIMIT).any(|cause| {
-        cause.downcast_ref::<std::io::Error>().is_some()
-            || cause.is::<tokio::time::error::Elapsed>()
-            || cause.is::<DeadPeer>()
-    })
+    drasi_contracts::is_transport_failure(error)
+        || error
+            .chain()
+            .take(CHAIN_LIMIT)
+            .any(|cause| cause.is::<DeadPeer>())
 }
 
 /// Server errors a new connection may cure:

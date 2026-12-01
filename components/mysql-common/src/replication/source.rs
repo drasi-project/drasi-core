@@ -33,7 +33,7 @@ use bytes::Bytes;
 use drasi_contracts::{
     lifecycle::{CancellationToken, StopMode},
     pause::{PauseControl, PauseGate, PauseState},
-    reconnect::BackoffPolicy,
+    reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
     workers::{
         cancel_owned_worker, join_owned_worker, spawn_owned_worker, WorkerCleanupError,
         WorkerCompletion,
@@ -1353,6 +1353,34 @@ struct Worker {
     buffered_bytes: usize,
 }
 
+impl Reconnect for Worker {
+    fn pause_gate(&mut self) -> &mut PauseGate {
+        &mut self.pause
+    }
+
+    fn is_transient(&self, error: &anyhow::Error) -> bool {
+        errors::is_transient(error)
+    }
+
+    async fn disconnect(&mut self) {
+        self.close_quietly().await;
+    }
+
+    async fn reopen(&mut self) -> Result<()> {
+        Worker::reopen(self).await
+    }
+
+    fn report(&mut self, status: ReconnectStatus) {
+        Worker::report(
+            self,
+            match status {
+                ReconnectStatus::Reconnecting(error) => SourceStatus::Reconnecting(error),
+                ReconnectStatus::Ready => SourceStatus::Ready,
+            },
+        );
+    }
+}
+
 /// Reads the next event within the dead-peer window.
 async fn read_live(connection: &mut Option<Connection>, window: Duration) -> Result<Bytes> {
     let connection = connection
@@ -1423,70 +1451,15 @@ impl Worker {
                 // A deliberate close while paused is not a failure: reopen
                 // once even when reconnection after failures is disabled.
                 0 if deliberate => self.config.timeout(),
-                0 => return Err(error),
                 millis => Duration::from_millis(millis),
             };
-            if !deliberate && !errors::is_transient(&error) {
-                return Err(error);
-            }
-            self.close_quietly().await;
-            if !deliberate {
-                self.report(SourceStatus::Reconnecting(format!("{error:#}")));
-            }
-            let mut backoff = BackoffPolicy::reconnect(budget).start();
-            let mut failure = error;
-            let mut first = deliberate;
-            loop {
-                let delay = if first {
-                    first = false;
-                    Duration::ZERO
-                } else {
-                    match backoff.next_delay() {
-                        Some(delay) => delay,
-                        None => {
-                            return Err(failure.context("MySQL reconnect budget exhausted"));
-                        }
-                    }
-                };
-                if !delay.is_zero() {
-                    log::warn!(
-                        "MySQL replication interrupted; reconnect attempt {} in {delay:?}: {failure:#}",
-                        backoff.attempt()
-                    );
-                }
-                self.idle(delay).await;
-                match tokio::time::timeout(self.config.timeout(), self.reopen()).await {
-                    Ok(Ok(())) => {
-                        log::info!(
-                            "MySQL replication reconnected after {} attempt(s)",
-                            backoff.attempt().max(1)
-                        );
-                        self.report(SourceStatus::Ready);
-                        break;
-                    }
-                    Ok(Err(error)) if errors::is_transient(&error) => failure = error,
-                    Ok(Err(error)) => return Err(error),
-                    Err(elapsed) => {
-                        failure = anyhow::Error::new(elapsed).context("MySQL reconnect timed out")
-                    }
-                }
-            }
-        }
-    }
-
-    /// Sleeps without a connection, acknowledging any pause meanwhile, and
-    /// waits for Resume before reconnecting: nothing is read while paused.
-    async fn idle(&mut self, delay: Duration) {
-        let until = Instant::now() + delay;
-        loop {
-            let paused = self.pause.sync() == PauseState::Paused;
-            if !paused && Instant::now() >= until {
-                return;
-            }
-            tokio::select! {
-                _ = tokio::time::sleep_until(until), if !paused => return,
-                _ = self.pause.changed() => {}
-            }
+            let reconnection = Reconnection {
+                database: "MySQL",
+                budget,
+                reopen_timeout: self.config.timeout(),
+                deliberate,
+            };
+            reconnect_loop(self, error, reconnection).await?;
         }
     }
 

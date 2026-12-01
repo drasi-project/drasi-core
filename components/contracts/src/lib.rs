@@ -97,7 +97,10 @@ pub use progress::*;
 pub use query_codec::*;
 pub use snapshot::*;
 pub use snapshot_consumer::SnapshotConsumer;
-pub use source_failure::{is_permanent_source_failure, source_failure, SourceFailure};
+pub use source_failure::{
+    is_permanent_source_failure, is_transport_cause, is_transport_failure, is_transport_io_kind,
+    source_failure, SourceFailure,
+};
 pub use source_schema::SourceSchemaReader;
 pub use source_transaction::*;
 

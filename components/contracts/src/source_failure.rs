@@ -51,6 +51,43 @@ pub fn is_permanent_source_failure(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| cause.is::<SourceFailure>())
 }
 
+/// Bounds chain walks so a pathological error cannot loop forever.
+const CHAIN_LIMIT: usize = 64;
+
+/// Whether `error`'s chain contains a transport failure that a new
+/// connection may cure: an I/O error or an elapsed timeout.
+///
+/// I/O errors that describe the request or the local configuration rather
+/// than the connection (`PermissionDenied`, `InvalidInput`, `InvalidData`
+/// and `Unsupported`, which include refused TLS certificates) are not
+/// transport failures. A [`SourceFailure`] anywhere in the chain is never a
+/// transport failure. Each database adds its own server error codes.
+pub fn is_transport_failure(error: &anyhow::Error) -> bool {
+    !is_permanent_source_failure(error) && error.chain().take(CHAIN_LIMIT).any(is_transport_cause)
+}
+
+/// Whether one cause of an error chain is a transport failure (see
+/// [`is_transport_failure`]).
+pub fn is_transport_cause(cause: &(dyn std::error::Error + 'static)) -> bool {
+    match cause.downcast_ref::<std::io::Error>() {
+        Some(error) => is_transport_io_kind(error.kind()),
+        None => cause.is::<tokio::time::error::Elapsed>(),
+    }
+}
+
+/// Whether an I/O error of `kind` is a transport failure (see
+/// [`is_transport_failure`]), for drivers that report I/O failures by kind.
+pub fn is_transport_io_kind(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind;
+    !matches!(
+        kind,
+        ErrorKind::PermissionDenied
+            | ErrorKind::InvalidInput
+            | ErrorKind::InvalidData
+            | ErrorKind::Unsupported
+    )
+}
+
 /// The first [`SourceFailure`] in `error`'s chain.
 pub fn source_failure(error: &anyhow::Error) -> Option<&SourceFailure> {
     error
@@ -72,5 +109,44 @@ mod tests {
             Some(&SourceFailure::StateInUse("slot".into()))
         );
         assert!(!is_permanent_source_failure(&anyhow::anyhow!("io")));
+    }
+
+    #[tokio::test]
+    async fn transport_failures_are_connection_io_errors_and_timeouts() {
+        use std::io::{Error, ErrorKind};
+        // PostgreSQL used to accept nine I/O kinds and MySQL any I/O error.
+        for kind in [
+            ErrorKind::ConnectionRefused,
+            ErrorKind::ConnectionReset,
+            ErrorKind::BrokenPipe,
+            ErrorKind::UnexpectedEof,
+            ErrorKind::WriteZero,
+            ErrorKind::TimedOut,
+            ErrorKind::Other,
+        ] {
+            let error = anyhow::Error::from(Error::new(kind, "x")).context("replication");
+            assert!(is_transport_failure(&error), "{kind:?}");
+        }
+        for kind in [
+            ErrorKind::PermissionDenied,
+            ErrorKind::InvalidInput,
+            ErrorKind::InvalidData,
+            ErrorKind::Unsupported,
+        ] {
+            assert!(
+                !is_transport_failure(&Error::new(kind, "x").into()),
+                "{kind:?}"
+            );
+        }
+        let elapsed = tokio::time::timeout(std::time::Duration::ZERO, std::future::pending::<()>())
+            .await
+            .expect_err("pending never completes");
+        assert!(is_transport_failure(&anyhow::Error::new(elapsed)));
+        assert!(!is_transport_failure(&anyhow::anyhow!(
+            "protocol violation"
+        )));
+        let permanent = anyhow::Error::new(SourceFailure::SchemaChanged("key".into()))
+            .context(Error::from(ErrorKind::ConnectionReset));
+        assert!(!is_transport_failure(&permanent));
     }
 }

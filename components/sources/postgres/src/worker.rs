@@ -32,7 +32,7 @@ use crate::rows::RowEmission;
 use crate::whole::WholeEmission;
 use anyhow::{Context, Result};
 use drasi_contracts::pause::{PauseGate, PauseState};
-use drasi_contracts::reconnect::BackoffPolicy;
+use drasi_contracts::reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection};
 use drasi_contracts::{OutputEnvelope, SourceProgressUpdates, SourceTransactionError, StreamId};
 use drasi_postgres_common::{
     decoder::PgOutputDecoder,
@@ -228,51 +228,13 @@ impl Worker {
                 Ok(()) => return Ok(()),
                 Err(error) => error,
             };
-            let budget = match self.reconnect_budget_ms.load(Ordering::Relaxed) {
-                0 => return Err(error),
-                millis => Duration::from_millis(millis),
+            let reconnection = Reconnection {
+                database: "PostgreSQL",
+                budget: Duration::from_millis(self.reconnect_budget_ms.load(Ordering::Relaxed)),
+                reopen_timeout: self.config.timeout(),
+                deliberate: false,
             };
-            if !is_transient(&error) {
-                return Err(error);
-            }
-            self.connection.take();
-            let mut backoff = BackoffPolicy::reconnect(budget).start();
-            let mut failure = error;
-            loop {
-                let Some(delay) = backoff.next_delay() else {
-                    return Err(failure.context("PostgreSQL reconnect budget exhausted"));
-                };
-                let attempt = backoff.attempt();
-                log::warn!(
-                    "PostgreSQL connection interrupted; reconnect attempt {attempt} in {delay:?}: {failure:#}"
-                );
-                self.idle(delay).await;
-                match tokio::time::timeout(self.config.timeout(), self.reopen()).await {
-                    Ok(Ok(())) => {
-                        log::info!("PostgreSQL replication reconnected after {attempt} attempt(s)");
-                        break;
-                    }
-                    Ok(Err(error)) if is_transient(&error) => failure = error,
-                    Ok(Err(error)) => return Err(error),
-                    Err(elapsed) => {
-                        failure =
-                            anyhow::Error::new(elapsed).context("PostgreSQL reconnect timed out")
-                    }
-                }
-            }
-        }
-    }
-
-    /// Sleeps without a connection, acknowledging any pause meanwhile:
-    /// nothing is read or emitted while reconnecting.
-    async fn idle(&mut self, delay: Duration) {
-        let until = Instant::now() + delay;
-        loop {
-            self.pause.sync();
-            tokio::select! {
-                _ = tokio::time::sleep_until(until) => return,
-                _ = self.pause.changed() => {}
-            }
+            reconnect_loop(self, error, reconnection).await?;
         }
     }
 
@@ -545,6 +507,34 @@ pub(crate) fn decoder_resume(resume: u64, partial: bool) -> Result<u64> {
             .context("invalid partial PostgreSQL cursor")
     } else {
         Ok(resume)
+    }
+}
+
+impl Reconnect for Worker {
+    fn pause_gate(&mut self) -> &mut PauseGate {
+        &mut self.pause
+    }
+
+    fn is_transient(&self, error: &anyhow::Error) -> bool {
+        is_transient(error)
+    }
+
+    async fn disconnect(&mut self) {
+        self.connection.take();
+    }
+
+    async fn reopen(&mut self) -> Result<()> {
+        Worker::reopen(self).await
+    }
+
+    fn report(&mut self, status: ReconnectStatus) {
+        let source = &self.transactions.source;
+        match status {
+            ReconnectStatus::Reconnecting(error) => {
+                log::warn!("PostgreSQL source {source} is reconnecting: {error}")
+            }
+            ReconnectStatus::Ready => log::info!("PostgreSQL source {source} is streaming"),
+        }
     }
 }
 
