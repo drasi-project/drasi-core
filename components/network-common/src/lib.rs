@@ -12,6 +12,8 @@
 
 #[cfg(any(feature = "http-sink", feature = "grpc-sink", feature = "ingress"))]
 pub mod batching;
+#[cfg(feature = "client-tls")]
+pub mod client_tls;
 pub mod config;
 #[cfg(feature = "ingress")]
 pub mod durable;

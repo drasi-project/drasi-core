@@ -49,8 +49,8 @@ drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true }
 drasi-lib.workspace = true
-native-tls = "0.2"
 rcgen = "0.13"
+rustls = { version = "0.23", default-features = false }
 tempfile = "3"
 testcontainers = "0.27"
 tokio = { version = "1", features = ["full"] }

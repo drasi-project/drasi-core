@@ -34,7 +34,7 @@ ALLOWED_PARTS = {
 
 # Reviewed third-party names and references to the reference directory.
 ALLOWED = [
-    # The native-tls crate, its tokio/postgres adapters and Tiberius's feature
+    # The native-tls crate and Tiberius's feature
     # of the same name (re-exported by the SQL Server crates).
     re.compile(r"native[-_]tls", re.IGNORECASE),
     # MySQL's authentication plugin, as named by the protocol crate.

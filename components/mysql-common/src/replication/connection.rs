@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use bytes::Bytes;
+use drasi_network_common::client_tls::{self, ClientIdentity, ServerVerification};
 use mysql_common::{
     constants::{CapabilityFlags, ColumnType},
     io::ParseBuf,
@@ -13,7 +14,7 @@ use mysql_common::{
     proto::MySerialize,
 };
 use rsa::{pkcs8::DecodePublicKey, rand_core::RngCore, traits::PublicKeyParts, Oaep, RsaPublicKey};
-use std::{collections::HashMap, fmt, time::Duration};
+use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
@@ -450,8 +451,7 @@ impl Connection {
             let mut request = Vec::new();
             SslRequest::new(flags, limit.try_into()?, 45).serialize(&mut request);
             packets.send(&request).await?;
-            let mut connector = native_tls::TlsConnector::builder();
-            if matches!(
+            let verification = if matches!(
                 config.ssl_mode,
                 MySqlTlsMode::IfAvailable | MySqlTlsMode::Require
             ) && config.tls_ca_pem.is_none()
@@ -460,16 +460,17 @@ impl Connection {
                     "MySQL TLS does not verify the server certificate or hostname; \
                      configure require_verify_full and a trusted CA for remote connections"
                 );
-                connector.danger_accept_invalid_certs(true);
+                ServerVerification::Skip
             } else if config.ssl_mode != MySqlTlsMode::RequireVerifyFull {
                 log::warn!(
                     "MySQL TLS verifies the certificate chain but not the hostname; \
                      configure require_verify_full to verify the server identity"
                 );
-            }
-            if config.ssl_mode != MySqlTlsMode::RequireVerifyFull {
-                connector.danger_accept_invalid_hostnames(true);
-            }
+                ServerVerification::Chain
+            } else {
+                ServerVerification::Full
+            };
+            let mut ca = Vec::new();
             if let Some(pem) = &config.tls_ca_pem {
                 // MySQL-generated CA files can include a terminal C-string NUL.
                 let pem = pem.strip_suffix('\0').unwrap_or(pem);
@@ -479,21 +480,18 @@ impl Connection {
                     label == "CERTIFICATE",
                     "MySQL CA PEM must contain a certificate"
                 );
-                connector.add_root_certificate(
-                    native_tls::Certificate::from_der(certificate.as_bytes())
-                        .context("invalid MySQL CA certificate")?,
-                );
+                ca.push(certificate.as_bytes().to_vec().into());
             }
-            if let (Some(certificate), Some(key)) =
-                (&config.tls_client_cert_pem, &config.tls_client_key_pem)
-            {
-                connector.identity(
-                    native_tls::Identity::from_pkcs8(certificate.as_bytes(), key.as_bytes())
+            let identity = match (&config.tls_client_cert_pem, &config.tls_client_key_pem) {
+                (Some(certificate), Some(key)) => Some(
+                    ClientIdentity::from_pkcs8_pem(certificate, key)
                         .context("invalid MySQL client certificate or PKCS#8 key")?,
-                );
-            }
-            let connector = tokio_native_tls::TlsConnector::from(connector.build()?);
-            packets.stream = Box::new(connector.connect(&config.host, packets.stream).await?);
+                ),
+                _ => None,
+            };
+            let tls = client_tls::client_config(verification, ca, identity)?;
+            packets.stream =
+                Box::new(client_tls::connect(Arc::new(tls), &config.host, packets.stream).await?);
         } else {
             log::warn!(
                 "MySQL connection is not encrypted; disabled and if_available modes \

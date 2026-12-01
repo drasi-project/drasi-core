@@ -591,7 +591,7 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
                 Err(error) => error,
             };
         assert!(
-            error.downcast_ref::<native_tls::Error>().is_some(),
+            error.downcast_ref::<rustls::Error>().is_some(),
             "wrong CA must fail TLS verification, not authentication: {error:#}"
         );
         configured.tls_ca_pem = verified.tls_ca_pem.clone();

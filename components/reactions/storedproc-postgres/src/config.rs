@@ -7,6 +7,7 @@
 
 use anyhow::{ensure, Context, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
+use drasi_network_common::client_tls::{self, ClientIdentity, ServerVerification};
 use drasi_postgres_common::delivery::progress::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
 };
@@ -263,14 +264,18 @@ impl PostgresStoredProcConfig {
             }
         }
         if let Some(pem) = &self.tls_ca_pem {
-            native_tls::Certificate::from_pem(pem.as_bytes()).context("invalid tlsCaPem")?;
+            client_tls::certificates(pem).context("invalid tlsCaPem")?;
         }
         if let (Some(certificate), Some(key)) = (
             &self.tls_client_certificate_pem,
             &self.tls_client_private_key_pem,
         ) {
-            native_tls::Identity::from_pkcs8(certificate.as_bytes(), key.as_bytes())
-                .context("invalid tlsClientCertificatePem or tlsClientPrivateKeyPem")?;
+            client_tls::client_config(
+                ServerVerification::Skip,
+                Vec::new(),
+                Some(ClientIdentity::from_pkcs8_pem(certificate, key)?),
+            )
+            .context("invalid tlsClientCertificatePem or tlsClientPrivateKeyPem")?;
         }
         settings::validate_transport(self.ssl_mode, self.allow_remote_plaintext, &self.host)?;
         self.outputs.validate()?;

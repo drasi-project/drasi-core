@@ -31,6 +31,7 @@ workspace = true
 drasi-core-types.workspace = true
 drasi-contracts = { workspace = true, optional = true }
 drasi-plugin-sdk = { workspace = true, optional = true }
+drasi-network-common = { workspace = true, optional = true, features = ["client-tls"] }
 drasi-storedproc-common = { workspace = true, optional = true }
 anyhow = "1.0"
 base64 = "0.22"
@@ -44,9 +45,7 @@ async-trait = { version = "0.1", optional = true }
 bytes = { version = "1", optional = true }
 byteorder = { version = "1.5", optional = true }
 hmac = { version = "0.12", optional = true }
-native-tls = { version = "0.2", optional = true }
 pbkdf2 = { version = "0.12", optional = true }
-postgres-native-tls = { version = "0.5", optional = true }
 postgres-types = { version = "0.2", optional = true }
 rand = { version = "0.8", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
@@ -59,10 +58,9 @@ tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-serde_j
 default = []
 replication = [
     "dep:drasi-contracts", "dep:drasi-plugin-sdk", "dep:bytes", "dep:byteorder",
-    "dep:hmac", "dep:log", "dep:native-tls", "dep:pbkdf2",
-    "dep:postgres-native-tls", "dep:postgres-types", "dep:rand",
+    "dep:hmac", "dep:log", "dep:drasi-network-common", "dep:pbkdf2",
+    "dep:postgres-types", "dep:rand",
     "dep:serde", "dep:sha2", "dep:tokio", "dep:tokio-postgres",
-    "dep:openssl",
 ]
 storedproc = [
     "dep:drasi-storedproc-common",
@@ -70,5 +68,3 @@ storedproc = [
     "dep:tokio-postgres", "rust_decimal/db-tokio-postgres",
 ]
 
-[target.'cfg(target_os = "linux")'.dependencies]
-openssl = { version = "0.10", features = ["vendored"], optional = true }

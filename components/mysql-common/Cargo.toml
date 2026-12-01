@@ -40,6 +40,7 @@ storedproc = [
 drasi-core-types.workspace = true
 drasi-contracts = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
+drasi-network-common = { workspace = true, features = ["client-tls"] }
 drasi-reaction-common = { workspace = true, optional = true }
 drasi-storedproc-common = { workspace = true, optional = true }
 drasi-template-common = { workspace = true, optional = true }
@@ -55,9 +56,7 @@ bytes = "1"
 encoding_rs = "0.8"
 futures-util = "0.3"
 mysql_common = { version = "0.37", features = ["binlog"] }
-native-tls = "0.2"
 tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
-tokio-native-tls = "0.3"
 rsa = "0.9"
 sha1 = "0.10"
 sha2 = "0.10"
@@ -67,6 +66,5 @@ tokio = { version = "1.0", features = ["macros", "rt", "net"] }
 testcontainers = "0.27"
 testcontainers-modules = { version = "0.15", features = ["mysql"] }
 rcgen = "0.13"
+rustls = { version = "0.23", default-features = false }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-openssl = { version = "0.10", features = ["vendored"] }

@@ -7,11 +7,13 @@ use crate::config::{PostgresStoredProcConfig, SslMode};
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_contracts::workers::spawn_component_worker;
+use drasi_network_common::client_tls::{self, ClientIdentity, ServerVerification};
 pub use drasi_postgres_common::delivery::progress::ConnectError;
 use drasi_postgres_common::delivery::progress::{Driver, PgSession};
 use drasi_storedproc_common::driver::Connector;
 use std::{fmt, time::Duration};
 use tokio_postgres::{Client, NoTls};
+use tokio_postgres_rustls::MakeRustlsConnect;
 
 /// The fixed `application_name`, so operators can find the sink's sessions.
 pub const APPLICATION_NAME: &str = "drasi-plugin-storedproc-postgres";
@@ -78,27 +80,7 @@ impl PgConnector {
         Ok(match config.ssl_mode {
             SslMode::Require => {
                 settings.ssl_mode(tokio_postgres::config::SslMode::Require);
-                let mut tls = native_tls::TlsConnector::builder();
-                if let Some(pem) = &config.tls_ca_pem {
-                    tls.add_root_certificate(
-                        native_tls::Certificate::from_pem(pem.as_bytes())
-                            .context("invalid tlsCaPem")
-                            .map_err(ConnectError::permanent)?,
-                    );
-                }
-                if let (Some(certificate), Some(key)) = (
-                    &config.tls_client_certificate_pem,
-                    &config.tls_client_private_key_pem,
-                ) {
-                    tls.identity(
-                        native_tls::Identity::from_pkcs8(certificate.as_bytes(), key.as_bytes())
-                            .context("invalid TLS client certificate or key")
-                            .map_err(ConnectError::permanent)?,
-                    );
-                }
-                let connector = postgres_native_tls::MakeTlsConnector::new(
-                    tls.build().map_err(ConnectError::permanent)?,
-                );
+                let connector = tls_connector(config).map_err(ConnectError::permanent)?;
                 let (client, connection) = tokio::time::timeout(limit, settings.connect(connector))
                     .await
                     .map_err(|_| timed_out())?
@@ -131,6 +113,30 @@ impl Connector for PgConnector {
             self.config.client_command_timeout(),
         )
     }
+}
+
+/// rustls with the ring provider, verifying the server against the system
+/// roots plus `tlsCaPem` and presenting the configured client identity.
+fn tls_connector(config: &PostgresStoredProcConfig) -> anyhow::Result<MakeRustlsConnect> {
+    let ca = match &config.tls_ca_pem {
+        Some(pem) => client_tls::certificates(pem).context("invalid tlsCaPem")?,
+        None => Vec::new(),
+    };
+    let identity = match (
+        &config.tls_client_certificate_pem,
+        &config.tls_client_private_key_pem,
+    ) {
+        (Some(certificate), Some(key)) => Some(
+            ClientIdentity::from_pkcs8_pem(certificate, key)
+                .context("invalid TLS client certificate or key")?,
+        ),
+        _ => None,
+    };
+    Ok(MakeRustlsConnect::new(client_tls::client_config(
+        ServerVerification::Full,
+        ca,
+        identity,
+    )?))
 }
 
 async fn drive(

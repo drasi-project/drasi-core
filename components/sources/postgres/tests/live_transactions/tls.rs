@@ -11,6 +11,11 @@ use rcgen::{
     KeyPair, KeyUsagePurpose,
 };
 
+/// A certificate, CA or handshake failure reported by the TLS layer.
+fn tls_failure(cause: &(dyn std::error::Error + 'static)) -> bool {
+    cause.is::<rustls::Error>() || cause.is::<rustls::pki_types::pem::Error>()
+}
+
 pub(super) struct Certificates {
     ca: String,
     server: String,
@@ -247,10 +252,7 @@ async fn postgres_tls_rejects_untrusted_wrong_host_and_invalid_ca_without_progre
                 .start(&lifecycle_ctx::start())
                 .await
                 .expect_err("invalid TLS identity");
-            anyhow::ensure!(
-                error.chain().any(|cause| cause.is::<native_tls::Error>()),
-                "{error:#}"
-            );
+            anyhow::ensure!(error.chain().any(tls_failure), "{error:#}");
             source.stop(&lifecycle_ctx::stop()).await?;
             assert!(owner.snapshot().checkpoints.is_empty());
             assert!(rows(&query).is_empty());
@@ -293,10 +295,7 @@ async fn postgres_tls_rejects_expired_certificates_without_plaintext_retry() -> 
             .start(&lifecycle_ctx::start())
             .await
             .expect_err("expired certificate");
-        anyhow::ensure!(
-            error.chain().any(|cause| cause.is::<native_tls::Error>()),
-            "{error:#}"
-        );
+        anyhow::ensure!(error.chain().any(tls_failure), "{error:#}");
         source.stop(&lifecycle_ctx::stop()).await?;
         assert!(owner.snapshot().checkpoints.is_empty());
         retired(&database).await?;

@@ -10,8 +10,10 @@ use drasi_contracts::{
     ComponentId, SourceProgressKey, SourceProgressSnapshot, SourceTransactionError,
     SourceTransactionLimits, StreamId,
 };
+use drasi_network_common::client_tls::{self, ServerVerification};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::{NonZeroU64, NonZeroUsize},
@@ -22,7 +24,6 @@ use tokio::{
     net::TcpStream,
     time::Instant,
 };
-use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 
 use crate::{
     config::SslMode,
@@ -208,18 +209,13 @@ pub async fn connect_with_options(
         stream.flush().await?;
         match stream.read_u8().await? {
             b'S' => {
-                let mut tls = native_tls::TlsConnector::builder();
-                if let Some(pem) = settings.tls_ca_pem {
-                    tls.add_root_certificate(
-                        native_tls::Certificate::from_pem(pem.as_bytes())
-                            .context("invalid PostgreSQL CA certificate")?,
-                    );
-                }
-                let mut connector = postgres_native_tls::MakeTlsConnector::new(tls.build()?);
-                let connector = <postgres_native_tls::MakeTlsConnector as MakeTlsConnect<
-                    TcpStream,
-                >>::make_tls_connect(&mut connector, settings.host)?;
-                Box::new(connector.connect(stream).await?)
+                let ca = match settings.tls_ca_pem {
+                    Some(pem) => client_tls::certificates(pem)
+                        .context("invalid PostgreSQL CA certificate")?,
+                    None => Vec::new(),
+                };
+                let config = client_tls::client_config(ServerVerification::Full, ca, None)?;
+                Box::new(client_tls::connect(Arc::new(config), settings.host, stream).await?)
             }
             b'N' if settings.ssl_mode == SslMode::Prefer => Box::new(stream),
             b'N' => anyhow::bail!("PostgreSQL server refused required TLS"),

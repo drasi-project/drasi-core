@@ -18,6 +18,8 @@ http-source = ["ingress", "dep:drasi-http-common"]
 grpc-listener = ["listener", "dep:tonic", "dep:async-stream"]
 grpc-source = ["ingress", "grpc-listener", "dep:drasi-grpc-common", "drasi-grpc-common/source", "dep:prost-types"]
 sink = ["dep:rustls-pemfile"]
+# rustls (ring) client connections for database protocols: PostgreSQL, MySQL.
+client-tls = ["dep:rustls", "dep:rustls-native-certs", "dep:tokio-rustls"]
 http-sink = ["sink", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]
 grpc-sink = ["sink", "dep:drasi-grpc-common", "drasi-grpc-common/reaction", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]
 
@@ -30,6 +32,7 @@ drasi-grpc-common = { workspace = true, optional = true }
 anyhow = "1"
 log = "0.4"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-native-certs = { version = "0.8", optional = true }
 rustls-pemfile = { version = "2", optional = true }
 subtle = { version = "2", optional = true }
 axum = { version = "0.7", optional = true }
@@ -51,7 +54,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 
 [dev-dependencies]
 rcgen = "0.13"
-tokio = { version = "1", features = ["test-util", "macros", "rt"] }
+tokio = { version = "1", features = ["test-util", "macros", "rt", "io-util"] }
 
 [lints]
 workspace = true

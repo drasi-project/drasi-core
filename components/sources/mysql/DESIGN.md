@@ -5,7 +5,7 @@ ComputationGraph. It is a plugin (ABI 0.1) with four factories, each at
 implementation and configuration version `1`. The replication engine lives in
 `drasi-mysql-common`: the owned MySQL protocol and
 authentication (`mysql_native_password`, `caching_sha2_password`), TLS
-(`native-tls`, including client certificates), the catalog reader, the binlog
+(rustls with the ring provider, including client certificates), the catalog reader, the binlog
 decoder, key and value mapping, bounded transaction assembly, the cursor
 binding, the DDL policy and the worker. The MySQL bootstrap providers
 and the in-process wrapper in `drasi-source-mysql` use the same engine. None

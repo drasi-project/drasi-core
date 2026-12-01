@@ -260,8 +260,9 @@ re-assesses).
 
 ## Security
 
-- TLS through `native-tls` always verifies the certificate chain and host
-  name; `tlsCaPem` adds trust roots. `prefer` falls back to plaintext only
+- TLS through rustls (ring provider) always verifies the certificate chain
+  against the system trust store and the host name; `tlsCaPem` adds trust
+  roots. `prefer` falls back to plaintext only
   when the server answers the SSLRequest with `N`, never after a failed
   handshake. SCRAM-SHA-256, MD5 and cleartext password authentication are
   supported; use TLS with the latter two.

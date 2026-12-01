@@ -1,6 +1,7 @@
 # Network shared helpers
 
-This crate holds the code shared by the HTTP, gRPC and OpenTelemetry components. It
+This crate holds the code shared by the HTTP, gRPC and OpenTelemetry components,
+and the rustls client connections of the PostgreSQL and MySQL components. It
 contains no component implementation, plugin export or registered factory.
 
 | Module | Feature | Contents |
@@ -15,6 +16,7 @@ contains no component implementation, plugin export or registered factory.
 | `retry` | `sink` | Sink delivery retries: jittered exponential backoff, `Retry-After`, a total time budget; `InputOutcome` applies a sink's `onPermanentFailure` to the changes of one input |
 | `wire` | protocol features | HTTP and gRPC change conversion, and sink output projection |
 | `batching` | sink and `ingress` features | The one adaptive batching configuration (`AdaptiveBatchSettings`, the published `adaptive` object), its validator and the sink host-batching policy |
+| `client_tls` | `client-tls` | rustls client connections for database protocols (PostgreSQL, MySQL): the explicit ring provider, the system trust store plus configured CAs, full, chain-only or no server verification, and PKCS#8 client identities |
 | `diag!` | always | Logging through `log` when the host installed a logger, otherwise warnings and errors to standard error |
 
 Each component owns its configuration type, defaults and validation, and builds
