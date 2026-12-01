@@ -297,32 +297,6 @@ the history-serving producer `B`, not the re-reading producer `A`.
 **Done when:** `REPLACEABLE` subscribes to `A` in the default run and the
 600 × 25 multi-thread run passes.
 
-<a id="cw-124"></a>
-
-### Find out whether three load-sensitive test failures are real defects (CW-124)
-
-**Kind:** Investigation. **Area:** Core graph and the Host SDK SQLite
-fixture. **Priority:** High: the first can lose or duplicate output.
-**Effort:** Medium.
-
-Under heavy machine load (a load average of 25–47 on 10 cores), these tests
-fail in ways that a slow machine alone does not explain. Each passes when run
-alone, so the `ci` nextest profile retries it ([CW-37](#cw-37)). A retry
-reports the test as FLAKY, which can hide a real defect.
-
-| Test | Symptom under load | Question |
-|---|---|---|
-| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/fixtures/sqlite/subscribers.rs:1166`) | The `control` query received 7, 5 or 4 envelopes where 6 were expected: the last transaction duplicated, or one or two lost. Failed in 5 of 8 loaded runs; passed 10 of 10 alone. | The crash child exits once the query rows converge, not once the envelope recorder is durable. Decide whether the test must wait for the recorder before `process::exit`, or whether exactly-once recovery loses or duplicates output when a crash lands between query convergence and durable delivery. |
-| `catch_up::two_returning_subscribers_pin_the_oldest_position` (`drasi-core/lib/src/computation/v1/graph/catch_up_tests.rs:966`), current-thread | `rewinds = [0, 3]`; every rewind should be at least 3. Failed in 1 of 9 runs. | Find out why a returning subscriber can be rewound to position 0. |
-| `sustained_multihop_churn::multi_thread` (`drasi-core/lib/tests/computation_reconciliation.rs`) | `reconciliation deadlocked: Elapsed` at its fixed 15 s timeout. Failed in 3 of 9 runs; passed 20 of 20 alone. | Alone the churn takes about 0.4 s. Check whether reconciliation can hang under CPU starvation rather than only run slowly. |
-
-**Evidence:** `drasi-core/.config/nextest.toml` (the `ci` profile's
-overrides).
-
-**Done when:** each test is either fixed with a reproduction of the defect
-that does not need machine load, or shown to be a timing problem in the test
-and fixed as one; then its `ci` retry is removed.
-
 ## Implementation and integration
 
 <a id="cw-92"></a>
@@ -5695,6 +5669,27 @@ Keep each change independently reviewable. Measure build and database phases
 before pooling fixtures or relaxing test serialization.
 
 ### Test quality, selection and evidence
+
+<a id="cw-124"></a>
+
+### Fix the tests that fail intermittently (CW-124)
+
+**Kind:** Test reliability. **Area:** Core graph, durable pipes and the Host
+SDK SQLite fixture. **Priority:** Medium. **Effort:** Small to medium.
+
+The `ci` nextest profile retries these tests ([CW-37](#cw-37)), which reports
+them as FLAKY instead of failing the run. None is a known product defect.
+
+| Test | What happens | What remains |
+|---|---|---|
+| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/fixtures/sqlite/subscribers.rs`) | Fails about 1 in 5 full host-sdk runs; passes 10 of 10 alone. The crash child exits once the query rows converge, while the last envelope can still be in the in-memory pipe between the `control` query and the test's recorder, which by design does not survive a crash. | Fix the test: wait until the recorder has the last envelope before `process::exit`, or record through a durable edge. Then remove its retry. |
+| `replay::shared::shared_graph_cancelled_commit_reconstructs_all_output_branches` (`drasi-core/lib-integration-tests/tests/computation_qos/`) | Failed once in a full `make test` run; passed 150 of 150 alone and 20 of 20 whole-binary runs. Cause unknown. | Reproduce under load and find the cause. |
+| `sustained_multihop_churn::multi_thread` (`drasi-core/lib/tests/computation_reconciliation.rs`), and the admission-retention, QoS-subscription and query-responsiveness tests | Fail only under heavy machine load; pass 10 of 10 alone and never failed in three full runs on an otherwise idle machine. | Replace fixed wall-clock deadlines with progress-based waits, then remove their retries. |
+
+**Evidence:** `drasi-core/.config/nextest.toml` (the `ci` profile's
+overrides).
+
+**Done when:** each test passes reliably under `make test` without a retry.
 
 <a id="cw-83"></a>
 
