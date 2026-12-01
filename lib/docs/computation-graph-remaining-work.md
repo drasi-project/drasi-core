@@ -56,7 +56,7 @@ listed under [Closed entries](#closed-entries).
 | Sinks | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [`drasi.stdevp` panics](#cw-135), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
 | Scaling and maintainability | [Removed-component bookkeeping](#cw-33), [memory limits](#cw-29), [disk work](#cw-28), [processing repetition](#cw-32), [controller split and management code](#cw-34) |
-| Codebase health | [Dependencies](#cw-126), [drifted copies](#cw-127), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133) |
+| Codebase health | [Cleanup pass](#cleanup-pass), [dependencies](#cw-126), [drifted copies](#cw-127), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133) |
 | Public API, dependencies and release | [API curation](#cw-69), [mitigated dependencies](#cw-66), [capabilities and delegation](#cw-72), [release documentation](#cw-73) |
 | Optional capabilities | [Store housekeeping](#cw-71), [pipe policies](#cw-74), [isolated hosts](#cw-75), [mixed scheduling proof](#cw-82) |
 | Test quality and CI | [Credential-provider tests](#cw-83), [CI gates](#cw-85), [repeated tests](#cw-86), [asynchronous tests](#cw-37), [build and fixture cost](#cw-87) |
@@ -1127,6 +1127,8 @@ documentation; [CR-A01](#cr-a01) needs placeholder reachability established.
 **Kind:** Issue/audit and API improvement. **Area:** Core, Server, UI.
 **Priority:** High. **Effort:** Large.
 
+**Cleanup pass:** Wave K takes the code part: the `expect`/`panic!` audit, typed causes, fabricated edge identifiers, [CR-L03](#cr-l03) and [CR-A01](#cr-a01). The Server and UI wording and the `DependencyStoppedError` decision stay here.
+
 When something fails, a user should be able to tell which component failed,
 what stopped, what was saved or left unfinished, whether cleanup failed, and
 what is safe to retry. The same failure should read the same way in the
@@ -1147,6 +1149,9 @@ library, Server, UI, logs and monitoring.
 - Keep using `DrasiError::classification()` and typed causes
   (`drasi-core/lib/src/error.rs:212-240`); do not replace them with string
   matching. Cross-surface error and typed-cause tests are in [CW-10](#cw-10).
+- Decide whether to implement `DependencyStoppedError`. `lib/AGENTS.md` and
+  the maintainers guide describe it, but nothing constructs it. The cleanup
+  pass corrects the docs; implementing it is this entry's decision.
 
 **Example:** a query plugin fails with a typed storage error. The Server API
 should return a response that names the query, says the storage is intact and
@@ -1200,6 +1205,8 @@ component.
 
 **Kind:** Ownership audit/hardening. **Area:** Core, components and providers.
 **Priority:** High. **Effort:** Medium to large.
+
+**Cleanup pass:** Wave K, with one worker-ownership model for all plugins.
 
 If a component starts a task, thread or connection that nothing owns, that work
 can keep running after the component stops or is removed. It can then hold
@@ -1430,6 +1437,8 @@ provider plugins with tests through the real provider code.
 **Kind:** Maintainability improvement. **Area:** Core graph/query/pipe management.
 **Priority:** Medium. **Effort:** Medium to large.
 
+**Cleanup pass:** Wave L.
+
 A small number of very large modules own graph construction, live changes,
 reconciliation, recovery and shutdown together. That makes ownership and state
 transitions hard to follow and lets similar logic drift apart. This item
@@ -1507,6 +1516,8 @@ after each refactor. Fewer files or lines alone is not completion.
 
 **Kind:** Operational capability. **Area:** Core observability, plugin SDK/Host.
 **Priority:** Medium. **Effort:** Small to medium.
+
+**Cleanup pass:** Wave G (the `diag!` macro and the profiling interfaces) and Wave K (component tags on plugin records).
 
 Applications can compose Drasi's component logging into their own subscriber
 (`ComponentLogRuntime`, `logging.layer()`,
@@ -1622,6 +1633,8 @@ conformance assertions pass.
 
 **Kind:** API improvement. **Area:** Core, shared contracts and SDK consumers.
 **Priority:** High before advertising a stable API. **Effort:** Large.
+
+**Cleanup pass:** Wave J. The written compatibility policy stays with [CW-73](#cw-73).
 
 Much of `drasi-lib`'s public surface is exposed by accident through wildcard
 re-exports, and several inspection and status values have unclear or
@@ -2059,6 +2072,8 @@ refused at binding with a documented reason.
 **Kind:** Issue. **Area:** Core query functions. **Priority:** Low.
 **Effort:** Small.
 
+**Cleanup pass:** Wave F.
+
 `drasi.stdevp` skips Null and non-numeric list elements, then computes the
 population standard deviation. It panics when nothing numeric is left (an
 empty list, or one holding only Null or non-numeric values) and when an
@@ -2096,6 +2111,8 @@ plugin's own entry; these entries hold only the shared part.
 ### Make pause and stop behave the same in every plugin (CW-96, Source X-01, Sink X-01)
 
 **Kind:** Issue. **Priority:** Medium. **Effort:** Small.
+
+**Cleanup pass:** Wave H (the SSE sink). The kit check for a paused worker-driven source stays with [DX-11](#dx-11).
 
 The shared lifecycle helpers are in place. `PauseControl` and `PauseGate`
 (`drasi-contracts::pause`, re-exported by the SDK) give an
@@ -2231,7 +2248,10 @@ fixed.
    ABI export, and loaded `apply` is not driven by the kit); a paused
    worker-driven source emitting nothing ([CW-96](#cw-96)); erase twice for
    plugins that own nothing ([CW-98](#cw-98)); a crashed consumer for durable
-   sinks; an oversized batch ([Sink X-06](#sink-x-06)).
+   sinks; an oversized batch ([Sink X-06](#sink-x-06)); dispose while
+   running. For dispose while running, 11 plugins refuse and 5 stop
+   themselves. The cleanup pass adds one SDK guard with one message; the kit
+   then checks it.
 6. **Adoption.** Every in-repo plugin runs its kit, linked and loaded, on
    both Tokio flavours. Not yet: the PostgreSQL, MySQL, counter and bridge
    sources; the bridge, profiler and PostgreSQL and SQL Server
@@ -2360,6 +2380,8 @@ the supported live changes.
 ### Share one retry, backoff and error-classification policy (Source X-05, Source X-06, Sink X-05)
 
 **Kind:** Improvement. **Priority:** Medium (P1). **Effort:** Medium.
+
+**Cleanup pass:** Wave H (the bridge sink, [BS-01](#bs-01)) and Wave J (typed error kinds instead of message text).
 
 Sink delivery already has one model: a sink classifies a failed delivery with
 `DeliveryFailure` (transient, permanent or skipped), and the graph retries a
@@ -2512,6 +2534,8 @@ and a test observes both through the Host.
 ### Remove panics from plugin entry paths and report export errors (Source X-08, Sink X-13)
 
 **Kind:** Issue. **Priority:** Medium (P1). **Effort:** Small.
+
+**Cleanup pass:** Wave J (the export macro reports the failure) and Wave K (no `expect` on entry paths, enforced by lint).
 
 Plugin `lib.rs` files use `.expect(` while building metadata, and the export
 macro turns a failed or panicking definition into a null metadata pointer,
@@ -2831,6 +2855,8 @@ The source logs through `log` but reports no metrics, and its factories drop the
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
 
+**Cleanup pass:** Wave K.
+
 A `Mode` enum drives configuration and planning, but the component still holds `progress` and `shared` as two `Option`s and bails at run time on an impossible combination. Factory metadata uses `expect`, which is reachable from the FFI exporter.
 
 **What remains:** carry the mode as an enum in the component; build metadata without `expect` (or validate once in a test-covered `LazyLock`).
@@ -2910,6 +2936,8 @@ The MySQL source can take its login from activation credentials, but the bootstr
 #### Split the largest MySQL engine functions (MY-17, MY-18, MY-19, Source X-08)
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small to medium.
+
+**Cleanup pass:** Wave L (the function splits) and Wave K (plain worker-handle fields).
 
 The factories are table-driven, the native build has one TLS stack (`mysql_async`/rustls only with the `storedproc` feature) and failures are typed `SourceFailure`s. Some engine functions are still long and hard to review.
 
@@ -3099,6 +3127,8 @@ Readiness is reported through the `ControlSender`, but counters (commits, rollba
 #### Type SQLite source errors (SQ-10, SQ-11, Source X-08)
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
+
+**Cleanup pass:** Wave K.
 
 Progress preparation is shared with the in-process wrapper and the coordinator's checks are collapsed, but apart from the journal, failures are prose `anyhow` errors rather than typed `SourceFailure`s.
 
@@ -3457,6 +3487,8 @@ Every limit, including local settings such as `timeout_ms`, `retry_*` and `queue
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Medium.
 
+**Cleanup pass:** Wave K takes the first bullet (`expect`, causes, worker roles, constants, drain waits). Keepalive, control slots and TLS stay here.
+
 Lifecycle paths can panic on `expect`, errors lose their cause through `to_string()`, worker roles are selected by array index, and drain waiting polls every 5 ms. Connections have no keepalive or post-hello idle timeout, two observer clients can occupy both control slots and lock out the sender's Hello, and the TLS handshake runs inside the serial accept loop.
 
 **What remains:**
@@ -3697,6 +3729,8 @@ references into sent headers and show the values are never logged.
 #### Share the pause gate and exposure check (NI-03)
 
 **Kind:** Improvement. **Priority:** Medium. **Effort:** Small to medium.
+
+**Cleanup pass:** Wave H.
 
 Each network and log sink carries its own copy of the same behaviour, so a
 fix to one copy does not reach the others. The SSE sink has its own pause
@@ -4639,6 +4673,8 @@ bridge source (Source BR-xx).
 
 **Kind:** Issue. **Priority:** High. **Effort:** Small.
 
+**Cleanup pass:** Wave H.
+
 The send loop retries `Busy`, `Closed`, `AcceptanceUnknown` and
 `StaleGeneration` with a fixed `retry_delay_ms` sleep, with no jitter and no
 time budget. The sleep does not observe stop or pause. A paused receiver
@@ -4885,6 +4921,8 @@ seal after a remote failure.
 #### Remove `expect`s and type the errors (BS-20, Sink X-13)
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
+
+**Cleanup pass:** Wave K.
 
 Several input- and state-reachable paths `expect`. Errors are converted with
 `to_string`, and `wait_drained` polls every 5 ms.
@@ -5227,12 +5265,40 @@ The comment work is separate: [doc comments](#cw-129),
 [`SAFETY` comments](#cw-132). Small repository fixes are [CW-133](#cw-133).
 The books and guides are refreshed once at the end: [CW-134](#cw-134).
 
+<a id="cleanup-pass"></a>
+
+### Cleanup pass (waves 0 and F to M)
+
+A second codebase review, after waves A to D, produced a cleanup pass that
+runs before the feature work in this backlog. It changes no feature. Entries
+it takes on, wholly or in part, carry a **Cleanup pass** line naming the
+wave; whatever the line leaves out stays here.
+
+| Wave | Content | Entries taken on |
+|---|---|---|
+| 0 | Build and test speed, measured before and after: test plugins recompiling on every run, the MySQL container suite, DrasiLib's 84 test programs, debug info in test builds | [CW-87](#cw-87), [CW-128](#cw-128) item 3 |
+| F | Correctness: one retry classification, one `sslMode` meaning, worker-start helper, kept error causes, the Host SDK's TLS provider | [CW-127](#cw-127), [CW-135](#cw-135) |
+| G | Dead code, old aliases and settings keys, unused dependencies and features, narrowed visibility | [CW-126](#cw-126) (small moves), [CW-24](#cw-24) (`diag!`, profiling), [CR-C01](#cr-c01) |
+| H | Remaining duplication | [CW-128](#cw-128), [CW-96](#cw-96), [NI-03](#ni-03), [BS-01](#bs-01), [Source X-05](#source-x-05) (bridge sink) |
+| I | Names: retire "computation" and "v1", one word per concept, kind identifiers, settings casing and units, metric names | – |
+| J | Plugin SDK, plugin interface and DrasiLib's public API | [CW-69](#cw-69), [Source X-05](#source-x-05) (typed errors), [Source X-08](#source-x-08) (export macro) |
+| K | Errors, logging and lifecycle consistency | [CW-22](#cw-22) (code), [CW-17](#cw-17), [CW-24](#cw-24), [CW-132](#cw-132), [Source X-08](#source-x-08), [PG-20](#pg-20), [SQ-10](#sq-10), [BS-20](#bs-20), [BR-10](#br-10) (part), [MY-19](#my-19) |
+| L | Structure and layout: workspace folders, `#[path]`, large files, database-family layout, examples | [CW-34](#cw-34), [CW-128](#cw-128) item 4, [MY-17](#my-17) |
+| M | Doc-comment review | [CW-129](#cw-129) |
+
+CI and build and test tooling found by the review are recorded in
+[CW-85](#cw-85), [CW-87](#cw-87) and [CW-133](#cw-133); the docs layout and
+generated configuration tables in [CW-134](#cw-134); a new kit case in
+[DX-11](#dx-11).
+
 <a id="cw-126"></a>
 
 ### Standardise on one TLS stack and one version of each library (CW-126)
 
 **Kind:** Maintainability improvement. **Area:** Core workspace, plugins and
 CI; coordinated with Drasi Server. **Priority:** Medium. **Effort:** Medium.
+
+**Cleanup pass:** Wave G takes the small moves (`lazy_static`/`once_cell`, the hasher, `futures`, `serde_yaml`, notify, toml, utoipa). The SQL Server TLS exception, bincode and Drasi Server stay here.
 
 Drasi Server builds Core through path dependencies in one dependency graph and
 one lock file, so Server's choices constrain Core's.
@@ -5345,6 +5411,8 @@ versioned or refused, and Drasi Server builds against the result.
 **Kind:** Issue. **Area:** SQLite REST API.
 **Priority:** Medium. **Effort:** Small.
 
+**Cleanup pass:** Wave F.
+
 **Done:** each of these now has one shared implementation, with tests in every
 affected plugin that pin the chosen behaviour:
 
@@ -5383,6 +5451,8 @@ recorded deliberate difference, with tests.
 
 **Kind:** Maintainability improvement. **Area:** Plugins, shared plugin
 crates and test support. **Priority:** Medium. **Effort:** Medium.
+
+**Cleanup pass:** Wave 0 (item 3, `mysql-common`'s container tests), Wave H (items 1, 2, the rest of 3, and 5) and Wave L (item 4).
 
 **Done:** each of these copies now has one shared implementation. Where the
 copies differed, the shared one picks one behaviour, and new tests pin it:
@@ -5509,6 +5579,8 @@ deliberate difference, with the existing tests passing unchanged.
 **Kind:** Documentation quality. **Area:** All crates. **Priority:** Medium.
 **Effort:** Large.
 
+**Cleanup pass:** Wave M, after the renames and moves.
+
 drasi-core has about 25,000 lines of doc comments (`///`, `//!`, `/** */`,
 `/*! */`): about 21,500 in production code and 3,800 in tests. They have not
 been reviewed as a whole since the plugin model replaced the legacy one.
@@ -5615,6 +5687,8 @@ form and a check enforces it.
 **Kind:** Maintainability improvement. **Area:** ABI, SDKs, Host SDK, index
 crates and test support. **Priority:** Low. **Effort:** Small.
 
+**Cleanup pass:** Wave K.
+
 About 49 comments justify `unsafe` code, but only 6 start with `SAFETY:` (or
 `Safety:`). The rest are untagged comments directly above
 `unsafe impl Send/Sync` or `unsafe {}`, for example in
@@ -5645,12 +5719,15 @@ lint enforces it.
   `NonZeroUsize` import when they are built
   (`lib/docs/developer-guide/stockroom/src/persistence.rs` imports
   `NonZeroU64` and `NonZeroUsize` for every fragment).
+- Two nested projects outside the workspace have stale lock files. Refresh
+  them, and add a CI step that builds nested projects with `--locked`.
 
 The three broken links in the repository's documents are in
 [CW-73](#cw-73).
 
-**Done when:** `git status` is clean after a build into `target-shared`, and
-the guide's fragments build without warnings.
+**Done when:** `git status` is clean after a build into `target-shared`, the
+guide's fragments build without warnings, and CI builds the nested projects
+with `--locked`.
 
 <a id="cw-134"></a>
 
@@ -5673,6 +5750,18 @@ part of the routine checks.
 - Run `python3 lib/docs/developer-guide/check_book.py --test` and fix every
   example that no longer builds or behaves as described.
 - Fold in the guide parts of [CW-73](#cw-73) and [CW-133](#cw-133).
+- **Docs layout.** Move the repository-wide documents, this backlog among
+  them, out of `lib/docs/` into `docs/` with topic names, without the
+  `computation-graph-` prefix. Retire `componentgraph-vs-computationgraph.md`
+  into the migration guide ([CW-73](#cw-73)), and move the GPU cluster demo
+  runbook out of the core repository's `docs/`.
+- **Generated configuration tables.** The 13 CONFIGURATION files use 8
+  different table layouts, and every row repeats metadata the plugin already
+  publishes in `ConfigDefinition`. Generate the reference tables from
+  `configuration_schema()` (an `xtask config-docs` command writing between
+  markers), with a CI check that fails when a table is out of date. Prose
+  stays hand-written. Transformers and bootstrap providers get CONFIGURATION
+  files too ([Source X-09](#source-x-09)).
 
 **Done when:** every guide matches the code and the book check passes.
 
@@ -5806,6 +5895,9 @@ developer book check runs in `test.yml`. The gaps are elsewhere.
 |---|---|---|
 | Core | Python tests for CI tooling: `ci/test_plugin_dependencies.py`, `ci/test_install_protoc.py`. Node test `xtask/src/runtime_architecture/report.test.cjs`. | No workflow or Makefile target references them (`grep` of `drasi-core/.github/workflows`, `Makefile`). |
 | Core | SQL Server plugin tests and cross-OS network peers. They need explicit credentials or prebuilt peers, so the integration-matrix discovery deliberately skips files that read `DRASI_MSSQL_TEST_MODE` or `DRASI_NETWORK_CONTAINER`. | `drasi-core/xtask/src/integration_matrix.rs:59-70`; `make test-mssql-plugins` at `drasi-core/Makefile:90-92`. Needs a declared environment job (scheduled or manual) that reports "not run" rather than passing. |
+| Core | Container tests whose source text does not name their fixture. Discovery searches for `#[ignore` together with `testcontainers`, `shared_tests::databases`, `redis_helpers`, `k3s_helpers` or `"podman"`. The 243 ignore reasons use more than 12 phrasings, and 4 give none. Start every reason with a tag (`container:<image>`, `plugins:<build>`, `network:<service>`, `manual:<why>`), build the matrix from the tags, and add a test that every `#[ignore]` has a known tag. | `drasi-core/xtask/src/integration_matrix.rs:225-237`. Wave D's shared fixtures briefly dropped the PostgreSQL and MySQL live suites from discovery (fixed in `54a4c0ef`). |
+| Core | Generated files. `lib/docs/runtime-architecture.{md,html,json}` and `runtime-dependencies.csv` (13.4 MB) are committed but checked only by hand (`runtime-architecture -- --check`); `typespec/core-types.tsp` is maintained by hand beside the `openapi` schemas. Add the check to CI or generate the files there; generate the TypeSpec file from the schemas, or drop it. | Two gates in a row found the artifacts stale. |
+| Core | The standalone examples (`examples/`, after the cleanup pass gathers them into one folder) are not built by CI. | No workflow builds them. |
 | Learning | Deterministic tutorial tests: `tutorials/*/scripts/test_demo.py` (6 tutorials), `tutorials/sse-cli/tests/test_{build,cli}.py` and the SSE CLI's `cargo test`, and the shared `scripts/test_{local_build,graph_view,webhook_receiver}.py`. The repository has no pull-request workflow. | Its only workflow, `learning-drasi-server/.github/workflows/release-tutorials.yml:17-22`, is started by hand and packages the tutorials for a release. |
 | test-infra | Rust unit tests for `e2e-test-framework` and `data-tools/arn`. PR workflows only build images (`build.yml`) and run clippy/fmt (`lint.yml`). The recovery-comparison Python tests run only in the manual `e2e-building-comfort-completion.yml`. | `test-infra/.github/workflows/build.yml:17-31,85-87`, `lint.yml:17-28`, `e2e-building-comfort-completion.yml:3-4,55-59`. |
 
@@ -5962,6 +6054,8 @@ duplicate execution are tracked in [CW-87](#cw-87) and [CW-86](#cw-86).
 **Kind:** Testing-cost improvement. **Area:** Core and CI.
 **Priority:** Medium. **Effort:** Medium-large.
 
+**Cleanup pass:** Wave 0 (see below).
+
 Most of the time in a full local Core test run goes into repeated compilation
 and per-test database containers, not test bodies. Reducing that needs
 measurement first; unsafe fixture sharing can hide cleanup and restart defects.
@@ -5983,6 +6077,18 @@ each because successive package/feature selections changed the build graph.
 source lifecycle tests about 744 s.
 
 **What remains, in order:**
+
+The cleanup pass's Wave 0 does the parts expected to save the most time, and
+measures each: items 1, 2 and 4 for the MySQL container suite, and merging
+DrasiLib's 84 test programs into a few. A change that saves little comes
+back here. The rest stays here, including:
+
+- one `tests/system` crate for the cross-plugin tests (`mysql_components`,
+  `mssql_components`, `sqlite_components`, `network_loopback`, `paired_crash`,
+  `storedproc_crash`, `otel_loopback`, `postgres_http_bootstrap`) and
+  `lib-integration-tests`, which overlaps them;
+- splitting `shared-tests` into `engine-tests` (the semantics suites) and
+  `test-fixtures` (the container fixtures).
 
 1. Stabilize build graphs: group compatible package/feature selections so one
    build serves several test runs, and keep incompatible host/plugin targets
