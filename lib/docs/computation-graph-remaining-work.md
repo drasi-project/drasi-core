@@ -106,6 +106,27 @@ one version of each. Server installs no crypto provider at run time, so the
 Host SDK registry's OCI client installs ring as the process default the first
 time it is created, unless Server installs one first.
 
+<a id="phase-2-configuration-keys"></a>
+
+**Renamed configuration keys.** [CW-128](#cw-128) changed configuration keys
+that Drasi Server, learning-drasi-server and the books and guides
+([CW-134](#cw-134)) still use. Drasi Server's README and its
+`examples/github-webhooks` configuration use `tokenEnv`. Each has to move to
+the new keys:
+
+- **Secret references instead of `*Env` keys.** The HTTP source's webhook
+  `signature.secretEnv` and `bearer.tokenEnv` are now `signature.secret` and
+  `bearer.token`. The HTTP bootstrap provider's `tokenEnv`, `valueEnv`,
+  `usernameEnv`, `passwordEnv`, `clientIdEnv` and `clientSecretEnv` are now
+  `token`, `value`, `username`, `password`, `clientId` and `clientSecret`.
+  The old keys are refused. The secret ones take a secret reference; a
+  literal or an environment reference there is refused.
+- **`ClientTls` field names.** Client TLS is `tlsCaPem`,
+  `tlsClientCertificatePem` and `tlsClientPrivateKeyPem` everywhere. The MySQL
+  source and bootstrap provider's `tlsClientCertPem` and `tlsClientKeyPem`,
+  and SQL Server's `trustedCaPem`, are accepted only when a configuration is
+  parsed directly; a graph refuses them.
+
 <a id="phase-2-publishing"></a>
 
 **Publishing.** release-plz publishes a package only when its version is above
@@ -2275,16 +2296,17 @@ In place:
 **What remains:**
 
 - Publish nested schemas for settings that are still opaque objects (the HTTP
-  source's `webhooks`, HT-04 and HT-08, and the database sources' TLS objects).
+  source's webhook `cors` and `mappings`, [HT-08](#ht-08), and the database
+  sources' TLS objects).
 - Add a redacting `Debug` helper for configuration types.
 - Replace the stored-procedure sinks' hand-written shape check of
   `routes`/`defaultTemplate`, needed because `reaction-common`'s `TemplateSpec`
   flattens its extension.
 
 **Example:** a webhook route's HMAC secret under `webhooks.routes[].auth` is
-read from an environment variable named in configuration, because the HTTP
-source publishes `webhooks` as an opaque object; once it declares the nested
-schema with a secret member, the Host resolves a secret reference there.
+a secret reference, because the HTTP source declares it as a secret member of
+the nested schema; its `mappings` are still an opaque array, so a tool cannot
+check them before the source does.
 
 **Evidence:** `drasi-core/components/plugin-sdk/src/metadata.rs`
 (`ConfigField`, `ConfigSchema`); `drasi-core/components/plugin-sdk/src/configuration.rs`;
@@ -2359,15 +2381,12 @@ make one attempt per call and rely on it.
   wrapper with the sink ceilings, 100 ms to 5 s), SQL Server's snapshot
   cleanup, and the PostgreSQL, MySQL and SQL Server source workers'
   reconnects (`BackoffPolicy::reconnect` with the shared `RECONNECT_INITIAL`
-  250 ms and `RECONNECT_MAX` 30 s).
+  250 ms and `RECONNECT_MAX` 30 s), and the HTTP bootstrap provider
+  (`reconnect::delay` from the configured retry delay up to 60 s, raised to a
+  429 or 503 `Retry-After`, `2821cbf0`).
 
 **What remains:**
 
-- The HTTP bootstrap provider (`http-common/src/bootstrap/reader.rs`,
-  `fetch_and_parse_with_retry`) still doubles its delay with no jitter and no
-  time budget, retries every failure and ignores 429 and `Retry-After`.
-  `http-common` can now depend on `drasi-contracts`; move it to
-  `BackoffPolicy` and `next_delay_after` ([CW-127](#cw-127)).
 - The bridge sink retries with a fixed delay ([BS-01](#bs-01)).
 - The SQLite REST API sets its own `Retry-After` ([CW-127](#cw-127)).
 - A typed error taxonomy (transient, permanent, configuration, authentication)
@@ -2377,13 +2396,11 @@ make one attempt per call and rely on it.
   matching `already exists` in the error message
   (`postgres-common/src/connection.rs`) rather than its SQLSTATE.
 
-**Example:** an HTTP bootstrap endpoint that answers 429 with
-`Retry-After: 30` is retried after the provider's own doubling delay, not
-after 30 s.
+**Example:** the bridge sink waits the same fixed delay before every retry,
+however long its destination has been failing.
 
 **Evidence:** `drasi-core/components/contracts/src/reconnect.rs`;
 `drasi-core/components/network-common/src/retry.rs`;
-`drasi-core/components/http-common/src/bootstrap/reader.rs`;
 `drasi-core/components/reactions/bridge/src/component.rs:253-317`;
 `drasi-core/components/postgres-common/src/connection.rs`;
 `drasi-core/components/storedproc-common/src/driver.rs:12-16`;
@@ -3227,29 +3244,26 @@ Listener death is already reported: the listener task catches a panic or error, 
 
 ### HTTP source
 
-`drasi-core/components/sources/http` (`drasi.network/http-source`, dynamic and Rust hosting). Lifecycle, management, authentication, TLS, schema publication and transparent durability are implemented, with [DESIGN.md](../../components/sources/http/DESIGN.md) and [CONFIGURATION.md](../../components/sources/http/CONFIGURATION.md); webhook secret handling, schema publication details and test ports remain.
+`drasi-core/components/sources/http` (`drasi.network/http-source`, dynamic and Rust hosting). Lifecycle, management, authentication, TLS, schema publication and transparent durability are implemented, with [DESIGN.md](../../components/sources/http/DESIGN.md) and [CONFIGURATION.md](../../components/sources/http/CONFIGURATION.md); webhook signature hardening, schema publication details and test ports remain.
 
 <a id="ht-04"></a>
 
-#### Let webhook secrets use secret references and harden signatures (HT-04)
+#### Harden webhook signatures (HT-04)
 
-**Kind:** Issue. **Priority:** Medium. **Effort:** Medium.
+**Kind:** Issue. **Priority:** Medium. **Effort:** Small.
 
-Webhook HMAC and bearer secrets can only name environment variables. The Host now resolves secret references at any depth ([X-03](#source-x-03)), but the source publishes `webhooks` as an opaque object, so the Host cannot know that `webhooks.routes[].auth` holds secrets and a webhook secret cannot come from a secret store the way `authToken` can. Signatures also have no replay protection, and HMAC-SHA1 cannot be disabled.
+Webhook secrets are secret references (`2821cbf0`, [CW-128](#cw-128)): the source publishes the nested `webhooks.routes[].auth` schema with `signature.secret` and `bearer.token` as secret members, and the Host resolves them; the old `secretEnv` and `tokenEnv` keys are refused. The checks run in `network-common`'s `Authenticator` (`RequestSignature`). Signatures still have no replay protection, and HMAC-SHA1 cannot be refused.
 
 **What remains:**
 
-- Let webhook secrets be secret references: publish the nested `webhooks` schema with secret members (`ConfigOption::object`/`array`, `.secret()`) and read the resolved values instead of `secretEnv`/`tokenEnv`.
 - Add an optional timestamp-tolerance check for signed requests, so a captured request cannot be replayed later.
 - Add an option to refuse `hmac-sha1` signatures.
 
-**Example:** `"auth": { "bearer": { "tokenEnv": "GITHUB_HOOK_TOKEN" } }` works only if the Server process has `GITHUB_HOOK_TOKEN` set; it cannot point at a secret store entry.
+**Example:** a captured signed request is accepted again whenever it is re-sent, even when the sender adds a signed timestamp header (as Slack and Stripe do), and an operator cannot forbid routes that use the weaker `hmac-sha1`.
 
-Secrets named by environment variable are already resolved once per accepted configuration (construction, assess and apply), so a missing variable refuses the configuration or update; this item is only about secret-store references and signature hardening.
+**Evidence:** `drasi-core/components/network-common/src/security.rs` (`RequestSignature::verify`, `SignatureAlgorithm`); `drasi-core/components/http-common/src/webhook/config.rs` (`SignatureAlgorithm`); `drasi-core/components/sources/http/src/webhook.rs`.
 
-**Evidence:** `drasi-core/components/http-common/src/webhook/config.rs` (`secret_env`, `token_env`); `drasi-core/components/http-common/src/webhook/auth.rs` (`ResolvedAuth::resolve`; SHA1 always accepted); `drasi-core/components/sources/http/src/webhook.rs` (`Webhooks::new`).
-
-**Done when:** a webhook secret can be a secret reference resolved by the Host, replay tolerance and SHA1 refusal are configurable and tested, and `CONFIGURATION.md` documents them.
+**Done when:** replay tolerance and SHA-1 refusal are configurable and tested, and `CONFIGURATION.md` documents them.
 
 <a id="ht-08"></a>
 
@@ -3257,9 +3271,9 @@ Secrets named by environment variable are already resolved once per accepted con
 
 **Kind:** Improvement. **Priority:** Low. **Effort:** Small.
 
-Tools that read the factory schema see `webhooks` only as an opaque `Object`, so they cannot validate or render routes. A listener configured with `port: 0` reports its chosen port only in an `Info` log line, which a loaded plugin drops because `diag!` forwards only warnings and errors to stderr.
+The factory schema publishes `webhooks` with its `errorBehavior`, `routes[]` and each route's `path`, `methods`, `auth` (with secret members) and `errorBehavior`, but `cors` and each route's `mappings` are still opaque, so tools cannot validate or render them. A listener configured with `port: 0` reports its chosen port only in an `Info` log line, which a loaded plugin drops because `diag!` forwards only warnings and errors to stderr.
 
-**What remains:** publish the nested `webhooks` schema (routes, auth, mappings, CORS, error behaviour); expose the bound address through health or status so a caller of a loaded library can discover it.
+**What remains:** publish the nested `cors` and `mappings` schemas; expose the bound address through health or status so a caller of a loaded library can discover it.
 
 **Example:** a test harness starts the loaded HTTP source with `"port": 0` and has no way to learn which port to post to.
 
@@ -5202,9 +5216,10 @@ here:
    library versions; SQL Server's TLS exception, toml, utoipa, bincode and
    smaller moves remain.
 3. Fix the copies that have drifted apart, which are behaviour bugs:
-   [CW-127](#cw-127). Done except the HTTP bootstrap provider's retry and the
-   SQLite REST API's `Retry-After`.
-4. Consolidate the remaining copies: [CW-128](#cw-128).
+   [CW-127](#cw-127). Done except the SQLite REST API's `Retry-After`.
+4. Consolidate the remaining copies: [CW-128](#cw-128). Done except
+   `PostgresTableKey`, the Host-side cancellation races, the remaining
+   container test harnesses and the crate-layout and debatable decisions.
 5. Split the controller and slim query hosting: [CW-34](#cw-34).
 
 The comment work is separate: [doc comments](#cw-129),
@@ -5327,7 +5342,7 @@ versioned or refused, and Drasi Server builds against the result.
 
 ### Make the copies that have drifted apart behave the same (CW-127)
 
-**Kind:** Issue. **Area:** HTTP bootstrap provider and SQLite REST API.
+**Kind:** Issue. **Area:** SQLite REST API.
 **Priority:** Medium. **Effort:** Small.
 
 **Done:** each of these now has one shared implementation, with tests in every
@@ -5340,6 +5355,7 @@ affected plugin that pin the chosen behaviour:
 | Stored-procedure update checks: a `graph_id` change is unsupported, the proposed configuration must accept the proposed outputs, and only a preserving `Recreate` reconstructs, in all three sinks | `808292ba` | `drasi_storedproc_common::update` |
 | Ingress refusal to HTTP and gRPC status: every 429 and 503 carries `Retry-After: 1` and every 401 `WWW-Authenticate: Bearer`; an admission timeout is `DEADLINE_EXCEEDED` for the gRPC source and `UNAVAILABLE` for OTLP, by an explicit option | `56bdd00f` | `drasi_network_common::ingress` (`http_status`, `set_refusal_headers`, `rpc_code`, `grpc_status`, `TimeoutStatus`) |
 | Backoff ([Source X-05](#source-x-05)) | `568af54b` | `drasi_contracts::reconnect` |
+| The HTTP bootstrap provider's retry: jittered doubling from the configured retry delay up to 60 s, raised to the `Retry-After` of a 429 or 503 | `2821cbf0` ([CW-128](#cw-128)) | `drasi_contracts::reconnect::{delay, parse_retry_after}` |
 | JSON → element value: an unsigned integer above `i64::MAX` stays exact, external objects are never decoded as the internal date-time envelope, and the bootstrap mapping reports a value it cannot convert instead of dropping it | `0d7ae53e` | `ElementValue::from_external_json` in `core-types` |
 
 User-visible changes, recorded in the plugins' CONFIGURATION and DESIGN
@@ -5351,132 +5367,140 @@ durable gRPC paths keep their own `AdmissionErrorKind` status tables, because
 409 and 410 and their gRPC equivalents are protocol-specific; durable HTTP
 uses the shared refusal headers.
 
-**What remains:**
+**What remains:** the SQLite REST API (`sqlite-common/src/rest_api.rs`)
+keeps its own refusals: 503 with a configurable `retry_after_secs` while
+paused, 503 without `Retry-After` while stopping, and 504 at its request
+deadline. `sqlite-common` does not depend on `network-common`. Decide whether
+the stopping 503 carries `Retry-After`, and with which value, or record the
+difference as deliberate.
 
-1. **The HTTP bootstrap provider's retry**
-   (`http-common/src/bootstrap/reader.rs`, `fetch_and_parse_with_retry`)
-   still doubles its delay up to 60 s with no jitter, retries every failure
-   and ignores 429 and `Retry-After`. `http-common` can now depend on
-   `drasi-contracts`: replace the loop with a `BackoffPolicy` (the configured
-   retry delay as `initial`, the 60 s maximum, the configured retry count as
-   `max_attempts`) and `next_delay_after` with the parsed `Retry-After`
-   ([Source X-05](#source-x-05)).
-2. **The SQLite REST API** (`sqlite-common/src/rest_api.rs`) keeps its own
-   refusals: 503 with a configurable `retry_after_secs` while paused, 503
-   without `Retry-After` while stopping, and 504 at its request deadline.
-   `sqlite-common` does not depend on `network-common`. Decide whether the
-   stopping 503 carries `Retry-After`, and with which value, or record the
-   difference as deliberate.
-
-**Done when:** both items use the shared implementation or a recorded
-deliberate difference, with tests.
+**Done when:** the SQLite REST API uses the shared implementation or a
+recorded deliberate difference, with tests.
 
 <a id="cw-128"></a>
 
 ### Consolidate the remaining copied code (CW-128)
 
 **Kind:** Maintainability improvement. **Area:** Plugins, shared plugin
-crates and test support. **Priority:** Medium. **Effort:** Large.
+crates and test support. **Priority:** Medium. **Effort:** Medium.
 
-These copies have not yet changed behaviour in a user-visible way, or have
-drifted only in details, but each fix has to be made several times.
+**Done:** each of these copies now has one shared implementation. Where the
+copies differed, the shared one picks one behaviour, and new tests pin it:
+
+| Copies | Commits | Shared implementation |
+|---|---|---|
+| Stored-procedure sink scaffolding: the factory, update planning, `DeliveryHandler::handle`, rendering, lifecycle and erase of the three sinks. The MySQL sink's runtime and configuration left `mysql-common`, and with them the second `MySqlStoredProcSink` | `29523bd4` (some of its deletions are in `3c8567c2`) | `drasi_storedproc_common::sink` (`StoredProcBackend`, `StoredProcSink<B>`, `StoredProcFactory<B>`, `plan::<B>`), `commands` (`Commands`, `RenderError`) and `update::assess::<B>`. Each database keeps its `Session`, error classification and parameter conversion |
+| Client TLS settings (six models) | `83ac3ce5`, `e7bd6b3e`, `37c1914e` | `drasi_network_common::client_tls::ClientTls` (feature `client-tls`): `tlsCaPem`, `tlsClientCertificatePem` and `tlsClientPrivateKeyPem`, one 256 KiB limit, one validation at configuration time; `drasi_mssql_common::client::apply_client_tls` adapts it for Tiberius |
+| Database reconnect loops and transport-error checks (PostgreSQL and SQL Server source workers, `mysql-common`'s replication source) | `e940fe94`, `5f29609d` | `drasi_contracts::reconnect::reconnect_loop` and `drasi_contracts::is_transport_failure`; SQL codes stay per database |
+| PostgreSQL snapshot reader (source and standalone provider) and the four `quote` copies | `3c8567c2` | `drasi_postgres_common::snapshot::CursorReader` with `RelationPolicy::{Published, Readable}` and batched fetches; `drasi_postgres_common::{quote_identifier, quote_literal}` |
+| Standalone snapshot worker (SQLite, HTTP and PostgreSQL providers, `mysql-common`'s replication snapshot) | `89a7c133` | `drasi_contracts::workers::SnapshotWorker` |
+| HTTP bootstrap provider's client and the HTTP authentication models | `2821cbf0` | `drasi_network_common::http_client::builder` (with `ClientTls`, `maxRedirects` and `httpVersion`); webhook checks in `network-common`'s `Authenticator` (feature `request-signatures`); secrets from secret references ([HT-04](#ht-04)); retries through `drasi_contracts::reconnect::delay` |
+| Small checks: `validate_request` (four), `validate_query_scope` (six), `same_plan` (four), `table_selected` (four) | `32f293bc`, `539f237e`, `0740795c`, `3be67035` | `drasi_plugin_sdk::{ensure_coordinated_request, QueryScope, bootstrap::validate_query_scope}`, `Assessment::preserves_at`, `drasi_contracts::labels_select` |
+| The cancellation and deadline race (three `bounded` copies and the inline races) | `c45b74a5` | `OperationScope::run`, `drasi_contracts::lifecycle::{run_within, Interrupted}` |
+| `TableKey` types (`mysql-common`, `mssql-common`, `sqlite-common`, the SQLite source and bootstrap provider) | `5ac8361d` | `drasi_contracts::TableKey` (`keyColumns`, with the alias `key_columns`) |
+| Test support: `lifecycle_contexts` and `eventually`, eleven `free_port()` copies, the certificate helpers and the database container harnesses | `a8aa39b2`, `54a4c0ef` (the CI integration-test matrix finds suites that use the shared fixtures) | `drasi-lib`'s `test_helpers`; `drasi_plugin_sdk::testing::network` (`free_port`, `self_signed`, `TestCa`); `shared_tests::databases` (`postgres()`, `mysql(version)`, `mssql()`) |
+
+User-visible changes, recorded in the plugins' CONFIGURATION and DESIGN
+documents:
+
+- **Renamed TLS keys.** The MySQL source and bootstrap provider's
+  `tlsClientCertPem` and `tlsClientKeyPem` are now `tlsClientCertificatePem`
+  and `tlsClientPrivateKeyPem`, and SQL Server's `trustedCaPem` is now
+  `tlsCaPem`. The old names are serde aliases, so they work only where a
+  configuration is parsed directly; a graph refuses them, because only the new
+  names are published.
+- **TLS checks.** Every PEM value may be up to 256 KiB, and is parsed when the
+  configuration is checked, so a malformed CA or an unpaired certificate and
+  key is refused at create or update. PKCS#8, PKCS#1 and SEC1 keys are
+  accepted. The PostgreSQL source and standalone provider and the MySQL sink
+  gained mutual TLS. The PostgreSQL and MySQL sinks refuse any TLS setting
+  unless `sslMode` is `require`.
+- **HTTP secrets.** The HTTP source's webhook `secretEnv` and `tokenEnv`, and
+  the HTTP bootstrap provider's `*Env` keys, are refused. They are now
+  `secret`, `token`, `value`, `username`, `password`, `clientId` and
+  `clientSecret`, and the secret ones take secret references. The webhook
+  bearer check accepts any case of the scheme.
+- **HTTP bootstrap provider.** New `tlsCaPem`, `tlsClientCertificatePem`,
+  `tlsClientPrivateKeyPem`, `maxRedirects` (default 0; redirects stay on the
+  same origin) and `httpVersion` (default `http1`). Retries use jittered
+  backoff and honour `Retry-After` on 429 and 503.
+- **Reconnects.** The PostgreSQL and SQL Server sources log `Reconnecting`
+  and `Ready`, and wait for Resume while paused. SQL Server bounds a reopen by
+  `connectTimeoutMs` plus `commandTimeoutMs`. A permission, invalid-input,
+  invalid-data (such as a refused certificate) or unsupported I/O error ends
+  the reconnect at once.
+- **Scopes and tables.** All four coordinators compare the activation
+  credential binding; every factory requires its query scope, and the paired
+  providers check the instance. `key_columns` and `keyColumns` are both
+  accepted, and a table named only by a requested relation label is read.
+- **Stored-procedure sinks.** An expired start deadline is retryable, erase
+  is bounded by the lifecycle deadline and reports the manual `DELETE`
+  statements when it has no login, and an authentication or permission
+  failure during erase is terminal.
+
+Deliberate differences: the sources keep opportunistic TLS by default and
+the sinks verified `require`; database clients trust the system roots and the
+HTTP and gRPC clients the bundled Mozilla roots; SQL Server keeps native-tls
+and cannot present a client certificate; and the Host SDK's MySQL fixture
+keeps its engine-CLI lifecycle, because its teardown tests check volume
+ownership that a testcontainers start cannot observe.
 
 **What remains:**
 
-- **Stored-procedure sink scaffolding** (about 700–900 lines). Each sink
-  copies its factory, update planning, `DeliveryHandler::handle`, render glue,
-  lifecycle and erase; the MySQL sink's runtime and configuration live in
-  `mysql-common` and two types are named `MySqlStoredProcSink`. Add to
-  `storedproc-common` a `StoredProcBackend` trait (configuration parsing,
-  connector, placeholder type and parameter conversion), a generic
-  `StoredProcSink<B>`, and generic factory and update-planning helpers. Keep
-  each database's `Session`, error classification and parameter conversion.
-- **Client TLS settings** (six models). Field names differ (the MySQL source
-  uses `tlsClientCertPem` and `tlsClientKeyPem`, the PostgreSQL sink and the
-  network sinks `tlsClientCertificatePem` and `tlsClientPrivateKeyPem`, SQL
-  Server `trustedCaPem`); size limits are 64 KiB or 256 KiB; the PostgreSQL
-  source, the MySQL sink and SQL Server have no mutual TLS; the sources
-  default to opportunistic TLS and the sinks to verified `require`. Add one
-  `ClientTls` type on `drasi-network-common`'s `client-tls`, which the
-  PostgreSQL and MySQL connections already use ([CW-126](#cw-126)), with an
-  adapter for Tiberius. Renamed fields need aliases.
-- **Database reconnect loops** (the PostgreSQL and SQL Server source workers
-  and `mysql-common`'s replication source) and their transient-error checks.
-  Only MySQL reports `Reconnecting` and `Ready`; PostgreSQL reconnects even
-  while paused; SQL Server does not time out its reopen. The `is_transient`
-  checks disagree (PostgreSQL accepts nine I/O error kinds, MySQL any I/O
-  error), and PostgreSQL re-implements `is_permanent` although
-  `contracts::is_permanent_source_failure` exists. Add
-  `contracts::reconnect::reconnect_loop` and
-  `contracts::is_transport_failure`; keep SQL codes per database.
-- **PostgreSQL snapshot reader** in the source
-  (`sources/postgres/src/bootstrap/snapshot.rs`) and the standalone bootstrap
-  provider (`bootstrappers/postgres/src/standalone.rs`). The source reads
-  `FROM ONLY` regular tables and excludes generated columns; the provider
-  reads `FROM`, accepts views and partitioned, materialized and foreign
-  tables, and gives keyless rows random IDs. Both fetch one row per round
-  trip. `quote` is copied three times, and a fourth copy
-  (`postgres-common/src/delivery/progress.rs`) does not escape `"`. Add
-  `postgres-common::snapshot::CursorReader` with a relation policy and one
-  `quote_identifier`.
-- **Standalone snapshot worker wrapper** in the SQLite, HTTP and PostgreSQL
-  bootstrap providers and `mysql-common`'s replication snapshot. Drop aborts
-  the task in some and only warns in others, the HTTP copy logs with
-  `eprintln!`, and they mix `watch` and `CancellationToken`. Add one generic
-  owned worker next to `contracts::workers`.
-- **HTTP bootstrap provider's outbound client** (`http-common/src/bootstrap/`):
-  no CA or mutual TLS, redirects followed, HTTP/1.1 forced; its authentication
-  and the webhook authentication (`webhook/auth.rs`) read secrets from
-  environment variables (`token_env`, `secret_env`) instead of secret
-  references; `http-common` has two authentication models beside
-  `network-common`'s `Authenticator`, and the webhook bearer check accepts
-  only `Bearer ` or `bearer `. Build it from `network-common`'s client,
-  `ClientTls` and secret-backed authentication ([HT-04](#ht-04)).
-- **Small repeated checks:** the coordinators' `validate_request` (four
-  copies; only SQL Server compares `activation_credentials_bound`),
-  `validate_query_scope` (six; PostgreSQL, SQLite and HTTP accept any query
-  when unscoped while MySQL and SQL Server require a scope, and MySQL
-  catch-up and the SQL Server coordinator ignore `instance`), `same_plan`
-  (four) and `table_selected` (four, using `requests_node` rather than
-  `contracts::labels_select`). Give each one home in `plugin-sdk` or
-  `contracts`.
-- **The cancellation and deadline race** (`bounded`, three copies, and
-  fourteen files that race `cancellation.cancelled()` inline): add
-  `OperationScope::run(work)` in `contracts::lifecycle`.
-- **`TableKey` types** in `mysql-common`, `mssql-common` (`cdc/settings.rs`),
-  `sqlite-common`, the SQLite source and the SQLite bootstrap provider, some
-  with camelCase keys and some without, so the accepted JSON key differs
-  (`key_columns` or `keyColumns`).
-- **Test support:** four free `eventually` helpers with a 10 s deadline
-  (`lib/src/computation/v1/graph/{edge_delivery_tests,qos_subscription_tests,port_progress_tests}.rs`
-  and `lib/tests/computation_queries.rs`) beside the shared 15 s one in
-  `lib/tests/support/graph_run.rs`; eleven `free_port()` copies and about
-  eight certificate helpers, which belong in `plugin-sdk`'s `testing` module;
-  and database container harnesses with different images, readiness polling
-  and attribution, which belong in `shared-tests` as `postgres()`,
-  `mysql(version)` and `mssql()` fixtures.
-- **Crate layout (decide):** handlebars used only through `template-common`
-  and `mapping-common`; the split of TLS, listener, sink and batching code
-  across `network-common`, `http-common` and `grpc-common`
-  (`network-common` re-exports `http-common::adaptive_batcher`); stored-procedure
-  code split between `storedproc-common` and features of the database
-  `*-common` crates; thin crates (`functions-cypher`, `functions-gql`,
-  `middleware-common`, the MySQL and SQL Server bootstrap providers and the
-  bridge plugins); and `core-types` beside `contracts`.
-- **Debatable (decide before acting):** the lifecycle contexts and control
-  types mirrored between `lib` and `plugin-sdk`, which `host-sdk` translates
-  field by field (`lib` must not depend on `plugin-sdk`, and the SDK must
-  keep its ABI and serde form); the JSON and MessagePack envelope codecs'
-  parallel data types in `contracts`; the database option builders; the
-  per-database element-ID encodings (change only with a new identity scheme
-  version); the JSON path resolvers; and eight hand-written redacting `Debug`
-  implementations beside `SecretString` and `SecretValue` (see
-  [Source X-03](#source-x-03)). Each database's driver, session, value
-  decoding and parameter binding, and the transformers' row diffing, stay
-  separate.
+1. **`PostgresTableKey`** (`postgres-common/src/replication/settings.rs`) is
+   still its own camelCase type, without the `key_columns` alias. Replace it
+   with `drasi_contracts::TableKey`, and change the `bootstrappers/postgres`
+   test that pins the refusal of `key_columns`.
+2. **The Host-side cancellation races.** The Host proxy
+   (`host-sdk/src/computation/proxy.rs`, `lifecycle`) and DrasiLib
+   (`lib/src/management/runtime.rs`, `lib/src/lib_core.rs`) race only
+   cancellation, because the Host enforces deadlines itself, and `lib` cannot
+   use the plugin-side `OperationScope`. Give them one Host-side helper, or
+   record the difference as deliberate.
+3. **Test fixtures not yet shared.** `mysql-common`'s own container tests
+   (`replication/connection/statement.rs`, `replication/connection/tests.rs`
+   and `replication/session/tests.rs`) still start `testcontainers-modules`'
+   `mysql:8.1`, and the PostgreSQL and MySQL stored-procedure sinks'
+   `tests/live.rs` have their own harnesses. Move them to
+   `shared_tests::databases`.
+4. **Crate layout (decide).** The recommendations are:
+   - make `mapping-common` render through `template-common`'s engine, so
+     handlebars is used in one place (medium; a helper or typed-value rule can
+     change a rendered value);
+   - move `adaptive_batcher` and the HTTP source wire models from
+     `http-common` to `network-common`, so that `http-common` can depend on
+     `network-common` and the bootstrap reader can build its own client again
+     (medium; moves only);
+   - keep the stored-procedure split between `storedproc-common` and the
+     database `*-common` crates, which own the driver-specific session,
+     parameters and errors;
+   - keep the thin crates, because a plugin is a crate, and fold
+     `middleware-common` into the query transformer only if nothing else uses
+     it;
+   - keep `core-types` beside `contracts`, so the engine does not depend on
+     the codecs and schemas.
+5. **Debatable (decide before acting).** The recommendations are:
+   - keep the lifecycle contexts and control types mirrored between `lib` and
+     `plugin-sdk`, and add a test that round-trips every variant through the
+     Host SDK's translation;
+   - leave the JSON and MessagePack envelope codecs' parallel types until a
+     format version change, because they are wire and persisted forms;
+   - share the database connection-settings checks (host, port, timeouts)
+     only if three identical copies remain;
+   - change the per-database element-ID encodings only with a new identity
+     scheme version;
+   - merge the JSON path resolvers (`http-common`'s bootstrap response and
+     pagination paths and `mapping-common`'s) into one in `mapping-common`,
+     behind a table of every path form used today;
+   - replace the eight hand-written redacting `Debug` implementations with
+     `SecretString` fields, now that `SecretString` is in `drasi_contracts`
+     ([Source X-03](#source-x-03)).
 
-**Done when:** each item is consolidated or recorded as a deliberate
-difference, with the existing tests passing unchanged.
+   Each database's driver, session, value decoding and parameter binding, and
+   the transformers' row diffing, stay separate.
+
+**Done when:** each remaining item is consolidated or recorded as a
+deliberate difference, with the existing tests passing unchanged.
 
 <a id="cw-129"></a>
 
@@ -5683,17 +5707,18 @@ before pooling fixtures or relaxing test serialization.
 ### Fix the tests that fail intermittently (CW-124)
 
 **Kind:** Test reliability. **Area:** Core graph, durable pipes, the Host
-SDK SQLite fixture and the SQL Server source. **Priority:** Medium. **Effort:** Small to medium.
+SDK SQLite and MySQL fixtures and the SQL Server source. **Priority:** Medium. **Effort:** Small to medium.
 
 The `ci` nextest profile retries most of these tests ([CW-37](#cw-37)), which
-reports them as FLAKY instead of failing the run; the QoS and SQL Server tests
-below have no retry. None is a known product defect.
+reports them as FLAKY instead of failing the run; the QoS, SQL Server and
+MySQL host tests below have no retry. None is a known product defect.
 
 | Test | What happens | What remains |
 |---|---|---|
-| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/fixtures/sqlite/subscribers.rs`) | Fails about 1 in 5 full host-sdk runs and 4 in 10 runs of the `sqlite_components` binary; passes 10 of 10 alone. The crash child exits once the query rows converge, while the last envelope can still be in the in-memory pipe between the `control` query and the test's recorder, which by design does not survive a crash (5 envelopes where 6 were expected), or after the recorder wrote it but before the query confirmed it, so it is replayed (7 envelopes). The exit can also fall between the two writes of the recorder's `writeln!`, leaving a line without its newline (`trailing characters at line 1`). | Fix the test: wait until the recorder has the last envelope before `process::exit`, or record through a durable edge; remove duplicates by content rather than transport sequence; write each line and its newline with one `write_all`. Then remove its retry. |
+| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/fixtures/sqlite/subscribers.rs`) | Fails about 1 in 5 full host-sdk runs, between 1 in 15 and 4 in 10 runs of the `sqlite_components` binary, and 4 of the last 4 `make test-sqlite-plugins` runs; passes 10 of 10 alone. The crash child exits once the query rows converge, while the last envelope can still be in the in-memory pipe between the `control` query and the test's recorder, which by design does not survive a crash (5 envelopes where 6 were expected), or after the recorder wrote it but before the query confirmed it, so it is replayed (7 envelopes). The exit can also fall between the two writes of the recorder's `writeln!`, leaving a line without its newline (`trailing characters at line 1`). | Fix the test: wait until the recorder has the last envelope before `process::exit`, or record through a durable edge; remove duplicates by content rather than transport sequence; write each line and its newline with one `write_all`. Then remove its retry. |
 | `replay::shared::shared_graph_cancelled_commit_reconstructs_all_output_branches` (`drasi-core/lib-integration-tests/tests/computation_qos/`) | Failed once in a full `make test` run; passed 150 of 150 alone and 20 of 20 whole-binary runs. Cause unknown. | Reproduce under load and find the cause. |
 | `component::tests::transport_failures_reconnect_without_loss_and_permanent_failures_do_not` (`drasi-core/components/sources/mssql/src/component_tests.rs`) | Failed about 2 in 30 runs under `--stress-count` while other work loaded the machine (8 in 40 with the earlier full-jitter backoff); passed 30 of 30 alone on a quiet machine and in two full `make test` runs. After the reconnect, the capture-instance change is reported as `PositionLost` instead of `SchemaChanged` (`component_tests.rs:403`). | Find why the source sometimes reports the lost position before the schema change, then fix the test or the source. |
+| The MySQL host tests `paired_crash` (the two MySQL cases), `parity::standalone_cleanup_multi_thread_static_and_dynamic` and `subscribers::mysql_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/`) | Each failed once while other builds loaded the machine: the `paired_crash` crash children ended with SIGKILL instead of their exit code, the standalone cleanup reported "worker did not stop within 1.1s", and the crash test hit its deadline. Each passed on rerun, and all passed on a quiet machine (`paired_crash` 8 of 8, `mysql_components` 30 of 30). | Reproduce under load; widen or replace the 1.1 s join bound and the crash deadline with progress-based waits. |
 | `sustained_multihop_churn::multi_thread` (`drasi-core/lib/tests/computation_reconciliation.rs`), and the admission-retention, QoS-subscription and query-responsiveness tests | Fail only under heavy machine load; pass 10 of 10 alone and never failed in three full runs on an otherwise idle machine. | Replace fixed wall-clock deadlines with progress-based waits, then remove their retries. |
 
 **Evidence:** `drasi-core/.config/nextest.toml` (the `ci` profile's
