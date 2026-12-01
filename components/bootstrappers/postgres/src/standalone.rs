@@ -15,7 +15,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_network_common::client_tls::ClientTls;
-use drasi_plugin_sdk::{QuiescentBootstrapProvider, Scope};
+use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider};
 use drasi_postgres_common::{
     config::SslMode,
     replication::settings::{
@@ -232,7 +232,7 @@ pub struct PostgresBootstrapProvider {
     config: Arc<PostgresBootstrapConfig>,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(crate) query_scope: Option<(Scope, ComponentId)>,
+    pub(crate) query_scope: Option<QueryScope>,
 }
 
 impl PostgresBootstrapProvider {
@@ -287,11 +287,10 @@ impl PostgresBootstrapProvider {
         let mut metadata_bytes = 0usize;
         for selected in self.config.tables.iter().filter(|selected| {
             let (schema, table) = table_name(selected);
-            self.labels.as_ref().is_none_or(|labels| {
-                labels.requests_node(&drasi_postgres_common::replication::schema::table_label(
-                    schema, table,
-                ))
-            })
+            drasi_contracts::labels_select(
+                self.labels.as_ref(),
+                &drasi_postgres_common::replication::schema::table_label(schema, table),
+            )
         }) {
             let (schema, table) = table_name(selected);
             let columns = RelationPolicy::Readable
@@ -359,13 +358,13 @@ impl PostgresBootstrapProvider {
 #[async_trait]
 impl QuiescentBootstrapProvider for PostgresBootstrapProvider {
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        if let Some((scope, owner)) = &self.query_scope {
-            anyhow::ensure!(
-                scope.instance_id == instance && scope.graph_id == graph && owner == query,
-                "PostgreSQL standalone snapshot belongs to another query"
-            );
-        }
-        Ok(())
+        validate_query_scope(
+            self.query_scope.as_ref(),
+            instance,
+            graph,
+            query,
+            "PostgreSQL standalone snapshot",
+        )
     }
 
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {

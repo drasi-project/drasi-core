@@ -18,9 +18,10 @@
 
 mod standalone;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
+    QueryScope,
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
     HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
@@ -109,17 +110,12 @@ impl BootstrapFactory for StandalonePostgresBootstrapFactory {
             .configuration
             .validate(&request.configuration)?;
         let config = PostgresBootstrapConfig::from_value(&request.configuration)?;
-        let scope = request
-            .scope
-            .clone()
-            .context("PostgreSQL snapshot requires query scope")?;
-        drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
-        drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
+        let scope = QueryScope::of_request(request, "PostgreSQL snapshot")?;
         let served = session.served()?;
         let mut provider =
             PostgresBootstrapProvider::new(served.source.clone(), served.stream.clone(), config)?
                 .with_labels(session.labels.clone());
-        provider.query_scope = Some((scope, request.id.clone()));
+        provider.query_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }
