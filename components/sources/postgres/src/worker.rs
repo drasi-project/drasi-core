@@ -62,10 +62,6 @@ const XLOG_DATA_HEADER: usize = 25;
 const KEEPALIVE_LEN: usize = 18;
 /// Offset of the keepalive's reply-requested flag.
 const KEEPALIVE_REPLY: usize = 17;
-/// First reconnect backoff ceiling; doubles per attempt.
-const RECONNECT_BASE: Duration = Duration::from_millis(250);
-/// Largest reconnect backoff ceiling.
-const RECONNECT_MAX: Duration = Duration::from_secs(30);
 /// Least quiet time before a progress record, as for the MySQL and SQL
 /// Server sources.
 pub(crate) const IDLE_PROGRESS: Duration = Duration::from_secs(30);
@@ -240,8 +236,7 @@ impl Worker {
                 return Err(error);
             }
             self.connection.take();
-            let mut backoff =
-                BackoffPolicy::with_budget(RECONNECT_BASE, RECONNECT_MAX, budget).start();
+            let mut backoff = BackoffPolicy::reconnect(budget).start();
             let mut failure = error;
             loop {
                 let Some(delay) = backoff.next_delay() else {

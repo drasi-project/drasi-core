@@ -301,7 +301,7 @@ running. The SDK `PauseGate` is not used because it has no acknowledgement.
 
 A transport failure (I/O error, timeout, a dead peer, or server errors 1040,
 1053, 1077-1079, 1152-1161, 1203, 1927, 3169, 4031) reconnects in every mode
-with full-jitter exponential backoff (250 ms doubling to 30 s,
+with the shared jittered exponential backoff (250 ms doubling to 30 s,
 `drasi_contracts::reconnect::BackoffPolicy`) until
 `reconnectBudgetMs` is spent; `0` disables it. The worker reconnects at the end
 of the last transaction it emitted, so nothing is lost or repeated for

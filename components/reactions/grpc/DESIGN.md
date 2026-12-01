@@ -174,10 +174,11 @@ Failures are classified by `tonic::Code`, never by message text
 - The requested delay comes from `grpc-retry-pushback-ms` (milliseconds) or
   `retry-after` (seconds or an HTTP date) response metadata. gRPC `RetryInfo`
   status details are not decoded.
-- Backoff is the shared policy: full jitter under a ceiling of
-  100 ms × 2ⁿ, capped at 5 s. Retrying stops after `maxRetries` retries, or
-  when the next delay would pass `retryBudgetMs` from the request's first
-  attempt. A requested delay that exceeds the remaining budget ends retrying.
+- Backoff is the shared policy (`drasi_contracts::reconnect`): equal jitter
+  (the upper half) under a ceiling of 100 ms × 2ⁿ, capped at 5 s, raised to a
+  requested delay. Retrying stops after `maxRetries` retries, or when the
+  next delay would pass `retryBudgetMs` from the request's first attempt. A
+  requested delay that exceeds the remaining budget ends retrying.
 - Each request has its own retry budget, so one input of `n` requests can take
   up to `n × (retryBudgetMs + one attempt)`.
 - Timeouts: each call has one deadline, `timeoutMs`, sent to the receiver as

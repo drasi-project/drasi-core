@@ -317,7 +317,7 @@ connect timeout, Tiberius I/O, protocol and routing errors) or SQL Server
 error number (1205, 1222, 3960, 3961, in-memory OLTP conflicts; 233, 64,
 4221, 10053, 10054, 10060, 10928, 10929, 40197, 40501, 40613, 49918–49920)
 and never by message text — drops the session and reconnects with
-full-jitter backoff (250 ms doubling to 30 s) until `reconnectBudgetMs` is
+the shared jittered backoff (250 ms doubling to 30 s) until `reconnectBudgetMs` is
 spent. A reconnect rereads the catalog and requires the same binding, then
 resumes at the worker's **read cursor**: everything before it was already
 queued in this worker, so nothing is lost or replayed within an activation.

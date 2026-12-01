@@ -58,11 +58,6 @@ use std::{
 };
 use tokio::sync::{mpsc, watch};
 
-/// First reconnect backoff ceiling; doubles per attempt.
-pub(crate) const RECONNECT_BASE: Duration = Duration::from_millis(250);
-/// Largest reconnect backoff ceiling.
-pub(crate) const RECONNECT_MAX: Duration = Duration::from_secs(30);
-
 /// What the worker should do when the host stops it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shutdown {
@@ -255,7 +250,7 @@ impl Worker {
         if budget.is_zero() {
             return Err(error.context("SQL Server connection failed and reconnectBudgetMs is 0"));
         }
-        let mut backoff = BackoffPolicy::with_budget(RECONNECT_BASE, RECONNECT_MAX, budget).start();
+        let mut backoff = BackoffPolicy::reconnect(budget).start();
         let mut failure = error;
         loop {
             let Some(delay) = backoff.next_delay() else {

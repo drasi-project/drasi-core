@@ -17,7 +17,6 @@
 //! the controller applies to the observed graph; no extra task is involved.
 
 use std::{
-    hash::BuildHasher,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -72,16 +71,18 @@ pub(super) fn classify(error: &anyhow::Error) -> FailureAction {
     }
 }
 
-/// The delay before retry `attempt` (1-based): exponential from
-/// [`INITIAL_DELAY`], capped at [`MAX_DELAY`], with jitter in the upper half
-/// so retrying sinks do not synchronise, and never shorter than a
-/// destination's (bounded) retry-after hint.
+/// The delay before retry `attempt` (1-based), by the shared pacing policy
+/// (`drasi_contracts::reconnect`): exponential from [`INITIAL_DELAY`],
+/// capped at [`MAX_DELAY`], with jitter in the upper half so retrying sinks
+/// do not synchronise, and never shorter than a destination's retry-after
+/// hint, bounded by [`MAX_RETRY_AFTER`].
 pub(super) fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
-    let exponent = attempt.saturating_sub(1).min(16);
-    let ceiling = INITIAL_DELAY.saturating_mul(1 << exponent).min(MAX_DELAY);
-    let jitter = std::hash::RandomState::new().hash_one(attempt) % 1024;
-    let delay = ceiling / 2 + (ceiling / 2).mul_f64(jitter as f64 / 1023.0);
-    delay.max(retry_after.unwrap_or_default().min(MAX_RETRY_AFTER))
+    drasi_contracts::reconnect::delay(
+        INITIAL_DELAY,
+        MAX_DELAY,
+        attempt.saturating_sub(1),
+        retry_after.map(|hint| hint.min(MAX_RETRY_AFTER)),
+    )
 }
 
 /// The permanent-failure policy a sink declared in its description.

@@ -222,8 +222,8 @@ while buffering a commit).
 
 A transport failure (I/O errors, timeouts, server shutdown and connection
 SQLSTATEs 57P0x, 08xxx, 53xxx, and 55006 for a slot held by a terminating
-walsender) reconnects in **every** mode with full-jitter backoff (250 ms
-doubling to 30 s) until `reconnectBudgetMs` is spent. A reconnect revalidates
+walsender) reconnects in **every** mode with the shared jittered backoff (250 ms
+doubling to 30 s, `drasi_contracts::reconnect`) until `reconnectBudgetMs` is spent. A reconnect revalidates
 retention and the binding, then resumes at the committed cursor:
 
 - transactions resume at the committed commit LSN;

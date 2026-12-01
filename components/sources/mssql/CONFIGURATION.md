@@ -51,7 +51,7 @@ credentials then replace `user` and `password` for each activation.
 | `pollIntervalMs` | integer | `1000` | 1..=3600000. Delay before polling again after a page with no change. | | InPlace |
 | `maxRows` | integer | `10000` | 1..=1000000. Page size: change groups read and changes emitted per poll. | | InPlace |
 | `maxBytes` | integer | `67108864` | 1024..=268435456. Record payload bytes per page (both images of an update count); one change must fit. | | InPlace |
-| `reconnectBudgetMs` | integer | `300000` | 0..=86400000. Total time to keep reconnecting after a transport failure, with full-jitter backoff from 250 ms doubling to 30 s. `0` disables reconnection. | | InPlace |
+| `reconnectBudgetMs` | integer | `300000` | 0..=86400000. Total time to keep reconnecting after a transport failure, with jittered backoff from 250 ms doubling to 30 s. `0` disables reconnection. | | InPlace |
 
 Unknown fields are rejected, including every field of the previous nested
 format (see [Migrating](#migrating-from-the-previous-configuration)).

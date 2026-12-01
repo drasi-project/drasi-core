@@ -158,8 +158,10 @@ batch request is always `POST {baseUrl}{batchEndpoint}`.
 
 Each request is retried by the shared `Retry` policy:
 
-- exponential backoff with full jitter (100 ms doubling to 5 s);
-- `Retry-After` (seconds or HTTP date) replaces the backoff on 429 and 503;
+- exponential backoff with equal jitter (the upper half of a ceiling of
+  100 ms doubling to 5 s), the shared policy of `drasi_contracts::reconnect`;
+- `Retry-After` (seconds or HTTP date) on 429 and 503 raises the backoff: the
+  wait is the longer of the two;
 - at most `maxRetries` additional attempts and never past `retryBudgetMs` from
   the first attempt; a requested delay beyond the remaining budget ends
   retrying immediately.

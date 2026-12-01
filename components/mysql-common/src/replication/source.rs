@@ -62,10 +62,6 @@ use tokio::{
 mod catch_up;
 pub use catch_up::MySqlCatchUp;
 
-/// First reconnect backoff ceiling; doubles per attempt.
-const RECONNECT_BASE: Duration = Duration::from_millis(250);
-/// Largest reconnect backoff ceiling.
-const RECONNECT_MAX: Duration = Duration::from_secs(30);
 /// Missed heartbeats after which the peer is presumed dead.
 const DEAD_PEER_HEARTBEATS: u32 = 3;
 /// `HEARTBEAT_EVENT`, discarded while paused.
@@ -1437,8 +1433,7 @@ impl Worker {
             if !deliberate {
                 self.report(SourceStatus::Reconnecting(format!("{error:#}")));
             }
-            let mut backoff =
-                BackoffPolicy::with_budget(RECONNECT_BASE, RECONNECT_MAX, budget).start();
+            let mut backoff = BackoffPolicy::reconnect(budget).start();
             let mut failure = error;
             let mut first = deliberate;
             loop {

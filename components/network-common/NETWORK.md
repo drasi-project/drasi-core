@@ -483,9 +483,11 @@ success must also acknowledge the exact requested item count; partial or
 excessive counts fail, and `success: false` is a permanent rejection.
 
 `maxRetries` counts additional attempts after the first, and `retryBudgetMs`
-bounds the total retry time of one request. Backoff is exponential with full
-jitter (100 ms doubling to a 5 s ceiling) and honours `Retry-After` (HTTP) or
-`grpc-retry-pushback-ms`/`retry-after` (gRPC). Failures are classified by HTTP
+bounds the total retry time of one request. Backoff is the shared policy of
+`drasi_contracts::reconnect`: exponential with equal jitter (the upper half
+of a ceiling of 100 ms doubling to 5 s), raised to a delay the destination
+requests with `Retry-After` (HTTP) or `grpc-retry-pushback-ms`/`retry-after`
+(gRPC). Failures are classified by HTTP
 status, `tonic::Code` or transport error kind, never by message text; permanent
 failures are not retried. Retries send the same sequence, payload and
 `x-drasi-delivery-id` in order, so a receiver can deduplicate them. One

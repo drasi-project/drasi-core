@@ -3,18 +3,16 @@
 
 //! Delivery retry policy for network sinks.
 //!
-//! Retries use exponential backoff with full jitter, honour a delay the
-//! destination requests (HTTP `Retry-After`), and stop when either the
-//! attempt count or the total time budget is exhausted. A retry loop holds no
+//! Retries use the shared pacing policy (`drasi_contracts::reconnect`):
+//! exponential backoff with equal jitter, raised to a delay the destination
+//! requests (HTTP `Retry-After`), and stop when either the attempt count or
+//! the total time budget is exhausted. A retry loop holds no
 //! state outside its future, so the host cancelling an in-flight `handle`
 //! (Stop with `Abort`, or a deadline) drops it immediately, including any
 //! backoff sleep; a Drain stop waits at most for the remaining budget.
 
-use std::{
-    hash::{BuildHasher, Hasher},
-    time::Duration,
-};
-use tokio::time::Instant;
+use drasi_contracts::reconnect::{Backoff, BackoffPolicy};
+use std::time::Duration;
 
 /// First backoff ceiling; doubles per attempt up to [`MAX_BACKOFF`].
 pub const BASE_BACKOFF: Duration = Duration::from_millis(100);
@@ -34,73 +32,43 @@ pub struct RetryPolicy {
     pub budget: Duration,
 }
 
+impl RetryPolicy {
+    /// The shared pacing policy with the network sinks' delay ceilings.
+    pub fn backoff(self) -> BackoffPolicy {
+        BackoffPolicy {
+            initial: BASE_BACKOFF,
+            max: MAX_BACKOFF,
+            budget: self.budget,
+            max_attempts: Some(self.max_retries),
+        }
+    }
+}
+
 /// Progress through one delivery's retries.
 #[derive(Debug)]
-pub struct Retry {
-    policy: RetryPolicy,
-    started: Instant,
-    attempt: u32,
-}
+pub struct Retry(Backoff);
 
 impl Retry {
     pub fn new(policy: RetryPolicy) -> Self {
-        Self {
-            policy,
-            started: Instant::now(),
-            attempt: 0,
-        }
+        Self(policy.backoff().start())
     }
 
     /// The number of retries already scheduled.
     pub fn attempt(&self) -> u32 {
-        self.attempt
+        self.0.attempt()
     }
 
     /// The delay before the next attempt, or `None` when the attempts or the
-    /// budget are exhausted. A `requested` delay from the destination replaces
+    /// budget are exhausted. A `requested` delay from the destination raises
     /// the jittered backoff; one that would exceed the budget ends retrying.
     pub fn next_delay(&mut self, requested: Option<Duration>) -> Option<Duration> {
-        if self.attempt >= self.policy.max_retries {
-            return None;
-        }
-        let remaining = self.policy.budget.checked_sub(self.started.elapsed())?;
-        let delay = match requested {
-            Some(requested) => requested,
-            None => jitter(backoff_ceiling(self.attempt)),
-        };
-        if delay >= remaining {
-            return None;
-        }
-        self.attempt += 1;
-        Some(delay)
+        self.0.next_delay_after(requested)
     }
 
     /// Sleeps for the next delay; returns `false` when retrying is over.
     pub async fn wait(&mut self, requested: Option<Duration>) -> bool {
-        match self.next_delay(requested) {
-            Some(delay) => {
-                tokio::time::sleep(delay).await;
-                true
-            }
-            None => false,
-        }
+        self.0.wait_after(requested).await
     }
-}
-
-fn backoff_ceiling(attempt: u32) -> Duration {
-    BASE_BACKOFF
-        .saturating_mul(1u32 << attempt.min(16))
-        .min(MAX_BACKOFF)
-}
-
-/// A uniformly random duration in `[0, ceiling]` ("full jitter"), so many
-/// sinks retrying against one recovering destination spread out.
-fn jitter(ceiling: Duration) -> Duration {
-    let random = std::collections::hash_map::RandomState::new()
-        .build_hasher()
-        .finish();
-    let nanos = u64::try_from(ceiling.as_nanos()).unwrap_or(u64::MAX);
-    Duration::from_nanos(random % nanos.saturating_add(1))
 }
 
 /// Parses an HTTP `Retry-After` value: delay-seconds or an HTTP date.
@@ -189,11 +157,11 @@ mod tests {
     fn backoff_is_jittered_below_a_doubling_ceiling() {
         let mut retry = Retry::new(policy(10, 600_000));
         for attempt in 0..10 {
+            let ceiling = BASE_BACKOFF.saturating_mul(1 << attempt).min(MAX_BACKOFF);
             let delay = retry.next_delay(None).expect("retry");
-            assert!(delay <= backoff_ceiling(attempt), "{delay:?}");
+            assert!(delay >= ceiling / 2 && delay <= ceiling, "{delay:?}");
         }
         assert!(retry.next_delay(None).is_none(), "attempts exhausted");
-        assert_eq!(backoff_ceiling(20), MAX_BACKOFF);
     }
 
     #[test]
@@ -203,6 +171,9 @@ mod tests {
             retry.next_delay(Some(Duration::from_secs(2))),
             Some(Duration::from_secs(2))
         );
+        // A shorter request never undercuts the backoff.
+        let floor = retry.next_delay(Some(Duration::ZERO)).expect("retry");
+        assert!(floor >= BASE_BACKOFF, "{floor:?}");
         assert!(
             retry.next_delay(Some(Duration::from_secs(60))).is_none(),
             "a requested delay beyond the budget ends retrying"
