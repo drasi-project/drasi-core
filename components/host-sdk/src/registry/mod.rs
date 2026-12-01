@@ -27,12 +27,29 @@ pub mod platform;
 pub mod resolver;
 pub mod types;
 
-/// An OCI client. oci-client builds its reqwest client internally, and
-/// reqwest is built with `rustls-no-provider`, so the ring provider is
-/// installed as the process default when the host has not installed one.
-pub(crate) fn oci_client(config: oci_client::client::ClientConfig) -> oci_client::Client {
+/// An OCI client.
+///
+/// oci-client builds its reqwest client internally and cannot take a rustls
+/// provider or configuration, and reqwest is built with `rustls-no-provider`,
+/// so the client uses the process-default provider. The Host SDK never
+/// installs one: the application installs it before using the registry (for
+/// example `rustls::crypto::ring::default_provider().install_default()`).
+/// Without one this refuses, rather than letting reqwest panic.
+pub(crate) fn oci_client(
+    config: oci_client::client::ClientConfig,
+) -> anyhow::Result<oci_client::Client> {
+    anyhow::ensure!(
+        rustls::crypto::CryptoProvider::get_default().is_some(),
+        "the OCI registry client needs a process-default rustls CryptoProvider; install one \
+         before using the registry, for example \
+         rustls::crypto::ring::default_provider().install_default()"
+    );
+    Ok(oci_client::Client::try_from(config)?)
+}
+
+#[cfg(test)]
+pub(crate) fn install_test_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    oci_client::Client::new(config)
 }
 
 pub use cosign::{

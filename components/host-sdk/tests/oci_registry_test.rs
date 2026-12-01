@@ -27,7 +27,9 @@ mod tests {
     use drasi_host_sdk::registry::{OciRegistryClient, RegistryConfig};
 
     fn client() -> OciRegistryClient {
-        OciRegistryClient::new(RegistryConfig::default())
+        // The application, here the test, installs the TLS provider.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        OciRegistryClient::new(RegistryConfig::default()).expect("registry client")
     }
 
     // ── list_tags ────────────────────────────────────────────────────────

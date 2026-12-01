@@ -620,7 +620,7 @@ A host uses this crate to:
 | `plugin_registry` | `PluginRegistry` — registered plugins and the registries derived from them |
 | `lifecycle` | `PluginLifecycleManager` — runtime loading with `PluginEvent`s |
 | `management` | Host management resources for recipes and managed graphs |
-| `registry` (feature `registry`) | OCI and local-directory plugin registries, resolution and cosign verification. The OCI client uses rustls and installs the ring provider as the process default if the host has not installed one |
+| `registry` (feature `registry`) | OCI and local-directory plugin registries, resolution and cosign verification. The OCI client uses rustls with the process-default provider, which the application installs (the Host SDK installs none; without one, creating a client fails) |
 | `fetcher` (feature `fetcher`) | Fetching plugin binaries by URI; HTTPS uses rustls with the ring provider and the bundled Mozilla roots |
 | `lockfile` | `plugins.lock` records of resolved plugins |
 | `watcher` (feature `watcher`) | Plugin directory watching |
@@ -749,6 +749,7 @@ for (path, error) in batch.failures {
 The `OciRegistryClient` supports downloading plugins from OCI registries and optional cosign signature verification via `CosignVerifier`:
 
 - Use `OciRegistryClient::with_verifier(config, verifier)` to enable signature verification on download
+- The client uses the process-default rustls `CryptoProvider`. The application installs it before creating a client, for example `rustls::crypto::ring::default_provider().install_default()`; `OciRegistryClient::new` and `with_verifier` fail without one. The Host SDK installs no process-wide provider
 - `VerificationConfig` allows configuring trusted identities (issuer + subject pattern)
 - `download_plugin()` returns `DownloadResult` containing the plugin path and an optional `VerificationResult`
 - `PluginMetadata` now includes `git_commit` and `build_timestamp` fields for build provenance

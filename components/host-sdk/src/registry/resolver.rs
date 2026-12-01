@@ -354,6 +354,11 @@ mod tests {
     const TARGET: &str = "aarch64-apple-darwin";
     const ABI: &str = drasi_plugin_abi::ABI_VERSION;
 
+    fn test_client() -> OciRegistryClient {
+        crate::registry::install_test_crypto_provider();
+        OciRegistryClient::new(RegistryConfig::default()).expect("registry client")
+    }
+
     fn host() -> HostVersionInfo {
         HostVersionInfo::new(TARGET)
     }
@@ -556,7 +561,7 @@ mod tests {
 
     #[test]
     fn rejects_each_missing_required_declaration() {
-        let client = OciRegistryClient::new(RegistryConfig::default());
+        let client = test_client();
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
         for key in [
@@ -576,7 +581,7 @@ mod tests {
 
     #[test]
     fn families_are_declared_never_inferred_and_other_families_are_unsupported() {
-        let client = OciRegistryClient::new(RegistryConfig::default());
+        let client = test_client();
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
         let mut ann = plugin_annotations(ABI);
@@ -597,7 +602,7 @@ mod tests {
 
     #[test]
     fn compatibility_uses_the_loader_rule_not_rust_package_versions() {
-        let client = OciRegistryClient::new(RegistryConfig::default());
+        let client = test_client();
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
         let abi = Version::parse(ABI).expect("plugin ABI");

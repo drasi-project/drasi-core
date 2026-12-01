@@ -89,39 +89,36 @@ pub struct OciRegistryClient {
 }
 
 impl OciRegistryClient {
-    /// Create a new OCI registry client.
-    pub fn new(config: RegistryConfig) -> Self {
-        let client_config = ClientConfig {
-            protocol: ClientProtocol::Https,
-            ..Default::default()
-        };
-        Self {
-            client: super::oci_client(client_config),
-            config,
-            verifier: CosignVerifier::new(Default::default()),
-        }
+    /// Create a new OCI registry client. Fails without a process-default
+    /// rustls `CryptoProvider`, which the application installs.
+    pub fn new(config: RegistryConfig) -> Result<Self> {
+        Self::with_verifier(config, CosignVerifier::new(Default::default()))
     }
 
-    /// Create a new OCI registry client with cosign verification.
-    pub fn with_verifier(config: RegistryConfig, verifier: CosignVerifier) -> Self {
+    /// Create a new OCI registry client with cosign verification. Fails
+    /// without a process-default rustls `CryptoProvider`, which the
+    /// application installs.
+    pub fn with_verifier(config: RegistryConfig, verifier: CosignVerifier) -> Result<Self> {
         let client_config = ClientConfig {
             protocol: ClientProtocol::Https,
             ..Default::default()
         };
-        Self {
-            client: super::oci_client(client_config),
+        Ok(Self {
+            client: super::oci_client(client_config)?,
             config,
             verifier,
-        }
+        })
     }
 
     #[cfg(test)]
     pub(super) fn for_test_registry(config: RegistryConfig) -> Self {
+        super::install_test_crypto_provider();
         Self {
             client: super::oci_client(ClientConfig {
                 protocol: ClientProtocol::Http,
                 ..Default::default()
-            }),
+            })
+            .expect("test registry client"),
             config,
             verifier: CosignVerifier::new(Default::default()),
         }

@@ -231,7 +231,7 @@ async fn verify_cosign_inner(
     let client = super::oci_client(oci_client::client::ClientConfig {
         protocol: oci_client::client::ClientProtocol::Https,
         ..Default::default()
-    });
+    })?;
 
     // Get the digest (either from the reference or by pulling the manifest)
     let digest = if let Some(d) = parsed.digest() {
