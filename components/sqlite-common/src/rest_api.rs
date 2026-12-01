@@ -107,14 +107,14 @@ pub struct RestOptions {
     pub request_timeout: Option<Duration>,
     /// `true` refuses writes with 503 and `Retry-After`.
     pub paused: Option<watch::Receiver<bool>>,
-    /// `true` refuses every request with 503.
+    /// `true` refuses every request with 503 and `Retry-After`.
     pub stopping: watch::Receiver<bool>,
     /// Largest page `GET /api/tables/{table}` returns; `None` returns every
     /// row in one response (the legacy behaviour).
     pub page_limit: Option<usize>,
     /// Enables the authenticated `POST /api/sql` route.
     pub sql_api: bool,
-    /// Seconds advertised in `Retry-After` while paused.
+    /// Seconds advertised in `Retry-After` while paused or stopping.
     pub retry_after_secs: u64,
 }
 
@@ -213,9 +213,18 @@ pub fn router(handle: impl SqliteRestClient + 'static, options: RestOptions) -> 
         .route("/health", get(health_check))
         .merge(api)
         .layer(middleware::from_fn_with_state(
-            options.stopping.clone(),
+            Stopping {
+                stopping: options.stopping.clone(),
+                retry_after_secs: options.retry_after_secs,
+            },
             reject_after_shutdown,
         ))
+}
+
+#[derive(Clone)]
+struct Stopping {
+    stopping: watch::Receiver<bool>,
+    retry_after_secs: u64,
 }
 
 struct Gate {
@@ -225,8 +234,14 @@ struct Gate {
     retry_after_secs: u64,
 }
 
+/// A 503 the client may retry unchanged: `Retry-After` and the reason in
+/// `{"error": …}`.
 fn retry_later(seconds: u64, message: &'static str) -> Response {
-    let mut response = (StatusCode::SERVICE_UNAVAILABLE, message).into_response();
+    let mut response = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(serde_json::json!({ "error": message })),
+    )
+        .into_response();
     if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {
         response.headers_mut().insert(header::RETRY_AFTER, value);
     }
@@ -258,7 +273,7 @@ async fn guard(State(gate): State<Arc<Gate>>, request: Request, next: Next) -> R
             Ok(response) => response,
             Err(_) => (
                 StatusCode::GATEWAY_TIMEOUT,
-                "SQLite request deadline exceeded",
+                Json(serde_json::json!({ "error": "SQLite request deadline exceeded" })),
             )
                 .into_response(),
         },
@@ -267,16 +282,18 @@ async fn guard(State(gate): State<Arc<Gate>>, request: Request, next: Next) -> R
 }
 
 async fn reject_after_shutdown(
-    State(shutdown): State<watch::Receiver<bool>>,
+    State(shutdown): State<Stopping>,
     request: Request,
     next: Next,
 ) -> Response {
-    let stopped = *shutdown.borrow();
+    let stopped = *shutdown.stopping.borrow();
     if stopped {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return retry_later(shutdown.retry_after_secs, STOPPING);
     }
     next.run(request).await
 }
+
+const STOPPING: &str = "SQLite source is stopping";
 
 /// Refuses a request it cannot run: paused or stopping become 503 (see
 /// [`failure`]); anything else is a 400 whose body names the reason.
@@ -298,7 +315,7 @@ fn failure(state: &RestApiState, error: &anyhow::Error) -> Response {
         return retry_later(state.retry_after_secs, "SQLite source is paused");
     }
     if crate::execution::error::is_stopping(error) {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return retry_later(state.retry_after_secs, STOPPING);
     }
     log::debug!("SQLite REST request failed: {error:#}");
     StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -804,30 +821,33 @@ mod tests {
         assert!(validate_columns(&invalid).is_err());
     }
 
-    /// A client whose every database call fails; the routes below refuse
-    /// before reaching it.
-    struct Unreachable;
+    /// A client whose worker is stopping: every database call is refused.
+    struct Stopped;
+
+    fn stopped() -> anyhow::Error {
+        anyhow::Error::new(crate::execution::error::SqliteStopping)
+    }
 
     #[async_trait::async_trait]
-    impl SqliteRestClient for Unreachable {
+    impl SqliteRestClient for Stopped {
         async fn query(
             &self,
             _sql: String,
             _params: Vec<SqliteParam>,
         ) -> Result<Vec<serde_json::Map<String, Value>>> {
-            Err(anyhow!("unreachable"))
+            Err(stopped())
         }
         async fn execute(&self, _sql: String, _params: Vec<SqliteParam>) -> Result<usize> {
-            Err(anyhow!("unreachable"))
+            Err(stopped())
         }
         async fn execute_transaction(
             &self,
             _statements: Vec<(String, Vec<SqliteParam>)>,
         ) -> Result<()> {
-            Err(anyhow!("unreachable"))
+            Err(stopped())
         }
         async fn key_columns(&self, _table: &str) -> Result<Vec<String>> {
-            Err(anyhow!("unreachable"))
+            Err(stopped())
         }
     }
 
@@ -851,7 +871,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
-            axum::serve(listener, router(Unreachable, options))
+            axum::serve(listener, router(Stopped, options))
                 .await
                 .unwrap()
         });
@@ -862,6 +882,23 @@ mod tests {
         server.abort();
         let (head, body) = response.split_once("\r\n\r\n").unwrap();
         (head.to_ascii_lowercase(), body.to_owned())
+    }
+
+    /// Both the listener's stop and a worker that is stopping refuse with
+    /// the shared ingress refusal: 503, `Retry-After` and a reason.
+    #[tokio::test]
+    async fn a_stopping_source_refuses_with_retry_after() {
+        for listener_stopping in [true, false] {
+            let (head, body) = exchange(
+                listener_stopping,
+                "GET /api/tables/items HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n",
+            )
+            .await;
+            assert!(head.starts_with("http/1.1 503"), "{head}");
+            assert!(head.contains("\r\nretry-after: 1"), "{head}");
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body, serde_json::json!({ "error": STOPPING }));
+        }
     }
 
     #[tokio::test]

@@ -143,7 +143,7 @@ The REST fields are validated even while `restApi` is false.
 | 404 | row or route not found (`/api/sql` when disabled) |
 | 413 | body larger than `maxRequestBytes` |
 | 500 | SQL failure (constraint violation, limit exceeded); nothing committed |
-| 503 | paused (with `Retry-After: 1`) or stopping |
+| 503 | paused or stopping, with `Retry-After: 1` |
 | 504 | `requestTimeoutMs` expired; a submitted commit may still complete |
 
 A 200 confirms the local SQLite commit, not downstream query processing.

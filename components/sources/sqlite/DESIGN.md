@@ -388,6 +388,12 @@ persistence hook.
   `requestTimeoutMs` gets 504 (a write whose commit was already submitted may
   still complete); connections above `maxConnections` are closed; a client
   that does not send its headers within 10 s is disconnected.
+- Refusals follow the shared ingress refusals (`drasi_network_common::ingress`)
+  without depending on that crate: every 503 (paused or stopping) carries
+  `Retry-After: 1`, and refusals name their reason in `{"error": …}`. One
+  difference is deliberate: an expired request deadline is 504, not the
+  shared 503 with `Retry-After`, because the write may already be committed,
+  so retrying it unchanged is not safe.
 - `GET /api/tables/{table}` is paged (`?limit=&offset=`, at most `pageSize`,
   ordered by the table key; `X-Next-Offset` names the next page), so a table
   larger than the read bound is still listable.
