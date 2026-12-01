@@ -463,38 +463,37 @@ fn cancelled_and_timed_out_cleanup_keep_the_actual_blocking_owner() -> Result<()
         let mut config = settings(&path);
         config.shutdown_timeout_ms = millis(10);
         let snapshot = provider(config)?;
-        let run = Arc::new(SnapshotRun {
-            shutdown: watch::channel(false).0,
-        });
-        *snapshot.shared.run.lock().expect("run lock") = Some(run.clone());
         let (entered, ready) = tokio::sync::oneshot::channel();
         let (release, hold) = std::sync::mpsc::channel();
-        spawn_owned_scoped_blocking_worker(&snapshot.shared.worker, move || {
-            entered
-                .send(())
-                .map_err(|_| anyhow::anyhow!("test lost entry receiver"))?;
-            hold.recv()?;
-            Ok(false)
-        })
-        .await?;
+        let run = snapshot
+            .shared
+            .worker
+            .spawn_blocking(move |_| {
+                entered
+                    .send(())
+                    .map_err(|_| anyhow::anyhow!("test lost entry receiver"))?;
+                hold.recv()?;
+                Ok(false)
+            })
+            .await?;
         ready.await?;
         {
             let stop = snapshot.stop();
             tokio::pin!(stop);
             assert!(futures::poll!(&mut stop).is_pending());
         }
-        assert!(*run.shutdown.borrow());
-        assert!(snapshot.shared.worker.read().await.is_some());
+        assert!(run.is_cancelled());
+        assert!(snapshot.shared.worker.is_owned().await);
         assert!(snapshot.snapshot().await.is_err());
         assert!(
             snapshot.stop().await.is_err(),
             "timeout must retain ownership"
         );
-        assert!(snapshot.shared.worker.read().await.is_some());
+        assert!(snapshot.shared.worker.is_owned().await);
         assert!(snapshot.snapshot().await.is_err());
         release.send(())?;
         snapshot.stop().await?;
-        assert!(snapshot.shared.worker.read().await.is_none());
+        assert!(!snapshot.shared.worker.is_owned().await);
         assert_eq!(collect(&snapshot).await?.len(), 1);
         snapshot.stop().await?;
         Ok(())
@@ -511,14 +510,7 @@ async fn bounded_backpressure_has_an_explicit_deadline_failure() -> Result<()> {
     let stream = snapshot.snapshot().await?;
     timeout(Duration::from_secs(1), async {
         loop {
-            if snapshot
-                .shared
-                .worker
-                .read()
-                .await
-                .as_ref()
-                .is_some_and(JoinHandle::is_finished)
-            {
+            if snapshot.shared.worker.is_finished().await {
                 break;
             }
             tokio::task::yield_now().await;

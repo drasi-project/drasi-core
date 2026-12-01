@@ -1,0 +1,265 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The owned worker of a standalone snapshot.
+
+use std::{
+    future::Future,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, PoisonError,
+    },
+    time::Duration,
+};
+
+use tokio::{sync::RwLock, task::JoinHandle};
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    join_owned_worker_gracefully, spawn_owned_scoped_blocking_worker, spawn_owned_scoped_worker,
+    WorkerCompletion,
+};
+
+/// The worker of a standalone snapshot provider, which reads its source
+/// outside the provider's operations and hands rows to the snapshot stream.
+///
+/// At most one run is owned at a time: a run starts only after the previous
+/// worker was joined. Each run has its own [`CancellationToken`], which the
+/// work observes and the snapshot stream cancels when it is dropped, so a
+/// stale stream never stops a later run. The worker runs in the initiating
+/// telemetry context, and a failed run is logged under the snapshot's name.
+/// Joins wait gracefully, retaining the worker after a timeout. Dropping the
+/// owner cancels the run and aborts a worker that was never joined.
+pub struct SnapshotWorker<T> {
+    name: &'static str,
+    worker: RwLock<Option<JoinHandle<anyhow::Result<T>>>>,
+    run: Mutex<Option<SnapshotRun>>,
+    runs: AtomicU64,
+    timeout: Duration,
+}
+
+/// One run of a [`SnapshotWorker`]: its cancellation, which the snapshot
+/// stream holds.
+#[derive(Clone, Debug)]
+pub struct SnapshotRun {
+    id: u64,
+    cancellation: CancellationToken,
+}
+
+impl std::ops::Deref for SnapshotRun {
+    type Target = CancellationToken;
+
+    fn deref(&self) -> &CancellationToken {
+        &self.cancellation
+    }
+}
+
+impl<T: Send + 'static> SnapshotWorker<T> {
+    /// A worker named `name` in log lines and errors (for example `"SQLite
+    /// file snapshot"`), whose joins wait at most `timeout`.
+    pub fn new(name: &'static str, timeout: Duration) -> Self {
+        Self {
+            name,
+            worker: RwLock::new(None),
+            run: Mutex::new(None),
+            runs: AtomicU64::new(0),
+            timeout,
+        }
+    }
+
+    /// Whether a worker is owned: running, or finished but not yet joined.
+    pub async fn is_owned(&self) -> bool {
+        self.worker.read().await.is_some()
+    }
+
+    /// Whether the owned worker has exited and awaits its join.
+    pub async fn is_finished(&self) -> bool {
+        self.worker
+            .read()
+            .await
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+    }
+
+    /// Starts `work` with a new run's cancellation, which is returned.
+    /// Refused while a previous worker is owned.
+    pub async fn spawn<F, W>(&self, work: W) -> anyhow::Result<SnapshotRun>
+    where
+        W: FnOnce(CancellationToken) -> F,
+        F: Future<Output = anyhow::Result<T>> + Send + 'static,
+    {
+        let run = self.next_run();
+        let name = self.name;
+        let work = work(run.cancellation.clone());
+        spawn_owned_scoped_worker(&self.worker, async move { logged(name, work.await) })
+            .await
+            .map_err(|error| anyhow::Error::new(error).context(format!("{name} is still owned")))?;
+        self.set_run(Some(run.clone()));
+        Ok(run)
+    }
+
+    /// [`Self::spawn`] for blocking work, which polls
+    /// [`CancellationToken::is_cancelled`].
+    pub async fn spawn_blocking<W>(&self, work: W) -> anyhow::Result<SnapshotRun>
+    where
+        W: FnOnce(CancellationToken) -> anyhow::Result<T> + Send + 'static,
+    {
+        let run = self.next_run();
+        let name = self.name;
+        let cancellation = run.cancellation.clone();
+        spawn_owned_scoped_blocking_worker(&self.worker, move || logged(name, work(cancellation)))
+            .await
+            .map_err(|error| anyhow::Error::new(error).context(format!("{name} is still owned")))?;
+        self.set_run(Some(run.clone()));
+        Ok(run)
+    }
+
+    /// Whether `run` is the current, uncancelled run.
+    pub fn is_current(&self, run: &SnapshotRun) -> bool {
+        !run.is_cancelled()
+            && self
+                .run
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .is_some_and(|current| current.id == run.id)
+    }
+
+    fn next_run(&self) -> SnapshotRun {
+        SnapshotRun {
+            id: self.runs.fetch_add(1, Ordering::Relaxed),
+            cancellation: CancellationToken::new(),
+        }
+    }
+
+    /// Cancels the current run, if any.
+    pub fn cancel(&self) {
+        if let Some(run) = self
+            .run
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            run.cancel();
+        }
+    }
+
+    /// Waits for the worker within the configured timeout. `None` when no
+    /// worker is owned.
+    pub async fn join(&self) -> anyhow::Result<Option<T>> {
+        self.join_within(self.timeout).await
+    }
+
+    /// [`Self::join`] within `timeout`. A worker that does not exit in time
+    /// stays owned for another join.
+    pub async fn join_within(&self, timeout: Duration) -> anyhow::Result<Option<T>> {
+        let mut worker = self.worker.write().await;
+        let result = join_owned_worker_gracefully(&mut worker, timeout).await;
+        if worker.is_none() {
+            self.set_run(None);
+        }
+        match result? {
+            WorkerCompletion::Completed(result) => result.map(Some),
+            WorkerCompletion::Absent => Ok(None),
+            WorkerCompletion::Cancelled => anyhow::bail!("{} worker was cancelled", self.name),
+        }
+    }
+
+    fn set_run(&self, run: Option<SnapshotRun>) {
+        *self.run.lock().unwrap_or_else(PoisonError::into_inner) = run;
+    }
+}
+
+impl<T> Drop for SnapshotWorker<T> {
+    fn drop(&mut self) {
+        if let Some(run) = self
+            .run
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            run.cancel();
+        }
+        if let Some(worker) = self.worker.get_mut() {
+            worker.abort();
+            log::warn!("{} dropped without awaited cleanup", self.name);
+        }
+    }
+}
+
+fn logged<T>(name: &str, result: anyhow::Result<T>) -> anyhow::Result<T> {
+    if let Err(error) = &result {
+        log::error!("{name} failed: {error:#}");
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn one_run_at_a_time_and_each_run_cancels_only_itself() {
+        let worker = SnapshotWorker::<bool>::new("test snapshot", Duration::from_secs(5));
+        let first = worker
+            .spawn(|run| async move {
+                run.cancelled().await;
+                Ok(false)
+            })
+            .await
+            .expect("first run");
+        assert!(worker.is_owned().await && worker.is_current(&first));
+        assert!(
+            worker.spawn(|_| async { Ok(true) }).await.is_err(),
+            "a second run waits for the join"
+        );
+        worker.cancel();
+        assert!(!worker.is_current(&first));
+        assert_eq!(worker.join().await.expect("joined"), Some(false));
+        assert_eq!(worker.join().await.expect("absent"), None);
+
+        let second = worker
+            .spawn_blocking(|run| Ok(!run.is_cancelled()))
+            .await
+            .expect("second run");
+        first.cancel();
+        assert!(
+            !second.is_cancelled(),
+            "a stale stream stops only its own run"
+        );
+        assert_eq!(worker.join().await.expect("joined"), Some(true));
+        worker
+            .spawn(|_| async { anyhow::bail!("unreadable") })
+            .await
+            .expect("third run");
+        assert!(worker.join().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn dropping_the_owner_cancels_and_aborts_the_worker() {
+        // Some copies only warned on drop and left the task running.
+        let worker = SnapshotWorker::<()>::new("test snapshot", Duration::from_secs(5));
+        let dropped = Arc::new(tokio::sync::Notify::new());
+        let guard = dropped.clone();
+        let run = worker
+            .spawn(|_| async move {
+                struct Signal(Arc<tokio::sync::Notify>);
+                impl Drop for Signal {
+                    fn drop(&mut self) {
+                        self.0.notify_one();
+                    }
+                }
+                let _signal = Signal(guard);
+                std::future::pending::<anyhow::Result<()>>().await
+            })
+            .await
+            .expect("run");
+        tokio::task::yield_now().await;
+        drop(worker);
+        assert!(run.is_cancelled());
+        tokio::time::timeout(Duration::from_secs(5), dropped.notified())
+            .await
+            .expect("the aborted worker's future was dropped");
+    }
+}

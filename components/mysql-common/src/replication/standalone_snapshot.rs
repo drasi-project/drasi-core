@@ -10,7 +10,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use drasi_contracts::{
-    workers::{join_owned_worker_gracefully, spawn_owned_worker, WorkerCompletion},
+    workers::{SnapshotRun, SnapshotWorker},
     ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, OperationFailures, StreamId,
 };
 use futures_util::StreamExt;
@@ -21,14 +21,10 @@ use std::{
         Arc,
     },
 };
-use tokio::{
-    sync::{mpsc, oneshot, watch, Mutex, Notify, RwLock},
-    task::JoinHandle,
-};
+use tokio::sync::{mpsc, oneshot, Mutex, Notify};
 
 struct Shared {
-    worker: RwLock<Option<JoinHandle<Result<()>>>>,
-    shutdown: watch::Sender<bool>,
+    worker: SnapshotWorker<()>,
     /// Notified by every stop: the cleanup abandons its attempt in flight.
     retry: Notify,
     complete: AtomicBool,
@@ -41,34 +37,19 @@ impl Shared {
         self.join_within(self.timeout).await
     }
     async fn join_within(&self, timeout: std::time::Duration) -> Result<()> {
-        match join_owned_worker_gracefully(&mut *self.worker.write().await, timeout).await? {
-            WorkerCompletion::Absent => Ok(()),
-            WorkerCompletion::Completed(result) => result,
-            WorkerCompletion::Cancelled => {
-                anyhow::bail!("MySQL standalone snapshot worker aborted")
-            }
-        }
-    }
-}
-
-impl Drop for Shared {
-    fn drop(&mut self) {
-        self.shutdown.send_replace(true);
-        if let Some(worker) = self.worker.get_mut() {
-            worker.abort();
-            log::warn!("MySQL standalone snapshot dropped without awaited cleanup");
-        }
+        self.worker.join_within(timeout).await.map(|_| ())
     }
 }
 
 struct Reader {
     receiver: mpsc::Receiver<ChangeEnvelope>,
     shared: Arc<Shared>,
+    run: SnapshotRun,
     ended: bool,
 }
 impl Drop for Reader {
     fn drop(&mut self) {
-        self.shared.shutdown.send_replace(true);
+        self.run.cancel();
     }
 }
 
@@ -93,8 +74,7 @@ impl StandaloneSnapshot {
             "standalone MySQL snapshots require explicit tables, change output, end mode and no replay claim"
         );
         let shared = Arc::new(Shared {
-            worker: RwLock::new(None),
-            shutdown: watch::channel(false).0,
+            worker: SnapshotWorker::new("MySQL standalone snapshot", config.timeout()),
             retry: Notify::new(),
             complete: AtomicBool::new(false),
             active: AtomicBool::new(false),
@@ -147,8 +127,6 @@ impl StandaloneSnapshot {
             "MySQL standalone snapshot is already active"
         );
         self.shared.complete.store(false, Ordering::Release);
-        self.shared.shutdown.send_replace(false);
-        let mut shutdown = self.shared.shutdown.subscribe();
         let (sender, receiver) = mpsc::channel(1);
         let (ready, opened) = oneshot::channel();
         let mut worker = Worker {
@@ -163,10 +141,10 @@ impl StandaloneSnapshot {
             ready: Some(ready),
         };
         let shared = self.shared.clone();
-        spawn_owned_worker(&self.shared.worker, async move {
+        let spawned = self.shared.worker.spawn(|shutdown| async move {
             let result = tokio::select! {
                 biased;
-                _ = shutdown.wait_for(|stopped| *stopped) => Ok(false),
+                _ = shutdown.cancelled() => Ok(false),
                 result = worker.run(&sender) => result.map(|()| true),
             };
             let cleanup = worker.cleanup(&shared.retry).await;
@@ -184,8 +162,8 @@ impl StandaloneSnapshot {
             }
             shared.complete.store(completed, Ordering::Release);
             Ok(())
-        })
-        .await?;
+        });
+        let run = spawned.await?;
         if opened.await.is_err() {
             self.shared.join().await?;
             anyhow::bail!("MySQL standalone snapshot did not open");
@@ -193,6 +171,7 @@ impl StandaloneSnapshot {
         let reader = Reader {
             receiver,
             shared: self.shared.clone(),
+            run,
             ended: false,
         };
         let stream = futures_util::stream::unfold(reader, |mut reader| async move {
@@ -231,7 +210,7 @@ impl StandaloneSnapshot {
     }
 
     pub async fn stop(&self) -> Result<()> {
-        self.shared.shutdown.send_replace(true);
+        self.shared.worker.cancel();
         self.shared.retry.notify_waiters();
         let _guard = self.lifecycle.lock().await;
         self.shared

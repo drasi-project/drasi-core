@@ -6,6 +6,8 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
+    lifecycle::CancellationToken,
+    workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
     StreamId,
 };
@@ -25,14 +27,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, VecDeque},
     num::{NonZeroU64, NonZeroUsize},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
-    },
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
-    sync::{watch, Mutex as AsyncMutex},
+    sync::{mpsc, Mutex as AsyncMutex},
     time::Instant,
 };
 
@@ -208,20 +207,9 @@ impl PostgresBootstrapConfig {
     }
 }
 
-struct Run {
-    connection: AsyncMutex<Option<Connection>>,
-    shutdown: watch::Sender<bool>,
-    complete: AtomicBool,
-}
-
-impl Run {
-    fn check(&self) -> Result<()> {
-        anyhow::ensure!(
-            !*self.shutdown.borrow(),
-            "PostgreSQL snapshot stream is retired"
-        );
-        Ok(())
-    }
+struct Shared {
+    worker: SnapshotWorker<bool>,
+    lifecycle: AsyncMutex<()>,
 }
 
 pub struct PostgresBootstrapProvider {
@@ -229,8 +217,7 @@ pub struct PostgresBootstrapProvider {
     stream: StreamId,
     config: Arc<PostgresBootstrapConfig>,
     labels: Option<BootstrapLabels>,
-    run: Mutex<Option<Arc<Run>>>,
-    lifecycle: AsyncMutex<()>,
+    shared: Arc<Shared>,
     pub(crate) query_scope: Option<(Scope, ComponentId)>,
 }
 
@@ -244,10 +231,12 @@ impl PostgresBootstrapProvider {
         Ok(Self {
             source,
             stream,
+            shared: Arc::new(Shared {
+                worker: SnapshotWorker::new("PostgreSQL snapshot", config.timeout()),
+                lifecycle: AsyncMutex::new(()),
+            }),
             config: Arc::new(config),
             labels: None,
-            run: Mutex::new(None),
-            lifecycle: AsyncMutex::new(()),
             query_scope: None,
         })
     }
@@ -260,21 +249,9 @@ impl PostgresBootstrapProvider {
         self
     }
 
-    fn current(&self) -> Result<Option<Arc<Run>>> {
-        Ok(self
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL snapshot owner poisoned"))?
-            .clone())
-    }
-
-    async fn begin(&self, run: Arc<Run>, deadline: Instant) -> Result<Reader> {
-        let connection = connect_with_options(self.config.options(), false).await?;
-        let mut owner = run.connection.lock().await;
-        *owner = Some(connection);
-        let connection = owner
-            .as_mut()
-            .context("PostgreSQL snapshot connection missing")?;
+    async fn begin(&self, deadline: Instant) -> Result<(Connection, Reader)> {
+        let mut owner = connect_with_options(self.config.options(), false).await?;
+        let connection = &mut owner;
         let rows = connection
             .query_rows(
                 "SELECT floor(extract(epoch FROM pg_catalog.clock_timestamp()) * 1000)::bigint"
@@ -345,22 +322,23 @@ impl PostgresBootstrapProvider {
             );
             tables.push_back(table);
         }
-        drop(owner);
-        Ok(Reader {
-            source: self.source.clone(),
-            stream: self.stream.clone(),
-            config: self.config.clone(),
-            run,
-            reader: CursorReader::new(
-                RelationPolicy::Readable,
-                tables,
-                self.config.max_protocol_bytes,
-                None,
-            ),
-            ordinal: 0,
-            timestamp,
-            deadline,
-        })
+        Ok((
+            owner,
+            Reader {
+                source: self.source.clone(),
+                stream: self.stream.clone(),
+                config: self.config.clone(),
+                reader: CursorReader::new(
+                    RelationPolicy::Readable,
+                    tables,
+                    self.config.max_protocol_bytes,
+                    None,
+                ),
+                ordinal: 0,
+                timestamp,
+                deadline,
+            },
+        ))
     }
 }
 
@@ -377,34 +355,44 @@ impl QuiescentBootstrapProvider for PostgresBootstrapProvider {
     }
 
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
-        let _lifecycle = self.lifecycle.lock().await;
+        let _lifecycle = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
-            self.current()?.is_none(),
+            !self.shared.worker.is_owned().await,
             "PostgreSQL snapshot requires awaited cleanup before reuse"
         );
-        let run = Arc::new(Run {
-            connection: AsyncMutex::new(None),
-            shutdown: watch::channel(false).0,
-            complete: AtomicBool::new(false),
-        });
-        *self
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL snapshot owner poisoned"))? =
-            Some(run.clone());
         let deadline = Instant::now() + Duration::from_millis(self.config.max_duration_ms.get());
-        let reader = tokio::time::timeout_at(
+        let (connection, reader) = tokio::time::timeout_at(
             deadline.min(Instant::now() + self.config.timeout()),
-            self.begin(run, deadline),
+            self.begin(deadline),
         )
         .await
         .context("PostgreSQL snapshot initialization timed out")??;
+        let (outputs, receiver) = mpsc::channel(1);
+        let run = self
+            .shared
+            .worker
+            .spawn(|shutdown| reader.run(connection, outputs, shutdown))
+            .await?;
+        let stream = Stream {
+            receiver,
+            shared: self.shared.clone(),
+            run,
+        };
         Ok(ComputationBootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(
-                reader,
-                |mut reader| async move {
-                    let item = reader.next().await?;
-                    Ok(item.map(|item| (item, reader)))
+                stream,
+                |mut stream| async move {
+                    stream.ensure_running()?;
+                    if let Some(change) = stream.receiver.recv().await {
+                        return Ok(Some((change, stream)));
+                    }
+                    let _lifecycle = stream.shared.lifecycle.lock().await;
+                    stream.ensure_running()?;
+                    anyhow::ensure!(
+                        stream.shared.worker.join().await?.unwrap_or(false),
+                        "PostgreSQL snapshot did not complete"
+                    );
+                    Ok(None)
                 },
             )),
             watermarks: Vec::new(),
@@ -412,82 +400,83 @@ impl QuiescentBootstrapProvider for PostgresBootstrapProvider {
     }
 
     async fn stop(&self) -> Result<()> {
-        if let Some(run) = self.current()? {
-            run.shutdown.send_replace(true);
-        }
-        let _lifecycle = tokio::time::timeout(self.config.timeout(), self.lifecycle.lock())
+        self.shared.worker.cancel();
+        let _lifecycle = tokio::time::timeout(self.config.timeout(), self.shared.lifecycle.lock())
             .await
             .context("PostgreSQL snapshot initialization cleanup timed out")?;
-        if let Some(run) = self.current()? {
-            run.shutdown.send_replace(true);
-            tokio::time::timeout(self.config.timeout(), run.connection.lock())
-                .await
-                .context("PostgreSQL snapshot I/O cleanup timed out")?
-                .take();
-        }
-        self.run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("PostgreSQL snapshot owner poisoned"))?
-            .take();
+        self.shared.worker.cancel();
+        self.shared.worker.join().await?;
         Ok(())
     }
 }
 
-impl Drop for PostgresBootstrapProvider {
-    fn drop(&mut self) {
-        if let Ok(Some(run)) = self.current() {
-            run.shutdown.send_replace(true);
-            match run.connection.try_lock() {
-                Ok(mut connection) => {
-                    connection.take();
-                }
-                Err(_) => {
-                    log::warn!("PostgreSQL snapshot dropped during I/O without awaited cleanup")
-                }
-            };
-        }
+/// The snapshot stream's side of a run.
+struct Stream {
+    receiver: mpsc::Receiver<ChangeEnvelope>,
+    shared: Arc<Shared>,
+    run: SnapshotRun,
+}
+
+impl Stream {
+    fn ensure_running(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.shared.worker.is_current(&self.run),
+            "PostgreSQL snapshot is stopped"
+        );
+        Ok(())
     }
 }
 
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.run.cancel();
+    }
+}
+
+/// The worker's side of a run: reads the snapshot transaction's rows.
 struct Reader {
     source: ComponentId,
     stream: StreamId,
     config: Arc<PostgresBootstrapConfig>,
-    run: Arc<Run>,
     reader: CursorReader,
     ordinal: u64,
     timestamp: u64,
     deadline: Instant,
 }
 
-impl Drop for Reader {
-    fn drop(&mut self) {
-        self.run.shutdown.send_replace(true);
-        if let Ok(mut connection) = self.run.connection.try_lock() {
-            connection.take();
-        }
-    }
-}
-
 impl Reader {
-    async fn next(&mut self) -> Result<Option<ChangeEnvelope>> {
-        self.run.check()?;
-        let run = self.run.clone();
-        let mut shutdown = run.shutdown.subscribe();
-        let mut owner = run.connection.lock().await;
-        let connection = owner.as_mut().context("PostgreSQL snapshot is stopped")?;
-        tokio::select! {
-            biased;
-            _ = shutdown.wait_for(|stopped| *stopped) => anyhow::bail!("PostgreSQL snapshot is stopped"),
-            result = tokio::time::timeout_at(
-                self.deadline.min(Instant::now() + self.config.timeout()), self.read(connection),
-            ) => result.context("PostgreSQL snapshot read timed out")?,
+    /// Reads every row into `outputs`: `true` once the snapshot completed,
+    /// `false` when it was cancelled. Each read is bounded by `ioTimeoutMs`
+    /// and the snapshot's deadline.
+    async fn run(
+        mut self,
+        mut connection: Connection,
+        outputs: mpsc::Sender<ChangeEnvelope>,
+        shutdown: CancellationToken,
+    ) -> Result<bool> {
+        loop {
+            let read = tokio::time::timeout_at(
+                self.deadline.min(Instant::now() + self.config.timeout()),
+                self.read(&mut connection),
+            );
+            let change = tokio::select! {
+                biased;
+                _ = shutdown.cancelled() => return Ok(false),
+                result = read => result.context("PostgreSQL snapshot read timed out")??,
+            };
+            let Some(change) = change else {
+                return Ok(true);
+            };
+            tokio::select! {
+                biased;
+                _ = shutdown.cancelled() => return Ok(false),
+                sent = outputs.send(change) => sent.context("PostgreSQL snapshot stream closed")?,
+            }
         }
     }
 
     async fn read(&mut self, connection: &mut Connection) -> Result<Option<ChangeEnvelope>> {
         let Some(row) = self.reader.next(connection).await? else {
-            self.run.complete.store(true, Ordering::Release);
             return Ok(None);
         };
         let (table, values) = (row.table, row.values);

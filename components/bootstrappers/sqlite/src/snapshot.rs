@@ -9,7 +9,8 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
-    workers::{join_owned_worker_gracefully, spawn_owned_scoped_blocking_worker, WorkerCompletion},
+    lifecycle::CancellationToken,
+    workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
     StreamId,
 };
@@ -22,14 +23,10 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
     ops::ControlFlow,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
-use tokio::{
-    sync::{mpsc, watch, RwLock},
-    task::JoinHandle,
-    time::Instant,
-};
+use tokio::{sync::mpsc, time::Instant};
 
 #[cfg(test)]
 mod tests;
@@ -88,73 +85,6 @@ impl SqliteBootstrapConfig {
     }
 }
 
-struct SnapshotRun {
-    shutdown: watch::Sender<bool>,
-}
-
-struct Shared {
-    worker: RwLock<Option<JoinHandle<Result<bool>>>>,
-    run: Mutex<Option<Arc<SnapshotRun>>>,
-    lifecycle: tokio::sync::Mutex<()>,
-    timeout: Duration,
-}
-
-impl Shared {
-    fn ensure_run(&self, expected: &Arc<SnapshotRun>) -> Result<()> {
-        anyhow::ensure!(
-            self.run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite file snapshot run poisoned"))?
-                .as_ref()
-                .is_some_and(|run| Arc::ptr_eq(run, expected))
-                && !*expected.shutdown.borrow(),
-            "SQLite file snapshot stream belongs to a stopped or retired worker"
-        );
-        Ok(())
-    }
-
-    fn cancel(&self) -> Result<()> {
-        if let Some(run) = self
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite file snapshot run poisoned"))?
-            .as_ref()
-        {
-            run.shutdown.send_replace(true);
-        }
-        Ok(())
-    }
-
-    async fn join(&self) -> Result<bool> {
-        let mut worker = self.worker.write().await;
-        let result = join_owned_worker_gracefully(&mut worker, self.timeout).await;
-        if worker.is_none() {
-            self.run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite file snapshot run poisoned"))?
-                .take();
-        }
-        match result? {
-            WorkerCompletion::Completed(result) => result,
-            WorkerCompletion::Absent => Ok(false),
-            WorkerCompletion::Cancelled => {
-                anyhow::bail!("SQLite file snapshot worker was cancelled")
-            }
-        }
-    }
-}
-
-impl Drop for Shared {
-    fn drop(&mut self) {
-        if let Err(error) = self.cancel() {
-            log::error!("SQLite file snapshot cancellation failed: {error:#}");
-        }
-        if self.worker.get_mut().is_some() {
-            log::warn!("SQLite file snapshot dropped without awaited cleanup");
-        }
-    }
-}
-
 /// A query-scoped, bounded, read-only snapshot. Each query needs its own provider.
 pub struct SqliteBootstrapProvider {
     source: ComponentId,
@@ -163,6 +93,11 @@ pub struct SqliteBootstrapProvider {
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
     pub(super) query_scope: Option<(Scope, ComponentId)>,
+}
+
+struct Shared {
+    worker: SnapshotWorker<bool>,
+    lifecycle: tokio::sync::Mutex<()>,
 }
 
 impl SqliteBootstrapProvider {
@@ -180,10 +115,8 @@ impl SqliteBootstrapProvider {
             labels: None,
             query_scope: None,
             shared: Arc::new(Shared {
-                worker: RwLock::new(None),
-                run: Mutex::new(None),
+                worker: SnapshotWorker::new("SQLite file snapshot", timeout),
                 lifecycle: tokio::sync::Mutex::new(()),
-                timeout,
             }),
         })
     }
@@ -199,12 +132,22 @@ impl SqliteBootstrapProvider {
 struct Reader {
     receiver: mpsc::Receiver<ChangeEnvelope>,
     shared: Arc<Shared>,
-    run: Arc<SnapshotRun>,
+    run: SnapshotRun,
+}
+
+impl Reader {
+    fn ensure_run(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.shared.worker.is_current(&self.run),
+            "SQLite file snapshot stream belongs to a stopped or retired worker"
+        );
+        Ok(())
+    }
 }
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        self.run.shutdown.send_replace(true);
+        self.run.cancel();
     }
 }
 
@@ -230,37 +173,35 @@ impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
-            self.shared.worker.read().await.is_none(),
+            !self.shared.worker.is_owned().await,
             "SQLite file snapshot requires awaited cleanup before another snapshot"
         );
-        let run = Arc::new(SnapshotRun {
-            shutdown: watch::channel(false).0,
-        });
-        *self
-            .shared
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("SQLite file snapshot run poisoned"))? = Some(run.clone());
         let (outputs, receiver) = mpsc::channel(self.config.output_capacity.get());
-        let work = SnapshotWork {
-            source: self.source.clone(),
-            stream: self.stream.clone(),
-            config: self.config.clone(),
-            labels: self.labels.clone(),
-            deadline: Instant::now()
-                .checked_add(self.config.duration())
-                .context("SQLite snapshot deadline is not representable")?,
-            outputs,
-            shutdown: run.shutdown.subscribe(),
-        };
-        spawn_owned_scoped_blocking_worker(&self.shared.worker, move || {
-            let result = work.read();
-            if let Err(error) = &result {
-                log::error!("SQLite file snapshot failed: {error:#}");
-            }
-            result
-        })
-        .await?;
+        let deadline = Instant::now()
+            .checked_add(self.config.duration())
+            .context("SQLite snapshot deadline is not representable")?;
+        let (source, stream, config, labels) = (
+            self.source.clone(),
+            self.stream.clone(),
+            self.config.clone(),
+            self.labels.clone(),
+        );
+        let run = self
+            .shared
+            .worker
+            .spawn_blocking(move |shutdown| {
+                SnapshotWork {
+                    source,
+                    stream,
+                    config,
+                    labels,
+                    deadline,
+                    outputs,
+                    shutdown,
+                }
+                .read()
+            })
+            .await?;
         let reader = Reader {
             receiver,
             shared: self.shared.clone(),
@@ -270,15 +211,15 @@ impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
             changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {
-                    reader.shared.ensure_run(&reader.run)?;
+                    reader.ensure_run()?;
                     if let Some(change) = reader.receiver.recv().await {
-                        reader.shared.ensure_run(&reader.run)?;
+                        reader.ensure_run()?;
                         return Ok(Some((change, reader)));
                     }
                     let _lifecycle = reader.shared.lifecycle.lock().await;
-                    reader.shared.ensure_run(&reader.run)?;
+                    reader.ensure_run()?;
                     anyhow::ensure!(
-                        reader.shared.join().await?,
+                        reader.shared.worker.join().await?.unwrap_or(false),
                         "SQLite file snapshot did not complete"
                     );
                     Ok(None)
@@ -290,8 +231,8 @@ impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
 
     async fn stop(&self) -> Result<()> {
         let _lifecycle = self.shared.lifecycle.lock().await;
-        self.shared.cancel()?;
-        self.shared.join().await?;
+        self.shared.worker.cancel();
+        self.shared.worker.join().await?;
         Ok(())
     }
 }
@@ -303,14 +244,14 @@ struct SnapshotWork {
     labels: Option<BootstrapLabels>,
     deadline: Instant,
     outputs: mpsc::Sender<ChangeEnvelope>,
-    shutdown: watch::Receiver<bool>,
+    shutdown: CancellationToken,
 }
 
 impl SnapshotWork {
     fn read(mut self) -> Result<bool> {
         let result = self.read_inner();
         if let Err(error) = &result {
-            if *self.shutdown.borrow()
+            if self.shutdown.is_cancelled()
                 && matches!(
                     error.downcast_ref::<rusqlite::Error>(),
                     Some(rusqlite::Error::SqliteFailure(error, _))
@@ -324,7 +265,7 @@ impl SnapshotWork {
     }
 
     fn read_inner(&mut self) -> Result<bool> {
-        if *self.shutdown.borrow() {
+        if self.shutdown.is_cancelled() {
             return Ok(false);
         }
         self.check_deadline()?;
@@ -340,7 +281,7 @@ impl SnapshotWork {
         let deadline = self.deadline;
         connection.progress_handler(
             1000,
-            Some(move || *shutdown.borrow() || Instant::now() >= deadline),
+            Some(move || shutdown.is_cancelled() || Instant::now() >= deadline),
         );
         let file: String = connection.query_row(
             "SELECT file FROM pragma_database_list WHERE name='main'",
@@ -387,7 +328,7 @@ impl SnapshotWork {
                 &table,
                 timestamp,
                 |element| {
-                    if *self.shutdown.borrow() {
+                    if self.shutdown.is_cancelled() {
                         return Ok(ControlFlow::Break(()));
                     }
                     self.check_deadline()?;
@@ -409,7 +350,7 @@ impl SnapshotWork {
                     tokio::time::timeout_at(self.deadline, async {
                         tokio::select! {
                             biased;
-                            _ = self.shutdown.wait_for(|stopped| *stopped) => Ok(false),
+                            _ = self.shutdown.cancelled() => Ok(false),
                             result = self.outputs.send(change) => result.map(|_| true).context("SQLite file snapshot receiver closed"),
                         }
                     }).await.context("SQLite file snapshot deadline exceeded")?
@@ -427,7 +368,7 @@ impl SnapshotWork {
         }
         self.check_deadline()?;
         connection.execute_batch("ROLLBACK")?;
-        Ok(!*self.shutdown.borrow())
+        Ok(!self.shutdown.is_cancelled())
     }
 
     fn check_deadline(&self) -> Result<()> {

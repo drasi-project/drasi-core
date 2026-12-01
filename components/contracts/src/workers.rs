@@ -15,6 +15,9 @@ use std::{
 use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
 
+mod snapshot;
+pub use snapshot::{SnapshotRun, SnapshotWorker};
+
 /// Receives the bounded message of a panic in an owned worker.
 ///
 /// The owner of the work that registers a worker (for a plugin, the SDK

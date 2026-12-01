@@ -4,7 +4,7 @@
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
-    workers::{join_owned_worker_gracefully, spawn_owned_scoped_worker, WorkerCompletion},
+    workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
 };
 use drasi_core_types::models::{Element, SourceChange};
@@ -14,16 +14,8 @@ use drasi_http_common::bootstrap::{
 };
 use drasi_plugin_sdk::{QuiescentBootstrapProvider, Scope, ServedSource};
 use serde::{Deserialize, Serialize};
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
-use tokio::{
-    sync::{mpsc, RwLock},
-    task::JoinHandle,
-    time::Instant,
-};
-use tokio_util::sync::CancellationToken;
+use std::{sync::Arc, time::Duration};
+use tokio::{sync::mpsc, time::Instant};
 
 /// Default `maxResponseBytes`.
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
@@ -132,52 +124,8 @@ impl HttpBootstrapConfig {
 }
 
 struct Shared {
-    worker: RwLock<Option<JoinHandle<Result<bool>>>>,
-    run: Mutex<Option<CancellationToken>>,
+    worker: SnapshotWorker<bool>,
     lifecycle: tokio::sync::Mutex<()>,
-    timeout: Duration,
-}
-
-impl Shared {
-    fn cancel(&self) -> Result<()> {
-        if let Some(run) = self
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("HTTP snapshot ownership poisoned"))?
-            .as_ref()
-        {
-            run.cancel();
-        }
-        Ok(())
-    }
-
-    async fn join(&self) -> Result<bool> {
-        let mut worker = self.worker.write().await;
-        let result = join_owned_worker_gracefully(&mut worker, self.timeout).await;
-        if worker.is_none() {
-            self.run
-                .lock()
-                .map_err(|_| anyhow::anyhow!("HTTP snapshot ownership poisoned"))?
-                .take();
-        }
-        match result? {
-            WorkerCompletion::Completed(result) => result,
-            WorkerCompletion::Absent => Ok(false),
-            WorkerCompletion::Cancelled => anyhow::bail!("HTTP snapshot worker cancelled"),
-        }
-    }
-}
-
-impl Drop for Shared {
-    fn drop(&mut self) {
-        if let Err(error) = self.cancel() {
-            eprintln!("drasi.network HTTP snapshot cleanup failed: {error:#}");
-        }
-        if let Some(worker) = self.worker.get_mut() {
-            eprintln!("drasi.network HTTP snapshot dropped without awaited cleanup");
-            worker.abort();
-        }
-    }
 }
 
 pub struct HttpBootstrapProvider {
@@ -200,10 +148,11 @@ impl HttpBootstrapProvider {
         config.validate()?;
         Ok(Self {
             shared: Arc::new(Shared {
-                worker: RwLock::new(None),
-                run: Mutex::new(None),
+                worker: SnapshotWorker::new(
+                    "HTTP snapshot",
+                    Duration::from_millis(config.shutdown_timeout_ms),
+                ),
                 lifecycle: tokio::sync::Mutex::new(()),
-                timeout: Duration::from_millis(config.shutdown_timeout_ms),
             }),
             config,
             served,
@@ -238,7 +187,7 @@ pub(crate) fn requested(labels: Option<&BootstrapLabels>, change: &SourceChange)
 struct Reader {
     receiver: mpsc::Receiver<ChangeEnvelope>,
     shared: Arc<Shared>,
-    cancel: CancellationToken,
+    cancel: SnapshotRun,
 }
 
 impl Drop for Reader {
@@ -269,22 +218,14 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         ensure!(
-            self.shared.worker.read().await.is_none(),
+            !self.shared.worker.is_owned().await,
             "HTTP snapshot requires awaited cleanup before another snapshot"
         );
-        let cancel = CancellationToken::new();
-        *self
-            .shared
-            .run
-            .lock()
-            .map_err(|_| anyhow::anyhow!("HTTP snapshot ownership poisoned"))? =
-            Some(cancel.clone());
         let config = self.config.clone();
         let served = self.served.clone();
         let labels = self.labels.clone();
         let (outputs, receiver) = mpsc::channel(config.output_capacity);
-        let worker_cancel = cancel.clone();
-        spawn_owned_scoped_worker(&self.shared.worker, async move {
+        let cancel = self.shared.worker.spawn(|worker_cancel| async move {
             let work = async {
                 let reader = HttpSnapshotReader::bounded(
                     config.settings.clone(),
@@ -329,16 +270,12 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
                     .await?;
                 Result::<bool>::Ok(true)
             };
-            let result = tokio::select! {
+            tokio::select! {
                 biased;
                 _ = worker_cancel.cancelled() => Ok(false),
                 result = tokio::time::timeout(Duration::from_millis(config.max_duration_ms), work) =>
                     result.context("HTTP snapshot exceeded maxDurationMs").and_then(|result| result),
-            };
-            if let Err(error) = &result {
-                eprintln!("drasi.network HTTP snapshot failed: {error:#}");
             }
-            result
         })
         .await?;
         let reader = Reader {
@@ -362,7 +299,7 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
                     let _lifecycle = reader.shared.lifecycle.lock().await;
                     ensure!(!reader.cancel.is_cancelled(), "HTTP snapshot stopped");
                     ensure!(
-                        reader.shared.join().await?,
+                        reader.shared.worker.join().await?.unwrap_or(false),
                         "HTTP snapshot did not complete"
                     );
                     Ok(None)
@@ -374,8 +311,8 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
 
     async fn stop(&self) -> Result<()> {
         let _lifecycle = self.shared.lifecycle.lock().await;
-        self.shared.cancel()?;
-        self.shared.join().await?;
+        self.shared.worker.cancel();
+        self.shared.worker.join().await?;
         Ok(())
     }
 }
