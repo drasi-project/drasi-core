@@ -23,7 +23,7 @@ use std::sync::Arc;
 pub use backend::Postgres;
 pub use config::{CommandRoute, CommandSpec, PostgresStoredProcConfig, TlsMode};
 pub use connection::{ConnectError, APPLICATION_NAME};
-pub use drasi_postgres_common::delivery::progress::{
+pub use drasi_postgres_common::storedproc::session::{
     create_table_sql, disposition_of_code, qualified, Disposition, ProgressTable,
     ProgressTableError, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, PROGRESS_FORMAT_VERSION,
 };

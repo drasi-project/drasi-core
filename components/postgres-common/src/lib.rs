@@ -30,8 +30,6 @@ pub mod config;
 pub mod connection;
 #[cfg(feature = "replication")]
 pub mod decoder;
-#[cfg(feature = "storedproc")]
-pub mod delivery;
 #[cfg(feature = "replication")]
 pub mod protocol;
 #[cfg(feature = "replication")]
@@ -42,6 +40,8 @@ pub mod scram;
 pub mod snapshot;
 #[cfg(feature = "storedproc")]
 pub mod sql;
+#[cfg(feature = "storedproc")]
+pub mod storedproc;
 #[cfg(feature = "replication")]
 pub mod types;
 

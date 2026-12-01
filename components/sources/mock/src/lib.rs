@@ -16,11 +16,11 @@
 //! element IDs and sensors afresh. See `DESIGN.md` and `CONFIGURATION.md`.
 
 mod bootstrap;
+mod component;
 mod config;
 mod generator;
 #[cfg(test)]
 mod injection;
-mod source;
 #[cfg(test)]
 mod tests;
 
@@ -120,7 +120,7 @@ impl Factory for MockSourceFactory {
         _control: ControlSender,
         _services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let source = source::MockSource::new(
+        let source = component::MockSource::new(
             self.metadata().descriptor(request.id.clone())?,
             request.configuration.clone(),
         )?;

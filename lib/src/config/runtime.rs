@@ -271,7 +271,7 @@ pub struct RuntimeConfig {
     /// Global default recovery policy for all queries.
     /// Per-query `QueryConfig::recovery_policy` overrides this.
     /// If neither is set, defaults to `Strict`.
-    pub default_recovery_policy: Option<crate::recovery::RecoveryPolicy>,
+    pub default_recovery_policy: Option<crate::RecoveryPolicy>,
 }
 
 impl std::fmt::Debug for RuntimeConfig {
@@ -311,7 +311,7 @@ impl RuntimeConfig {
     pub fn new(
         config: super::schema::DrasiLibConfig,
         index_providers: IndexProviders,
-        default_recovery_policy: Option<crate::recovery::RecoveryPolicy>,
+        default_recovery_policy: Option<crate::RecoveryPolicy>,
     ) -> Self {
         // Preserve original global defaults for config snapshot round-tripping
         let global_priority_queue_capacity = config.priority_queue_capacity;

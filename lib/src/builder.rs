@@ -125,7 +125,7 @@ pub struct DrasiLibBuilder {
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
     index_providers: HashMap<String, Arc<dyn ComputationIndexProvider>>,
-    default_recovery_policy: Option<crate::recovery::RecoveryPolicy>,
+    default_recovery_policy: Option<crate::RecoveryPolicy>,
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
     component_batches: Vec<crate::computation::v1::ComponentBatch>,
     component_batch_factories: Vec<crate::computation::components::ComponentBatchDeclaration>,
@@ -370,7 +370,7 @@ impl DrasiLibBuilder {
     ///
     /// Per-query `QueryConfig::recovery_policy` overrides this.
     /// If neither is set, defaults to [`RecoveryPolicy::Strict`](crate::RecoveryPolicy::Strict).
-    pub fn with_default_recovery_policy(mut self, policy: crate::recovery::RecoveryPolicy) -> Self {
+    pub fn with_default_recovery_policy(mut self, policy: crate::RecoveryPolicy) -> Self {
         self.default_recovery_policy = Some(policy);
         self
     }
@@ -600,7 +600,7 @@ pub struct Query {
     dispatch_buffer_capacity: Option<usize>,
     dispatch_mode: Option<DispatchMode>,
     storage_backend: Option<crate::indexes::StorageBackendRef>,
-    recovery_policy: Option<crate::recovery::RecoveryPolicy>,
+    recovery_policy: Option<crate::RecoveryPolicy>,
     outbox_capacity: usize,
     bootstrap_timeout_secs: u64,
     bootstrap_provider: Option<crate::config::ComponentReference>,
@@ -786,7 +786,7 @@ impl Query {
 
     /// Set the recovery policy. Applies only to queries with a persistent
     /// storage backend. See [`RecoveryPolicy`](crate::RecoveryPolicy).
-    pub fn with_recovery_policy(mut self, policy: crate::recovery::RecoveryPolicy) -> Self {
+    pub fn with_recovery_policy(mut self, policy: crate::RecoveryPolicy) -> Self {
         self.recovery_policy = Some(policy);
         self
     }

@@ -23,7 +23,7 @@ pub use drasi_query_common::{
     ContinuousQueryDefinition, QUERY_BOOTSTRAP_INPUT_PORT, QUERY_BOOTSTRAP_OUTPUT_PORT,
 };
 
-pub use crate::computation::internal::query_state::{
+pub use drasi_query_common::query_state::{
     QueryHistoryError, QueryRecoveryView, QueryResultSnapshot, QueryResults,
 };
 

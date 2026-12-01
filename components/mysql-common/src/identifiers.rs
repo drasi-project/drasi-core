@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Shared configuration types for MySQL plugins.
+//! SQL identifier validation for MySQL plugins.
 
 /// Validates that a string is a safe SQL identifier (alphanumeric + underscore only).
 pub fn is_valid_identifier(value: &str) -> bool {

@@ -134,9 +134,6 @@ pub mod computation;
 /// Optional desired-configuration management and host-supplied storage contracts.
 pub mod management;
 
-/// Recovery policy for checkpoint-based query recovery.
-pub mod recovery;
-
 // ============================================================================
 // Public integration modules
 // ============================================================================
@@ -213,7 +210,7 @@ pub use lib_core::{ShutdownCompletion, ShutdownOutcome};
 pub use error::{DrasiError, Result};
 
 /// Recovery policy and error types for checkpoint-based recovery
-pub use recovery::RecoveryPolicy;
+pub use config::RecoveryPolicy;
 
 /// Component status type for monitoring component states
 pub use component_events::ComponentStatus;

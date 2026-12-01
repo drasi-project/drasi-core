@@ -23,7 +23,6 @@
 pub(crate) mod components;
 pub(crate) mod instance;
 mod instance_ops;
-mod internal;
 pub(crate) mod runtime;
 
 pub(crate) mod creation;

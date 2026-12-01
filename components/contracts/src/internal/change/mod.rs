@@ -16,8 +16,7 @@
 
 use std::sync::Arc;
 
-#[path = "../../a2_bridge.rs"]
-pub(crate) mod computation_bridge;
+pub(crate) mod context;
 
 #[derive(Debug)]
 struct ProcessingContextNode<T> {

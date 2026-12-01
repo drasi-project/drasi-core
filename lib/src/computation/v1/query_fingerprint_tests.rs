@@ -23,7 +23,7 @@ mod tests {
         AssignedQueryConfig as QueryConfig, ComponentReference, QueryJoinConfig, QueryLanguage,
     };
     use crate::config::{QueryInputConfig, QueryJoinKeyConfig};
-    use crate::recovery::RecoveryPolicy;
+    use crate::RecoveryPolicy;
     use drasi_core::models::SourceMiddlewareConfig;
     use serde_json::{Map, Value};
     use std::sync::Arc;

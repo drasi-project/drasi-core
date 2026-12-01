@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Bridge to computation-owned A2 primitives.
+//! Processing-context construction and the schema fingerprint.
 
 use super::{ProcessingContext, StableIdBuilder};
 
@@ -53,7 +53,7 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn computation_reuses_a2_context_allocations() {
+    fn appended_contexts_share_their_allocations() {
         let root = new_context("example", b"event");
         let entry = Arc::new("immutable annotation");
         let first = append_context(&root, entry.clone()).unwrap();

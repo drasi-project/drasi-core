@@ -9,7 +9,7 @@ use anyhow::{ensure, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
-use drasi_postgres_common::delivery::progress::{
+use drasi_postgres_common::storedproc::session::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
 };
 use drasi_reaction_common::OperationType;

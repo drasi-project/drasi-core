@@ -48,7 +48,7 @@ the task that drives it. It runs no other worker and opens no listener.
 | `PostgresStoredProcConfig` | `src/config.rs` | Fields, defaults, validation and routing |
 | `PgConnector` | `src/connection.rs` | One connection attempt (TLS, timeouts) producing a `PgSession` |
 | Planning | `src/management.rs` | Field-by-field update classification |
-| `PgSession`, `ProgressTable`, SQLSTATE classification | `postgres-common/src/delivery/progress.rs` | The PostgreSQL `Session` of the shared protocol: format-4 cursor and dead-letter SQL, table preparation, Erase, commit-outcome and transaction-control detection |
+| `PgSession`, `ProgressTable`, SQLSTATE classification | `postgres-common/src/storedproc/session.rs` | The PostgreSQL `Session` of the shared protocol: format-4 cursor and dead-letter SQL, table preparation, Erase, commit-outcome and transaction-control detection |
 | `Delivery`, `decide`, `OperationContext` | `storedproc-common` | The cursor protocol, failure rules and atomic skip shared by the three stored-procedure sinks ([README](../../storedproc-common/README.md)) |
 | `ParameterTemplate` | `template-common` | The shared template engine: parameter-only rule, strict rendering, `$N` placeholders ([README](../../template-common/README.md)) |
 | `SqlParam` | `postgres-common/src/sql.rs` | Typed binding |
@@ -189,7 +189,7 @@ retired legacy reaction used a separate format-1 table
 ## Retry and classification
 
 Classification is by SQLSTATE and error type, never by message text
-(`postgres-common::delivery::progress::classify`), and the failure rules are
+(`postgres-common::storedproc::session::classify`), and the failure rules are
 the shared protocol's:
 
 | Failure | Class |

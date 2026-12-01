@@ -13,10 +13,12 @@
 // limitations under the License.
 
 mod input;
+mod recovery;
 pub mod runtime;
 pub mod schema;
 pub mod snapshot;
 pub use input::QueryInputConfig;
+pub use recovery::RecoveryPolicy;
 
 #[cfg(test)]
 mod tests;

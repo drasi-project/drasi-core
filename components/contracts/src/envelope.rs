@@ -23,7 +23,7 @@ use super::{
     data::validate_identifier, ChangeSetRef, ComponentId, ContractError, EnvelopeId, Result,
     StreamId,
 };
-use crate::internal::change::{computation_bridge, ProcessingContext as SharedContext};
+use crate::internal::change::{context as processing_context, ProcessingContext as SharedContext};
 
 /// Ordinary immutable data only. Opaque transactions, acknowledgements, and other
 /// local resource capabilities belong outside the envelope, never in context.
@@ -380,7 +380,7 @@ impl ChangeEnvelope {
 
     /// Identity of the envelope's shared annotation root.
     pub fn context_identity(&self) -> u64 {
-        computation_bridge::context_identity(&self.context.inner)
+        processing_context::context_identity(&self.context.inner)
     }
 
     #[doc(hidden)]
@@ -400,7 +400,7 @@ impl ChangeEnvelope {
                 lineage,
             }),
             context: ProcessingContext {
-                inner: computation_bridge::restored_context(context_identity),
+                inner: processing_context::restored_context(context_identity),
             },
         };
         for entry in annotations {
@@ -418,7 +418,7 @@ impl ChangeEnvelope {
     /// Start an annotation list for an already constructed immutable event.
     pub fn from_event(event: Arc<ChangeEvent>) -> Self {
         let context = ProcessingContext {
-            inner: computation_bridge::new_context(event.id().namespace(), event.id().value()),
+            inner: processing_context::new_context(event.id().namespace(), event.id().value()),
         };
         Self { event, context }
     }
@@ -426,7 +426,7 @@ impl ChangeEnvelope {
     /// Append one immutable annotation to this branch. Earlier entries remain
     /// immutable and shared; repeated keys retain their complete history.
     pub fn append_annotation(&mut self, entry: ContextEntry) -> Result<()> {
-        self.context.inner = computation_bridge::append_context(&self.context.inner, entry)
+        self.context.inner = processing_context::append_context(&self.context.inner, entry)
             .ok_or(ContractError::ContextOverflow)?;
         Ok(())
     }
@@ -751,9 +751,9 @@ mod tests {
             ContextValue::Bool(true),
         )
         .unwrap();
-        let context = computation_bridge::new_context("test", b"event");
-        let first = computation_bridge::append_context(&context, entry.clone()).unwrap();
-        let left = computation_bridge::append_context(&first, entry.clone()).unwrap();
+        let context = processing_context::new_context("test", b"event");
+        let first = processing_context::append_context(&context, entry.clone()).unwrap();
+        let left = processing_context::append_context(&first, entry.clone()).unwrap();
         let right = first.clone();
         assert!(Arc::ptr_eq(
             &left.entries().last().unwrap().inner,

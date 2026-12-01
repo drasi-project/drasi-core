@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::{mpsc, watch};
 
-use crate::source::Activity;
+use crate::component::Activity;
 
 /// The custom control kind that injects its payload, a JSON [`SourceChange`].
 pub const INJECT_CONTROL: &str = "drasi.mock.inject";

@@ -26,11 +26,11 @@ use axum::{
 };
 use drasi_contracts::{ComponentDescriptor, ComponentId, OutputEnvelope, SourceSchemaReader};
 use drasi_core_types::schema::SourceSchema;
-use drasi_network_common::update::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, HostAdmission, PluginComponent, PluginManagement, PluginSource, Scope,
     UpdateRequest,

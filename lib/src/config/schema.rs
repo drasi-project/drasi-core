@@ -18,7 +18,7 @@ use std::collections::HashSet;
 
 use super::QueryInputConfig;
 use crate::indexes::StorageBackendRef;
-use crate::recovery::RecoveryPolicy;
+use crate::RecoveryPolicy;
 pub use drasi_contracts::{
     ComponentId, ComponentName, ComponentReference, QueryJoinConfig, QueryJoinKeyConfig,
     QueryResultConfig,

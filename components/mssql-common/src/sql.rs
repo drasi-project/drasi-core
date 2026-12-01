@@ -9,11 +9,10 @@
 //! them with [`RenderedCommand::checked`].
 
 mod command;
-mod connect;
+pub use crate::client::{connect, SqlClient};
 pub use command::{
     ParameterLimitExceeded, RenderedCommand, MAX_BOUND_PARAMETERS, MAX_RPC_PARAMETERS,
 };
-pub use connect::{connect, SqlClient};
 /// The shared rule that chooses a command template and checks route keys.
 pub use drasi_template_common::routing;
 

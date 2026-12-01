@@ -17,7 +17,7 @@ use std::{collections::HashSet, fmt, sync::Arc};
 use bytes::Bytes;
 
 use super::{ContractError, Result};
-use crate::internal::change::computation_bridge;
+use crate::internal::change::context as processing_context;
 
 pub use drasi_core_types::{ComponentId, ComponentIdentityError, ComponentName, StreamId};
 
@@ -182,7 +182,7 @@ impl SchemaDescriptor {
             return Err(ContractError::EmptySchemaDefinition);
         }
 
-        let fingerprint = SchemaFingerprint(computation_bridge::schema_fingerprint(
+        let fingerprint = SchemaFingerprint(processing_context::schema_fingerprint(
             id.as_str(),
             version.value(),
             &encoding,

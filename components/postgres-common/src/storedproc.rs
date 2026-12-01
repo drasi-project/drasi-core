@@ -4,6 +4,6 @@
 //! Transactional PostgreSQL destinations.
 //!
 //! The stored-procedure sink keeps its per-consumer destination cursor in
-//! [`progress`].
+//! [`session`].
 
-pub mod progress;
+pub mod session;

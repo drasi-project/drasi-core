@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use crate::component::MockSource;
 use crate::config::DataType;
 use crate::generator::{initial_mesh_edges, Generator, TickTime};
-use crate::source::MockSource;
 use anyhow::Context;
 use drasi_contracts::{BootstrapLabels, ComponentId, OutputEnvelope, StreamId};
 use drasi_core_types::models::{Element, ElementValue, SourceChange};

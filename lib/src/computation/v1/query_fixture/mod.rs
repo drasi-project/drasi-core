@@ -48,9 +48,7 @@ const BOOTSTRAP: &str = "\0computation:query-bootstrap:v1";
 pub(crate) use drasi_query_common::query_reset_key;
 use drasi_query_common::{QueryPublicationCheckpoint, PENDING_QUERY_OUTPUT as PENDING_OUTPUT};
 
-#[path = "query_delivery.rs"]
 mod delivery;
-#[path = "query_recovery.rs"]
 mod recovery;
 
 struct ProcessingGuard {

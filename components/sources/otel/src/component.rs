@@ -12,11 +12,11 @@ use drasi_contracts::{ComponentDescriptor, GraphChangeCodec, OutputEnvelope};
 use drasi_network_common::grpc_incoming::IncomingOptions;
 use drasi_network_common::ingress::{Ingress, SourceRuntime};
 use drasi_network_common::server::{self, ServerOptions};
-use drasi_network_common::update::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, ComponentStateService, HostAdmission, PluginComponent, PluginManagement,
     PluginSource, Scope, UpdateRequest,
