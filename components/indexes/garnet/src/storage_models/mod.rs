@@ -19,6 +19,9 @@ mod stored_value;
 
 mod redis_args;
 
+#[cfg(test)]
+mod format_pin_tests;
+
 //TODO: make more efficient by serializing elements to and from redis values directly, avoiding the intermediate StoredElement type
 pub(crate) use stored_accumulator::{StoredValueAccumulator, StoredValueAccumulatorContainer};
 pub(crate) use stored_element::{

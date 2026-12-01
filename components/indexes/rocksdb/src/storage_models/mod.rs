@@ -17,6 +17,9 @@ mod stored_element;
 mod stored_future;
 mod stored_value;
 
+#[cfg(test)]
+mod format_pin_tests;
+
 pub(crate) use stored_accumulator::{StoredValueAccumulator, StoredValueAccumulatorContainer};
 pub(crate) use stored_element::{
     StoredElement, StoredElementContainer, StoredElementMetadata, StoredElementReference,
