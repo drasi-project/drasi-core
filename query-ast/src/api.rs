@@ -15,7 +15,7 @@
 use std::collections::HashSet;
 use thiserror::Error;
 
-use crate::ast;
+use crate::ast::{self, Expression, ParentExpression, ProjectionClause};
 
 const ERR_PARSE: &str = "parser error";
 const ERR_MISSING_GROUP_BY: &str = "Non-grouped RETURN expressions must appear in GROUP BY clause";
@@ -28,6 +28,60 @@ pub trait QueryParser: Send + Sync {
 
 pub trait QueryConfiguration: Send + Sync {
     fn get_aggregating_function_names(&self) -> HashSet<String>;
+}
+
+/// Splits RETURN expressions into a projection: an item list, or grouping
+/// keys and aggregates when any expression aggregates.
+pub trait IntoProjectionClause {
+    fn into_projection_clause(self, config: &dyn QueryConfiguration) -> ProjectionClause;
+}
+
+impl IntoProjectionClause for Vec<Expression> {
+    fn into_projection_clause(self, config: &dyn QueryConfiguration) -> ProjectionClause {
+        let mut keys = Vec::new();
+        let mut aggs = Vec::new();
+
+        for expr in self {
+            if contains_aggregating_function(&expr, config) {
+                aggs.push(expr);
+            } else {
+                keys.push(expr);
+            }
+        }
+
+        if aggs.is_empty() {
+            ProjectionClause::Item(keys)
+        } else {
+            ProjectionClause::GroupBy {
+                grouping: keys,
+                aggregates: aggs,
+            }
+        }
+    }
+}
+
+/// Whether `expression` calls one of the configuration's aggregating
+/// functions anywhere in its tree.
+pub fn contains_aggregating_function(
+    expression: &Expression,
+    config: &dyn QueryConfiguration,
+) -> bool {
+    let stack = &mut vec![expression];
+    let aggr_funcs = config.get_aggregating_function_names();
+
+    while let Some(expr) = stack.pop() {
+        if let Expression::FunctionExpression(ref function) = expr {
+            if aggr_funcs.contains(&function.name.to_string()) {
+                return true;
+            }
+        }
+
+        for c in expr.get_children() {
+            stack.push(c);
+        }
+    }
+
+    false
 }
 
 #[derive(Error, Debug)]

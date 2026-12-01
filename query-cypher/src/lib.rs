@@ -14,8 +14,8 @@
 
 #![allow(clippy::redundant_closure_call)]
 use drasi_query_ast::{
-    api::{QueryConfiguration, QueryParseError, QueryParser},
-    ast::{self, Expression, ParentExpression, ProjectionClause},
+    api::{IntoProjectionClause, QueryConfiguration, QueryParseError, QueryParser},
+    ast::{self, Expression},
 };
 use peg::{error::ParseError, str::LineCol};
 use std::sync::Arc;
@@ -428,56 +428,6 @@ pub fn parse(
 
 pub fn parse_expression(input: &str) -> Result<ast::Expression, ParseError<LineCol>> {
     cypher::expression(input)
-}
-
-pub trait IntoProjectionClause {
-    fn into_projection_clause(self, config: &dyn QueryConfiguration) -> ProjectionClause;
-}
-
-impl IntoProjectionClause for Vec<Expression> {
-    fn into_projection_clause(self, config: &dyn QueryConfiguration) -> ProjectionClause {
-        let mut keys = Vec::new();
-        let mut aggs = Vec::new();
-
-        for expr in self {
-            if contains_aggregating_function(&expr, config) {
-                aggs.push(expr);
-            } else {
-                keys.push(expr);
-            }
-        }
-
-        if aggs.is_empty() {
-            ProjectionClause::Item(keys)
-        } else {
-            ProjectionClause::GroupBy {
-                grouping: keys,
-                aggregates: aggs,
-            }
-        }
-    }
-}
-
-pub fn contains_aggregating_function(
-    expression: &Expression,
-    config: &dyn QueryConfiguration,
-) -> bool {
-    let stack = &mut vec![expression];
-    let aggr_funcs = config.get_aggregating_function_names();
-
-    while let Some(expr) = stack.pop() {
-        if let Expression::FunctionExpression(ref function) = expr {
-            if aggr_funcs.contains(&function.name.to_string()) {
-                return true;
-            }
-        }
-
-        for c in expr.get_children() {
-            stack.push(c);
-        }
-    }
-
-    false
 }
 
 pub struct CypherParser {
