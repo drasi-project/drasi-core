@@ -10,7 +10,7 @@ readme = "README.md"
 
 [dependencies]
 drasi-contracts = { workspace = true }
-handlebars = "5.1"
+handlebars = "6"
 serde_json = "1"
 thiserror = "2"
 

@@ -40,6 +40,9 @@ fn element(element: &TemplateElement) -> Result<(), TemplateError> {
         TemplateElement::DecoratorExpression(_) | TemplateElement::DecoratorBlock(_) => Err(
             TemplateError::Unsupported("template decorators are not supported".into()),
         ),
+        _ => Err(TemplateError::Unsupported(
+            "unsupported template construct".into(),
+        )),
     }
 }
 
@@ -68,6 +71,9 @@ pub(crate) fn parameter(parameter: &Parameter) -> Result<(), TemplateError> {
             )),
         },
         Parameter::Name(_) | Parameter::Path(_) | Parameter::Literal(_) => Ok(()),
+        _ => Err(TemplateError::Unsupported(
+            "unsupported template parameter".into(),
+        )),
     }
 }
 
@@ -91,5 +97,6 @@ pub(crate) fn describe(parameter: &Parameter) -> String {
         Parameter::Path(path) => format!("{path:?}"),
         Parameter::Literal(value) => value.to_string(),
         Parameter::Subexpression(_) => "<sub-expression>".to_owned(),
+        _ => "<expression>".to_owned(),
     }
 }

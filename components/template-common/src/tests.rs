@@ -228,3 +228,122 @@ fn only_bound_parameters_and_control_flow_are_accepted() {
         Err(TemplateError::Syntax(_))
     ));
 }
+
+/// Renders a fixed corpus; the expected output is pinned so an engine
+/// upgrade cannot change what any sink writes.
+fn corpus() -> Vec<(&'static str, Value)> {
+    let change = json!({
+        "operation": "REPLACE",
+        "output": {"alias": "east.orders", "component": "c", "port": "out"},
+        "sequence": 18446744073709551615u64,
+        "identity": {"namespace": "q", "id": "0a"},
+        "before": {"id": 1, "name": "old", "price": 1.5},
+        "after": {
+            "id": 2, "name": "O'Brien <a&b> \"q\"", "price": 10.0, "ratio": 0.1,
+            "big": 1e21, "neg": -3, "flag": true, "none": null, "empty": "",
+            "zero": 0, "tags": ["a", "b"], "nested": {"k": [1, {"x": "y"}]},
+            "list": [], "obj": {}
+        },
+        "removedProperties": ["gone"]
+    });
+    [
+        "{{operation}}|{{after.name}}|{{{after.name}}}|{{& after.name}}",
+        "{{after.id}} {{after.price}} {{after.ratio}} {{after.big}} {{after.neg}} {{sequence}}",
+        "{{after.flag}}|{{after.none}}|{{after.empty}}|{{after.zero}}",
+        "{{after.tags}}|{{after.nested}}|{{after.list}}|{{after.obj}}|{{after}}",
+        "{{json after}}",
+        "{{json after.name}} {{json after.price}} {{json after.big}} {{json sequence}} {{json after.none}}",
+        "{{#if after.flag}}t{{else}}f{{/if}}{{#if after.zero}}t{{else}}f{{/if}}{{#if after.empty}}t{{else}}f{{/if}}{{#if after.list}}t{{else}}f{{/if}}{{#if after.obj}}t{{else}}f{{/if}}{{#if after.none}}t{{else}}f{{/if}}",
+        "{{#unless before}}none{{else}}some{{/unless}}",
+        "{{#each after.tags}}[{{@index}}:{{this}}:{{@first}}:{{@last}}]{{/each}}",
+        "{{#each after.nested}}{{@key}}={{json this}};{{/each}}",
+        "{{#each after.list}}x{{else}}empty{{/each}}",
+        "{{#with after}}{{name}}/{{../operation}}{{/with}}",
+        "{{lookup after \"name\"}} {{lookup after.tags 1}} {{lookup output \"alias\"}}",
+        "{{eq operation \"REPLACE\"}} {{ne after.id 2}} {{gt after.id 1}} {{gte after.id 2}} {{lt after.id 3}} {{lte after.neg -3}}",
+        "{{lt after.price 1}}",
+        "{{gt after.name 1}}",
+        "{{eq after.id \"2\"}} {{eq after.price 10}} {{eq after.tags after.tags}} {{ne after.none null}}",
+        "{{len after.obj}}|{{len after.list}}",
+        "{{len after.none}}",
+        "{{#each after.obj}}x{{else}}none{{/each}}{{#each before}}{{@key}}:{{this}},{{/each}}",
+        "{{#each after.tags}}{{@root.operation}}{{../identity.id}}{{/each}}",
+        "{{#if after.missing}}t{{else}}f{{/if}}",
+        "{{#each after.missing}}x{{else}}none{{/each}}",
+        "{{#with after.missing}}x{{else}}none{{/with}}",
+        "{{lookup after \"missing\"}}",
+        "{{json (lookup after \"missing\")}}",
+        "{{after.tags.length}}",
+        "{{after.tags.[5]}}",
+        "{{log \"x\"}}done",
+        "{{#if after.flag}}{{#each after.tags}}{{#if @first}}{{this}}{{/if}}{{/each}}{{/if}}",
+        "{{#each after.nested.k}}{{#if this.x}}{{this.x}}{{else}}{{this}}{{/if}}{{/each}}",
+        "{{and after.flag after.id}} {{or after.none after.empty}} {{not after.zero}} {{len after.tags}} {{len after.name}}",
+        "{{#if (and (eq operation \"REPLACE\") (gt after.id 1))}}yes{{/if}}",
+        "a  {{~after.id~}}  b {{! comment }}{{!-- long }} comment --}}c",
+        "{{{{raw}}}}{{after.id}}{{{{/raw}}}}",
+        "\\{{after.id}} {{after.nested.k.[1].x}} {{removedProperties.[0]}}",
+        "line1\n  {{#if after.flag}}\n  inner\n  {{/if}}\nline2",
+    ]
+    .into_iter()
+    .map(|source| (source, change.clone()))
+    .collect()
+}
+
+#[test]
+fn rendering_output_is_pinned() {
+    let rendered: Vec<String> = corpus()
+        .into_iter()
+        .map(|(source, context)| match render(source, context) {
+            Ok(text) => text,
+            Err(TemplateError::Render(_)) => "<render error>".to_owned(),
+            Err(error) => panic!("{source}: {error}"),
+        })
+        .collect();
+    // Captured with Handlebars 5 and checked unchanged on Handlebars 6, except
+    // that the comparison helpers (`gt`, `gte`, `lt`, `lte`) refused a
+    // non-integer operand on 5 (a render error) and compare it on 6.
+    let expected = [
+        "REPLACE|O'Brien <a&b> \"q\"|O'Brien <a&b> \"q\"|O'Brien <a&b> \"q\"",
+        "2 10.0 0.1 1e+21 -3 18446744073709551615",
+        "true|||0",
+        "[a, b]|[object]|[]|[object]|[object]",
+        "{\"big\":1e+21,\"empty\":\"\",\"flag\":true,\"id\":2,\"list\":[],\"name\":\"O'Brien <a&b> \\\"q\\\"\",\"neg\":-3,\"nested\":{\"k\":[1,{\"x\":\"y\"}]},\"none\":null,\"obj\":{},\"price\":10.0,\"ratio\":0.1,\"tags\":[\"a\",\"b\"],\"zero\":0}",
+        "\"O'Brien <a&b> \\\"q\\\"\" 10.0 1e+21 18446744073709551615 null",
+        "tfffff",
+        "some",
+        "[0:a:true:false][1:b:false:true]",
+        "k=[1,{\"x\":\"y\"}];",
+        "empty",
+        "O'Brien <a&b> \"q\"/REPLACE",
+        "O'Brien <a&b> \"q\" b east.orders",
+        "true false true true true true",
+        "false",
+        "false",
+        "false false true false",
+        "0|0",
+        "0",
+        "noneid:1,name:old,price:1.5,",
+        "REPLACE0aREPLACE0a",
+        "f",
+        "none",
+        "none",
+        "<render error>",
+        "<render error>",
+        "<render error>",
+        "<render error>",
+        "done",
+        "a",
+        "1y",
+        "true false true 2 17",
+        "yes",
+        "a2b c",
+        "{{after.id}}",
+        "{{after.id}} y gone",
+        "line1\n  inner\nline2",
+    ];
+    assert_eq!(rendered.len(), expected.len());
+    for ((source, _), (rendered, expected)) in corpus().iter().zip(rendered.iter().zip(expected)) {
+        assert_eq!(rendered, expected, "{source}");
+    }
+}
