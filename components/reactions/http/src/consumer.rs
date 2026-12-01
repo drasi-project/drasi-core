@@ -18,7 +18,7 @@ use drasi_contracts::{
     PermanentFailurePolicy,
 };
 use drasi_network_common::{
-    config::ClientTls,
+    client_tls::ClientTls,
     update::{ensure_same_component, BoundaryPlanner},
 };
 use drasi_plugin_sdk::lifecycle::{
@@ -80,11 +80,10 @@ impl HttpDeliveryConfig {
             Field::new("timeoutMs", Integer, false, "Deadline for one delivery attempt, including reading the confirmation.").default(timeout_ms()).minimum(1).maximum(MAX_TIMEOUT.as_millis() as u64),
             Field::new("connectTimeoutMs", Integer, false, "Deadline for establishing a TCP and TLS connection.").default(connect_timeout_ms()).minimum(1),
             Field::new("maxMessageBytes", Integer, false, "Maximum serialized delivery request.").default(max_message_bytes()).minimum(1).maximum(MAX_MESSAGE_BYTES as u64),
-            Field::new("tlsCaPem", String, false, "PEM CA certificates trusted in addition to the built-in roots."),
-            Field::new("tlsClientCertificatePem", String, false, "PEM client certificate chain for mutual TLS; requires tlsClientPrivateKeyPem."),
-            Field::new("tlsClientPrivateKeyPem", String, false, "PEM private key for tlsClientCertificatePem.").secret(),
             Field::on_permanent_failure(),
-        ])
+        ]
+        .into_iter()
+        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
         .expect("constant HTTP delivery configuration")
     }
 

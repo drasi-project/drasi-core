@@ -15,9 +15,9 @@ pub use drasi_grpc_common::output::config::{
 };
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
+use drasi_network_common::client_tls::ClientTls;
 use drasi_network_common::config::{
-    duration, normalized_headers, timeout_ms, ClientTls, SecretString, MAX_RETRIES,
-    RESERVED_HEADERS,
+    duration, normalized_headers, timeout_ms, SecretString, MAX_RETRIES, RESERVED_HEADERS,
 };
 use drasi_network_common::retry::{DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS};
 use serde::{Deserialize, Serialize};
@@ -158,9 +158,6 @@ impl GrpcSinkConfig {
         ConfigDefinition::try_new([
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
             Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()),
-            Field::new("tlsCaPem", String, false, "PEM CA bundle trusted in addition to the bundled Mozilla roots for an https:// or grpcs:// endpoint."),
-            Field::new("tlsClientCertificatePem", String, false, "PEM client certificate chain for mutual TLS. Requires tlsClientPrivateKeyPem and a TLS endpoint."),
-            Field::new("tlsClientPrivateKeyPem", String, false, "PEM private key for tlsClientCertificatePem.").secret(),
             Field::new("tlsDomainName", String, false, "Server name verified against the receiver certificate instead of the endpoint host. Requires a TLS endpoint."),
             Field::new("metadata", Object, false, "ASCII gRPC request metadata (name to value), sent as headers and in the request's metadata map. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied automatically and may not be set.").default(json!({})),
             Field::map("secretMetadata", false, "Credential metadata (name to value), sent only as request headers and never logged. Names may not repeat metadata or template metadata names or use reserved names.", Field::item(String, "One metadata value; a secret reference.").secret()),
@@ -180,7 +177,13 @@ impl GrpcSinkConfig {
             Field::new("maxBatchBytes", Integer, false, "Host collection byte bound; larger individual inputs use direct handling.").default(batch_bytes()).minimum(1).maximum(MAX_BATCH_BYTES as u64),
             Field::new("maxRequestBytes", Integer, false, "Maximum encoded protobuf request; compatible changes split before this limit and a larger single change fails under failurePolicy.").default(request_bytes()).minimum(1).maximum(MAX_REQUEST_BYTES as u64),
             Field::new("outputFormat", String, false, "canonicalJson includes the canonical JSON payload; proto sends the typed before/after fields without that payload.").default(json!(OutputFormat::default())).allowed([json!(OutputFormat::CanonicalJson), json!(OutputFormat::Proto)]),
-        ])
+        ]
+        .into_iter()
+        .chain(ClientTls::fields(
+            "The default roots are the bundled Mozilla roots. Requires an https:// or grpcs:// \
+             endpoint.",
+            true,
+        )))
         .unwrap_or_else(|error| unreachable!("constant gRPC sink configuration: {error}"))
     }
 

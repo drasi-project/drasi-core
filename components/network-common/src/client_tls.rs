@@ -1,15 +1,31 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! rustls client connections for database protocols that upgrade an open
-//! socket (PostgreSQL, MySQL).
+//! Client TLS settings ([`ClientTls`]) shared by every outbound connection
+//! (the PostgreSQL, MySQL and SQL Server sources and sinks, and the HTTP and
+//! gRPC sinks), and rustls client connections for database protocols that
+//! upgrade an open socket (PostgreSQL, MySQL).
 //!
 //! Every configuration passes the ring provider explicitly: a plugin library
 //! has no process-level default provider (issue #781). Server certificates
 //! are checked against the operating system's trust store plus any
 //! configured CA certificates.
+//!
+//! **Settings.** Every component publishes the same three top-level fields,
+//! with the same meaning and limits: [`CA_PEM`], [`CLIENT_CERTIFICATE_PEM`]
+//! and the secret [`CLIENT_PRIVATE_KEY_PEM`] (mutual TLS; not offered by SQL
+//! Server, whose driver cannot present a client certificate). Each PEM value
+//! is at most [`MAX_PEM_BYTES`].
+//!
+//! **Mode.** Whether a connection uses TLS stays each protocol's own setting
+//! (`sslMode`, `encryption` or the URL scheme), with its own documented
+//! default. When a connection uses TLS, [`ServerVerification::Full`] (the
+//! default) checks the chain and the host name; a protocol mode may weaken it
+//! explicitly.
 
-use anyhow::{Context, Result};
+use crate::config::SecretString;
+use anyhow::{ensure, Context, Result};
+use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use rustls::{
     client::{
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -25,14 +41,24 @@ use std::sync::{Arc, LazyLock};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::{client::TlsStream, TlsConnector};
 
+/// The configuration key of the trusted CA certificates.
+pub const CA_PEM: &str = "tlsCaPem";
+/// The configuration key of the client certificate chain (mutual TLS).
+pub const CLIENT_CERTIFICATE_PEM: &str = "tlsClientCertificatePem";
+/// The configuration key of the client certificate's private key (secret).
+pub const CLIENT_PRIVATE_KEY_PEM: &str = "tlsClientPrivateKeyPem";
+/// Largest accepted PEM value of any client TLS setting.
+pub const MAX_PEM_BYTES: usize = crate::config::MAX_PEM_BYTES;
+
 /// How much of the server's certificate a connection checks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ServerVerification {
     /// Encrypt without checking the certificate or the host name.
     Skip,
     /// Check the certificate chain, but not that it names the host.
     Chain,
-    /// Check the certificate chain and that it names the host.
+    /// Check the certificate chain and that it names the host. The default.
+    #[default]
     Full,
 }
 
@@ -43,6 +69,15 @@ pub struct ClientIdentity {
 }
 
 impl ClientIdentity {
+    /// Parses a PEM certificate chain and a PEM private key (PKCS#8, PKCS#1
+    /// or SEC1).
+    pub fn from_pem(certificate_pem: &str, key_pem: &str) -> Result<Self> {
+        Ok(Self {
+            chain: certificates(certificate_pem)?,
+            key: PrivateKeyDer::from_pem_slice(key_pem.as_bytes())?,
+        })
+    }
+
     /// Parses a PEM certificate chain and a PEM PKCS#8 private key.
     pub fn from_pkcs8_pem(certificate_pem: &str, key_pem: &str) -> Result<Self> {
         Ok(Self {
@@ -50,6 +85,183 @@ impl ClientIdentity {
             key: PrivatePkcs8KeyDer::from_pem_slice(key_pem.as_bytes())?.into(),
         })
     }
+}
+
+/// The client TLS settings of one outbound connection: CA certificates
+/// trusted in addition to the default roots, and an optional client
+/// certificate and key for mutual TLS. A component keeps the three values as
+/// top-level configuration fields ([`CA_PEM`], [`CLIENT_CERTIFICATE_PEM`],
+/// [`CLIENT_PRIVATE_KEY_PEM`]) and builds this value from them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClientTls {
+    pub ca_pem: Option<String>,
+    pub certificate_pem: Option<String>,
+    pub private_key_pem: Option<SecretString>,
+}
+
+impl ClientTls {
+    /// Settings from borrowed configuration values.
+    pub fn new(
+        ca_pem: Option<&str>,
+        certificate_pem: Option<&str>,
+        private_key_pem: Option<&str>,
+    ) -> Self {
+        Self {
+            ca_pem: ca_pem.map(str::to_owned),
+            certificate_pem: certificate_pem.map(str::to_owned),
+            private_key_pem: private_key_pem.map(SecretString::new),
+        }
+    }
+
+    /// Checks every value the same way for every component: each is 1 to
+    /// [`MAX_PEM_BYTES`] bytes without NUL (one terminal NUL, as some
+    /// generated files end, is ignored); the CA value holds at least one
+    /// certificate; the client certificate and key are configured together,
+    /// parse, and form a usable identity.
+    pub fn validate(&self) -> Result<()> {
+        for (field, value) in self.values() {
+            if let Some(value) = value {
+                document(field, value)?;
+            }
+        }
+        self.ca_certificates()?;
+        if let Some(identity) = self.identity()? {
+            client_config(ServerVerification::Skip, Vec::new(), Some(identity)).with_context(
+                || format!("{CLIENT_CERTIFICATE_PEM} and {CLIENT_PRIVATE_KEY_PEM} do not match"),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Whether any setting is present.
+    pub fn is_configured(&self) -> bool {
+        self.values().into_iter().any(|(_, value)| value.is_some())
+    }
+
+    /// Whether a client certificate (mutual TLS) is configured.
+    pub fn has_identity(&self) -> bool {
+        self.certificate_pem.is_some() || self.private_key_pem.is_some()
+    }
+
+    /// The configured CA certificates; empty when none are configured.
+    pub fn ca_certificates(&self) -> Result<Vec<CertificateDer<'static>>> {
+        match &self.ca_pem {
+            Some(pem) => certificates(document(CA_PEM, pem)?)
+                .with_context(|| format!("{CA_PEM} holds no valid PEM certificate")),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The configured client identity; `None` without one.
+    pub fn identity(&self) -> Result<Option<ClientIdentity>> {
+        match (&self.certificate_pem, &self.private_key_pem) {
+            (None, None) => Ok(None),
+            (Some(certificate), Some(key)) => {
+                let chain = certificates(document(CLIENT_CERTIFICATE_PEM, certificate)?)
+                    .with_context(|| {
+                        format!("{CLIENT_CERTIFICATE_PEM} holds no valid PEM certificate")
+                    })?;
+                let key = PrivateKeyDer::from_pem_slice(
+                    document(CLIENT_PRIVATE_KEY_PEM, key.expose())?.as_bytes(),
+                )
+                .with_context(|| format!("{CLIENT_PRIVATE_KEY_PEM} holds no valid PEM key"))?;
+                Ok(Some(ClientIdentity { chain, key }))
+            }
+            _ => anyhow::bail!(
+                "{CLIENT_CERTIFICATE_PEM} and {CLIENT_PRIVATE_KEY_PEM} must be configured together"
+            ),
+        }
+    }
+
+    /// A rustls configuration that trusts the system roots plus the
+    /// configured CAs, verifies the server as `verification` says and
+    /// presents the configured identity.
+    pub fn client_config(&self, verification: ServerVerification) -> Result<ClientConfig> {
+        client_config(verification, self.ca_certificates()?, self.identity()?)
+    }
+
+    /// The published declarations of the three fields. `condition` (empty,
+    /// or a sentence such as "Requires sslMode require.") is appended to each
+    /// description. Without `mutual`, only [`CA_PEM`] is declared.
+    pub fn fields(condition: &str, mutual: bool) -> Vec<ConfigOption> {
+        let describe = |text: &str| {
+            if condition.is_empty() {
+                text.to_owned()
+            } else {
+                format!("{text} {condition}")
+            }
+        };
+        let mut fields = vec![ConfigOption::new(
+            CA_PEM,
+            ConfigType::String,
+            false,
+            &describe(
+                "PEM CA certificates trusted in addition to the default roots when verifying \
+                 the server certificate (at most 256 KiB).",
+            ),
+        )];
+        if mutual {
+            fields.push(ConfigOption::new(
+                CLIENT_CERTIFICATE_PEM,
+                ConfigType::String,
+                false,
+                &describe(&format!(
+                    "PEM client certificate chain presented for mutual TLS (at most 256 KiB). \
+                     Requires {CLIENT_PRIVATE_KEY_PEM}."
+                )),
+            ));
+            fields.push(
+                ConfigOption::new(
+                    CLIENT_PRIVATE_KEY_PEM,
+                    ConfigType::String,
+                    false,
+                    &describe(&format!(
+                        "PEM private key (PKCS#8, PKCS#1 or SEC1) of {CLIENT_CERTIFICATE_PEM}."
+                    )),
+                )
+                .secret(),
+            );
+        }
+        fields
+    }
+
+    /// Which fields differ between two settings, by configuration key, for
+    /// update planning.
+    pub fn changes(current: &Self, proposed: &Self) -> [(&'static str, bool); 3] {
+        [
+            (CA_PEM, current.ca_pem != proposed.ca_pem),
+            (
+                CLIENT_CERTIFICATE_PEM,
+                current.certificate_pem != proposed.certificate_pem,
+            ),
+            (
+                CLIENT_PRIVATE_KEY_PEM,
+                current.private_key_pem != proposed.private_key_pem,
+            ),
+        ]
+    }
+
+    fn values(&self) -> [(&'static str, Option<&str>); 3] {
+        [
+            (CA_PEM, self.ca_pem.as_deref()),
+            (CLIENT_CERTIFICATE_PEM, self.certificate_pem.as_deref()),
+            (
+                CLIENT_PRIVATE_KEY_PEM,
+                self.private_key_pem.as_ref().map(SecretString::expose),
+            ),
+        ]
+    }
+}
+
+/// One checked PEM value, without a terminal NUL.
+fn document<'a>(field: &str, value: &'a str) -> Result<&'a str> {
+    ensure!(
+        !value.is_empty() && value.len() <= MAX_PEM_BYTES,
+        "{field} must be 1..={MAX_PEM_BYTES} bytes"
+    );
+    let value = value.strip_suffix('\0').unwrap_or(value);
+    ensure!(!value.contains('\0'), "{field} must not contain NUL");
+    Ok(value)
 }
 
 /// The ring provider every client configuration uses.
@@ -257,6 +469,80 @@ mod tests {
         assert_eq!(certificates(&pem).expect("certificate").len(), 1);
         let error = certificates("not a certificate").expect_err("no certificate");
         assert!(error.is::<rustls::pki_types::pem::Error>());
+    }
+
+    /// One rule set for every component: size, NUL, parsing and pairing.
+    #[test]
+    fn client_tls_settings_validate_the_same_way_everywhere() {
+        let (ca, key) = certificate(vec!["localhost".into()]);
+        assert!(ClientTls::default().validate().is_ok());
+        assert!(!ClientTls::default().is_configured());
+        let full = ClientTls::new(Some(&ca), Some(&ca), Some(&key));
+        full.validate().expect("valid settings");
+        assert!(full.is_configured() && full.has_identity());
+        assert_eq!(full.ca_certificates().expect("CA").len(), 1);
+        full.client_config(ServerVerification::default())
+            .expect("configuration");
+        // A terminal NUL (as in MySQL-generated CA files) is ignored.
+        ClientTls::new(Some(&format!("{ca}\0")), None, None)
+            .validate()
+            .expect("terminal NUL");
+        let oversized = format!("{ca}{}", " ".repeat(MAX_PEM_BYTES));
+        for (invalid, field) in [
+            (ClientTls::new(Some(""), None, None), CA_PEM),
+            (ClientTls::new(Some("not pem"), None, None), CA_PEM),
+            (ClientTls::new(Some(&oversized), None, None), CA_PEM),
+            (ClientTls::new(Some("a\0b"), None, None), CA_PEM),
+            (
+                ClientTls::new(None, Some(&ca), None),
+                CLIENT_CERTIFICATE_PEM,
+            ),
+            (
+                ClientTls::new(None, None, Some(&key)),
+                CLIENT_PRIVATE_KEY_PEM,
+            ),
+            (
+                ClientTls::new(None, Some(&ca), Some(&ca)),
+                CLIENT_PRIVATE_KEY_PEM,
+            ),
+            (
+                ClientTls::new(None, Some(&key), Some(&key)),
+                CLIENT_CERTIFICATE_PEM,
+            ),
+        ] {
+            let error = invalid.validate().expect_err("invalid settings");
+            assert!(format!("{error:#}").contains(field), "{error:#}");
+        }
+        let (_, other_key) = certificate(vec!["other".into()]);
+        assert!(ClientTls::new(None, Some(&ca), Some(&other_key))
+            .validate()
+            .is_err());
+    }
+
+    #[test]
+    fn fields_and_changes_use_one_set_of_names() {
+        let names = |fields: Vec<ConfigOption>| {
+            fields
+                .iter()
+                .map(|field| field.name().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(ClientTls::fields("", true)),
+            [CA_PEM, CLIENT_CERTIFICATE_PEM, CLIENT_PRIVATE_KEY_PEM]
+        );
+        assert_eq!(names(ClientTls::fields("Requires TLS.", false)), [CA_PEM]);
+        let current = ClientTls::new(Some("a"), None, None);
+        let proposed = ClientTls::new(Some("a"), Some("b"), Some("c"));
+        assert_eq!(
+            ClientTls::changes(&current, &proposed),
+            [
+                (CA_PEM, false),
+                (CLIENT_CERTIFICATE_PEM, true),
+                (CLIENT_PRIVATE_KEY_PEM, true)
+            ]
+        );
+        assert_eq!(ServerVerification::default(), ServerVerification::Full);
     }
 
     #[test]

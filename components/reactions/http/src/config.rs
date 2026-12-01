@@ -11,7 +11,8 @@ pub use drasi_http_common::reaction::config::{HttpOutputTemplates, HttpReactionC
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
 use drasi_network_common::{
-    config::{normalized_headers, timeout_ms, ClientTls, MAX_RETRIES, RESERVED_HEADERS},
+    client_tls::ClientTls,
+    config::{normalized_headers, timeout_ms, MAX_RETRIES, RESERVED_HEADERS},
     retry::{RetryPolicy, DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS},
 };
 use serde::{Deserialize, Serialize};
@@ -164,10 +165,9 @@ impl HttpSinkConfig {
             Field::on_permanent_failure(),
             Field::new("successStatusCodes", Array, false, "Response statuses (200..=299) that complete a delivery. 202 is excluded by default because it only reports queuing.").default(json!(DEFAULT_SUCCESS_STATUS_CODES)),
             Field::new("unroutedChanges", String, false, "What happens to a change whose operation has no template route (neither its alias's route nor defaultTemplate): send posts the change notification to the default destination; ignore completes it without a request, so a route that lists only added delivers nothing for updates and deletes.").default(json!(UnroutedChanges::default())).allowed([json!(UnroutedChanges::Send), json!(UnroutedChanges::Ignore)]),
-            Field::new("tlsCaPem", String, false, "PEM CA certificates trusted in addition to the built-in roots."),
-            Field::new("tlsClientCertificatePem", String, false, "PEM client certificate chain for mutual TLS; requires tlsClientPrivateKeyPem."),
-            Field::new("tlsClientPrivateKeyPem", String, false, "PEM private key for tlsClientCertificatePem.").secret(),
-        ])
+        ]
+        .into_iter()
+        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
         .expect("constant HTTP sink configuration")
     }
 

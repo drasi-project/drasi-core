@@ -350,68 +350,6 @@ pub fn delivery_id(
     }
 }
 
-/// Validated client TLS settings for an outbound connection: an optional
-/// private CA to trust in addition to the system roots, and an optional
-/// client certificate and key for mutual TLS.
-#[cfg(feature = "sink")]
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ClientTls {
-    pub ca_pem: Option<String>,
-    pub certificate_pem: Option<String>,
-    pub private_key_pem: Option<SecretString>,
-}
-
-#[cfg(feature = "sink")]
-impl ClientTls {
-    /// Checks the PEM documents parse and the certificate and key are paired.
-    pub fn validate(&self) -> Result<()> {
-        if let Some(ca) = &self.ca_pem {
-            ensure!(
-                pem_certificates(ca, "tlsCaPem")? > 0,
-                "tlsCaPem contains no certificate"
-            );
-        }
-        match (&self.certificate_pem, &self.private_key_pem) {
-            (None, None) => {}
-            (Some(certificate), Some(key)) => {
-                ensure!(
-                    pem_certificates(certificate, "tlsClientCertificatePem")? > 0,
-                    "tlsClientCertificatePem contains no certificate"
-                );
-                ensure!(
-                    key.expose().len() <= MAX_PEM_BYTES,
-                    "tlsClientPrivateKeyPem exceeds 256 KiB"
-                );
-                rustls_pemfile::private_key(&mut key.expose().as_bytes())
-                    .map_err(|_| anyhow::anyhow!("tlsClientPrivateKeyPem is not valid PEM"))?
-                    .ok_or_else(|| {
-                        anyhow::anyhow!("tlsClientPrivateKeyPem contains no private key")
-                    })?;
-            }
-            _ => anyhow::bail!(
-                "tlsClientCertificatePem and tlsClientPrivateKeyPem must be configured together"
-            ),
-        }
-        Ok(())
-    }
-
-    /// Whether any setting is present.
-    pub fn is_configured(&self) -> bool {
-        self.ca_pem.is_some() || self.certificate_pem.is_some()
-    }
-}
-
-#[cfg(feature = "sink")]
-fn pem_certificates(pem: &str, field: &str) -> Result<usize> {
-    ensure!(pem.len() <= MAX_PEM_BYTES, "{field} exceeds 256 KiB");
-    let mut count = 0;
-    for certificate in rustls_pemfile::certs(&mut pem.as_bytes()) {
-        certificate.map_err(|_| anyhow::anyhow!("{field} is not valid PEM"))?;
-        count += 1;
-    }
-    Ok(count)
-}
-
 #[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
 pub fn validate_output_templates(value: &Value, extensions: &[&str]) -> Result<()> {
     let Some(templates) = value.get("outputTemplates") else {
@@ -606,34 +544,5 @@ mod sink_tests {
         let clean = sanitize(&long);
         assert!(clean.len() <= MAX_LOG_FIELD_LEN + 3 && clean.ends_with("..."));
         assert!(sanitize(&"é".repeat(400)).len() <= MAX_LOG_FIELD_LEN + 3);
-    }
-
-    #[test]
-    fn client_tls_requires_paired_valid_pem() {
-        assert!(ClientTls::default().validate().is_ok());
-        assert!(ClientTls {
-            ca_pem: Some("not pem".into()),
-            ..Default::default()
-        }
-        .validate()
-        .is_err());
-        let key = rcgen::KeyPair::generate().expect("key");
-        let certificate = rcgen::CertificateParams::new(vec!["localhost".into()])
-            .expect("params")
-            .self_signed(&key)
-            .expect("certificate");
-        assert!(ClientTls {
-            certificate_pem: Some(certificate.pem()),
-            ..Default::default()
-        }
-        .validate()
-        .is_err());
-        ClientTls {
-            ca_pem: Some(certificate.pem()),
-            certificate_pem: Some(certificate.pem()),
-            private_key_pem: Some(SecretString::new(key.serialize_pem())),
-        }
-        .validate()
-        .expect("valid client TLS");
     }
 }

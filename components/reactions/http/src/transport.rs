@@ -14,7 +14,8 @@ use bytes::Bytes;
 use drasi_contracts::DeliveryFailure;
 use drasi_http_common::client::{self, IdentityPem};
 use drasi_network_common::{
-    config::{sanitize, ClientTls, DELIVERY_ID_HEADER},
+    client_tls::ClientTls,
+    config::{sanitize, DELIVERY_ID_HEADER},
     diag,
     retry::{parse_retry_after, Retry, RetryPolicy},
 };

@@ -17,7 +17,7 @@ http-source = ["ingress", "dep:drasi-http-common"]
 # The connection-limited, TLS-capable incoming stream for tonic servers.
 grpc-listener = ["listener", "dep:tonic", "dep:async-stream"]
 grpc-source = ["ingress", "grpc-listener", "dep:drasi-grpc-common", "drasi-grpc-common/source", "dep:prost-types"]
-sink = ["dep:rustls-pemfile"]
+sink = ["client-tls"]
 # rustls (ring) client connections for database protocols: PostgreSQL, MySQL.
 client-tls = ["dep:rustls", "dep:rustls-native-certs", "dep:tokio-rustls"]
 http-sink = ["sink", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]

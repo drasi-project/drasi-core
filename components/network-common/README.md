@@ -1,12 +1,13 @@
 # Network shared helpers
 
 This crate holds the code shared by the HTTP, gRPC and OpenTelemetry components,
-and the rustls client connections of the PostgreSQL and MySQL components. It
+the client TLS settings of every outbound connection and the rustls client
+connections of the PostgreSQL and MySQL components. It
 contains no component implementation, plugin export or registered factory.
 
 | Module | Feature | Contents |
 |---|---|---|
-| `config` | always (items gated by feature) | `SecretString` (always); listener security settings (`SecuritySettings`, `IngressSecurity`, `TlsMaterial`, `RateLimit`) and secure defaults (`listener`); `IngressConfig` and `ingress_options` (`ingress`); sink helpers: reserved headers, `delivery_id`, `ClientTls`, `sanitize` (sink features) |
+| `config` | always (items gated by feature) | `SecretString` (always); listener security settings (`SecuritySettings`, `IngressSecurity`, `TlsMaterial`, `RateLimit`) and secure defaults (`listener`); `IngressConfig` and `ingress_options` (`ingress`); sink helpers: reserved headers, `delivery_id`, `sanitize` (sink features) |
 | `security` | `listener` | Constant-time bearer-token `Authenticator`, per-client `RateLimiter`, TLS server configuration (rustls, ring) |
 | `server` | `listener` | The shared HTTP listener: TLS, connection cap, header-read timeout, graceful drain; used by the HTTP source and the SSE sink |
 | `grpc_incoming` | `grpc-listener` | The connection-limited, TLS-capable incoming stream for tonic servers (HTTP/2 preface deadline, concurrent handshakes); used by the gRPC and OTel sources |
@@ -16,7 +17,7 @@ contains no component implementation, plugin export or registered factory.
 | `retry` | `sink` | Sink delivery retries: jittered exponential backoff, `Retry-After`, a total time budget; `InputOutcome` applies a sink's `onPermanentFailure` to the changes of one input |
 | `wire` | protocol features | HTTP and gRPC change conversion, and sink output projection |
 | `batching` | sink and `ingress` features | The one adaptive batching configuration (`AdaptiveBatchSettings`, the published `adaptive` object), its validator and the sink host-batching policy |
-| `client_tls` | `client-tls` | rustls client connections for database protocols (PostgreSQL, MySQL): the explicit ring provider, the system trust store plus configured CAs, full, chain-only or no server verification, and PKCS#8 client identities |
+| `client_tls` | `client-tls` (enabled by the sink features) | `ClientTls`, the one client TLS settings type of every outbound connection (database sources and sinks, HTTP and gRPC sinks): the `tlsCaPem`, `tlsClientCertificatePem` and secret `tlsClientPrivateKeyPem` fields, one 256 KiB limit per PEM value, one validation and the field declarations; and rustls client connections for database protocols (PostgreSQL, MySQL): the explicit ring provider, the system trust store plus configured CAs, full (the default), chain-only or no server verification, and PKCS#8, PKCS#1 or SEC1 client keys |
 | `diag!` | always | Logging through `log` when the host installed a logger, otherwise warnings and errors to standard error |
 
 Each component owns its configuration type, defaults and validation, and builds
