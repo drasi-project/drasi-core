@@ -231,6 +231,8 @@ fn uses_containers(src: &str) -> bool {
         || src.contains("testcontainers_modules")
         || src.contains("redis_helpers")
         || src.contains("k3s_helpers")
+        // The shared PostgreSQL, MySQL and SQL Server fixtures (testcontainers).
+        || src.contains("shared_tests::databases")
         || src.contains("\"podman\"")
 }
 
