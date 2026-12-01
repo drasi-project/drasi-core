@@ -17,15 +17,13 @@ use drasi_contracts::{
     ComponentDescriptor, DeliveryHandler, DeliveryItem, EnvelopeCodec, GraphChangeCodec,
     PermanentFailurePolicy,
 };
-use drasi_network_common::{
-    client_tls::ClientTls,
-    update::{ensure_same_component, BoundaryPlanner},
-};
+use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
     LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
     UpdateBoundary,
 };
+use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::{ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -27,13 +27,13 @@ use drasi_network_common::{
     batching::AdaptivePolicy,
     config::{delivery_id, COMPONENT_HEADER, PORT_HEADER},
     retry::InputOutcome,
-    update::{ensure_same_component, inputs_changed, BoundaryPlanner},
 };
 use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
     LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
     UpdateBoundary,
 };
+use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSink, UpdateRequest,
 };
