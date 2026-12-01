@@ -192,7 +192,7 @@ async fn transformed_bootstrap(
             received.lock().expect("result capture poisoned").is_empty(),
             "initialization emitted intermediate results"
         );
-        let client = reqwest::Client::builder()
+        let client = drasi_http_common::client::builder()?
             .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()?;

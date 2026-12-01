@@ -502,7 +502,9 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             let mut stalled = handle.current_state(stream).await?;
             let before = handle.current_state(stream).await?;
             let sealed = handle.current_state(file).await?;
-            let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+            let client = drasi_http_common::client::builder()?
+                .timeout(DEADLINE)
+                .build()?;
             client
                 .post(format!("http://127.0.0.1:{port}/api/tables/items"))
                 .json(&json!({"id":6,"value":"live"}))
@@ -546,7 +548,9 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
         )?;
         let port = port()?;
         let url = format!("http://127.0.0.1:{port}");
-        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+        let client = drasi_http_common::client::builder()?
+            .timeout(DEADLINE)
+            .build()?;
         let Hosted {
             core,
             results,
@@ -800,7 +804,9 @@ async fn identity_parity() -> Result<()> {
                 )
                 .await??;
                 wait_values(&graph.results, &[initial]).await?;
-                let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+                let client = drasi_http_common::client::builder()?
+                    .timeout(DEADLINE)
+                    .build()?;
                 let base = format!("http://127.0.0.1:{port}/api/tables/items");
                 client
                     .put(format!("{base}/{route}"))
@@ -987,7 +993,9 @@ async fn persistent_replay() -> Result<()> {
             .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
         let port = port()?;
         let url = format!("http://127.0.0.1:{port}");
-        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+        let client = drasi_http_common::client::builder()?
+            .timeout(DEADLINE)
+            .build()?;
         let (graph, owners) = transaction_graph(
             &plugins,
             &path,
@@ -1246,7 +1254,9 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
         );
         let port = port()?;
         let url = format!("http://127.0.0.1:{port}");
-        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+        let client = drasi_http_common::client::builder()?
+            .timeout(DEADLINE)
+            .build()?;
         let mut source = factory.create_component(
             id("source"),
             json!({
@@ -1461,7 +1471,9 @@ async fn volatile_transactions() -> Result<()> {
                     .wait_started(),
             )
             .await??;
-            let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+            let client = drasi_http_common::client::builder()?
+                .timeout(DEADLINE)
+                .build()?;
             client
                 .post(format!("http://127.0.0.1:{port}/api/batch"))
                 .json(&json!({"operations":[
@@ -1596,7 +1608,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
         let released = tokio::net::TcpListener::bind(&address).await?;
         drop(released);
         source.start(&crate::hooks::start_ctx()).await?;
-        let rows: Value = reqwest::Client::builder()
+        let rows: Value = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
             .build()?
             .get(format!("http://{address}/api/tables/items"))

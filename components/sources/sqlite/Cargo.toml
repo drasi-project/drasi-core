@@ -39,7 +39,8 @@ tokio = { version = "1", features = ["sync", "rt", "time", "macros", "net"] }
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 rcgen = "0.13"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+drasi-http-common = { workspace = true, features = ["client"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

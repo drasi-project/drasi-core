@@ -16,6 +16,7 @@ existing Rust imports remain valid.
 | `adaptive` | Original ingress throughput tiers and bounded telemetry |
 | `bootstrap` | Endpoint configuration, auth/OAuth caching, pagination, response mapping and streamed REST snapshot reading |
 | `reaction` | HTTP output configuration, the batch envelope wire DTO and template routing |
+| `client` (enabled by `bootstrap` and `reaction`) | reqwest clients on rustls with the ring provider passed explicitly (reqwest is built with `rustls-no-provider`): the bundled Mozilla roots plus configured CAs, an optional client identity, HTTP/1.1 |
 
 Plugin libraries consume the shared protocol logic directly. The helper
 regression suites live with their implementation.

@@ -105,7 +105,7 @@ impl HttpSnapshotReader {
 
     fn build(config: HttpBootstrapConfig, response_limit: Option<usize>) -> Result<Self> {
         let timeout = Duration::from_secs(config.timeout_seconds);
-        let mut builder = Client::builder()
+        let mut builder = crate::client::builder()?
             .timeout(timeout)
             // Force HTTP/1.1 to avoid HTTP/2 multiplexing issues when multiple
             // bootstrap calls share this client concurrently. H2 frame reassembly

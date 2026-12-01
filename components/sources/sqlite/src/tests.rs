@@ -92,7 +92,8 @@ fn create(mode: Mode, configuration: Value) -> Box<dyn PluginSource> {
 }
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()
+        .expect("client builder")
         .timeout(Duration::from_secs(10))
         .build()
         .expect("client")

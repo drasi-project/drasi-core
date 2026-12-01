@@ -521,7 +521,7 @@ async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> 
             ],
         )
         .await?;
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
 
         // Source, first port: canonical ADD changes with real identity.
         let response = get(&client, sse_port, "main").await?;
@@ -631,7 +631,7 @@ async fn snapshot_readers_are_bounded_and_a_sink_without_the_capability_answers_
     let result = async {
         let sse_port = free_port()?;
         let mut sink = start_sink(&world.core, sse_port, 1, &[("multi", Some("out"))]).await?;
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
         world.main.blocked.store(true, Ordering::Release);
         let first = {
             let client = client.clone();

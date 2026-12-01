@@ -36,6 +36,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use std::sync::Arc;
 
 /// The source type from which a plugin was fetched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,7 +150,9 @@ pub async fn fetch_from_http(url: &str, dest_dir: &Path) -> Result<FetchedPlugin
 
     log::info!("Downloading plugin from {url}...");
 
-    let response = reqwest::get(url)
+    let response = http_client()?
+        .get(url)
+        .send()
         .await
         .with_context(|| format!("HTTP request failed for {url}"))?;
 
@@ -232,6 +235,27 @@ pub fn read_plugin_metadata(path: &Path) -> Option<PluginBinaryMetadata> {
         git_commit: summary.git_commit,
         build_timestamp: summary.build_timestamp,
     })
+}
+
+/// An HTTP/1.1 client on rustls with the ring provider passed explicitly
+/// (reqwest is built with `rustls-no-provider`), trusting the bundled Mozilla
+/// roots.
+fn http_client() -> Result<reqwest::Client> {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .context("TLS provider has no safe protocol versions")?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .build()
+        .context("Failed to build HTTP client")
 }
 
 #[cfg(test)]

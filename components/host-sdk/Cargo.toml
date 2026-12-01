@@ -9,8 +9,8 @@ license = "Apache-2.0"
 [features]
 default = []
 otel-context = ["drasi-lib/otel-context", "drasi-plugin-sdk/otel-context"]
-registry = ["dep:oci-client", "tokio/fs", "dep:x509-parser", "dep:p256", "dep:p384", "dep:pem", "dep:base64", "dep:semver"]
-fetcher = ["dep:reqwest", "dep:url", "tokio/fs"]
+registry = ["dep:oci-client", "dep:reqwest", "dep:rustls", "tokio/fs", "dep:x509-parser", "dep:p256", "dep:p384", "dep:pem", "dep:base64", "dep:semver"]
+fetcher = ["dep:reqwest", "dep:rustls", "dep:webpki-roots", "dep:url", "tokio/fs"]
 watcher = ["dep:notify", "dep:notify-debouncer-mini"]
 test-support = ["drasi-lib/test-support", "drasi-plugin-sdk/test-support"]
 
@@ -43,7 +43,9 @@ toml = "0.8"
 semver = { version = "1.0", optional = true }
 
 # Optional: OCI registry support
-oci-client = { version = "0.16", optional = true }
+# Without its default `rustls-tls`, which selects aws-lc-rs; TLS comes from
+# reqwest `rustls-no-provider` below and the ring provider.
+oci-client = { version = "0.16", optional = true, default-features = false }
 x509-parser = { version = "0.16", optional = true }
 p256 = { version = "0.14", features = ["ecdsa"], optional = true }
 p384 = { version = "0.14", features = ["ecdsa"], optional = true }
@@ -51,7 +53,9 @@ pem = { version = "3", optional = true }
 base64 = { version = "0.22", optional = true }
 
 # Optional: HTTP fetching support
-reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.13", optional = true, default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = { version = "1", optional = true }
 url = { version = "2", optional = true }
 
 # Optional: filesystem watcher support
@@ -93,12 +97,13 @@ tempfile = "3"
 libloading = "0.8"
 rusqlite = { version = "0.32", features = ["bundled"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "test-util", "process"] }
-reqwest = { version = "0.12", features = ["json", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "stream", "http2", "charset", "system-proxy"] }
+drasi-http-common = { workspace = true, features = ["client"] }
 tokio-util = { version = "0.7", features = ["io"] }
 serial_test = "3"
 tokio-stream = { version = "0.1", features = ["net"] }
 async-stream = "0.3"
-axum = "0.7"
+axum = "0.8"
 prost = "0.14"
 tonic = "0.14"
 drasi-transformer-query = { path = "../transformers/query" }

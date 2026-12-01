@@ -421,6 +421,9 @@ fn check_publish_dependency_cycles() {
 }
 
 fn main() {
+    // oci-client builds its reqwest client internally on rustls without a
+    // provider of its own; ring is the process default.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();
 
     let subcommand = args.get(1).map(|s| s.as_str());

@@ -73,7 +73,7 @@ async fn incoming_http_trace_context_survives_requests_batches_and_transport() -
         )?;
         source.initialize(&crate::hooks::initialize_ctx()).await?;
         source.start(&crate::hooks::start_ctx()).await?;
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
         let url = format!("http://127.0.0.1:{port}/sources/{NETWORK_SOURCE_ID}/events");
         for parent in [
             Some("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
@@ -151,7 +151,7 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
         let mut source = family_component(HTTP_SOURCE, NETWORK_SOURCE_ID, config, linked)?;
         source.initialize(&crate::hooks::initialize_ctx()).await?;
         source.start(&crate::hooks::start_ctx()).await?;
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
         let url = format!("http://127.0.0.1:{port}/hooks/acme?region=west%20coast");
         assert_eq!(
             client.post(&url).body(BODY).send().await?.status(),
@@ -273,7 +273,7 @@ async fn http_adaptive_prefetch_keeps_the_first_event_when_next_is_cancelled() -
         )?;
         source.initialize(&crate::hooks::initialize_ctx()).await?;
         source.start(&crate::hooks::start_ctx()).await?;
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
         let url = format!("http://127.0.0.1:{port}/sources/{NETWORK_SOURCE_ID}/events");
         client
             .post(&url)
@@ -611,7 +611,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             let mut initial: Vec<_> = results.snapshot.to_vec().into_iter().map(|row| row["value"].as_i64().expect("snapshot value")).collect();
             initial.sort();
             assert_eq!(initial, [10, 20]);
-            reqwest::Client::new()
+            drasi_http_common::client::builder()?.build()?
                 .post(format!("http://127.0.0.1:{port}/sources/{source_id}/events"))
                 .json(
                     &json!({"operation":"update","timestamp":1700000000000000000u64,"element":{

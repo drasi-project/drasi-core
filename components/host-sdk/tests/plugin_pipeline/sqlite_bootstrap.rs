@@ -235,7 +235,7 @@ fn source_factories() -> Result<(FactoryRegistry, Arc<dyn ComponentFactory>)> {
 
 /// Run statements in one transaction through the source's authenticated REST API.
 async fn execute(port: u16, statements: &[&str]) -> Result<()> {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()?
         .no_proxy()
         .timeout(TIMEOUT)
         .build()?

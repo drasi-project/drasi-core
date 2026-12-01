@@ -190,9 +190,9 @@ pub fn router(handle: impl SqliteRestClient + 'static, options: RestOptions) -> 
     });
     let mut api = Router::new()
         .route("/api/tables", get(list_tables))
-        .route("/api/tables/:table", get(list_rows).post(insert_row))
+        .route("/api/tables/{table}", get(list_rows).post(insert_row))
         .route(
-            "/api/tables/:table/:id",
+            "/api/tables/{table}/{id}",
             get(get_row).put(update_row).delete(delete_row),
         )
         .route("/api/batch", post(batch_operations));

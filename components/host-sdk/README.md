@@ -620,8 +620,8 @@ A host uses this crate to:
 | `plugin_registry` | `PluginRegistry` — registered plugins and the registries derived from them |
 | `lifecycle` | `PluginLifecycleManager` — runtime loading with `PluginEvent`s |
 | `management` | Host management resources for recipes and managed graphs |
-| `registry` (feature `registry`) | OCI and local-directory plugin registries, resolution and cosign verification |
-| `fetcher` (feature `fetcher`) | Fetching plugin binaries by URI |
+| `registry` (feature `registry`) | OCI and local-directory plugin registries, resolution and cosign verification. The OCI client uses rustls and installs the ring provider as the process default if the host has not installed one |
+| `fetcher` (feature `fetcher`) | Fetching plugin binaries by URI; HTTPS uses rustls with the ring provider and the bundled Mozilla roots |
 | `lockfile` | `plugins.lock` records of resolved plugins |
 | `watcher` (feature `watcher`) | Plugin directory watching |
 

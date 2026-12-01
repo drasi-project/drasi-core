@@ -38,7 +38,8 @@ fn event(n: i64) -> Value {
 }
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()
+        .expect("client builder")
         .timeout(Duration::from_secs(5))
         .build()
         .expect("client")
@@ -382,13 +383,12 @@ async fn tls_and_mutual_tls_listeners() -> Result<()> {
     );
     let mut source = started(config).await?;
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    let tls_client = reqwest::Client::builder()
-        .add_root_certificate(reqwest::Certificate::from_pem(
-            server.cert.pem().as_bytes(),
-        )?)
-        .resolve("localhost", address)
-        .timeout(Duration::from_secs(5))
-        .build()?;
+    let tls_client = drasi_http_common::client::builder_with(
+        drasi_http_common::client::rustls_config(Some(&server.cert.pem()), None)?,
+    )
+    .resolve("localhost", address)
+    .timeout(Duration::from_secs(5))
+    .build()?;
     let url = format!("https://localhost:{port}/sources/{ID}/events");
     assert!(tls_client
         .post(&url)
@@ -423,16 +423,15 @@ async fn tls_and_mutual_tls_listeners() -> Result<()> {
         }),
     );
     let mut source = started(config).await?;
-    let anonymous = reqwest::Client::builder()
-        .add_root_certificate(reqwest::Certificate::from_pem(
-            server.cert.pem().as_bytes(),
-        )?)
-        .resolve(
-            "localhost",
-            std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-        )
-        .timeout(Duration::from_secs(5))
-        .build()?;
+    let anonymous = drasi_http_common::client::builder_with(
+        drasi_http_common::client::rustls_config(Some(&server.cert.pem()), None)?,
+    )
+    .resolve(
+        "localhost",
+        std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+    )
+    .timeout(Duration::from_secs(5))
+    .build()?;
     assert!(anonymous
         .post(format!("https://localhost:{port}/sources/{ID}/events"))
         .json(&event(3))

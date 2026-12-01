@@ -517,7 +517,9 @@ async fn snapshot_live_restart() -> Result<()> {
              INSERT INTO items VALUES(1,'initial'),(2,'before');",
         )?;
         let port = port()?;
-        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+        let client = drasi_http_common::client::builder()?
+            .timeout(DEADLINE)
+            .build()?;
         let opened = graph(
             &plugins,
             &path,

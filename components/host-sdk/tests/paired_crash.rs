@@ -418,7 +418,7 @@ fn apply_upstream(rows: &mut BTreeMap<i64, String>) {
 
 /// Writes through the SQLite source's REST API as one source transaction.
 async fn sqlite_batch(port: u16, operations: Value) -> Result<()> {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()?
         .timeout(DEADLINE)
         .build()?
         .post(format!("http://127.0.0.1:{port}/api/batch"))

@@ -12,7 +12,11 @@ workspace = true
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-oci-client = "0.16"
+# Without its default `rustls-tls`, which selects aws-lc-rs: reqwest uses
+# rustls with the ring provider, installed as the process default in main.
+oci-client = { version = "0.16", default-features = false }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 bytes = "1"
 proc-macro2 = { version = "1", features = ["span-locations"] }

@@ -336,7 +336,9 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
     source.initialize(&crate::hooks::initialize_ctx()).await?;
     source.start(&crate::hooks::start_ctx()).await?;
     assert_eq!(source.configuration()?, before);
-    let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+    let client = drasi_http_common::client::builder()?
+        .timeout(DEADLINE)
+        .build()?;
     let base = format!("http://127.0.0.1:{port}");
     assert_eq!(
         client.get(format!("{base}/health")).send().await?.status(),
@@ -1296,7 +1298,7 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
                     control.startup_report().await?.summary,
                     OperationSummary::Completed
                 );
-                let http = reqwest::Client::new();
+                let http = drasi_http_common::client::builder()?.build()?;
                 let mut grpc_client = if grpc {
                     Some(
                         source::source_service_client::SourceServiceClient::connect(format!(

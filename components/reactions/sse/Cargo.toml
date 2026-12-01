@@ -28,7 +28,7 @@ drasi-reaction-common = { workspace = true, features = ["sse"] }
 anyhow = "1"
 async-trait = "0.1"
 async-stream = "0.3"
-axum = "0.7"
+axum = "0.8"
 chrono = "0.4"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -40,7 +40,8 @@ tokio-util = { version = "0.7", features = ["rt"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 drasi-core-types = { workspace = true }
 rcgen = "0.13"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+drasi-http-common = { workspace = true, features = ["client"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 
 [lints]

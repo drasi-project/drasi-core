@@ -245,7 +245,7 @@ async fn verify_cosign_inner(
 ) -> Result<SignatureStatus> {
     let parsed: oci_client::Reference = oci_reference.parse().context("invalid OCI reference")?;
 
-    let client = oci_client::Client::new(oci_client::client::ClientConfig {
+    let client = super::oci_client(oci_client::client::ClientConfig {
         protocol: oci_client::client::ClientProtocol::Https,
         ..Default::default()
     });

@@ -31,7 +31,10 @@ fn changes(output: OutputEnvelope, kind: &str) -> Result<Vec<SourceChange>> {
     })
 }
 fn client() -> Result<Client> {
-    Ok(Client::builder().no_proxy().timeout(DEADLINE).build()?)
+    Ok(drasi_http_common::client::builder()?
+        .no_proxy()
+        .timeout(DEADLINE)
+        .build()?)
 }
 
 #[tokio::test(flavor = "current_thread")]

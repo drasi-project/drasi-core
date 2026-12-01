@@ -301,18 +301,18 @@ pub(crate) fn admission_response(result: Result<BatchOutcome, AdmissionError>) -
 pub(crate) fn routes() -> Router<Arc<HttpIngress>> {
     Router::new()
         .route(
-            "/sources/:source/admission/v1/producers/register",
+            "/sources/{source}/admission/v1/producers/register",
             post(register),
         )
         .route(
-            "/sources/:source/admission/v1/producers/status",
+            "/sources/{source}/admission/v1/producers/status",
             post(producer_status),
         )
         .route(
-            "/sources/:source/admission/v1/producers/retire",
+            "/sources/{source}/admission/v1/producers/retire",
             post(retire),
         )
-        .route("/sources/:source/admission/v1/receipts", post(receipt))
-        .route("/sources/:source/admission/v1/events", post(event))
-        .route("/sources/:source/admission/v1/events/batch", post(batch))
+        .route("/sources/{source}/admission/v1/receipts", post(receipt))
+        .route("/sources/{source}/admission/v1/events", post(event))
+        .route("/sources/{source}/admission/v1/events/batch", post(batch))
 }

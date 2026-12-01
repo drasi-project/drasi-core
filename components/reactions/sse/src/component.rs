@@ -742,7 +742,7 @@ fn notifications(input: &InputEnvelope, outputs: &SinkOutputs) -> Result<Vec<Cha
 fn router(activation: Arc<Activation>) -> Router {
     Router::new()
         .route(
-            "/snapshot/:alias",
+            "/snapshot/{alias}",
             get(snapshot_route).options(preflight_route),
         )
         .fallback(events_route)

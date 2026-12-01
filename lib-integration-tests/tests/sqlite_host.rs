@@ -17,7 +17,7 @@ const REST_TOKEN: &str = "sqlite-host-rest-token";
 
 /// Run one statement through the source's authenticated REST API.
 async fn execute(port: u16, sql: &str) -> Result<()> {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()?
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()?

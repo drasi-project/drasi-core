@@ -90,7 +90,7 @@ impl SourceProbe for HttpProbe {
         );
         let event = json!({"operation":"insert","timestamp":1_700_000_000_000_000_000u64,
             "element":{"type":"node","id":"e1","labels":["Item"],"properties":{"n":1}}});
-        let response = reqwest::Client::builder()
+        let response = drasi_http_common::client::builder()?
             .timeout(Duration::from_secs(5))
             .build()?
             .post(url)

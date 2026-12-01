@@ -366,7 +366,10 @@ mod tests {
         });
 
         let token_url = format!("http://127.0.0.1:{}/token", addr.port()); // DevSkim: ignore DS137138
-        let client = Client::new();
+        let client = crate::client::builder()
+            .expect("client builder")
+            .build()
+            .expect("client");
 
         let provider = OAuth2TokenProvider::new(
             token_url,
@@ -424,7 +427,10 @@ mod tests {
         });
 
         let token_url = format!("http://127.0.0.1:{}/token", addr.port()); // DevSkim: ignore DS137138
-        let client = Client::new();
+        let client = crate::client::builder()
+            .expect("client builder")
+            .build()
+            .expect("client");
 
         let provider = OAuth2TokenProvider::new(
             token_url,
@@ -465,7 +471,10 @@ mod tests {
         });
 
         let token_url = format!("http://127.0.0.1:{}/token", addr.port()); // DevSkim: ignore DS137138
-        let client = Client::new();
+        let client = crate::client::builder()
+            .expect("client builder")
+            .build()
+            .expect("client");
 
         let provider = OAuth2TokenProvider::new(
             token_url,

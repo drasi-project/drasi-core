@@ -12,6 +12,7 @@
 use anyhow::Result;
 use bytes::Bytes;
 use drasi_contracts::DeliveryFailure;
+use drasi_http_common::client::{self, IdentityPem};
 use drasi_network_common::{
     config::{sanitize, ClientTls, DELIVERY_ID_HEADER},
     diag,
@@ -31,30 +32,23 @@ pub(crate) struct ClientSettings<'a> {
     pub tls: &'a ClientTls,
 }
 
-/// Builds a rustls client that never follows redirects. Per-attempt timeouts
-/// are set on each request so they can change in place.
+/// Builds a rustls (ring) client that never follows redirects. Per-attempt
+/// timeouts are set on each request so they can change in place.
 pub(crate) fn build_client(settings: &ClientSettings<'_>) -> Result<reqwest::Client> {
-    let mut builder = reqwest::Client::builder()
-        .use_rustls_tls()
+    let identity = match (&settings.tls.certificate_pem, &settings.tls.private_key_pem) {
+        (Some(certificate), Some(key)) => Some(IdentityPem {
+            certificate,
+            private_key: key.expose(),
+        }),
+        _ => None,
+    };
+    let tls = client::rustls_config(settings.tls.ca_pem.as_deref(), identity)?;
+    Ok(client::builder_with(tls)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(settings.connect_timeout)
         .pool_idle_timeout(settings.pool_idle_timeout)
-        .pool_max_idle_per_host(settings.pool_max_idle_per_host);
-    if let Some(ca) = &settings.tls.ca_pem {
-        for certificate in reqwest::Certificate::from_pem_bundle(ca.as_bytes())? {
-            builder = builder.add_root_certificate(certificate);
-        }
-    }
-    if let (Some(certificate), Some(key)) =
-        (&settings.tls.certificate_pem, &settings.tls.private_key_pem)
-    {
-        let mut pem = Vec::with_capacity(certificate.len() + key.expose().len() + 1);
-        pem.extend_from_slice(certificate.as_bytes());
-        pem.push(b'\n');
-        pem.extend_from_slice(key.expose().as_bytes());
-        builder = builder.identity(reqwest::Identity::from_pem(&pem)?);
-    }
-    Ok(builder.build()?)
+        .pool_max_idle_per_host(settings.pool_max_idle_per_host)
+        .build()?)
 }
 
 /// A destination's response that did not complete the delivery.

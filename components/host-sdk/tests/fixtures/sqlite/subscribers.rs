@@ -198,7 +198,7 @@ impl Workload {
     /// its `Retry-After` asks.
     async fn commit(&mut self, layout: &Layout, tag: &str) -> Result<()> {
         let batch = self.plan(tag);
-        let client = reqwest::Client::builder()
+        let client = drasi_http_common::client::builder()?
             .timeout(SUBSCRIBERS_DEADLINE)
             .build()?;
         let deadline = tokio::time::Instant::now() + SUBSCRIBERS_DEADLINE;

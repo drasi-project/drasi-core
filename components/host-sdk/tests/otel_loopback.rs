@@ -246,7 +246,8 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
         .await?
         .into_inner();
     assert_eq!(response.partial_success, None);
-    let http = reqwest::Client::new()
+    let http = drasi_http_common::client::builder()?
+        .build()?
         .post(format!("http://127.0.0.1:{http_port}/v1/metrics"))
         .header("content-type", "application/x-protobuf")
         .bearer_auth(TOKEN)
@@ -291,7 +292,8 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
         .await
         .expect_err("paused");
     assert_eq!(paused.code(), tonic::Code::Unavailable);
-    let paused = reqwest::Client::new()
+    let paused = drasi_http_common::client::builder()?
+        .build()?
         .post(format!("http://127.0.0.1:{http_port}/v1/metrics"))
         .header("content-type", "application/x-protobuf")
         .bearer_auth(TOKEN)

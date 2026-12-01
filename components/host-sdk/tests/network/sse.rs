@@ -31,7 +31,7 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
     sink.initialize(&crate::hooks::initialize_ctx()).await?;
     sink.start(&crate::hooks::start_ctx()).await?;
     let original = sink.configuration()?;
-    let client = reqwest::Client::new();
+    let client = drasi_http_common::client::builder()?.build()?;
     assert_eq!(
         client
             .get(format!("http://127.0.0.1:{port}/snapshot/q"))
@@ -162,7 +162,7 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
         };
         sink.initialize(&crate::hooks::initialize_ctx()).await?;
         sink.start(&crate::hooks::start_ctx()).await?;
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
         let path = format!("http://127.0.0.1:{port}/events/values/42");
         assert_eq!(
             client.get(&path).send().await?.status(),
@@ -200,7 +200,7 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
         drop(client);
         sink.start(&crate::hooks::start_ctx()).await?;
         // Route reconstruction must use a connection to the new listener.
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
         assert_eq!(
             client.get(&path).send().await?.status(),
             StatusCode::NOT_FOUND
@@ -461,7 +461,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
             )
             .await??;
         }
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
         let snapshots = format!("http://127.0.0.1:{sse_port}/snapshot/{QUERY}");
         assert_eq!(
             client
@@ -782,7 +782,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
             )
             .await??;
         }
-        let client = reqwest::Client::new();
+        let client = drasi_http_common::client::builder()?.build()?;
 
         // The sink was built from the declared edge, not from configuration.
         let mut ui = open_events(&client, ui_port).await?;

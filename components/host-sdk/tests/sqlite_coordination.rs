@@ -392,7 +392,9 @@ struct Sql {
 impl Sql {
     fn new(port: u16) -> Result<Self> {
         Ok(Self {
-            client: reqwest::Client::builder().timeout(DEADLINE).build()?,
+            client: drasi_http_common::client::builder()?
+                .timeout(DEADLINE)
+                .build()?,
             url: format!("http://127.0.0.1:{port}/api/sql"),
         })
     }

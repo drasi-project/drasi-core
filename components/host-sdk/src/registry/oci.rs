@@ -96,7 +96,7 @@ impl OciRegistryClient {
             ..Default::default()
         };
         Self {
-            client: oci_client::Client::new(client_config),
+            client: super::oci_client(client_config),
             config,
             verifier: CosignVerifier::new(Default::default()),
         }
@@ -109,7 +109,7 @@ impl OciRegistryClient {
             ..Default::default()
         };
         Self {
-            client: oci_client::Client::new(client_config),
+            client: super::oci_client(client_config),
             config,
             verifier,
         }
@@ -118,7 +118,7 @@ impl OciRegistryClient {
     #[cfg(test)]
     pub(super) fn for_test_registry(config: RegistryConfig) -> Self {
         Self {
-            client: oci_client::Client::new(ClientConfig {
+            client: super::oci_client(ClientConfig {
                 protocol: ClientProtocol::Http,
                 ..Default::default()
             }),

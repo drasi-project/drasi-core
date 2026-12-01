@@ -27,6 +27,14 @@ pub mod platform;
 pub mod resolver;
 pub mod types;
 
+/// An OCI client. oci-client builds its reqwest client internally, and
+/// reqwest is built with `rustls-no-provider`, so the ring provider is
+/// installed as the process default when the host has not installed one.
+pub(crate) fn oci_client(config: oci_client::client::ClientConfig) -> oci_client::Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    oci_client::Client::new(config)
+}
+
 pub use cosign::{
     matches_trusted_identity, CosignVerifier, SignatureStatus, TrustedIdentity, VerificationConfig,
     VerificationResult,

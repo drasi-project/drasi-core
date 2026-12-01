@@ -107,7 +107,8 @@ fn stop_with_deadline(mode: StopMode, deadline: Instant) -> StopContext {
 }
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()
+        .expect("client builder")
         .connect_timeout(WAIT)
         .build()
         .expect("client")
@@ -1273,16 +1274,16 @@ async fn tls_listener_serves_event_streams() -> Result<()> {
         }),
     ))
     .await?;
-    let tls = reqwest::Client::builder()
-        .add_root_certificate(reqwest::Certificate::from_pem(
-            server.cert.pem().as_bytes(),
-        )?)
-        .resolve(
-            "localhost",
-            std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-        )
-        .connect_timeout(WAIT)
-        .build()?;
+    let tls = drasi_http_common::client::builder_with(drasi_http_common::client::rustls_config(
+        Some(&server.cert.pem()),
+        None,
+    )?)
+    .resolve(
+        "localhost",
+        std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+    )
+    .connect_timeout(WAIT)
+    .build()?;
     let mut stream = open(tls.get(format!("https://localhost:{port}/events"))).await?;
     sink.handle(input(9)?).await?;
     assert_eq!(stream.data().await?.json().context("json")?["sequence"], 9);

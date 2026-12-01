@@ -393,7 +393,7 @@ impl Graph {
     }
 
     async fn apply(&self, operations: serde_json::Value) -> Result<()> {
-        reqwest::Client::builder()
+        drasi_http_common::client::builder()?
             .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()?

@@ -602,8 +602,8 @@ fn router(
         routes.fallback(crate::webhook::handle)
     } else {
         routes
-            .route("/sources/:source/events", post(submit))
-            .route("/sources/:source/events/batch", post(batch))
+            .route("/sources/{source}/events", post(submit))
+            .route("/sources/{source}/events/batch", post(batch))
             .fallback(|| async { invalid("no matching route").map_status(StatusCode::NOT_FOUND) })
     };
     let routes = routes

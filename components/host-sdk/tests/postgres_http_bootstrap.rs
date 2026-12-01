@@ -866,7 +866,7 @@ async fn composition(dynamic: bool) -> Result<()> {
                 joined.snapshot().bootstrap_complete && !joined.snapshot().persistent,
                 "wrong query completion or durability"
             );
-            reqwest::Client::new()
+            drasi_http_common::client::builder()?.build()?
                 .post(format!(
                     "http://127.0.0.1:{price_port}/sources/{}/events",
                     id("price-feed")

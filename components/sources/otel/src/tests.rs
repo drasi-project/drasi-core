@@ -91,7 +91,8 @@ async fn export_grpc(
 }
 
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()
+        .expect("client builder")
         .timeout(Duration::from_secs(5))
         .build()
         .expect("client")
@@ -835,10 +836,12 @@ async fn tls_listeners_serve_grpc_and_http() -> Result<()> {
     MetricsServiceClient::new(channel)
         .export(latency("checkout", 1.0))
         .await?;
-    let client = reqwest::Client::builder()
-        .add_root_certificate(reqwest::Certificate::from_pem(certificate_pem.as_bytes())?)
-        .resolve("localhost", ([127, 0, 0, 1], http_port).into())
-        .build()?;
+    let client = drasi_http_common::client::builder_with(drasi_http_common::client::rustls_config(
+        Some(&certificate_pem),
+        None,
+    )?)
+    .resolve("localhost", ([127, 0, 0, 1], http_port).into())
+    .build()?;
     let response = client
         .post(format!("https://localhost:{http_port}/v1/metrics"))
         .header("content-type", "application/x-protobuf")

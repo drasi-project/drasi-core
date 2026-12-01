@@ -187,7 +187,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
 }
 /// Run one `/api/sql` request through the source's authenticated REST API.
 async fn sql(port: u16, request: serde_json::Value) -> Result<()> {
-    reqwest::Client::builder()
+    drasi_http_common::client::builder()?
         .no_proxy()
         .timeout(TIMEOUT)
         .build()?

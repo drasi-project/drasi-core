@@ -12,10 +12,12 @@ readme = "README.md"
 default = []
 adaptive = []
 reaction = [
-    "dep:drasi-reaction-common", "dep:reqwest", "dep:utoipa",
+    "dep:drasi-reaction-common", "client", "dep:utoipa",
 ]
+# reqwest clients on rustls with an explicit ring provider (`client`).
+client = ["dep:reqwest", "dep:rustls", "dep:webpki-roots"]
 bootstrap = [
-    "dep:reqwest", "dep:drasi-mapping-common", "dep:serde_yaml", "dep:quick-xml",
+    "client", "dep:drasi-mapping-common", "dep:serde_yaml", "dep:quick-xml",
     "dep:url", "dep:tokio",
 ]
 webhook = [
@@ -36,7 +38,7 @@ ordered-float = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-axum = { version = "0.7", optional = true }
+axum = { version = "0.8", optional = true }
 serde_yaml = { version = "0.9", optional = true }
 quick-xml = { version = "0.41", features = ["serialize"], optional = true }
 hmac = { version = "0.12", optional = true }
@@ -46,13 +48,16 @@ subtle = { version = "2", optional = true }
 base64 = { version = "0.22", optional = true }
 hex = { version = "0.4", optional = true }
 regex = { version = "1.10", optional = true }
-tower-http = { version = "0.5", features = ["cors"], optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
+tower-http = { version = "0.6", features = ["cors"], optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form", "query"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+webpki-roots = { version = "1", optional = true }
 url = { version = "2", optional = true }
 tokio = { version = "1", features = ["sync", "time"], optional = true }
 
 [dev-dependencies]
-axum = "0.7"
+axum = "0.8"
+rcgen = "0.13"
 tokio = { version = "1", features = ["full"] }
 
 [lints]

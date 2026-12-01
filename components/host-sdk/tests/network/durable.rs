@@ -169,7 +169,7 @@ async fn network_commit_case(grpc: bool, before: bool, stop: CommitStop) -> Resu
                             ),
                         }
                     } else {
-                        let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+                        let client = drasi_http_common::client::builder()?.timeout(DEADLINE).build()?;
                         let base =
                             format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
                         let (_, session) =
@@ -291,7 +291,7 @@ async fn network_commit_case(grpc: bool, before: bool, stop: CommitStop) -> Resu
                     proto::admit_response::Result::Receipt(value) if value.position == 1
                 ));
             } else {
-                let client = reqwest::Client::new();
+                let client = drasi_http_common::client::builder()?.build()?;
                 let base = format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
                 let (_, session) = post(
                     &client,
@@ -392,7 +392,7 @@ async fn standard_submit(grpc: bool, port: u16, value: i64) -> Result<bool> {
             Err(status) => anyhow::bail!("unexpected status {status}"),
         }
     } else {
-        let response = reqwest::Client::builder()
+        let response = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
             .build()?
             .post(format!(
@@ -531,7 +531,10 @@ async fn full_journal_back_pressure_commits_whole_batches() -> Result<()> {
                             client = Some(candidate);
                             break;
                         }
-                    } else if reqwest::get(format!("{base}/health"))
+                    } else if drasi_http_common::client::builder()?
+                        .build()?
+                        .get(format!("{base}/health"))
+                        .send()
                         .await?
                         .status()
                         .is_success()
@@ -551,7 +554,7 @@ async fn full_journal_back_pressure_commits_whole_batches() -> Result<()> {
                         }
                         assert_eq!(counts, [1, 2, 3], "the stream is never torn down");
                     } else {
-                        let response = reqwest::Client::builder()
+                        let response = drasi_http_common::client::builder()?
                             .timeout(DEADLINE)
                             .build()?
                             .post(format!(
@@ -620,14 +623,19 @@ async fn full_journal_deadline_refuses_standard_batches_with_retry_after() -> Re
     harness
         .drive(false, |control| async move {
             let base = format!("http://127.0.0.1:{port}");
-            while !reqwest::get(format!("{base}/health"))
+            while !drasi_http_common::client::builder()?
+                .build()?
+                .get(format!("{base}/health"))
+                .send()
                 .await?
                 .status()
                 .is_success()
             {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+            let client = drasi_http_common::client::builder()?
+                .timeout(DEADLINE)
+                .build()?;
             let batch = |events: Vec<Value>| {
                 client
                     .post(format!("{base}/sources/{SOURCE_ID}/events/batch"))
@@ -756,7 +764,9 @@ async fn paused_durable_sources_answer_metadata_and_resume_the_sequence() -> Res
                         proto::admit_response::Result::Receipt(value) if value.position == 2
                     ));
                 } else {
-                    let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+                    let client = drasi_http_common::client::builder()?
+                        .timeout(DEADLINE)
+                        .build()?;
                     let base = format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
                     let (_, session) = post(
                         &client,
@@ -834,7 +844,7 @@ async fn durable_webhooks_resume_and_dedupe_explicit_session_retries() -> Result
         value: i64,
         session: Option<&Value>,
     ) -> Result<(StatusCode, Value)> {
-        let mut request = reqwest::Client::builder()
+        let mut request = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
             .build()?
             .post(format!("http://127.0.0.1:{port}/hook"))
@@ -865,7 +875,9 @@ async fn durable_webhooks_resume_and_dedupe_explicit_session_retries() -> Result
         saved = Some(
             harness
                 .drive(reopened, |_| async {
-                    let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+                    let client = drasi_http_common::client::builder()?
+                        .timeout(DEADLINE)
+                        .build()?;
                     let base = format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
                     let (_, session) = post(
                         &client,
@@ -924,7 +936,7 @@ async fn network_admission_crash_child() -> Result<()> {
             std::fs::write(path.join("client-session.json"), serde_json::to_vec(&saved)?)?;
             assert!(matches!(admit(&mut client, request(&session, 1, 1)).await?, proto::admit_response::Result::Receipt(value) if value.position == 1));
         } else {
-            let client = reqwest::Client::new();
+            let client = drasi_http_common::client::builder()?.build()?;
             let base = format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
             let (_, session) = post(&client, &base, "producers/register", json!({"producer":CLIENT_ID})).await?;
             saved = session.clone();
@@ -972,7 +984,7 @@ async fn both_network_protocols_recover_after_process_exit_without_client_receip
                 assert_eq!(register(&mut client).await?, session);
                 assert!(matches!(admit(&mut client, request(&session, 1, 1)).await?, proto::admit_response::Result::Receipt(value) if value.position == 1));
             } else {
-                let client = reqwest::Client::new();
+                let client = drasi_http_common::client::builder()?.build()?;
                 let base = format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
                 let (_, session) = post(&client, &base, "producers/register", json!({"producer":CLIENT_ID})).await?;
                 assert_eq!(serde_json::from_value::<ProducerSession>(session.clone())?, saved);
@@ -1387,7 +1399,7 @@ async fn standard_routes_commit_through_the_server_sequenced_producer() -> Resul
                     Err(status) => anyhow::bail!("unexpected status {status}"),
                 }
             } else {
-                let response = reqwest::Client::builder()
+                let response = drasi_http_common::client::builder()?
                     .timeout(DEADLINE)
                     .build()?
                     .post(format!(
@@ -1478,7 +1490,9 @@ async fn incoming_durable_network_context_survives_admission_callbacks() -> Resu
                         Some(proto::admit_response::Result::Receipt(_))
                     ));
                 } else {
-                    let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+                    let client = drasi_http_common::client::builder()?
+                        .timeout(DEADLINE)
+                        .build()?;
                     let base = format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
                     let (_, session) = post(
                         &client,
@@ -1555,7 +1569,7 @@ async fn http_durable_receipts_partial_batch_reconstruction_and_retirement() -> 
         let channel = harness.channel.clone();
         let seen = harness.seen.clone();
         let (session, receipts) = harness.drive(reopened, |_| async {
-            let client = reqwest::Client::builder().timeout(DEADLINE).build()?;
+            let client = drasi_http_common::client::builder()?.timeout(DEADLINE).build()?;
             let base = format!("http://127.0.0.1:{port}/sources/{SOURCE_ID}/admission/v1");
             let (code, session) = post(&client, &base, "producers/register", json!({"producer":CLIENT_ID})).await?;
             assert_eq!(code, StatusCode::OK, "{session}");

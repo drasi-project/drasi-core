@@ -7,6 +7,8 @@
 pub mod adaptive_batcher;
 #[cfg(feature = "bootstrap")]
 pub mod bootstrap;
+#[cfg(feature = "client")]
+pub mod client;
 #[cfg(any(feature = "bootstrap", feature = "webhook"))]
 pub mod content;
 mod models;

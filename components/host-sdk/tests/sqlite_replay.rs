@@ -206,7 +206,7 @@ fn journal_state(path: &Path) -> Result<(u64, u64, u64)> {
 
 /// One authenticated `/api/sql` request: its status and JSON (or text) body.
 async fn sql(port: u16, request: Value) -> Result<(reqwest::StatusCode, Value)> {
-    let response = reqwest::Client::builder()
+    let response = drasi_http_common::client::builder()?
         .no_proxy()
         .timeout(DEADLINE)
         .build()?
