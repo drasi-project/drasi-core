@@ -1693,18 +1693,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-index-common"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "chrono",
+ "drasi-core",
+ "drasi-query-ast",
+ "ordered-float",
+ "prost",
+ "redis",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "drasi-index-garnet"
 version = "0.3.7"
 dependencies = [
  "anyhow",
  "async-recursion",
  "async-trait",
- "bincode",
  "bit-set",
  "bytes",
  "chrono",
  "drasi-contracts",
  "drasi-core",
+ "drasi-index-common",
  "drasi-plugin-sdk",
  "drasi-query-ast",
  "futures",
@@ -1712,7 +1727,6 @@ dependencies = [
  "ordered-float",
  "prost",
  "redis",
- "serde",
  "serde_json",
  "shared-tests",
  "tokio",
@@ -1726,13 +1740,13 @@ version = "0.6.4"
 dependencies = [
  "anyhow",
  "async-trait",
- "bincode",
  "bit-set",
  "bytes",
  "chrono",
  "drasi-contracts",
  "drasi-core",
  "drasi-core-types",
+ "drasi-index-common",
  "drasi-plugin-sdk",
  "drasi-query-ast",
  "drasi-query-cypher",
@@ -1742,7 +1756,6 @@ dependencies = [
  "ordered-float",
  "prost",
  "rocksdb",
- "serde",
  "serde_json",
  "serial_test",
  "sha2 0.10.9",

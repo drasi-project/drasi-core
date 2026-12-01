@@ -33,8 +33,7 @@ use rocksdb::{Cache, Options, SliceTransform, Transaction};
 use tokio::task;
 
 use crate::storage_models::{
-    StoredElement, StoredElementContainer, StoredElementMetadata, StoredElementReference,
-    StoredRelation, StoredValue, StoredValueMap,
+    StoredElement, StoredElementContainer, StoredElementReference, StoredValue,
 };
 use crate::{RocksDbSessionState, RocksIndexOptions};
 
@@ -773,48 +772,19 @@ fn update_source_joins(
                                                 Err(e) => return Err(IndexError::other(e)),
                                             };
 
-                                            let in_out = StoredElement::Relation(StoredRelation {
-                                                metadata: StoredElementMetadata {
-                                                    reference: get_join_virtual_ref(
-                                                        qj,
-                                                        &element_reference,
-                                                        &other,
-                                                    ),
-                                                    labels: vec![qj.id.clone()],
-                                                    effective_from: n.metadata.effective_from,
-                                                },
-                                                in_node: element_reference.clone(),
-                                                out_node: other.clone(),
-                                                properties: StoredValueMap::new(),
-                                            });
-
-                                            let out_in = StoredElement::Relation(StoredRelation {
-                                                metadata: StoredElementMetadata {
-                                                    reference: get_join_virtual_ref(
-                                                        qj,
-                                                        &other,
-                                                        &element_reference,
-                                                    ),
-                                                    labels: vec![qj.id.clone()],
-                                                    effective_from: n.metadata.effective_from,
-                                                },
-                                                in_node: other.clone(),
-                                                out_node: element_reference.clone(),
-                                                properties: StoredValueMap::new(),
-                                            });
-
-                                            set_element_internal(
-                                                context.clone(),
-                                                txn,
-                                                in_out,
-                                                slots,
-                                            )?;
-                                            set_element_internal(
-                                                context.clone(),
-                                                txn,
-                                                out_in,
-                                                slots,
-                                            )?;
+                                            for relation in StoredElement::join_relations(
+                                                qj,
+                                                &element_reference,
+                                                &other,
+                                                n.metadata.effective_from,
+                                            ) {
+                                                set_element_internal(
+                                                    context.clone(),
+                                                    txn,
+                                                    relation,
+                                                    slots,
+                                                )?;
+                                            }
                                         }
                                     }
                                 }
@@ -925,8 +895,8 @@ fn delete_source_join(
                     Err(e) => return Err(IndexError::other(e)),
                 };
 
-                let in_out = get_join_virtual_ref(query_join, old_element, &other);
-                let out_in = get_join_virtual_ref(query_join, &other, old_element);
+                let in_out = StoredElementReference::join_virtual(query_join, old_element, &other);
+                let out_in = StoredElementReference::join_virtual(query_join, &other, old_element);
 
                 delete_element_internal(context.clone(), txn, &hash_stored_element_ref(&in_out))?;
                 delete_element_internal(context.clone(), txn, &hash_stored_element_ref(&out_in))?;
@@ -1047,21 +1017,4 @@ fn decode_partial_join_key(key: &[u8]) -> Result<StoredElementReference, IndexEr
         source_id,
         element_id,
     })
-}
-
-fn get_join_virtual_ref(
-    join: &QueryJoin,
-    ref1: &StoredElementReference,
-    ref2: &StoredElementReference,
-) -> StoredElementReference {
-    let new_id = join.relationship_id(
-        &ref1.source_id,
-        &ref1.element_id,
-        &ref2.source_id,
-        &ref2.element_id,
-    );
-    StoredElementReference {
-        source_id: "$join".to_string(),
-        element_id: new_id,
-    }
 }

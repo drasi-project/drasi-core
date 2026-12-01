@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use drasi_core::models::{Element, ElementMetadata, ElementReference};
+use drasi_core::models::{Element, ElementMetadata, ElementReference, QueryJoin};
 
 use super::{stored_value::StoredValueError, StoredValueMap};
 
@@ -39,13 +39,13 @@ pub struct StoredElementMetadata {
 }
 
 #[derive(Clone, ::prost::Message)]
-pub(crate) struct StoredElementContainer {
+pub struct StoredElementContainer {
     #[prost(oneof = "StoredElement", tags = "1, 2")]
     pub element: ::core::option::Option<StoredElement>,
 }
 
 impl StoredElementContainer {
-    pub(crate) fn new(element: StoredElement) -> Self {
+    pub fn new(element: StoredElement) -> Self {
         StoredElementContainer {
             element: Some(element),
         }
@@ -99,6 +99,49 @@ impl StoredElement {
         match self {
             StoredElement::Node(e) => &e.metadata,
             StoredElement::Relation(e) => &e.metadata,
+        }
+    }
+
+    /// The two virtual relations a query join adds between two joined nodes:
+    /// `first` to `second`, then `second` to `first`.
+    pub fn join_relations(
+        join: &QueryJoin,
+        first: &StoredElementReference,
+        second: &StoredElementReference,
+        effective_from: u64,
+    ) -> [StoredElement; 2] {
+        let relation = |in_node: &StoredElementReference, out_node: &StoredElementReference| {
+            StoredElement::Relation(StoredRelation {
+                metadata: StoredElementMetadata {
+                    reference: StoredElementReference::join_virtual(join, in_node, out_node),
+                    labels: vec![join.id.clone()],
+                    effective_from,
+                },
+                in_node: in_node.clone(),
+                out_node: out_node.clone(),
+                properties: StoredValueMap::new(),
+            })
+        };
+        [relation(first, second), relation(second, first)]
+    }
+}
+
+impl StoredElementReference {
+    /// The reference of the virtual relation a query join creates from
+    /// `in_node` to `out_node`.
+    pub fn join_virtual(
+        join: &QueryJoin,
+        in_node: &StoredElementReference,
+        out_node: &StoredElementReference,
+    ) -> StoredElementReference {
+        StoredElementReference {
+            source_id: "$join".to_string(),
+            element_id: join.relationship_id(
+                &in_node.source_id,
+                &in_node.element_id,
+                &out_node.source_id,
+                &out_node.element_id,
+            ),
         }
     }
 }

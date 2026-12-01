@@ -12,10 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod stored_accumulator;
-mod stored_element;
 mod stored_future;
-mod stored_value;
 
 mod redis_args;
 
@@ -23,10 +20,12 @@ mod redis_args;
 mod format_pin_tests;
 
 //TODO: make more efficient by serializing elements to and from redis values directly, avoiding the intermediate StoredElement type
-pub(crate) use stored_accumulator::{StoredValueAccumulator, StoredValueAccumulatorContainer};
-pub(crate) use stored_element::{
+pub(crate) use drasi_index_common::storage_models::{
     StoredElement, StoredElementContainer, StoredElementMetadata, StoredElementReference,
-    StoredRelation,
+    StoredValue, StoredValueAccumulator,
+};
+#[cfg(test)]
+pub(crate) use drasi_index_common::storage_models::{
+    StoredValueAccumulatorContainer, StoredValueMap,
 };
 pub(crate) use stored_future::{StoredFutureElementRef, StoredFutureElementRefWithContext};
-pub(crate) use stored_value::{StoredValue, StoredValueMap};

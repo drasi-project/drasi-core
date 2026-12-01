@@ -34,10 +34,7 @@ use tokio::sync::RwLock;
 
 use crate::{
     session_state::{BufferReadResult, GarnetSessionState},
-    storage_models::{
-        StoredElement, StoredElementContainer, StoredElementMetadata, StoredElementReference,
-        StoredRelation, StoredValue, StoredValueMap,
-    },
+    storage_models::{StoredElement, StoredElementContainer, StoredElementReference, StoredValue},
     ClearByPattern,
 };
 
@@ -368,44 +365,15 @@ impl GarnetElementIndex {
                                                 self.buffered_smembers_refs(&other_pj_key).await?;
 
                                             for other in others {
-                                                let in_out =
-                                                    StoredElement::Relation(StoredRelation {
-                                                        metadata: StoredElementMetadata {
-                                                            reference: get_join_virtual_ref(
-                                                                qj,
-                                                                &element_reference,
-                                                                &other,
-                                                            ),
-                                                            labels: vec![qj.id.clone()],
-                                                            effective_from: n
-                                                                .metadata
-                                                                .effective_from,
-                                                        },
-                                                        in_node: element_reference.clone(),
-                                                        out_node: other.clone(),
-                                                        properties: StoredValueMap::new(),
-                                                    });
-
-                                                let out_in =
-                                                    StoredElement::Relation(StoredRelation {
-                                                        metadata: StoredElementMetadata {
-                                                            reference: get_join_virtual_ref(
-                                                                qj,
-                                                                &other,
-                                                                &element_reference,
-                                                            ),
-                                                            labels: vec![qj.id.clone()],
-                                                            effective_from: n
-                                                                .metadata
-                                                                .effective_from,
-                                                        },
-                                                        in_node: other.clone(),
-                                                        out_node: element_reference.clone(),
-                                                        properties: StoredValueMap::new(),
-                                                    });
-
-                                                self.set_element_internal(in_out, slots).await?;
-                                                self.set_element_internal(out_in, slots).await?;
+                                                for relation in StoredElement::join_relations(
+                                                    qj,
+                                                    &element_reference,
+                                                    &other,
+                                                    n.metadata.effective_from,
+                                                ) {
+                                                    self.set_element_internal(relation, slots)
+                                                        .await?;
+                                                }
                                             }
                                         }
                                     }
@@ -497,8 +465,10 @@ impl GarnetElementIndex {
                 let others = self.buffered_smembers_refs(&other_pj_key).await?;
 
                 for other in others {
-                    let in_out = get_join_virtual_ref(query_join, old_element, &other);
-                    let out_in = get_join_virtual_ref(query_join, &other, old_element);
+                    let in_out =
+                        StoredElementReference::join_virtual(query_join, old_element, &other);
+                    let out_in =
+                        StoredElementReference::join_virtual(query_join, &other, old_element);
 
                     self.delete_element_internal(&in_out).await?;
                     self.delete_element_internal(&out_in).await?;
@@ -1105,22 +1075,5 @@ impl KeyFormatter {
             &element_ref.source_id,
             &element_ref.element_id
         )
-    }
-}
-
-fn get_join_virtual_ref(
-    join: &QueryJoin,
-    ref1: &StoredElementReference,
-    ref2: &StoredElementReference,
-) -> StoredElementReference {
-    let new_id = join.relationship_id(
-        &ref1.source_id,
-        &ref1.element_id,
-        &ref2.source_id,
-        &ref2.element_id,
-    );
-    StoredElementReference {
-        source_id: "$join".to_string(),
-        element_id: new_id,
     }
 }

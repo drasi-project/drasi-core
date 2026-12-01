@@ -23,6 +23,7 @@ members = [
   "components/sqlite-common",
 
   # Index Plugins
+  "components/indexes/common",
   "components/indexes/rocksdb",
   "components/indexes/garnet",
 

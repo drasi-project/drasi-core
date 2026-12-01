@@ -16,17 +16,18 @@ use drasi_core::evaluation::functions::aggregation::ValueAccumulator;
 use drasi_core::models::{ElementPropertyMap, ElementValue};
 use prost::bytes::{Bytes, BytesMut};
 
-use crate::storage_models::StoredValueMap;
+use super::{
+    stored_value::{StoredValueContainer, StoredValueError},
+    StoredValueMap,
+};
 
-use super::stored_value::{StoredValueContainer, StoredValueError};
-
-#[derive(PartialEq, ::prost::Message)]
-pub(crate) struct StoredValueAccumulatorContainer {
+#[derive(PartialEq, Clone, ::prost::Message)]
+pub struct StoredValueAccumulatorContainer {
     #[prost(oneof = "StoredValueAccumulator", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
     pub value: ::core::option::Option<StoredValueAccumulator>,
 }
 
-#[derive(PartialEq, ::prost::Oneof)]
+#[derive(PartialEq, Clone, ::prost::Oneof)]
 pub enum StoredValueAccumulator {
     #[prost(double, tag = "1")]
     Sum(f64),
@@ -50,7 +51,7 @@ pub enum StoredValueAccumulator {
     Value(super::stored_value::StoredValueContainer),
 
     #[prost(message, tag = "8")]
-    Map(StoredValueMap),
+    Map(super::StoredValueMap),
 }
 
 impl StoredValueAccumulator {
@@ -61,7 +62,7 @@ impl StoredValueAccumulator {
     }
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct StoredAverage {
     #[prost(double, tag = "1")]
     pub sum: f64,
@@ -69,7 +70,7 @@ pub struct StoredAverage {
     pub count: i64,
 }
 
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct StoredLinearGradient {
     #[prost(int64, tag = "1")]
     pub count: i64,
