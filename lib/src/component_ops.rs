@@ -22,19 +22,6 @@
 //! Internal manager code uses `anyhow::Result<T>` for flexibility. At the public API
 //! boundary (in `lib_core_ops/*.rs`), these are converted to `DrasiError` variants
 //! using the helpers in this module.
-//!
-//! ```rust
-//! use drasi_lib::component_ops::map_component_error;
-//! use drasi_lib::error::DrasiError;
-//! let cause = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused");
-//! let result: anyhow::Result<()> = Err(cause.into());
-//! let source_id = drasi_lib::ComponentId::generate();
-//!
-//! // Convert to DrasiError at API boundary
-//! let error = map_component_error(result, "source", &source_id, "start").unwrap_err();
-//! assert!(matches!(error.classification(), DrasiError::OperationFailed { .. }));
-//! assert!(error.downcast_ref::<std::io::Error>().is_some());
-//! ```
 
 use crate::{
     computation::v1::{ComponentId, ComponentName},
@@ -115,15 +102,6 @@ impl crate::computation::runtime::Runtime {
 /// # Returns
 ///
 /// Returns the original value on success, or a structured `DrasiError` on failure.
-///
-/// # Example
-///
-/// ```rust
-/// use drasi_lib::component_ops::map_component_error;
-/// let source_id = drasi_lib::ComponentId::generate();
-/// let result = map_component_error(Ok(42), "source", &source_id, "start");
-/// assert_eq!(result.unwrap(), 42);
-/// ```
 pub fn map_component_error<T>(
     result: AnyhowResult<T>,
     component_type: &str,
@@ -139,29 +117,6 @@ pub fn map_component_error<T>(
         )
         .with_cause(e)
     })
-}
-
-/// Maps `anyhow::Error` to `DrasiError` for state-related errors.
-///
-/// This is used for operations where state validation is the primary concern
-/// (e.g., checking if dependencies are ready). It retains the cause with an
-/// `InvalidState` classification.
-///
-/// # Arguments
-///
-/// * `result` - The result from a manager operation
-/// * `_component_type` - The type of component (reserved for future use)
-/// * `_component_id` - The ID of the component (reserved for future use)
-///
-/// # Returns
-///
-/// Returns the original value on success, or an `InvalidState` error on failure.
-pub fn map_state_error<T>(
-    result: AnyhowResult<T>,
-    _component_type: &str,
-    _component_id: &ComponentId,
-) -> crate::error::Result<T> {
-    result.map_err(|e| DrasiError::invalid_state(e.to_string()).with_cause(e))
 }
 
 // ============================================================================
@@ -220,69 +175,25 @@ mod tests {
     }
 
     #[test]
-    fn test_map_state_error_success() {
-        let result: AnyhowResult<String> = Ok("success".to_string());
-        let mapped = map_state_error(
-            result,
-            "reaction",
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000021")
-                .expect("fixture UUID"),
-        );
-        assert!(mapped.is_ok());
-        assert_eq!(mapped.unwrap(), "success");
-    }
-
-    #[test]
-    fn test_map_state_error_failure() {
-        let result: AnyhowResult<()> = Err(anyhow!("Component is already running"));
-        let mapped = map_state_error(
+    fn component_mapping_preserves_provider_causes() {
+        let cause = anyhow::Error::new(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "provider rejected write",
+        ))
+        .context("flushing progress");
+        let result: AnyhowResult<()> = Err(cause);
+        let error = map_component_error(
             result,
             "source",
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e1")
+            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
                 .expect("fixture UUID"),
+            "stop",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::PermissionDenied
         );
-        assert!(mapped.is_err());
-
-        let err = mapped.unwrap_err();
-        match err.classification() {
-            DrasiError::InvalidState { message } => {
-                assert!(message.contains("already running"));
-            }
-            _ => panic!("Expected InvalidState variant"),
-        }
-    }
-
-    #[test]
-    fn component_and_state_mapping_preserve_provider_causes() {
-        for state in [false, true] {
-            let cause = anyhow::Error::new(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "provider rejected write",
-            ))
-            .context("flushing progress");
-            let result: AnyhowResult<()> = Err(cause);
-            let error = if state {
-                map_state_error(
-                    result,
-                    "source",
-                    &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
-                        .expect("fixture UUID"),
-                )
-            } else {
-                map_component_error(
-                    result,
-                    "source",
-                    &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000071")
-                        .expect("fixture UUID"),
-                    "stop",
-                )
-            }
-            .unwrap_err();
-            assert_eq!(
-                error.downcast_ref::<std::io::Error>().unwrap().kind(),
-                std::io::ErrorKind::PermissionDenied
-            );
-        }
     }
 
     #[test]

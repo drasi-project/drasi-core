@@ -143,15 +143,12 @@ pub mod recovery;
 
 /// Component status, source-event and query-result exchange types.
 pub mod channels;
-/// Public implementation helpers retained for existing callers; prefer `DrasiLib`.
-#[cfg_attr(not(test), doc(hidden))]
-pub mod component_ops;
-/// Compatibility inspection implementation; prefer `DrasiLib` and `ComponentGraphView`.
-#[cfg_attr(not(test), doc(hidden))]
-pub mod inspection;
-/// Implementation of the root-exported `DrasiLib`; prefer the root import.
-#[cfg_attr(not(test), doc(hidden))]
-pub mod lib_core;
+/// Component lookup and error-mapping helpers behind the `DrasiLib` facades.
+mod component_ops;
+/// Inspection behind `DrasiLib` and `ComponentGraphView`.
+mod inspection;
+/// Implementation of the root-exported `DrasiLib`.
+mod lib_core;
 /// Query read contracts and query API facades.
 pub mod queries;
 /// Query snapshot, outbox and live result exchange types.
@@ -161,9 +158,8 @@ pub mod query_results;
 mod lib_core_ops;
 /// Per-kind source and reaction operations on the instance graph.
 pub mod managers;
-/// Public initialization helper retained for existing callers, not a service.
-#[cfg_attr(not(test), doc(hidden))]
-pub mod state_guard;
+/// Initialization flag shared by the `DrasiLib` facades.
+mod state_guard;
 
 // Config module needs to be public for configuration types
 pub mod config;

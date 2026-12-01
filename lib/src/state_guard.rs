@@ -72,17 +72,6 @@ impl StateGuard {
     /// # Errors
     ///
     /// Returns `DrasiError::InvalidState` if the server has not been initialized.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use drasi_lib::state_guard::StateGuard;
-    ///
-    /// let guard = StateGuard::new();
-    /// assert!(guard.require_initialized().is_err());
-    /// guard.mark_initialized();
-    /// assert!(guard.require_initialized().is_ok());
-    /// ```
     pub fn require_initialized(&self) -> crate::error::Result<()> {
         if !self.initialized.load(Ordering::Acquire) {
             return Err(DrasiError::invalid_state(
