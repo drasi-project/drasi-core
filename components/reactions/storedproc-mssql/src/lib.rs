@@ -102,6 +102,13 @@ impl Factory for MsSqlStoredProcFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
+        drasi_storedproc_common::update::ensure_preserving_reconstruction(
+            "SQL Server sink",
+            request
+                .update_directive
+                .as_ref()
+                .map(|directive| (directive.plan.mode, directive.plan.data)),
+        )?;
         let config = MsSqlStoredProcConfig::parse(request.configuration.clone())?;
         let scope = request.scope.as_ref().ok_or_else(|| {
             anyhow::anyhow!("the SQL Server sink requires its graph scope (cursor owner)")

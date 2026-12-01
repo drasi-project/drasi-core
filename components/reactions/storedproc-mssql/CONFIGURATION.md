@@ -295,7 +295,10 @@ only) and logs a warning.
 | `user`, `password`, `encryption`, `trustServerCertificate`, `trustedCaPem`, `hostNameInCertificate` | Restart (Stop) | The login and transport are established at Start |
 | `deliveryGuarantee`, `onPermanentFailure` | Recreate (Replace) | Declared in the description; the graph re-checks every producer against the guarantee |
 | `outputs`, bound inputs | Recreate (Replace) | Route aliases and delivery streams change (live rebinding is CW-94) |
-| `host`, `port`, `database`, `progressTable` | **Unsupported** | They locate the cursor. Moving it would lose every stream's completed prefix (duplicates or refused operations) and leave old rows behind. Remove the sink with Erase and create a new one. For failover, use an address (DNS name or listener) that stays the same. |
+| `host`, `port`, `database`, `progressTable`, the graph identity | **Unsupported** | They locate the cursor (the graph identity names its owner). Moving it would lose every stream's completed prefix (duplicates or refused operations) and leave old rows behind. Remove the sink with Erase and create a new one. For failover, use an address (DNS name or listener) that stays the same. |
+
+A proposed configuration whose routes name no proposed output is rejected.
+Reconstruction accepts only `Recreate` with `Preserve`.
 
 ## Removal and Erase
 

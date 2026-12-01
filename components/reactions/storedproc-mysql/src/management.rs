@@ -11,14 +11,19 @@
 //! * Replace: output aliases, the incoming edges, `deliveryGuarantee` and
 //!   `onPermanentFailure` (both are declared in the description the graph
 //!   checks).
-//! * Unsupported: `host`, `port`, `database` and `progressTable`. They locate
-//!   the destination cursor: moving it would drop the receipt of an operation
-//!   in flight (a possible duplicate) and orphan this owner's rows, which no
-//!   Dispose would ever erase. Remove the component (Erase) and add it again
-//!   to change them, which makes the break explicit.
+//! * Unsupported: `host`, `port`, `database`, `progressTable` and the graph
+//!   identity. They locate the destination cursor (the graph identity names
+//!   its owner): moving it would drop the receipt of an operation in flight
+//!   (a possible duplicate) and orphan this owner's rows, which no Dispose
+//!   would ever erase. Remove the component (Erase) and add it again to
+//!   change them, which makes the break explicit.
+//!
+//! The graph identity, the proposed outputs and a reconstruction directive
+//! are checked by the rules every stored-procedure sink shares
+//! (`drasi_storedproc_common::update`).
 
 use crate::config::MySqlStoredProcConfig;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner},
@@ -107,11 +112,23 @@ pub fn plan(
 /// configuration must be valid for the proposed incoming edges.
 pub fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let current = parse(&request.current.configuration, true).context("current configuration")?;
-    let proposed =
-        parse(&request.proposed.configuration, true).context("proposed configuration")?;
-    let outputs =
-        drasi_contracts::SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
-    proposed.validate_outputs(&outputs)?;
-    Ok(plan(&current, &proposed, inputs_changed(request)))
+    fn graph(request: &drasi_plugin_sdk::CreateRequest) -> Option<&str> {
+        request.scope.as_ref().map(|scope| scope.graph_id.as_str())
+    }
+    drasi_storedproc_common::update::assess(
+        (graph(&request.current), graph(&request.proposed)),
+        (
+            &request.current.configuration,
+            &request.proposed.configuration,
+        ),
+        |value| parse(value, true),
+        |proposed| {
+            let outputs = drasi_contracts::SinkOutputs::from_inputs(
+                &request.proposed.inputs,
+                &proposed.outputs,
+            )?;
+            proposed.validate_outputs(&outputs)
+        },
+        |current, proposed| plan(current, proposed, inputs_changed(request)),
+    )
 }

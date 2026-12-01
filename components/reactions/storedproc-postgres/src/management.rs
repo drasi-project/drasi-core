@@ -17,7 +17,7 @@
 //!   one instead.
 
 use crate::config::PostgresStoredProcConfig;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_contracts::SinkOutputs;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
@@ -105,19 +105,20 @@ pub fn plan(
 /// configuration must be valid for the proposed incoming edges.
 pub fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let graph = |request: &drasi_plugin_sdk::CreateRequest| {
-        request.scope.as_ref().map(|scope| scope.graph_id.clone())
-    };
-    if graph(&request.current) != graph(&request.proposed) {
-        return Ok(Assessment::unsupported(
-            "the graph identity determines the destination cursor owner",
-        ));
+    fn graph(request: &drasi_plugin_sdk::CreateRequest) -> Option<&str> {
+        request.scope.as_ref().map(|scope| scope.graph_id.as_str())
     }
-    let current = PostgresStoredProcConfig::parse(request.current.configuration.clone())
-        .context("current configuration")?;
-    let proposed = PostgresStoredProcConfig::parse(request.proposed.configuration.clone())
-        .context("proposed configuration")?;
-    let outputs = SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
-    proposed.validate_outputs(&outputs)?;
-    Ok(plan(&current, &proposed, inputs_changed(request)))
+    drasi_storedproc_common::update::assess(
+        (graph(&request.current), graph(&request.proposed)),
+        (
+            &request.current.configuration,
+            &request.proposed.configuration,
+        ),
+        |value| PostgresStoredProcConfig::parse(value.clone()),
+        |proposed| {
+            let outputs = SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
+            proposed.validate_outputs(&outputs)
+        },
+        |current, proposed| plan(current, proposed, inputs_changed(request)),
+    )
 }

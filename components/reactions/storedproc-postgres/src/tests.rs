@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::config::{Command, Commands};
+use drasi_contracts::ComponentUpdateData;
 use drasi_contracts::{
     lifecycle::{CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode},
     ComponentId, InputBinding, OutputEndpoint, PortId, StreamId,
@@ -455,6 +456,29 @@ fn routes_resolve_alias_then_last_segment_then_default() -> Result<()> {
     );
     assert_eq!(render("other", OperationType::Update), None);
     Ok(())
+}
+
+#[test]
+fn only_a_preserving_recreate_reconstructs() {
+    for (data, accepted) in [
+        (ComponentUpdateData::Preserve, true),
+        (ComponentUpdateData::Reset, false),
+        (ComponentUpdateData::Rebootstrap, false),
+    ] {
+        let mut recreate = request(config());
+        recreate.update_directive = Some(drasi_plugin_sdk::UpdateDirective {
+            operation_id: "update-1".into(),
+            plan: drasi_contracts::ComponentUpdatePlan {
+                mode: drasi_contracts::ComponentUpdateMode::Recreate,
+                data,
+            },
+        });
+        assert_eq!(
+            PostgresStoredProcFactory.build(&recreate).is_ok(),
+            accepted,
+            "{data:?}"
+        );
+    }
 }
 
 #[test]

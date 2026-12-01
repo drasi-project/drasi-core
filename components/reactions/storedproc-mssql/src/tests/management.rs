@@ -42,6 +42,78 @@ fn boundary(assessment: Assessment) -> Option<UpdateBoundary> {
 }
 
 #[test]
+fn update_rules_are_the_ones_every_stored_procedure_sink_shares() -> Result<()> {
+    let current = config();
+    // The graph identity names the cursor owner: changing it is unsupported.
+    let mut moved = update_request(
+        &MsSqlStoredProcFactory,
+        &ComponentId::try_new(SINK_ID)?,
+        current.clone(),
+        current.clone(),
+    );
+    for (request, graph) in [
+        (&mut moved.current, GRAPH),
+        (&mut moved.proposed, "elsewhere"),
+    ] {
+        request.inputs = inputs();
+        request.scope = Some(drasi_plugin_sdk::Scope {
+            instance_id: "instance".into(),
+            graph_id: graph.into(),
+            generation: 1,
+        });
+    }
+    assert!(matches!(
+        MsSqlStoredProcFactory
+            .update_planner()
+            .expect("factory planner")
+            .assess(&moved)?,
+        Assessment::Unsupported { reason } if reason.contains("graph identity")
+    ));
+    // The assessment validates the proposed outputs (it used to skip them):
+    // a route that names no proposed output is refused, not planned.
+    assert!(assess(
+        &current,
+        &changed(
+            "routes",
+            json!({"ghost": {"added": {"template": "EXEC dbo.g"}}})
+        ),
+        inputs()
+    )
+    .is_err());
+    // Reconstruction keeps the destination cursor.
+    for (data, accepted) in [
+        (drasi_contracts::ComponentUpdateData::Preserve, true),
+        (drasi_contracts::ComponentUpdateData::Reset, false),
+    ] {
+        let mut recreate = drasi_plugin_sdk::testing::create_request(
+            &MsSqlStoredProcFactory,
+            &ComponentId::try_new(SINK_ID)?,
+            current.clone(),
+        );
+        recreate.inputs = inputs();
+        recreate.scope = Some(drasi_plugin_sdk::Scope {
+            instance_id: "instance".into(),
+            graph_id: GRAPH.into(),
+            generation: 1,
+        });
+        recreate.update_directive = Some(drasi_plugin_sdk::UpdateDirective {
+            operation_id: "update-1".into(),
+            plan: drasi_contracts::ComponentUpdatePlan {
+                mode: drasi_contracts::ComponentUpdateMode::Recreate,
+                data,
+            },
+        });
+        let created = MsSqlStoredProcFactory.create(
+            &recreate,
+            drasi_plugin_sdk::ControlSender::default(),
+            drasi_plugin_sdk::ServiceBindings::none(),
+        );
+        assert_eq!(created.is_ok(), accepted, "{data:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn every_field_has_a_classified_boundary() -> Result<()> {
     let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
     let cases: Vec<(&str, Value)> = vec![

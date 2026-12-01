@@ -14,14 +14,18 @@
 //!   route aliases and delivery streams change, which is not a live update
 //!   (CW-94); `deliveryGuarantee` and `onPermanentFailure`: both are declared
 //!   in the description the graph checks.
-//! * **Unsupported:** `host`, `port`, `database` and `progressTable`. They
-//!   locate the destination cursor, so moving it would restart every stream
-//!   without its completed prefix (duplicate or refused operations) and leave
-//!   the old rows behind. Remove the sink with Erase and create a new one
-//!   instead.
+//! * **Unsupported:** `host`, `port`, `database`, `progressTable` and the
+//!   graph identity. They locate the destination cursor (the graph identity
+//!   names its owner), so moving it would restart every stream without its
+//!   completed prefix (duplicate or refused operations) and leave the old rows
+//!   behind. Remove the sink with Erase and create a new one instead.
+//!
+//! The graph identity, the proposed outputs and a reconstruction directive
+//! are checked by the rules every stored-procedure sink shares
+//! (`drasi_storedproc_common::update`).
 
 use crate::config::MsSqlStoredProcConfig;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner},
@@ -139,9 +143,23 @@ pub fn plan(
 /// Pure assessment of a host update request.
 pub fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let current = MsSqlStoredProcConfig::parse(request.current.configuration.clone())
-        .context("current configuration")?;
-    let proposed = MsSqlStoredProcConfig::parse(request.proposed.configuration.clone())
-        .context("proposed configuration")?;
-    Ok(plan(&current, &proposed, inputs_changed(request)))
+    fn graph(request: &drasi_plugin_sdk::CreateRequest) -> Option<&str> {
+        request.scope.as_ref().map(|scope| scope.graph_id.as_str())
+    }
+    drasi_storedproc_common::update::assess(
+        (graph(&request.current), graph(&request.proposed)),
+        (
+            &request.current.configuration,
+            &request.proposed.configuration,
+        ),
+        |value| MsSqlStoredProcConfig::parse(value.clone()),
+        |proposed| {
+            let outputs = drasi_contracts::SinkOutputs::from_inputs(
+                &request.proposed.inputs,
+                &proposed.outputs,
+            )?;
+            proposed.validate_outputs(&outputs)
+        },
+        |current, proposed| plan(current, proposed, inputs_changed(request)),
+    )
 }

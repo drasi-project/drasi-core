@@ -99,6 +99,13 @@ impl Factory for MySqlStoredProcFactory {
         _: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
+        drasi_storedproc_common::update::ensure_preserving_reconstruction(
+            "MySQL sink",
+            request
+                .update_directive
+                .as_ref()
+                .map(|directive| (directive.plan.mode, directive.plan.data)),
+        )?;
         let config = MySqlStoredProcConfig::parse_with_activation_credentials(
             request.configuration.clone(),
             request.activation_credentials_bound,

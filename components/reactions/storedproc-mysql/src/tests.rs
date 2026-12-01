@@ -219,6 +219,44 @@ fn owner_is_derived_from_graph_and_component() -> Result<()> {
 }
 
 #[test]
+fn update_rules_are_the_ones_every_stored_procedure_sink_shares() -> Result<()> {
+    let planner = |request: &UpdateRequest| {
+        drasi_plugin_sdk::UpdatePlanner::assess(&MySqlStoredProcFactory, request)
+    };
+    let update = |proposed: Value| UpdateRequest {
+        current: request(settings()),
+        proposed: request(proposed),
+    };
+    // The graph identity names the cursor owner: changing it is unsupported.
+    let mut moved = update(settings());
+    moved.proposed.scope.as_mut().context("scope")?.graph_id = "elsewhere".into();
+    assert!(matches!(
+        planner(&moved)?,
+        Assessment::Unsupported { reason } if reason.contains("graph identity")
+    ));
+    // A route that names no proposed output is refused, not planned.
+    let mut unrouted = settings();
+    unrouted["routes"] = json!({"ghost": {"added": {"template": "CALL g()"}}});
+    assert!(planner(&update(unrouted)).is_err());
+    // Reconstruction keeps the destination cursor.
+    for (data, accepted) in [
+        (drasi_contracts::ComponentUpdateData::Preserve, true),
+        (drasi_contracts::ComponentUpdateData::Reset, false),
+    ] {
+        let mut recreate = request(settings());
+        recreate.update_directive = Some(drasi_plugin_sdk::UpdateDirective {
+            operation_id: "update-1".into(),
+            plan: drasi_contracts::ComponentUpdatePlan {
+                mode: drasi_contracts::ComponentUpdateMode::Recreate,
+                data,
+            },
+        });
+        assert_eq!(consumer(&recreate).is_ok(), accepted, "{data:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn assess_classifies_every_field() -> Result<()> {
     use UpdateBoundary::*;
     let suite = SinkConformance::new(&MyFactory, SINK_ID, inputs())?;

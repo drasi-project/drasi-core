@@ -225,10 +225,11 @@ outside MySQL.
 | In place (Pause) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` |
 | Restart (Stop) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `maxProtocolBytes` |
 | Replace | `outputs`, changed incoming edges, `deliveryGuarantee`, `onPermanentFailure` (declared in the description) |
-| Unsupported | `host`, `port`, `database`, `progressTable` (they locate the receipts; remove with Erase and add again) |
+| Unsupported | `host`, `port`, `database`, `progressTable`, the graph identity (they locate the receipts; remove with Erase and add again) |
 
 An unchanged configuration is an in-place no-op. A proposed configuration that
-fails validation is rejected.
+fails validation, or whose routes name no proposed output, is rejected.
+Reconstruction accepts only `Recreate` with `Preserve`.
 
 ## Lifecycle and removal
 

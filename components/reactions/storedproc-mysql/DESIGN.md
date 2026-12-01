@@ -230,10 +230,13 @@ absent, never dropped).
 The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
 field (see [CONFIGURATION.md](CONFIGURATION.md#updates)). In-place updates
 require a completed pause; restart updates require a stopped sink; Replace is
-never an instance update. `host`, `port`, `database` and `progressTable` are
-Unsupported: they locate the receipts, so moving them would drop the receipt of
-an in-flight operation and orphan this owner's rows. Remove the component
-(Erase) and add it again.
+never an instance update. `host`, `port`, `database`, `progressTable` and the
+graph identity are Unsupported: they locate the receipts (the graph identity
+names their owner), so moving them would drop the receipt of an in-flight
+operation and orphan this owner's rows. Remove the component (Erase) and add
+it again. Reconstruction accepts only `Recreate` with `Preserve`. These rules
+and the proposed-output check are shared by the three stored-procedure sinks
+(`drasi_storedproc_common::update`).
 
 ## Security model
 

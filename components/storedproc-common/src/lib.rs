@@ -12,6 +12,8 @@
 //!   `onPermanentFailure: skip` policy.
 //! * [`context`]: the template context (including `deliveryId`).
 //! * [`settings`]: configuration rules every sink applies the same way.
+//! * [`update`]: the update rules every sink applies before it classifies
+//!   its fields (graph identity, outputs, reconstruction directive).
 //!
 //! Each database implements only `Session` (SQL and error classification).
 
@@ -19,6 +21,7 @@ pub mod context;
 pub mod cursor;
 pub mod driver;
 pub mod settings;
+pub mod update;
 
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;

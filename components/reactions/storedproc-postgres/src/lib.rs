@@ -16,9 +16,8 @@ pub mod management;
 
 use anyhow::{Context, Result};
 use drasi_contracts::{
-    ComponentRole, ComponentUpdateData, ComponentUpdateMode, GraphChangeCodec,
-    ImplementationIdentity, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    SinkCompletion, SinkOutputs,
+    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
+    PortDescriptor, PortDirection, PortId, SinkCompletion, SinkOutputs,
 };
 use drasi_plugin_sdk::{
     lifecycle::Assessment, ActivationCredentialContext, Capabilities, Component, ConfigDetails,
@@ -66,14 +65,13 @@ fn input_port() -> PortDescriptor {
 impl PostgresStoredProcFactory {
     /// Constructs the consumer for a creation request without I/O.
     pub fn build(&self, request: &CreateRequest) -> Result<PostgresStoredProcSink> {
-        if let Some(directive) = &request.update_directive {
-            anyhow::ensure!(
-                directive.plan.mode == ComponentUpdateMode::Recreate
-                    && directive.plan.data == ComponentUpdateData::Preserve,
-                "PostgreSQL sink reconstruction preserves its destination cursor; only Recreate \
-                 with Preserve is supported"
-            );
-        }
+        drasi_storedproc_common::update::ensure_preserving_reconstruction(
+            "PostgreSQL sink",
+            request
+                .update_directive
+                .as_ref()
+                .map(|directive| (directive.plan.mode, directive.plan.data)),
+        )?;
         let config = PostgresStoredProcConfig::parse(request.configuration.clone())?;
         let scope = request.scope.as_ref().context(
             "PostgreSQL sink requires its construction scope: the graph identity names the \
