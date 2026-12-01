@@ -55,8 +55,10 @@ impl ScalarFunction for DrasiStdevP {
                             });
                         }
                         VariableValue::Float(f) => {
+                            let value = f64::from_bits(f.to_bits());
                             cleaned_list.push(match f.as_f64() {
                                 Some(f) => f,
+                                None if value.is_nan() => value,
                                 None => {
                                     return Err(FunctionError {
                                         function_name: expression.name.to_string(),
@@ -85,19 +87,19 @@ impl ScalarFunction for DrasiStdevP {
     }
 }
 
-/// The population standard deviation, computed as the `statistical` crate
-/// computed it, including its panics on an empty list and on NaN input.
+/// The population standard deviation of `values`.
+///
+/// No values give 0.0, as Cypher's `stDevP` aggregate does over no values,
+/// and any NaN value gives NaN.
 fn population_standard_deviation(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
     let len = values.len() as f64;
-    let mean = values.iter().fold(0.0, |sum, value| sum + value) / len;
-    assert!(
-        !values.is_empty(),
-        "population variance requires at least one data point"
-    );
-    let sum = values
+    let mean = values.iter().sum::<f64>() / len;
+    let sum: f64 = values
         .iter()
         .map(|value| (value - mean) * (value - mean))
-        .fold(0.0, |sum, square| sum + square);
-    assert!(sum >= 0.0, "negative sum of square root deviations");
+        .sum();
     (sum / len).sqrt()
 }

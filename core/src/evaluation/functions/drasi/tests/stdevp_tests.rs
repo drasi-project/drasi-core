@@ -91,3 +91,41 @@ async fn test_drasi_stdevp_with_null() {
         .unwrap();
     assert_eq!(result, VariableValue::Null);
 }
+
+#[tokio::test]
+async fn test_drasi_stdevp_without_numeric_values_is_zero() {
+    let stdevp = DrasiStdevP {};
+    let binding = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
+
+    for list in [
+        vec![],
+        vec![VariableValue::Null],
+        vec![VariableValue::String("a".into()), VariableValue::Null],
+    ] {
+        let result = stdevp
+            .call(&context, &get_func_expr(), vec![VariableValue::List(list)])
+            .await
+            .unwrap();
+        assert_eq!(result.as_f64(), Some(0.0));
+    }
+}
+
+#[tokio::test]
+async fn test_drasi_stdevp_with_nan_is_nan() {
+    let stdevp = DrasiStdevP {};
+    let binding = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
+
+    let args = vec![VariableValue::List(vec![
+        VariableValue::Integer(1.into()),
+        VariableValue::Float(f64::NAN.into()),
+    ])];
+    let result = stdevp.call(&context, &get_func_expr(), args).await.unwrap();
+    match result {
+        VariableValue::Float(value) => assert!(f64::from_bits(value.to_bits()).is_nan()),
+        other => panic!("expected a NaN float, got {other:?}"),
+    }
+}
