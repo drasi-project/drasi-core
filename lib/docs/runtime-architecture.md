@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1626 named types**. Source fingerprint: `fnv1a64:329cf4cdda74d131`.
+Generated from **419 source files**; **1626 named types**. Source fingerprint: `fnv1a64:c30145d96daf7762`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -648,8 +648,8 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::query_recovery::QueryRecoveryPolicy` — enum; [source](../../components/contracts/src/query_recovery.rs#L83).
 - `drasi_contracts::query_recovery::QueryRecoveryReader` — trait; [source](../../components/contracts/src/query_recovery.rs#L69).
 - `drasi_contracts::query_recovery::QueryRecoveryView` — struct; [source](../../components/contracts/src/query_recovery.rs#L16).
-- `drasi_contracts::reconnect::Backoff` — struct; [source](../../components/contracts/src/reconnect.rs#L53).
-- `drasi_contracts::reconnect::BackoffPolicy` — struct; [source](../../components/contracts/src/reconnect.rs#L19).
+- `drasi_contracts::reconnect::Backoff` — struct; [source](../../components/contracts/src/reconnect.rs#L75).
+- `drasi_contracts::reconnect::BackoffPolicy` — struct; [source](../../components/contracts/src/reconnect.rs#L30).
 - `drasi_contracts::scheduling::CommittedSchedule` — struct; [source](../../components/contracts/src/scheduling.rs#L147).
 - `drasi_contracts::scheduling::Deadline` — enum; [source](../../components/contracts/src/scheduling.rs#L201).
 - `drasi_contracts::scheduling::FutureWakeup` — struct; [source](../../components/contracts/src/scheduling.rs#L206).
@@ -873,7 +873,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_core::evaluation::functions::cypher_scalar::to_integer::ToIntegerOrNull` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_integer.rs#L78).
 - `drasi_core::evaluation::functions::drasi::max::DrasiMax` — struct; [source](../../core/src/evaluation/functions/drasi/max.rs#L22).
 - `drasi_core::evaluation::functions::drasi::min::DrasiMin` — struct; [source](../../core/src/evaluation/functions/drasi/min.rs#L22).
-- `drasi_core::evaluation::functions::drasi::stdevp::DrasiStdevP` — struct; [source](../../core/src/evaluation/functions/drasi/stdevp.rs#L23).
+- `drasi_core::evaluation::functions::drasi::stdevp::DrasiStdevP` — struct; [source](../../core/src/evaluation/functions/drasi/stdevp.rs#L22).
 - `drasi_core::evaluation::functions::future::RegisterFutureFunctions` — trait; [source](../../core/src/evaluation/functions/future/mod.rs#L40).
 - `drasi_core::evaluation::functions::future::awaiting::Awaiting` — struct; [source](../../core/src/evaluation/functions/future/awaiting.rs#L23).
 - `drasi_core::evaluation::functions::future::future_element::FutureElement` — struct; [source](../../core/src/evaluation/functions/future/future_element.rs#L27).
@@ -1058,7 +1058,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_core_types::models::element::ElementMetadata` — struct; [source](../../core-types/src/models/element.rs#L99).
 - `drasi_core_types::models::element::ElementReference` — struct; [source](../../core-types/src/models/element.rs#L27).
 - `drasi_core_types::models::element::ElementTimestamp` — type alias; [source](../../core-types/src/models/element.rs#L49).
-- `drasi_core_types::models::element_value::ElementPropertyMap` — struct; [source](../../core-types/src/models/element_value.rs#L367).
+- `drasi_core_types::models::element_value::ElementPropertyMap` — struct; [source](../../core-types/src/models/element_value.rs#L404).
 - `drasi_core_types::models::element_value::ElementValue` — enum; [source](../../core-types/src/models/element_value.rs#L35).
 - `drasi_core_types::models::element_value::TypedElementValue` — struct; [source](../../core-types/src/models/element_value.rs#L102).
 - `drasi_core_types::models::element_value::float_image::<local@151>::Bits` — struct; [source](../../core-types/src/models/element_value.rs#L151).
@@ -1379,9 +1379,9 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::graph::sink_batching::RetainedInput` — struct; [source](../../lib/src/computation/v1/graph/sink_batching.rs#L15).
 - `drasi_lib::computation::v1::graph::sink_batching::Settled` — enum; [source](../../lib/src/computation/v1/graph/sink_batching.rs#L50).
 - `drasi_lib::computation::v1::graph::sink_batching::SinkBatchState` — struct; [source](../../lib/src/computation/v1/graph/sink_batching.rs#L25).
-- `drasi_lib::computation::v1::graph::sink_delivery::FailureAction` — enum; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L44).
-- `drasi_lib::computation::v1::graph::sink_delivery::SinkDeliveryStatus` — struct; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L104).
-- `drasi_lib::computation::v1::graph::sink_delivery::Status` — struct; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L96).
+- `drasi_lib::computation::v1::graph::sink_delivery::FailureAction` — enum; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L43).
+- `drasi_lib::computation::v1::graph::sink_delivery::SinkDeliveryStatus` — struct; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L105).
+- `drasi_lib::computation::v1::graph::sink_delivery::Status` — struct; [source](../../lib/src/computation/v1/graph/sink_delivery.rs#L97).
 - `drasi_lib::computation::v1::graph::specification::ComponentCreationError` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L821).
 - `drasi_lib::computation::v1::graph::specification::ComponentFactory` — trait; [source](../../lib/src/computation/v1/graph/specification.rs#L871).
 - `drasi_lib::computation::v1::graph::specification::ComponentSpecification` — struct; [source](../../lib/src/computation/v1/graph/specification.rs#L810).
@@ -2024,7 +2024,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::query_joins` | 52 | 2 |
 | `drasi_contracts::query_read` | 126 | 4 |
 | `drasi_contracts::query_recovery` | 100 | 8 |
-| `drasi_contracts::reconnect` | 76 | 2 |
+| `drasi_contracts::reconnect` | 97 | 2 |
 | `drasi_contracts::scheduling` | 181 | 9 |
 | `drasi_contracts::snapshot` | 8 | 1 |
 | `drasi_contracts::snapshot_consumer` | 6 | 1 |
@@ -2089,7 +2089,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_core::evaluation::functions::drasi` | 6 | 0 |
 | `drasi_core::evaluation::functions::drasi::max` | 53 | 1 |
 | `drasi_core::evaluation::functions::drasi::min` | 53 | 1 |
-| `drasi_core::evaluation::functions::drasi::stdevp` | 69 | 1 |
+| `drasi_core::evaluation::functions::drasi::stdevp` | 81 | 1 |
 | `drasi_core::evaluation::functions::future` | 88 | 1 |
 | `drasi_core::evaluation::functions::future::awaiting` | 23 | 1 |
 | `drasi_core::evaluation::functions::future::future_element` | 107 | 1 |
@@ -2198,7 +2198,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_core_types::models` | 119 | 8 |
 | `drasi_core_types::models::change_ordering` | 7 | 1 |
 | `drasi_core_types::models::element` | 190 | 4 |
-| `drasi_core_types::models::element_value` | 390 | 3 |
+| `drasi_core_types::models::element_value` | 416 | 3 |
 | `drasi_core_types::models::element_value::float_image` | 42 | 2 |
 | `drasi_core_types::models::source_change` | 100 | 2 |
 | `drasi_core_types::models::timestamp_range` | 39 | 2 |

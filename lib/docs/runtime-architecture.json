@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:329cf4cdda74d131",
+  "source_fingerprint": "fnv1a64:c30145d96daf7762",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -9336,28 +9336,28 @@
       "name": "drasi_contracts::reconnect::Backoff",
       "kind": "struct",
       "file": "components/contracts/src/reconnect.rs",
-      "line": 53,
+      "line": 75,
       "condition": "",
       "fields": [
         {
           "name": "policy",
           "declaration": "BackoffPolicy",
           "variant": "",
-          "line": 56,
+          "line": 78,
           "condition": ""
         },
         {
           "name": "started",
           "declaration": "Instant",
           "variant": "",
-          "line": 57,
+          "line": 79,
           "condition": ""
         },
         {
           "name": "attempt",
           "declaration": "u32",
           "variant": "",
-          "line": 58,
+          "line": 80,
           "condition": ""
         }
       ]
@@ -9366,35 +9366,35 @@
       "name": "drasi_contracts::reconnect::BackoffPolicy",
       "kind": "struct",
       "file": "components/contracts/src/reconnect.rs",
-      "line": 19,
+      "line": 30,
       "condition": "",
       "fields": [
         {
           "name": "initial",
           "declaration": "Duration",
           "variant": "",
-          "line": 22,
+          "line": 33,
           "condition": ""
         },
         {
           "name": "max",
           "declaration": "Duration",
           "variant": "",
-          "line": 24,
+          "line": 35,
           "condition": ""
         },
         {
           "name": "budget",
           "declaration": "Duration",
           "variant": "",
-          "line": 26,
+          "line": 37,
           "condition": ""
         },
         {
           "name": "max_attempts",
           "declaration": "Option < u32 >",
           "variant": "",
-          "line": 28,
+          "line": 39,
           "condition": ""
         }
       ]
@@ -14652,7 +14652,7 @@
       "name": "drasi_core::evaluation::functions::drasi::stdevp::DrasiStdevP",
       "kind": "struct",
       "file": "core/src/evaluation/functions/drasi/stdevp.rs",
-      "line": 23,
+      "line": 22,
       "condition": "",
       "fields": []
     },
@@ -18794,14 +18794,14 @@
       "name": "drasi_core_types::models::element_value::ElementPropertyMap",
       "kind": "struct",
       "file": "core-types/src/models/element_value.rs",
-      "line": 367,
+      "line": 404,
       "condition": "",
       "fields": [
         {
           "name": "values",
           "declaration": "BTreeMap < Arc < str > , ElementValue >",
           "variant": "",
-          "line": 369,
+          "line": 406,
           "condition": ""
         }
       ]
@@ -31299,14 +31299,14 @@
       "name": "drasi_lib::computation::v1::graph::sink_delivery::FailureAction",
       "kind": "enum",
       "file": "lib/src/computation/v1/graph/sink_delivery.rs",
-      "line": 44,
+      "line": 43,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Option < Duration >",
           "variant": "Retry",
-          "line": 48,
+          "line": 47,
           "condition": ""
         }
       ]
@@ -31315,35 +31315,35 @@
       "name": "drasi_lib::computation::v1::graph::sink_delivery::SinkDeliveryStatus",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/sink_delivery.rs",
-      "line": 104,
+      "line": 105,
       "condition": "",
       "fields": [
         {
           "name": "id",
           "declaration": "ComponentId",
           "variant": "",
-          "line": 107,
+          "line": 108,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "ComponentGeneration",
           "variant": "",
-          "line": 108,
+          "line": 109,
           "condition": ""
         },
         {
           "name": "changes",
           "declaration": "MetadataChanges",
           "variant": "",
-          "line": 109,
+          "line": 110,
           "condition": ""
         },
         {
           "name": "status",
           "declaration": "Mutex < Status >",
           "variant": "",
-          "line": 110,
+          "line": 111,
           "condition": ""
         }
       ]
@@ -31352,35 +31352,35 @@
       "name": "drasi_lib::computation::v1::graph::sink_delivery::Status",
       "kind": "struct",
       "file": "lib/src/computation/v1/graph/sink_delivery.rs",
-      "line": 96,
+      "line": 97,
       "condition": "",
       "fields": [
         {
           "name": "retrying",
           "declaration": "Option < Arc < GraphError > >",
           "variant": "",
-          "line": 98,
+          "line": 99,
           "condition": ""
         },
         {
           "name": "recovered",
           "declaration": "Option < Arc < GraphError > >",
           "variant": "",
-          "line": 99,
+          "line": 100,
           "condition": ""
         },
         {
           "name": "skipped",
           "declaration": "u64",
           "variant": "",
-          "line": 100,
+          "line": 101,
           "condition": ""
         },
         {
           "name": "changed",
           "declaration": "bool",
           "variant": "",
-          "line": 101,
+          "line": 102,
           "condition": ""
         }
       ]
@@ -57354,7 +57354,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 56,
+      "line": 78,
       "condition": ""
     },
     {
@@ -57364,7 +57364,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 57,
+      "line": 79,
       "condition": ""
     },
     {
@@ -57374,7 +57374,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 26,
+      "line": 37,
       "condition": ""
     },
     {
@@ -57384,7 +57384,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 22,
+      "line": 33,
       "condition": ""
     },
     {
@@ -57394,7 +57394,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 24,
+      "line": 35,
       "condition": ""
     },
     {
@@ -63364,7 +63364,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeMap entries",
-      "line": 369,
+      "line": 406,
       "condition": ""
     },
     {
@@ -75604,7 +75604,7 @@
       "variant": "Retry",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 48,
+      "line": 47,
       "condition": ""
     },
     {
@@ -75614,7 +75614,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 107,
+      "line": 108,
       "condition": ""
     },
     {
@@ -75624,7 +75624,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 109,
+      "line": 110,
       "condition": ""
     },
     {
@@ -75634,7 +75634,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "Mutex",
-      "line": 110,
+      "line": 111,
       "condition": ""
     },
     {
@@ -75644,7 +75644,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 108,
+      "line": 109,
       "condition": ""
     },
     {
@@ -75654,7 +75654,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
-      "line": 99,
+      "line": 100,
       "condition": ""
     },
     {
@@ -75664,7 +75664,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
-      "line": 98,
+      "line": 99,
       "condition": ""
     },
     {
@@ -92625,7 +92625,7 @@
     },
     {
       "name": "drasi_contracts::reconnect",
-      "code_lines": 76,
+      "code_lines": 97,
       "types": 2,
       "files": [
         "components/contracts/src/reconnect.rs"
@@ -93145,7 +93145,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::drasi::stdevp",
-      "code_lines": 69,
+      "code_lines": 81,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/drasi/stdevp.rs"
@@ -94017,7 +94017,7 @@
     },
     {
       "name": "drasi_core_types::models::element_value",
-      "code_lines": 390,
+      "code_lines": 416,
       "types": 3,
       "files": [
         "core-types/src/models/element_value.rs"
