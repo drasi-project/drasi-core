@@ -15,8 +15,8 @@ use async_trait::async_trait;
 use drasi_contracts::pause::PauseControl;
 use drasi_contracts::{
     workers::{
-        cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully, spawn_owned_worker,
-        WorkerCleanupError, WorkerCompletion,
+        cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully,
+        spawn_owned_component_worker, WorkerCleanupError, WorkerCompletion,
     },
     ComponentDescriptor, ComponentId, GraphChangeCodec, InputPositionPolicy, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressKey, SourceProgressView,
@@ -329,7 +329,7 @@ impl MsSqlSource {
         self.shutdown.send_replace(Shutdown::Running);
         self.pause.resume();
         let close_timeout = settings.command_timeout().min(CLOSE_TIMEOUT);
-        spawn_owned_worker(&self.worker, async move {
+        spawn_owned_component_worker(&self.worker, async move {
             let result = worker.run(sender).await;
             match &result {
                 Ok(()) => worker.close(close_timeout).await,

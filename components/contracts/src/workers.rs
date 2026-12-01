@@ -139,7 +139,11 @@ where
 pub struct WorkerAlreadyOwned;
 
 /// Acquires ownership before spawning; even a finished worker must be joined first.
-pub async fn spawn_owned_worker<F>(
+///
+/// The worker keeps no execution scope. Components register their workers
+/// with [`spawn_owned_component_worker`] or [`spawn_owned_scoped_worker`],
+/// which keep the component binding so that worker logs stay attributed.
+pub(crate) async fn spawn_owned_worker<F>(
     slot: &RwLock<Option<JoinHandle<F::Output>>>,
     future: F,
 ) -> Result<(), WorkerAlreadyOwned>
@@ -170,6 +174,11 @@ where
     tokio::spawn(crate::telemetry::ExecutionScope::capture().scope(future))
 }
 
+/// Registers a component's long-lived worker after acquiring ownership.
+///
+/// The worker keeps the component binding (not its start parent), so its
+/// logs stay attributed to the component, and a panic reaches the observer
+/// installed with [`observe_worker_panics`] when it happens.
 pub async fn spawn_owned_component_worker<F>(
     slot: &RwLock<Option<JoinHandle<F::Output>>>,
     future: F,
@@ -178,6 +187,7 @@ where
     F: std::future::Future + Send + 'static,
     F::Output: Send + 'static,
 {
+    let future = observed(future);
     register_owned_worker(slot, || spawn_component_worker(future)).await
 }
 
@@ -814,6 +824,64 @@ mod tests {
         }
         join_panic(&slot).await;
         assert_eq!(*seen.lock().unwrap(), ["blocking worker panic"]);
+    }
+
+    #[derive(Clone, Default)]
+    struct ComponentEvents(Arc<std::sync::Mutex<Vec<Option<String>>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ComponentEvents {
+        fn on_event(
+            &self,
+            _event: &tracing::Event<'_>,
+            _context: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            // The Host's log layer attributes an event to the bound component.
+            let component =
+                crate::telemetry::ExecutionScope::current_component().and_then(|scope| {
+                    scope
+                        .identity
+                        .component_id()
+                        .map(|id| id.as_str().to_owned())
+                });
+            self.0.lock().unwrap().push(component);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn component_worker_panic_reaches_the_observer_with_its_component() {
+        use crate::telemetry::{ExecutionContext, ExecutionScope, TelemetryScope};
+        use tracing_subscriber::layer::SubscriberExt;
+        const SOURCE_ID: &str = "00000000-0000-4000-8000-000000000002";
+        let events = ComponentEvents::default();
+        let dispatch = tracing::Dispatch::new(tracing_subscriber::registry().with(events.clone()));
+        let scope = tracing::dispatcher::with_default(&dispatch, || {
+            ExecutionScope::new(ExecutionContext::default()).with_component(
+                TelemetryScope::graph("instance", "graph")
+                    .unwrap()
+                    .component(
+                        crate::ComponentId::try_new(SOURCE_ID).unwrap(),
+                        crate::ComponentRole::Source,
+                        crate::ComponentSemanticKind::Source,
+                    ),
+                1,
+            )
+        });
+        let (observer, seen) = recording_observer();
+        let slot = RwLock::new(None);
+        scope
+            .scope(async {
+                let _observer = observe_worker_panics(observer);
+                spawn_owned_component_worker(&slot, async {
+                    tracing::error!("component worker failed");
+                    panic!("component worker panic");
+                })
+                .await
+                .unwrap();
+            })
+            .await;
+        join_panic(&slot).await;
+        assert_eq!(*seen.lock().unwrap(), ["component worker panic"]);
+        assert_eq!(*events.0.lock().unwrap(), [Some(SOURCE_ID.to_owned())]);
     }
 
     #[tokio::test(flavor = "current_thread")]

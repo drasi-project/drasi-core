@@ -11,7 +11,7 @@ use crate::keys::quote_identifier;
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
-    workers::{join_owned_worker_gracefully, spawn_owned_worker, WorkerCompletion},
+    workers::{join_owned_worker_gracefully, spawn_owned_scoped_worker, WorkerCompletion},
     *,
 };
 use drasi_core_types::{interface::FailureMode, models::SourceChange};
@@ -473,7 +473,7 @@ impl MySqlSnapshot {
         };
         let mut shutdown = run.shutdown.subscribe();
         let retry = self.shared.retry.clone();
-        spawn_owned_worker(&self.shared.worker, async move {
+        spawn_owned_scoped_worker(&self.shared.worker, async move {
             let result = tokio::select! {
                 biased;
                 _ = shutdown.wait_for(|stop| *stop) => Ok(None),

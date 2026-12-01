@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! RCA-8: a panic inside an owned worker (`spawn_owned_worker`), not inside an
+//! RCA-8: a panic inside an owned worker (`spawn_owned_component_worker`), not inside an
 //! operation future, of a loaded component fails the node promptly,
 //! withdraws its readiness, and Retry restarts it cleanly, on both Tokio
 //! flavours. Run `make build-test-plugins` before this target.

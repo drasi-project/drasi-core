@@ -16,7 +16,7 @@ use std::{io::Write, path::PathBuf, sync::Arc, time::Duration};
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_contracts::{
-    workers::{join_owned_worker, spawn_owned_worker, WorkerCleanupError},
+    workers::{join_owned_worker, spawn_owned_component_worker, WorkerCleanupError},
     ComponentDescriptor, ComponentRole, GraphChangeCodec, ImplementationIdentity, InputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, SinkCompletion,
 };
@@ -156,7 +156,7 @@ impl sdk::PluginComponent for WorkerSink {
     async fn start(&mut self, _: &mut lifecycle::StartContext) -> lifecycle::LifecycleResult {
         let (sender, mut commands) = mpsc::unbounded_channel::<u64>();
         let panic_at = self.panic_at;
-        spawn_owned_worker(&self.worker, async move {
+        spawn_owned_component_worker(&self.worker, async move {
             while let Some(sequence) = commands.recv().await {
                 if sequence == panic_at {
                     panic!("injected worker panic at sequence {sequence}");

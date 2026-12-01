@@ -10,12 +10,12 @@ use super::{
 };
 use anyhow::{Context, Result};
 #[cfg(feature = "rest")]
-use drasi_contracts::workers::spawn_owned_worker;
+use drasi_contracts::workers::spawn_owned_component_worker;
 use drasi_contracts::{
     lifecycle::{CancellationToken, StopMode},
     pause::PauseControl,
     workers::{
-        cancel_owned_worker, join_owned_worker_gracefully, spawn_owned_blocking_worker,
+        cancel_owned_worker, join_owned_worker_gracefully, spawn_owned_component_blocking_worker,
         WorkerCleanupError, WorkerCompletion,
     },
     ComponentId, OutputEnvelope, StreamId,
@@ -297,7 +297,7 @@ impl SqliteRuntime {
         };
         let database_ownership = ownership.clone();
         self.receiver = Some(output_rx);
-        spawn_owned_blocking_worker(&self.worker, move || {
+        spawn_owned_component_blocking_worker(&self.worker, move || {
             let _ownership = database_ownership;
             let result = worker::run(
                 context.config,
@@ -352,7 +352,7 @@ impl SqliteRuntime {
                     let _ = rest_shutdown.wait_for(|stopped| *stopped).await;
                 });
             let serve = rest.serve;
-            let registered = spawn_owned_worker(&self.rest_worker, async move {
+            let registered = spawn_owned_component_worker(&self.rest_worker, async move {
                 let _ownership = ownership;
                 match serve {
                     Some(serve) => serve(listener, router, shutdown).await,

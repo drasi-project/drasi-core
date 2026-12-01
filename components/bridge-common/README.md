@@ -413,7 +413,7 @@ an exact heap-size promise: typed objects, bounded provenance, framing and the
 one sender retry row add bounded overhead. Limits reject instead of fragmenting
 or expanding capacity. Wire/configuration limit changes are contract changes.
 
-I/O workers are acquired through `spawn_owned_worker` and retained through
+I/O workers are acquired through `spawn_owned_component_worker` and retained through
 `join_owned_worker_gracefully`. Cancellation/timeouts do not discard unjoined
 handles. Always await component/instance stop before replacement. Drop requests
 cancellation but is not a join, durable receipt, rollback, or storage cleanup.

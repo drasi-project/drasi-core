@@ -115,8 +115,11 @@ from child operations. `spawn_owned_component_worker` (and its blocking variant)
 retains the receiving component binding with an empty default event context.
 `spawn_owned_scoped_worker` / `spawn_owned_scoped_blocking_worker` preserve a
 short initiating operation, such as a snapshot. All retain the existing
-ownership-before-spawn and cancellation-safe joining contract. The original
-`spawn_owned_worker` remains ownership-only.
+ownership-before-spawn and cancellation-safe joining contract, and all report a
+worker panic to the observer installed with `observe_worker_panics`. Components
+use these helpers, so worker logs stay attributed to the component. The
+unscoped `try_spawn_owned_worker` and `spawn_owned_blocking_worker` are for
+Host and SDK work that has no component binding.
 
 `TraceContextAdapter::prepare_operation` supplies parent/root and bounded links
 before the first span context extraction or entry. `BatchTraceParent` selects a

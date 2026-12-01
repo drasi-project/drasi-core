@@ -1129,8 +1129,8 @@ not classified as a panic.
 
 A panic inside an owned worker is different: it unwinds only that task, not an
 operation of the instance. Register workers with
-`drasi_contracts::workers::spawn_owned_worker` (or
-`try_spawn_owned_worker` / `spawn_owned_blocking_worker`) from inside a
+`drasi_contracts::workers::spawn_owned_component_worker` (or
+`spawn_owned_scoped_worker` and their blocking variants) from inside a
 component operation (`start`, `handle`, ...), or from a worker registered that
 way. Each such worker reports its panic to the instance when it happens, and
 joining it still returns the panic. The SDK records the first worker failure of

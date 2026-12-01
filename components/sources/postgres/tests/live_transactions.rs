@@ -21,7 +21,7 @@ use drasi_index_rocksdb::{
 };
 use drasi_lib::{
     computation::v1::*,
-    workers::{join_owned_worker, spawn_owned_worker, WorkerCompletion},
+    workers::{join_owned_worker, spawn_owned_scoped_worker, WorkerCompletion},
 };
 use drasi_source_postgres::{PostgresTransactionConfig, SslMode};
 use shared_tests::databases::{
@@ -135,7 +135,7 @@ impl Database {
         })
         .await
         .context("the restarted database accepts connections")?;
-        spawn_owned_worker(&self.driver, connection).await?;
+        spawn_owned_scoped_worker(&self.driver, connection).await?;
         self.client = Some(client);
         Ok(())
     }
@@ -151,7 +151,7 @@ impl Database {
             .dbname(&config.database);
         let (client, connection) = settings.connect(NoTls).await?;
         let driver = RwLock::new(None);
-        spawn_owned_worker(&driver, connection).await?;
+        spawn_owned_scoped_worker(&driver, connection).await?;
         Ok(Self {
             container: None,
             client: Some(client),
@@ -172,7 +172,7 @@ impl Database {
             .dbname("postgres");
         let (client, connection) = settings.connect(NoTls).await?;
         let driver = RwLock::new(None);
-        spawn_owned_worker(&driver, connection).await?;
+        spawn_owned_scoped_worker(&driver, connection).await?;
         client
             .batch_execute(
                 "CREATE TABLE person (id INTEGER PRIMARY KEY, name TEXT NOT NULL);

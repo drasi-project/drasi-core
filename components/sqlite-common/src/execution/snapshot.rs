@@ -7,7 +7,7 @@ use super::{journal, worker, SqliteConfig, SqliteConnectionOptions};
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
-    workers::{join_owned_worker_gracefully, spawn_owned_blocking_worker, WorkerCompletion},
+    workers::{join_owned_worker_gracefully, spawn_owned_scoped_blocking_worker, WorkerCompletion},
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
     SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
 };
@@ -620,7 +620,7 @@ impl SqliteSnapshot {
             labels,
         };
         let owned_run = run.clone();
-        spawn_owned_blocking_worker(&self.shared.worker, move || {
+        spawn_owned_scoped_blocking_worker(&self.shared.worker, move || {
             let _owner = (client, owned_run);
             let result = worker::snapshot(work);
             if let Err(error) = &result {

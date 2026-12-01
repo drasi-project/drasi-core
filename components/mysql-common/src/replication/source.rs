@@ -35,7 +35,7 @@ use drasi_contracts::{
     pause::{PauseControl, PauseGate, PauseState},
     reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
     workers::{
-        cancel_owned_worker, join_owned_worker, spawn_owned_worker, WorkerCleanupError,
+        cancel_owned_worker, join_owned_worker, spawn_owned_component_worker, WorkerCleanupError,
         WorkerCompletion,
     },
     ComponentDescriptor, ComponentId, GraphChangeCodec, OperationFailures, OutputEnvelope,
@@ -1038,7 +1038,7 @@ impl MySqlSource {
         self.pause.resume();
         let mut shutdown = self.shutdown.subscribe();
         let status = self.status.clone();
-        spawn_owned_worker(&self.worker, async move {
+        spawn_owned_component_worker(&self.worker, async move {
             let stopped = tokio::select! {
                 biased;
                 mode = shutdown.wait_for(|mode| *mode != Shutdown::Running) => {
