@@ -86,7 +86,7 @@ impl AccumulatorIndex for GarnetResultIndex {
             match buffer.string_get(&ari_key) {
                 BufferReadResult::Found(bytes) => {
                     let stored: StoredValueAccumulator =
-                        redis::from_redis_value(&redis::Value::Data(bytes))
+                        redis::from_redis_value(&redis::Value::BulkString(bytes))
                             .map_err(IndexError::other)?;
                     return ValueAccumulator::try_from(stored)
                         .map(Some)

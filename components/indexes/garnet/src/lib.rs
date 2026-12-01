@@ -73,10 +73,7 @@ impl ClearByPattern for MultiplexedConnection {
             let cmd = cmd.arg("COUNT");
             let cmd = cmd.arg(100);
 
-            let result = match cmd
-                .query_async::<MultiplexedConnection, Vec<redis::Value>>(&mut con)
-                .await
-            {
+            let result = match cmd.query_async::<Vec<redis::Value>>(&mut con).await {
                 Ok(v) => v,
                 Err(e) => return Err(IndexError::other(e)),
             };
@@ -86,10 +83,10 @@ impl ClearByPattern for MultiplexedConnection {
             }
 
             match &result[0] {
-                redis::Value::Status(s) => {
+                redis::Value::SimpleString(s) => {
                     cursor = s.clone();
                 }
-                redis::Value::Data(d) => {
+                redis::Value::BulkString(d) => {
                     if let Ok(s) = String::from_utf8(d.to_vec()) {
                         cursor = s;
                     }
@@ -97,9 +94,9 @@ impl ClearByPattern for MultiplexedConnection {
                 _ => (),
             }
 
-            if let redis::Value::Bulk(b) = &result[1] {
+            if let redis::Value::Array(b) = &result[1] {
                 for k in b {
-                    if let redis::Value::Data(d) = k {
+                    if let redis::Value::BulkString(d) = k {
                         if let Ok(k) = String::from_utf8(d.to_vec()) {
                             match con2.del::<&str, ()>(remove_surrounding_quotes(&k)).await {
                                 Ok(_) => (),

@@ -33,7 +33,8 @@ impl ToRedisArgs for &StoredElementReference {
 impl FromRedisValue for StoredElementReference {
     fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
         match v {
-            redis::Value::Data(data) => match StoredElementReference::decode(data.as_slice()) {
+            redis::Value::BulkString(data) => match StoredElementReference::decode(data.as_slice())
+            {
                 Ok(v) => Ok(v),
                 Err(_e) => Err(RedisError::from((
                     redis::ErrorKind::TypeError,
@@ -61,7 +62,7 @@ impl ToRedisArgs for StoredElementContainer {
 impl FromRedisValue for StoredElementContainer {
     fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
         match v {
-            redis::Value::Data(data) => {
+            redis::Value::BulkString(data) => {
                 let container = match StoredElementContainer::decode(data.as_slice()) {
                     Ok(v) => v,
                     Err(_e) => {
@@ -97,7 +98,7 @@ impl ToRedisArgs for StoredValueAccumulator {
 impl FromRedisValue for StoredValueAccumulator {
     fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
         match v {
-            redis::Value::Data(data) => {
+            redis::Value::BulkString(data) => {
                 let container = match StoredValueAccumulatorContainer::decode(data.as_slice()) {
                     Ok(v) => v,
                     Err(_e) => {
@@ -127,7 +128,7 @@ impl FromRedisValue for StoredValueAccumulator {
 impl FromRedisValue for StoredFutureElementRef {
     fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
         match v {
-            redis::Value::Data(data) => {
+            redis::Value::BulkString(data) => {
                 let future_ref = StoredFutureElementRef::decode(data.as_slice()).unwrap();
                 Ok(future_ref)
             }
@@ -153,7 +154,7 @@ impl ToRedisArgs for &StoredFutureElementRef {
 impl FromRedisValue for StoredFutureElementRefWithContext {
     fn from_redis_value(v: &redis::Value) -> redis::RedisResult<Self> {
         match v {
-            redis::Value::Data(data) => {
+            redis::Value::BulkString(data) => {
                 let future_ref =
                     StoredFutureElementRefWithContext::decode(data.as_slice()).unwrap();
                 Ok(future_ref)

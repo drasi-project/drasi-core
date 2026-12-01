@@ -44,7 +44,7 @@ futures = "0.3"
 tokio = { version = "1.29.1", features = ["rt", "sync", "time", "macros"] }
 ordered-float = "3.7.0"
 tracing = "0.1.37"
-prost = "0.12.3"
+prost = "0.14"
 chrono = "0.4"
 anyhow = "1.0"
 drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
@@ -54,6 +54,6 @@ drasi-contracts = { workspace = true }
 drasi-query-ast.workspace = true
 drasi-query-cypher.workspace = true
 shared-tests = { path = "../../../shared-tests" }
-uuid = { version = "0.8.2", features = ["serde", "v4"] }
+uuid = { version = "1", features = ["serde", "v4"] }
 serial_test = "3"
 tempfile = "3"

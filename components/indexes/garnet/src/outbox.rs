@@ -121,7 +121,7 @@ impl GarnetOutboxWriter {
         pipe.atomic();
         pipe.zrem(outbox_key, sequences).ignore();
         pipe.hdel(data_key, sequences).ignore();
-        pipe.query_async::<_, ()>(&mut con)
+        pipe.query_async::<()>(&mut con)
             .await
             .map_err(IndexError::other)?;
         Ok(())
@@ -223,7 +223,7 @@ impl OutboxWriter for GarnetOutboxWriter {
         pipe.atomic();
         pipe.zadd(&outbox_key, &seq_str, sequence as f64).ignore();
         pipe.hset(&data_key, &seq_str, data).ignore();
-        pipe.query_async::<_, ()>(&mut con)
+        pipe.query_async::<()>(&mut con)
             .await
             .map_err(IndexError::other)?;
 
@@ -298,7 +298,7 @@ impl OutboxWriter for GarnetOutboxWriter {
                     .arg(&outbox_key)
                     .arg(score)
                     .arg(score)
-                    .query_async::<_, Vec<String>>(&mut con)
+                    .query_async::<Vec<String>>(&mut con)
                     .await
                     .map_err(IndexError::other)
             }
@@ -395,7 +395,7 @@ impl OutboxWriter for GarnetOutboxWriter {
         cmd("DEL")
             .arg(&outbox_key)
             .arg(&data_key)
-            .query_async::<_, ()>(&mut con)
+            .query_async::<()>(&mut con)
             .await
             .map_err(IndexError::other)?;
 

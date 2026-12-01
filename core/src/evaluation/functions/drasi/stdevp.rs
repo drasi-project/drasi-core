@@ -16,7 +16,6 @@ use crate::evaluation::functions::ScalarFunction;
 use crate::evaluation::{FunctionError, FunctionEvaluationError};
 use async_trait::async_trait;
 use drasi_query_ast::ast;
-use statistical::{mean, population_standard_deviation};
 
 use crate::evaluation::{variable_value::VariableValue, ExpressionEvaluationContext};
 
@@ -74,8 +73,7 @@ impl ScalarFunction for DrasiStdevP {
                         }
                     }
                 }
-                let mean = mean(&cleaned_list);
-                let stdevp = population_standard_deviation(&cleaned_list, Some(mean));
+                let stdevp = population_standard_deviation(&cleaned_list);
 
                 Ok(VariableValue::Float(stdevp.into()))
             }
@@ -85,4 +83,21 @@ impl ScalarFunction for DrasiStdevP {
             }),
         }
     }
+}
+
+/// The population standard deviation, computed as the `statistical` crate
+/// computed it, including its panics on an empty list and on NaN input.
+fn population_standard_deviation(values: &[f64]) -> f64 {
+    let len = values.len() as f64;
+    let mean = values.iter().fold(0.0, |sum, value| sum + value) / len;
+    assert!(
+        !values.is_empty(),
+        "population variance requires at least one data point"
+    );
+    let sum = values
+        .iter()
+        .map(|value| (value - mean) * (value - mean))
+        .fold(0.0, |sum, square| sum + square);
+    assert!(sum >= 0.0, "negative sum of square root deviations");
+    (sum / len).sqrt()
 }

@@ -29,7 +29,7 @@ workspace = true
 
 [dependencies]
 drasi-core.workspace = true
-redis = { version = "0.25", features = ["tokio-comp"] }
+redis = { version = "0.27", features = ["tokio-comp"] }
 async-trait = "0.1.68"
 bytes = "1"
 serde = { version = "1", features = ["derive"] }
@@ -42,7 +42,7 @@ tokio = { version = "1.29.1", features = ["rt", "sync", "time", "macros"] }
 async-recursion = "1.0.4"
 ordered-float = "3.7.0"
 tracing = "0.1.37"
-prost = "0.12.3"
+prost = "0.14"
 chrono = "0.4"
 anyhow = "1.0"
 drasi-plugin-sdk = { workspace = true, features = ["indexes"] }
@@ -51,5 +51,5 @@ drasi-contracts = { workspace = true }
 [dev-dependencies]
 drasi-query-ast.workspace = true
 shared-tests = { path = "../../../shared-tests" }
-uuid = { version = "0.8.2", features = ["serde", "v4"] }
-redis = { version = "0.25", features = ["tokio-comp"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+redis = { version = "0.27", features = ["tokio-comp"] }

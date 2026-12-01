@@ -267,7 +267,9 @@ impl GarnetElementIndex {
         let raw = self.buffered_smembers_raw(key).await?;
         let mut result = Vec::new();
         for bytes in raw {
-            match redis::from_redis_value::<StoredElementReference>(&redis::Value::Data(bytes)) {
+            match redis::from_redis_value::<StoredElementReference>(&redis::Value::BulkString(
+                bytes,
+            )) {
                 Ok(r) => result.push(r),
                 Err(e) => return Err(IndexError::other(e)),
             }

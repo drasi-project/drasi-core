@@ -108,7 +108,7 @@ impl LiveResultsWriter for GarnetLiveResultsWriter {
             }
         }
 
-        pipe.query_async::<MultiplexedConnection, ()>(&mut con)
+        pipe.query_async::<()>(&mut con)
             .await
             .map_err(IndexError::other)?;
 

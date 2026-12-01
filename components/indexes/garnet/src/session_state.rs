@@ -577,7 +577,7 @@ impl GarnetSessionState {
 
         let mut con = self.connection.clone();
         pipeline
-            .query_async::<_, ()>(&mut con)
+            .query_async::<()>(&mut con)
             .await
             .map_err(IndexError::other)
     }

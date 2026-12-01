@@ -16,7 +16,7 @@ drasi-query-cypher.workspace = true
 drasi-functions-cypher.workspace = true
 drasi-index-garnet.workspace = true
 drasi-index-rocksdb.workspace = true
-redis = { version = "0.25", features = ["tokio-comp"] }
+redis = { version = "0.27", features = ["tokio-comp"] }
 rand = "0.8.5"
 rand_pcg = "0.3.1"
 tokio = { version = "1.30.0", features = ["full"] }
