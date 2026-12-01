@@ -59,8 +59,8 @@ webpki-roots = { version = "1", optional = true }
 url = { version = "2", optional = true }
 
 # Optional: filesystem watcher support
-notify = { version = "6", optional = true }
-notify-debouncer-mini = { version = "0.4", optional = true }
+notify = { version = "8", optional = true }
+notify-debouncer-mini = { version = "0.7", optional = true }
 
 [lints]
 workspace = true
