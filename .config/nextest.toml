@@ -107,11 +107,3 @@ retries = { backoff = "fixed", count = 2, delay = "1s" }
 [[profile.ci.overrides]]
 filter = "package(drasi-lib) & binary(computation_query_responsiveness)"
 retries = { backoff = "fixed", count = 2, delay = "1s" }
-
-# Timing-sensitive under load: the assertion that every rewind is at or after
-# position 3 has seen an extra rewind to 0 ([0, 3]) once, in the
-# current-thread flavor at load ~35. Possibly a real race in returning
-# subscribers; tracked as a later fix.
-[[profile.ci.overrides]]
-filter = "package(drasi-lib) & kind(lib) & test(/^computation::v1::graph::port_progress::tests::catch_up::two_returning_subscribers_pin_the_oldest_position::/)"
-retries = { backoff = "fixed", count = 2, delay = "1s" }
