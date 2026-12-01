@@ -1937,8 +1937,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.10.9",
- "testcontainers",
- "testcontainers-modules",
+ "shared-tests",
  "thiserror 2.0.20",
  "tokio",
 ]

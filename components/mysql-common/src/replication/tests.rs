@@ -2,6 +2,15 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use shared_tests::databases::{DatabaseContainer, MYSQL_PASSWORD};
+
+/// [`config`] for a [`shared_tests::databases::mysql`] container: its port and
+/// the fixture's `root` password.
+pub(super) fn container_config(database: &DatabaseContainer, output: MySqlOutput) -> MySqlConfig {
+    let mut config = config(database.port(), output);
+    config.connection.password = MYSQL_PASSWORD.into();
+    config
+}
 
 pub(super) fn config(port: u16, output: MySqlOutput) -> MySqlConfig {
     MySqlConfig {

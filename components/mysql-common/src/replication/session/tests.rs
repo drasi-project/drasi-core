@@ -2,9 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::replication::{tests::config, MySqlOutput};
-use testcontainers::{runners::AsyncRunner, ImageExt};
-use testcontainers_modules::mysql::Mysql;
+use crate::replication::{tests::container_config, MySqlOutput};
+use shared_tests::databases::{mysql, MySqlVersion};
+
+const SOURCE: &str = "components/mysql-common/src/replication/session/tests.rs";
 
 #[test]
 fn ownership_requires_the_exact_immutable_handshake_attribute() -> Result<()> {
@@ -36,16 +37,11 @@ fn ownership_requires_the_exact_immutable_handshake_attribute() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires isolated Podman MySQL"]
 async fn missing_session_attributes_fail_before_accepting_sql_work() -> Result<()> {
-    let database = Mysql::default()
-        .with_env_var("MYSQL_DATABASE", "test")
-        .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-        .with_cmd(vec!["--performance-schema-session-connect-attrs-size=0"])
-        .start()
+    let database = mysql(MySqlVersion::V8_4)
+        .with_args(["--performance-schema-session-connect-attrs-size=0"])
+        .start(SOURCE)
         .await?;
-    let settings = config(
-        database.get_host_port_ipv4(3306).await?,
-        MySqlOutput::Changes,
-    );
+    let settings = container_config(&database, MySqlOutput::Changes);
     let failure = connect(&settings.connection, 1 << 20, settings.timeout())
         .await
         .err()
@@ -74,15 +70,8 @@ async fn missing_session_attributes_fail_before_accepting_sql_work() -> Result<(
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires isolated Podman MySQL"]
 async fn limited_account_cleanup_uses_its_own_session_attributes() -> Result<()> {
-    let database = Mysql::default()
-        .with_env_var("MYSQL_DATABASE", "test")
-        .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-        .start()
-        .await?;
-    let mut settings = config(
-        database.get_host_port_ipv4(3306).await?,
-        MySqlOutput::Changes,
-    );
+    let database = mysql(MySqlVersion::V8_4).start(SOURCE).await?;
+    let mut settings = container_config(&database, MySqlOutput::Changes);
     let mut admin = Connection::connect(&settings.connection, 1 << 20, settings.timeout()).await?;
     admin
         .execute("CREATE USER 'snapshot_reader'@'%' IDENTIFIED BY 'snapshot-password'")
@@ -142,15 +131,8 @@ async fn wait_for_connection(settings: &crate::replication::MySqlConfig) -> Resu
 }
 
 async fn restarted_connection_id_reuse() -> Result<()> {
-    let database = Mysql::default()
-        .with_env_var("MYSQL_DATABASE", "test")
-        .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-        .start()
-        .await?;
-    let settings = config(
-        database.get_host_port_ipv4(3306).await?,
-        MySqlOutput::Changes,
-    );
+    let database = mysql(MySqlVersion::V8_4).start(SOURCE).await?;
+    let settings = container_config(&database, MySqlOutput::Changes);
     let mut control = Some(connect(&settings.connection, 1 << 20, settings.timeout()).await?);
     let server = Some(server_id(control.as_mut().unwrap()).await?);
     let owned = loop {
