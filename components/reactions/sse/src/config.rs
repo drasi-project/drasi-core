@@ -7,10 +7,10 @@ use crate::render::SseRenderer;
 use anyhow::{ensure, Context, Result};
 use axum::http::HeaderValue;
 use drasi_contracts::{OutputAliases, SinkOutputs};
-use drasi_network_common::{
-    config::{self as shared, IngressSecurity, SecretString, SecuritySettings, MAX_CONNECTIONS},
-    update::{ensure_same_component, inputs_changed, BoundaryPlanner},
+use drasi_network_common::config::{
+    self as shared, IngressSecurity, SecretString, SecuritySettings, MAX_CONNECTIONS,
 };
+use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     UpdateRequest,
