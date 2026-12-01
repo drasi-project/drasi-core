@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **419 source files**; **1626 named types**. Source fingerprint: `fnv1a64:c30145d96daf7762`.
+Generated from **422 source files**; **1634 named types**. Source fingerprint: `fnv1a64:389b46e2edb6d0bb`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -550,17 +550,18 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::internal::typed_change::canonical::CanonicalEncoder` — struct; [source](../../components/contracts/src/internal/typed_change/canonical.rs#L68).
 - `drasi_contracts::internal::typed_change::canonical::CanonicalEncodingError` — enum; [source](../../components/contracts/src/internal/typed_change/canonical.rs#L40).
 - `drasi_contracts::internal::typed_change::canonical::FloatBitsCapture` — struct; [source](../../components/contracts/src/internal/typed_change/canonical.rs#L659).
-- `drasi_contracts::lifecycle::ApplyError` — enum; [source](../../components/contracts/src/lifecycle.rs#L346).
-- `drasi_contracts::lifecycle::Assessment` — enum; [source](../../components/contracts/src/lifecycle.rs#L290).
+- `drasi_contracts::lifecycle::ApplyError` — enum; [source](../../components/contracts/src/lifecycle.rs#L435).
+- `drasi_contracts::lifecycle::Assessment` — enum; [source](../../components/contracts/src/lifecycle.rs#L370).
 - `drasi_contracts::lifecycle::DisposeReason` — enum; [source](../../components/contracts/src/lifecycle.rs#L27).
-- `drasi_contracts::lifecycle::LifecycleCapabilities` — struct; [source](../../components/contracts/src/lifecycle.rs#L375).
+- `drasi_contracts::lifecycle::Interrupted` — enum; [source](../../components/contracts/src/lifecycle.rs#L188).
+- `drasi_contracts::lifecycle::LifecycleCapabilities` — struct; [source](../../components/contracts/src/lifecycle.rs#L464).
 - `drasi_contracts::lifecycle::LifecycleError` — struct; [source](../../components/contracts/src/lifecycle.rs#L80).
 - `drasi_contracts::lifecycle::LifecycleErrorKind` — enum; [source](../../components/contracts/src/lifecycle.rs#L66).
 - `drasi_contracts::lifecycle::LifecycleResult` — type alias; [source](../../components/contracts/src/lifecycle.rs#L89).
-- `drasi_contracts::lifecycle::OperationScope` — struct; [source](../../components/contracts/src/lifecycle.rs#L195).
+- `drasi_contracts::lifecycle::OperationScope` — struct; [source](../../components/contracts/src/lifecycle.rs#L264).
 - `drasi_contracts::lifecycle::StateIntent` — enum; [source](../../components/contracts/src/lifecycle.rs#L41).
 - `drasi_contracts::lifecycle::StopMode` — enum; [source](../../components/contracts/src/lifecycle.rs#L15).
-- `drasi_contracts::lifecycle::UpdateBoundary` — enum; [source](../../components/contracts/src/lifecycle.rs#L258).
+- `drasi_contracts::lifecycle::UpdateBoundary` — enum; [source](../../components/contracts/src/lifecycle.rs#L338).
 - `drasi_contracts::output_follow::OutputFollow` — trait; [source](../../components/contracts/src/output_follow.rs#L43).
 - `drasi_contracts::output_follow::OutputFollowHub` — struct; [source](../../components/contracts/src/output_follow.rs#L180).
 - `drasi_contracts::output_follow::OutputFollowLimits` — struct; [source](../../components/contracts/src/output_follow.rs#L25).
@@ -590,10 +591,10 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::output_read::StateScan` — type alias; [source](../../components/contracts/src/output_read.rs#L358).
 - `drasi_contracts::output_read::WeakOutputPortReaders` — struct; [source](../../components/contracts/src/output_read.rs#L606).
 - `drasi_contracts::output_read::WeakOutputReaders` — struct; [source](../../components/contracts/src/output_read.rs#L698).
-- `drasi_contracts::pause::PauseControl` — struct; [source](../../components/contracts/src/pause.rs#L39).
-- `drasi_contracts::pause::PauseGate` — struct; [source](../../components/contracts/src/pause.rs#L207).
-- `drasi_contracts::pause::PauseState` — enum; [source](../../components/contracts/src/pause.rs#L24).
-- `drasi_contracts::pause::Request` — struct; [source](../../components/contracts/src/pause.rs#L33).
+- `drasi_contracts::pause::PauseControl` — struct; [source](../../components/contracts/src/pause.rs#L41).
+- `drasi_contracts::pause::PauseGate` — struct; [source](../../components/contracts/src/pause.rs#L206).
+- `drasi_contracts::pause::PauseState` — enum; [source](../../components/contracts/src/pause.rs#L26).
+- `drasi_contracts::pause::Request` — struct; [source](../../components/contracts/src/pause.rs#L35).
 - `drasi_contracts::port_formats::CataloguePort` — struct; [source](../../components/contracts/src/port_formats.rs#L53).
 - `drasi_contracts::port_formats::PortFormatAlternative` — struct; [source](../../components/contracts/src/port_formats.rs#L45).
 - `drasi_contracts::port_formats::PortFormatCatalogue` — struct; [source](../../components/contracts/src/port_formats.rs#L66).
@@ -648,8 +649,11 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::query_recovery::QueryRecoveryPolicy` — enum; [source](../../components/contracts/src/query_recovery.rs#L83).
 - `drasi_contracts::query_recovery::QueryRecoveryReader` — trait; [source](../../components/contracts/src/query_recovery.rs#L69).
 - `drasi_contracts::query_recovery::QueryRecoveryView` — struct; [source](../../components/contracts/src/query_recovery.rs#L16).
-- `drasi_contracts::reconnect::Backoff` — struct; [source](../../components/contracts/src/reconnect.rs#L75).
-- `drasi_contracts::reconnect::BackoffPolicy` — struct; [source](../../components/contracts/src/reconnect.rs#L30).
+- `drasi_contracts::reconnect::Backoff` — struct; [source](../../components/contracts/src/reconnect.rs#L81).
+- `drasi_contracts::reconnect::BackoffPolicy` — struct; [source](../../components/contracts/src/reconnect.rs#L36).
+- `drasi_contracts::reconnect::Reconnect` — trait; [source](../../components/contracts/src/reconnect.rs#L178).
+- `drasi_contracts::reconnect::ReconnectStatus` — enum; [source](../../components/contracts/src/reconnect.rs#L168).
+- `drasi_contracts::reconnect::Reconnection` — struct; [source](../../components/contracts/src/reconnect.rs#L200).
 - `drasi_contracts::scheduling::CommittedSchedule` — struct; [source](../../components/contracts/src/scheduling.rs#L147).
 - `drasi_contracts::scheduling::Deadline` — enum; [source](../../components/contracts/src/scheduling.rs#L201).
 - `drasi_contracts::scheduling::FutureWakeup` — struct; [source](../../components/contracts/src/scheduling.rs#L206).
@@ -659,6 +663,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::scheduling::ScheduledWork` — struct; [source](../../components/contracts/src/scheduling.rs#L74).
 - `drasi_contracts::scheduling::ScheduledWorkToken` — struct; [source](../../components/contracts/src/scheduling.rs#L49).
 - `drasi_contracts::scheduling::SystemPhysicalClock` — struct; [source](../../components/contracts/src/scheduling.rs#L131).
+- `drasi_contracts::secret::SecretString` — struct; [source](../../components/contracts/src/secret.rs#L8).
 - `drasi_contracts::snapshot::QueryResultSnapshot` — struct; [source](../../components/contracts/src/snapshot.rs#L6).
 - `drasi_contracts::snapshot_consumer::SnapshotConsumer` — trait; [source](../../components/contracts/src/snapshot_consumer.rs#L10).
 - `drasi_contracts::source_failure::SourceFailure` — enum; [source](../../components/contracts/src/source_failure.rs#L12).
@@ -679,6 +684,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::source_transaction::StoredOperation` — enum; [source](../../components/contracts/src/source_transaction.rs#L284).
 - `drasi_contracts::source_transaction::StoredRecord` — struct; [source](../../components/contracts/src/source_transaction.rs#L292).
 - `drasi_contracts::source_transaction::TransactionContext` — struct; [source](../../components/contracts/src/source_transaction.rs#L57).
+- `drasi_contracts::table_key::TableKey` — struct; [source](../../components/contracts/src/table_key.rs#L6).
 - `drasi_contracts::telemetry::BatchTraceParent` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L86).
 - `drasi_contracts::telemetry::ResolvedTelemetry` — struct; [source](../../components/contracts/src/telemetry/mod.rs#L326).
 - `drasi_contracts::telemetry::Result` — type alias; [source](../../components/contracts/src/telemetry/mod.rs#L58).
@@ -788,12 +794,14 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::telemetry::scoped_metrics::ScopedMetricBackend` — trait; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L20).
 - `drasi_contracts::telemetry::scoped_metrics::ScopedMetricEmitter` — struct; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L24).
 - `drasi_contracts::telemetry::scoped_metrics::Series` — type alias; [source](../../components/contracts/src/telemetry/scoped_metrics.rs#L88).
-- `drasi_contracts::workers::Observed` — struct; [source](../../components/contracts/src/workers.rs#L94).
-- `drasi_contracts::workers::WorkerAlreadyOwned` — struct; [source](../../components/contracts/src/workers.rs#L134).
-- `drasi_contracts::workers::WorkerCleanupError` — enum; [source](../../components/contracts/src/workers.rs#L271).
-- `drasi_contracts::workers::WorkerCompletion` — enum; [source](../../components/contracts/src/workers.rs#L264).
-- `drasi_contracts::workers::WorkerPanicObserver` — type alias; [source](../../components/contracts/src/workers.rs#L18).
-- `drasi_contracts::workers::WorkerPanicScope` — struct; [source](../../components/contracts/src/workers.rs#L30).
+- `drasi_contracts::workers::Observed` — struct; [source](../../components/contracts/src/workers.rs#L97).
+- `drasi_contracts::workers::WorkerAlreadyOwned` — struct; [source](../../components/contracts/src/workers.rs#L137).
+- `drasi_contracts::workers::WorkerCleanupError` — enum; [source](../../components/contracts/src/workers.rs#L274).
+- `drasi_contracts::workers::WorkerCompletion` — enum; [source](../../components/contracts/src/workers.rs#L267).
+- `drasi_contracts::workers::WorkerPanicObserver` — type alias; [source](../../components/contracts/src/workers.rs#L21).
+- `drasi_contracts::workers::WorkerPanicScope` — struct; [source](../../components/contracts/src/workers.rs#L33).
+- `drasi_contracts::workers::snapshot::SnapshotRun` — struct; [source](../../components/contracts/src/workers/snapshot.rs#L41).
+- `drasi_contracts::workers::snapshot::SnapshotWorker` — struct; [source](../../components/contracts/src/workers/snapshot.rs#L23).
 - `drasi_core::computation::ComputationFutureResult` — struct; [source](../../core/src/computation/mod.rs#L62).
 - `drasi_core::computation::ComputationQueryError` — enum; [source](../../core/src/computation/mod.rs#L67).
 - `drasi_core::computation::Result` — type alias; [source](../../core/src/computation/mod.rs#L91).
@@ -1976,7 +1984,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 
 | Namespace | Code lines | Named types |
 |---|---:|---:|
-| `drasi_contracts` | 102 | 0 |
+| `drasi_contracts` | 109 | 0 |
 | `drasi_contracts::admission_messages` | 79 | 5 |
 | `drasi_contracts::binary_codec` | 626 | 15 |
 | `drasi_contracts::bootstrap` | 84 | 6 |
@@ -2008,11 +2016,11 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::internal::typed_change` | 627 | 22 |
 | `drasi_contracts::internal::typed_change::adapters` | 677 | 2 |
 | `drasi_contracts::internal::typed_change::canonical` | 623 | 3 |
-| `drasi_contracts::lifecycle` | 279 | 11 |
+| `drasi_contracts::lifecycle` | 343 | 12 |
 | `drasi_contracts::output_follow` | 308 | 10 |
 | `drasi_contracts::output_identity` | 254 | 3 |
 | `drasi_contracts::output_read` | 572 | 16 |
-| `drasi_contracts::pause` | 209 | 4 |
+| `drasi_contracts::pause` | 208 | 4 |
 | `drasi_contracts::port_formats` | 210 | 4 |
 | `drasi_contracts::ports` | 352 | 9 |
 | `drasi_contracts::primary_ports` | 81 | 1 |
@@ -2024,14 +2032,16 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::query_joins` | 52 | 2 |
 | `drasi_contracts::query_read` | 126 | 4 |
 | `drasi_contracts::query_recovery` | 100 | 8 |
-| `drasi_contracts::reconnect` | 97 | 2 |
+| `drasi_contracts::reconnect` | 204 | 5 |
 | `drasi_contracts::scheduling` | 181 | 9 |
+| `drasi_contracts::secret` | 17 | 1 |
 | `drasi_contracts::snapshot` | 8 | 1 |
 | `drasi_contracts::snapshot_consumer` | 6 | 1 |
-| `drasi_contracts::source_failure` | 33 | 1 |
+| `drasi_contracts::source_failure` | 53 | 1 |
 | `drasi_contracts::source_schema` | 6 | 1 |
 | `drasi_contracts::source_transaction` | 719 | 16 |
 | `drasi_contracts::source_transaction::hex` | 30 | 0 |
+| `drasi_contracts::table_key` | 8 | 1 |
 | `drasi_contracts::telemetry` | 440 | 11 |
 | `drasi_contracts::telemetry::catalogue` | 190 | 5 |
 | `drasi_contracts::telemetry::execution` | 265 | 4 |
@@ -2046,7 +2056,8 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::telemetry::records` | 526 | 21 |
 | `drasi_contracts::telemetry::registration` | 334 | 7 |
 | `drasi_contracts::telemetry::scoped_metrics` | 390 | 12 |
-| `drasi_contracts::workers` | 288 | 6 |
+| `drasi_contracts::workers` | 290 | 6 |
+| `drasi_contracts::workers::snapshot` | 145 | 2 |
 | `drasi_core` | 11 | 0 |
 | `drasi_core::computation` | 61 | 3 |
 | `drasi_core::computation::group_outbox` | 90 | 1 |

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:c30145d96daf7762",
+  "source_fingerprint": "fnv1a64:389b46e2edb6d0bb",
   "source_files": [
     "components/contracts/src/a2_bridge.rs",
     "components/contracts/src/admission_messages.rs",
@@ -52,11 +52,13 @@
     "components/contracts/src/query_recovery.rs",
     "components/contracts/src/reconnect.rs",
     "components/contracts/src/scheduling.rs",
+    "components/contracts/src/secret.rs",
     "components/contracts/src/snapshot.rs",
     "components/contracts/src/snapshot_consumer.rs",
     "components/contracts/src/source_failure.rs",
     "components/contracts/src/source_schema.rs",
     "components/contracts/src/source_transaction.rs",
+    "components/contracts/src/table_key.rs",
     "components/contracts/src/telemetry/catalogue.rs",
     "components/contracts/src/telemetry/execution.rs",
     "components/contracts/src/telemetry/execution_scope.rs",
@@ -72,6 +74,7 @@
     "components/contracts/src/telemetry/registration.rs",
     "components/contracts/src/telemetry/scoped_metrics.rs",
     "components/contracts/src/workers.rs",
+    "components/contracts/src/workers/snapshot.rs",
     "components/query-common/src/configuration.rs",
     "components/query-common/src/definition.rs",
     "components/query-common/src/execution.rs",
@@ -6719,35 +6722,35 @@
       "name": "drasi_contracts::lifecycle::ApplyError",
       "kind": "enum",
       "file": "components/contracts/src/lifecycle.rs",
-      "line": 346,
+      "line": 435,
       "condition": "",
       "fields": [
         {
           "name": "now_requires",
           "declaration": "Option < UpdateBoundary >",
           "variant": "Refused",
-          "line": 352,
+          "line": 441,
           "condition": ""
         },
         {
           "name": "reason",
           "declaration": "String",
           "variant": "Refused",
-          "line": 353,
+          "line": 442,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "anyhow :: Error",
           "variant": "Failed",
-          "line": 357,
+          "line": 446,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "anyhow :: Error",
           "variant": "Damaged",
-          "line": 360,
+          "line": 449,
           "condition": ""
         }
       ]
@@ -6756,35 +6759,35 @@
       "name": "drasi_contracts::lifecycle::Assessment",
       "kind": "enum",
       "file": "components/contracts/src/lifecycle.rs",
-      "line": 290,
+      "line": 370,
       "condition": "",
       "fields": [
         {
           "name": "reason",
           "declaration": "String",
           "variant": "Unsupported",
-          "line": 295,
+          "line": 375,
           "condition": ""
         },
         {
           "name": "boundary",
           "declaration": "UpdateBoundary",
           "variant": "Supported",
-          "line": 298,
+          "line": 378,
           "condition": ""
         },
         {
           "name": "data",
           "declaration": "ComponentUpdateData",
           "variant": "Supported",
-          "line": 299,
+          "line": 379,
           "condition": ""
         },
         {
           "name": "fingerprint",
           "declaration": "Option < String >",
           "variant": "Supported",
-          "line": 300,
+          "line": 380,
           "condition": ""
         }
       ]
@@ -6798,38 +6801,46 @@
       "fields": []
     },
     {
+      "name": "drasi_contracts::lifecycle::Interrupted",
+      "kind": "enum",
+      "file": "components/contracts/src/lifecycle.rs",
+      "line": 188,
+      "condition": "",
+      "fields": []
+    },
+    {
       "name": "drasi_contracts::lifecycle::LifecycleCapabilities",
       "kind": "struct",
       "file": "components/contracts/src/lifecycle.rs",
-      "line": 375,
+      "line": 464,
       "condition": "",
       "fields": [
         {
           "name": "update_boundaries",
           "declaration": "BTreeSet < UpdateBoundary >",
           "variant": "",
-          "line": 379,
+          "line": 468,
           "condition": ""
         },
         {
           "name": "signals_readiness",
           "declaration": "bool",
           "variant": "",
-          "line": 382,
+          "line": 471,
           "condition": ""
         },
         {
           "name": "start_credentials",
           "declaration": "bool",
           "variant": "",
-          "line": 385,
+          "line": 474,
           "condition": ""
         },
         {
           "name": "management",
           "declaration": "bool",
           "variant": "",
-          "line": 388,
+          "line": 477,
           "condition": ""
         }
       ]
@@ -6877,42 +6888,42 @@
       "name": "drasi_contracts::lifecycle::OperationScope",
       "kind": "struct",
       "file": "components/contracts/src/lifecycle.rs",
-      "line": 195,
+      "line": 264,
       "condition": "",
       "fields": [
         {
           "name": "operation_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 199,
+          "line": 268,
           "condition": ""
         },
         {
           "name": "component_id",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 200,
+          "line": 269,
           "condition": ""
         },
         {
           "name": "generation",
           "declaration": "u64",
           "variant": "",
-          "line": 201,
+          "line": 270,
           "condition": ""
         },
         {
           "name": "deadline",
           "declaration": "Option < tokio :: time :: Instant >",
           "variant": "",
-          "line": 202,
+          "line": 271,
           "condition": ""
         },
         {
           "name": "cancellation",
           "declaration": "CancellationToken",
           "variant": "",
-          "line": 203,
+          "line": 272,
           "condition": ""
         }
       ]
@@ -6937,7 +6948,7 @@
       "name": "drasi_contracts::lifecycle::UpdateBoundary",
       "kind": "enum",
       "file": "components/contracts/src/lifecycle.rs",
-      "line": 258,
+      "line": 338,
       "condition": "",
       "fields": []
     },
@@ -7736,28 +7747,28 @@
       "name": "drasi_contracts::pause::PauseControl",
       "kind": "struct",
       "file": "components/contracts/src/pause.rs",
-      "line": 39,
+      "line": 41,
       "condition": "",
       "fields": [
         {
           "name": "request",
           "declaration": "watch :: Sender < Request >",
           "variant": "",
-          "line": 41,
+          "line": 43,
           "condition": ""
         },
         {
           "name": "requested",
           "declaration": "watch :: Sender < bool >",
           "variant": "",
-          "line": 42,
+          "line": 44,
           "condition": ""
         },
         {
           "name": "gates",
           "declaration": "Arc < Mutex < Vec < watch :: Receiver < Option < u64 > > > > >",
           "variant": "",
-          "line": 43,
+          "line": 45,
           "condition": ""
         }
       ]
@@ -7766,21 +7777,21 @@
       "name": "drasi_contracts::pause::PauseGate",
       "kind": "struct",
       "file": "components/contracts/src/pause.rs",
-      "line": 207,
+      "line": 206,
       "condition": "",
       "fields": [
         {
           "name": "request",
           "declaration": "watch :: Receiver < Request >",
           "variant": "",
-          "line": 210,
+          "line": 209,
           "condition": ""
         },
         {
           "name": "acknowledged",
           "declaration": "watch :: Sender < Option < u64 > >",
           "variant": "",
-          "line": 211,
+          "line": 210,
           "condition": ""
         }
       ]
@@ -7789,7 +7800,7 @@
       "name": "drasi_contracts::pause::PauseState",
       "kind": "enum",
       "file": "components/contracts/src/pause.rs",
-      "line": 24,
+      "line": 26,
       "condition": "",
       "fields": []
     },
@@ -7797,21 +7808,21 @@
       "name": "drasi_contracts::pause::Request",
       "kind": "struct",
       "file": "components/contracts/src/pause.rs",
-      "line": 33,
+      "line": 35,
       "condition": "",
       "fields": [
         {
           "name": "epoch",
           "declaration": "u64",
           "variant": "",
-          "line": 35,
+          "line": 37,
           "condition": ""
         },
         {
           "name": "state",
           "declaration": "PauseState",
           "variant": "",
-          "line": 36,
+          "line": 38,
           "condition": ""
         }
       ]
@@ -9336,28 +9347,28 @@
       "name": "drasi_contracts::reconnect::Backoff",
       "kind": "struct",
       "file": "components/contracts/src/reconnect.rs",
-      "line": 75,
+      "line": 81,
       "condition": "",
       "fields": [
         {
           "name": "policy",
           "declaration": "BackoffPolicy",
           "variant": "",
-          "line": 78,
+          "line": 84,
           "condition": ""
         },
         {
           "name": "started",
           "declaration": "Instant",
           "variant": "",
-          "line": 79,
+          "line": 85,
           "condition": ""
         },
         {
           "name": "attempt",
           "declaration": "u32",
           "variant": "",
-          "line": 80,
+          "line": 86,
           "condition": ""
         }
       ]
@@ -9366,35 +9377,96 @@
       "name": "drasi_contracts::reconnect::BackoffPolicy",
       "kind": "struct",
       "file": "components/contracts/src/reconnect.rs",
-      "line": 30,
+      "line": 36,
       "condition": "",
       "fields": [
         {
           "name": "initial",
           "declaration": "Duration",
           "variant": "",
-          "line": 33,
+          "line": 39,
           "condition": ""
         },
         {
           "name": "max",
           "declaration": "Duration",
           "variant": "",
-          "line": 35,
+          "line": 41,
           "condition": ""
         },
         {
           "name": "budget",
           "declaration": "Duration",
           "variant": "",
-          "line": 37,
+          "line": 43,
           "condition": ""
         },
         {
           "name": "max_attempts",
           "declaration": "Option < u32 >",
           "variant": "",
-          "line": 39,
+          "line": 45,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_contracts::reconnect::Reconnect",
+      "kind": "trait",
+      "file": "components/contracts/src/reconnect.rs",
+      "line": 178,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_contracts::reconnect::ReconnectStatus",
+      "kind": "enum",
+      "file": "components/contracts/src/reconnect.rs",
+      "line": 168,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "String",
+          "variant": "Reconnecting",
+          "line": 173,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_contracts::reconnect::Reconnection",
+      "kind": "struct",
+      "file": "components/contracts/src/reconnect.rs",
+      "line": 200,
+      "condition": "",
+      "fields": [
+        {
+          "name": "database",
+          "declaration": "& 'static str",
+          "variant": "",
+          "line": 203,
+          "condition": ""
+        },
+        {
+          "name": "budget",
+          "declaration": "Duration",
+          "variant": "",
+          "line": 206,
+          "condition": ""
+        },
+        {
+          "name": "reopen_timeout",
+          "declaration": "Duration",
+          "variant": "",
+          "line": 209,
+          "condition": ""
+        },
+        {
+          "name": "deliberate",
+          "declaration": "bool",
+          "variant": "",
+          "line": 211,
           "condition": ""
         }
       ]
@@ -9575,6 +9647,22 @@
       "line": 131,
       "condition": "",
       "fields": []
+    },
+    {
+      "name": "drasi_contracts::secret::SecretString",
+      "kind": "struct",
+      "file": "components/contracts/src/secret.rs",
+      "line": 8,
+      "condition": "",
+      "fields": [
+        {
+          "name": "0",
+          "declaration": "String",
+          "variant": "",
+          "line": 15,
+          "condition": ""
+        }
+      ]
     },
     {
       "name": "drasi_contracts::snapshot::QueryResultSnapshot",
@@ -10189,6 +10277,29 @@
           "declaration": "bool",
           "variant": "",
           "line": 72,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_contracts::table_key::TableKey",
+      "kind": "struct",
+      "file": "components/contracts/src/table_key.rs",
+      "line": 6,
+      "condition": "",
+      "fields": [
+        {
+          "name": "table",
+          "declaration": "String",
+          "variant": "",
+          "line": 16,
+          "condition": ""
+        },
+        {
+          "name": "key_columns",
+          "declaration": "Vec < String >",
+          "variant": "",
+          "line": 17,
           "condition": ""
         }
       ]
@@ -13156,21 +13267,21 @@
       "name": "drasi_contracts::workers::Observed",
       "kind": "struct",
       "file": "components/contracts/src/workers.rs",
-      "line": 94,
+      "line": 97,
       "condition": "",
       "fields": [
         {
           "name": "future",
           "declaration": "Pin < Box < F > >",
           "variant": "",
-          "line": 96,
+          "line": 99,
           "condition": ""
         },
         {
           "name": "observer",
           "declaration": "Option < WorkerPanicObserver >",
           "variant": "",
-          "line": 97,
+          "line": 100,
           "condition": ""
         }
       ]
@@ -13179,7 +13290,7 @@
       "name": "drasi_contracts::workers::WorkerAlreadyOwned",
       "kind": "struct",
       "file": "components/contracts/src/workers.rs",
-      "line": 134,
+      "line": 137,
       "condition": "",
       "fields": []
     },
@@ -13187,21 +13298,21 @@
       "name": "drasi_contracts::workers::WorkerCleanupError",
       "kind": "enum",
       "file": "components/contracts/src/workers.rs",
-      "line": 271,
+      "line": 274,
       "condition": "",
       "fields": [
         {
           "name": "timeout",
           "declaration": "Duration",
           "variant": "TimedOut",
-          "line": 274,
+          "line": 277,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "tokio :: task :: JoinError",
           "variant": "Join",
-          "line": 276,
+          "line": 279,
           "condition": ""
         }
       ]
@@ -13210,14 +13321,14 @@
       "name": "drasi_contracts::workers::WorkerCompletion",
       "kind": "enum",
       "file": "components/contracts/src/workers.rs",
-      "line": 264,
+      "line": 267,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "T",
           "variant": "Completed",
-          "line": 267,
+          "line": 270,
           "condition": ""
         }
       ]
@@ -13226,7 +13337,7 @@
       "name": "drasi_contracts::workers::WorkerPanicObserver",
       "kind": "type alias",
       "file": "components/contracts/src/workers.rs",
-      "line": 18,
+      "line": 21,
       "condition": "",
       "fields": []
     },
@@ -13234,14 +13345,81 @@
       "name": "drasi_contracts::workers::WorkerPanicScope",
       "kind": "struct",
       "file": "components/contracts/src/workers.rs",
-      "line": 30,
+      "line": 33,
       "condition": "",
       "fields": [
         {
           "name": "previous",
           "declaration": "Option < WorkerPanicObserver >",
           "variant": "",
-          "line": 33,
+          "line": 36,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_contracts::workers::snapshot::SnapshotRun",
+      "kind": "struct",
+      "file": "components/contracts/src/workers/snapshot.rs",
+      "line": 41,
+      "condition": "",
+      "fields": [
+        {
+          "name": "id",
+          "declaration": "u64",
+          "variant": "",
+          "line": 45,
+          "condition": ""
+        },
+        {
+          "name": "cancellation",
+          "declaration": "CancellationToken",
+          "variant": "",
+          "line": 46,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_contracts::workers::snapshot::SnapshotWorker",
+      "kind": "struct",
+      "file": "components/contracts/src/workers/snapshot.rs",
+      "line": 23,
+      "condition": "",
+      "fields": [
+        {
+          "name": "name",
+          "declaration": "& 'static str",
+          "variant": "",
+          "line": 34,
+          "condition": ""
+        },
+        {
+          "name": "worker",
+          "declaration": "RwLock < Option < JoinHandle < anyhow :: Result < T > > > >",
+          "variant": "",
+          "line": 35,
+          "condition": ""
+        },
+        {
+          "name": "run",
+          "declaration": "Mutex < Option < SnapshotRun > >",
+          "variant": "",
+          "line": 36,
+          "condition": ""
+        },
+        {
+          "name": "runs",
+          "declaration": "AtomicU64",
+          "variant": "",
+          "line": 37,
+          "condition": ""
+        },
+        {
+          "name": "timeout",
+          "declaration": "Duration",
+          "variant": "",
+          "line": 38,
           "condition": ""
         }
       ]
@@ -55404,7 +55582,7 @@
       "variant": "Damaged",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 360,
+      "line": 449,
       "condition": ""
     },
     {
@@ -55414,7 +55592,7 @@
       "variant": "Failed",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 357,
+      "line": 446,
       "condition": ""
     },
     {
@@ -55424,7 +55602,7 @@
       "variant": "Refused",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 352,
+      "line": 441,
       "condition": ""
     },
     {
@@ -55434,7 +55612,7 @@
       "variant": "Refused",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 353,
+      "line": 442,
       "condition": ""
     },
     {
@@ -55444,7 +55622,7 @@
       "variant": "Supported",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 299,
+      "line": 379,
       "condition": ""
     },
     {
@@ -55454,7 +55632,7 @@
       "variant": "Supported",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 298,
+      "line": 378,
       "condition": ""
     },
     {
@@ -55464,7 +55642,7 @@
       "variant": "Supported",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 300,
+      "line": 380,
       "condition": ""
     },
     {
@@ -55474,7 +55652,7 @@
       "variant": "Unsupported",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 295,
+      "line": 375,
       "condition": ""
     },
     {
@@ -55484,7 +55662,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "BTreeSet entries",
-      "line": 379,
+      "line": 468,
       "condition": ""
     },
     {
@@ -55514,7 +55692,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 202,
+      "line": 271,
       "condition": ""
     },
     {
@@ -55524,7 +55702,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 203,
+      "line": 272,
       "condition": ""
     },
     {
@@ -56214,7 +56392,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "watch latest value",
-      "line": 41,
+      "line": 43,
       "condition": ""
     },
     {
@@ -56224,7 +56402,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "watch latest value",
-      "line": 210,
+      "line": 209,
       "condition": ""
     },
     {
@@ -56234,7 +56412,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 36,
+      "line": 38,
       "condition": ""
     },
     {
@@ -57354,7 +57532,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 78,
+      "line": 84,
       "condition": ""
     },
     {
@@ -57364,7 +57542,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 79,
+      "line": 85,
       "condition": ""
     },
     {
@@ -57374,7 +57552,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 37,
+      "line": 43,
       "condition": ""
     },
     {
@@ -57384,7 +57562,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 33,
+      "line": 39,
       "condition": ""
     },
     {
@@ -57394,7 +57572,37 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 35,
+      "line": 41,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::reconnect::ReconnectStatus",
+      "to": "std::string::String",
+      "field": "0",
+      "variant": "Reconnecting",
+      "cardinality": "0..1",
+      "relationship": "stored value",
+      "line": 173,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::reconnect::Reconnection",
+      "to": "std::time::Duration",
+      "field": "budget",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 206,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::reconnect::Reconnection",
+      "to": "std::time::Duration",
+      "field": "reopen_timeout",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 209,
       "condition": ""
     },
     {
@@ -57485,6 +57693,16 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 58,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::secret::SecretString",
+      "to": "std::string::String",
+      "field": "0",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 15,
       "condition": ""
     },
     {
@@ -57905,6 +58123,26 @@
       "cardinality": "1",
       "relationship": "stored value",
       "line": 63,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::table_key::TableKey",
+      "to": "std::string::String",
+      "field": "key_columns",
+      "variant": "",
+      "cardinality": "0..*",
+      "relationship": "Vec entries",
+      "line": 17,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::table_key::TableKey",
+      "to": "std::string::String",
+      "field": "table",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 16,
       "condition": ""
     },
     {
@@ -59634,7 +59872,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / alias drasi_contracts::workers::WorkerPanicObserver / shared strong / trait object; concrete implementation erased / task/future/callback handle; captures and output not inferred",
-      "line": 97,
+      "line": 100,
       "condition": ""
     },
     {
@@ -59644,7 +59882,7 @@
       "variant": "TimedOut",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 274,
+      "line": 277,
       "condition": ""
     },
     {
@@ -59654,7 +59892,7 @@
       "variant": "Join",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 276,
+      "line": 279,
       "condition": ""
     },
     {
@@ -59664,7 +59902,57 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / alias drasi_contracts::workers::WorkerPanicObserver / shared strong / trait object; concrete implementation erased / task/future/callback handle; captures and output not inferred",
-      "line": 33,
+      "line": 36,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::workers::snapshot::SnapshotRun",
+      "to": "tokio_util::sync::CancellationToken",
+      "field": "cancellation",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 46,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::workers::snapshot::SnapshotWorker",
+      "to": "drasi_contracts::workers::snapshot::SnapshotRun",
+      "field": "run",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "Mutex / Option",
+      "line": 36,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::workers::snapshot::SnapshotWorker",
+      "to": "std::sync::atomic::AtomicU64",
+      "field": "runs",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 37,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::workers::snapshot::SnapshotWorker",
+      "to": "std::time::Duration",
+      "field": "timeout",
+      "variant": "",
+      "cardinality": "1",
+      "relationship": "stored value",
+      "line": 38,
+      "condition": ""
+    },
+    {
+      "from": "drasi_contracts::workers::snapshot::SnapshotWorker",
+      "to": "tokio::task::JoinHandle",
+      "field": "worker",
+      "variant": "",
+      "cardinality": "0..1",
+      "relationship": "RwLock / Option / task/future/callback handle; captures and output not inferred",
+      "line": 35,
       "condition": ""
     },
     {
@@ -92241,7 +92529,7 @@
   "namespaces": [
     {
       "name": "drasi_contracts",
-      "code_lines": 102,
+      "code_lines": 109,
       "types": 0,
       "files": [
         "components/contracts/src/lib.rs"
@@ -92497,8 +92785,8 @@
     },
     {
       "name": "drasi_contracts::lifecycle",
-      "code_lines": 279,
-      "types": 11,
+      "code_lines": 343,
+      "types": 12,
       "files": [
         "components/contracts/src/lifecycle.rs"
       ]
@@ -92529,7 +92817,7 @@
     },
     {
       "name": "drasi_contracts::pause",
-      "code_lines": 209,
+      "code_lines": 208,
       "types": 4,
       "files": [
         "components/contracts/src/pause.rs"
@@ -92625,8 +92913,8 @@
     },
     {
       "name": "drasi_contracts::reconnect",
-      "code_lines": 97,
-      "types": 2,
+      "code_lines": 204,
+      "types": 5,
       "files": [
         "components/contracts/src/reconnect.rs"
       ]
@@ -92637,6 +92925,14 @@
       "types": 9,
       "files": [
         "components/contracts/src/scheduling.rs"
+      ]
+    },
+    {
+      "name": "drasi_contracts::secret",
+      "code_lines": 17,
+      "types": 1,
+      "files": [
+        "components/contracts/src/secret.rs"
       ]
     },
     {
@@ -92657,7 +92953,7 @@
     },
     {
       "name": "drasi_contracts::source_failure",
-      "code_lines": 33,
+      "code_lines": 53,
       "types": 1,
       "files": [
         "components/contracts/src/source_failure.rs"
@@ -92685,6 +92981,14 @@
       "types": 0,
       "files": [
         "components/contracts/src/source_transaction.rs"
+      ]
+    },
+    {
+      "name": "drasi_contracts::table_key",
+      "code_lines": 8,
+      "types": 1,
+      "files": [
+        "components/contracts/src/table_key.rs"
       ]
     },
     {
@@ -92801,10 +93105,18 @@
     },
     {
       "name": "drasi_contracts::workers",
-      "code_lines": 288,
+      "code_lines": 290,
       "types": 6,
       "files": [
         "components/contracts/src/workers.rs"
+      ]
+    },
+    {
+      "name": "drasi_contracts::workers::snapshot",
+      "code_lines": 145,
+      "types": 2,
+      "files": [
+        "components/contracts/src/workers/snapshot.rs"
       ]
     },
     {
