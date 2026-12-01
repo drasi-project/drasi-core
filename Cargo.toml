@@ -199,8 +199,14 @@ large_enum_variant = "allow"
 [profile.release]
 codegen-units = 1
 lto = true
-# Faster incremental dev builds: skip debug info for dependencies
-# Your code still gets full debug info; only third-party crates are stripped
+# Workspace crates keep only line tables: panic backtraces still show file and
+# line, but debuggers lose local variables. Full debug info made DrasiLib's
+# test build keep 17 GB of incremental data instead of 6 GB on macOS, for the
+# same rebuild time. Set CARGO_PROFILE_DEV_DEBUG=true to debug with variables.
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies get no debug info.
 [profile.dev.package."*"]
 debug = false
 
