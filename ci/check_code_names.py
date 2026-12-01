@@ -34,9 +34,11 @@ ALLOWED_PARTS = {
 
 # Reviewed third-party names and references to the reference directory.
 ALLOWED = [
-    # The native-tls crate and Tiberius's feature
-    # of the same name (re-exported by the SQL Server crates).
+    # The native-tls crate and Tiberius's feature of the same name
+    # (re-exported by the SQL Server crates).
     re.compile(r"native[-_]tls", re.IGNORECASE),
+    # The rustls-native-certs crate and its loader of the system trust store.
+    re.compile(r"rustls[-_]native[-_]certs|load_native_certs"),
     # MySQL's authentication plugin, as named by the protocol crate.
     re.compile(r"MysqlNativePassword"),
     # The retired crates' reference directory itself.
