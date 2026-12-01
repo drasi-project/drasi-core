@@ -274,6 +274,7 @@ impl GrpcSinkConfig {
             .flat_map(|templates| templates.routes.keys().cloned())
             .collect();
         reaction.validate(&routes)?;
+        crate::render::Renderer::new(self.output_templates.as_ref())?;
         if let Some(adaptive) = &self.adaptive {
             adaptive.validate(BatchLimit::SINK)?;
         }
@@ -496,6 +497,27 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn templates_are_checked_by_the_shared_engine_at_configuration() {
+        for (template, reason) in [
+            ("{{", "invalid Handlebars template"),
+            ("{{#if}}", "invalid Handlebars template"),
+            ("{{lowercase after.id}}", "unsupported template construct"),
+        ] {
+            for templates in [
+                json!({"defaultTemplate": {"added": {"template": template}}}),
+                json!({"routes": {"q": {"added": {"template": "{}", "metadata": {"x-id": template}}}}}),
+            ] {
+                let error = GrpcSinkConfig::parse(with(json!({ "outputTemplates": templates })))
+                    .expect_err(template);
+                assert!(
+                    format!("{error:#}").contains(reason),
+                    "{template}: {error:#}"
+                );
+            }
+        }
     }
 
     #[test]

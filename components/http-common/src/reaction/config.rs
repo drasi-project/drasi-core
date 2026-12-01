@@ -21,7 +21,6 @@
 //! `method`, and `headers` come from the flattened [`HttpCallExt`].
 
 use anyhow::Context;
-use handlebars_reaction as handlebars;
 use reqwest::{
     header::{HeaderName, HeaderValue},
     Method, Url,
@@ -281,20 +280,10 @@ fn last_segment(query_id: &str) -> &str {
     query_id.rsplit('.').next().unwrap_or(query_id)
 }
 
-/// Compile a single template string, treating empty as valid (no template).
-fn validate_template_str(s: &str) -> anyhow::Result<()> {
-    if s.is_empty() {
-        return Ok(());
-    }
-    handlebars::Template::compile(s)
-        .map(|_| ())
-        .map_err(|e| anyhow::anyhow!("invalid Handlebars template: {e}"))
-}
-
-/// Compile every templatable string in a call spec (body, URL, headers).
+/// Check the static parts of a call spec: the method, the header names and
+/// every untemplated header value. The templates themselves are compiled by
+/// the sink with `drasi-template-common`, the same engine that renders them.
 fn validate_call_spec(spec: &HttpCallSpec) -> anyhow::Result<()> {
-    validate_template_str(&spec.template).context("body template")?;
-    validate_template_str(&spec.extension.url).context("url template")?;
     parse_http_method(&spec.extension.method).context("HTTP method")?;
     let mut names = std::collections::BTreeSet::new();
     for (key, value) in &spec.extension.headers {
@@ -304,7 +293,6 @@ fn validate_call_spec(spec: &HttpCallSpec) -> anyhow::Result<()> {
             names.insert(name.as_str().to_owned()),
             "duplicate HTTP template header name ignoring case"
         );
-        validate_template_str(value).with_context(|| format!("header '{key}' template"))?;
         if !value.contains("{{") {
             HeaderValue::from_str(value)
                 .with_context(|| format!("invalid static value for HTTP header '{key}'"))?;
@@ -313,7 +301,7 @@ fn validate_call_spec(spec: &HttpCallSpec) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Compile every template in a per-query config.
+/// Check the static parts of every call spec in a per-query config.
 fn validate_query_config(qc: &HttpQueryConfig) -> anyhow::Result<()> {
     if let Some(spec) = &qc.added {
         validate_call_spec(spec).context("'added' template")?;
@@ -355,8 +343,11 @@ impl HttpReactionConfig {
     ///
     /// Checks:
     /// 1. URL, timeout, adaptive, and batch-endpoint invariants.
-    /// 2. Every body / URL / header template compiles.
-    /// 3. Every static HTTP method and header is valid.
+    /// 2. Every static HTTP method and header is valid.
+    ///
+    /// Template syntax is not checked here: the sink compiles every template
+    /// with `drasi-template-common`, so a template is accepted at
+    /// configuration exactly when it can render.
     pub fn validate_settings(&self, priority_queue_capacity: Option<usize>) -> anyhow::Result<()> {
         validate_base_url(&self.base_url).context("baseUrl")?;
 

@@ -12,7 +12,7 @@ readme = "README.md"
 default = []
 output = [
     "reaction", "dep:drasi-contracts", "dep:drasi-reaction-common",
-    "dep:anyhow", "dep:handlebars", "dep:serde", "dep:utoipa",
+    "dep:anyhow", "dep:serde", "dep:utoipa",
 ]
 source = ["dep:prost", "dep:tonic", "dep:tonic-prost", "dep:tonic-prost-build"]
 reaction = ["dep:prost", "dep:tonic", "dep:tonic-prost", "dep:tonic-prost-build"]
@@ -21,7 +21,6 @@ reaction = ["dep:prost", "dep:tonic", "dep:tonic-prost", "dep:tonic-prost-build"
 drasi-contracts = { workspace = true, optional = true }
 drasi-reaction-common = { workspace = true, optional = true }
 anyhow = { version = "1", optional = true }
-handlebars = { version = "5.1", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 utoipa = { workspace = true, optional = true }
 prost = { version = "0.14", optional = true }

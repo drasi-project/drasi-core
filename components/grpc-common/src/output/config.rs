@@ -220,7 +220,9 @@ impl OutputTemplates {
         Ok(())
     }
 
-    /// Compile every configured template without checking route keys.
+    /// Check every configured template's static parts without checking route
+    /// keys. Template syntax is checked by the sink, which compiles every
+    /// template with `drasi-template-common`.
     pub fn validate_templates(&self) -> anyhow::Result<()> {
         use anyhow::Context as _;
         if let Some(qc) = self.default_template.as_ref() {
@@ -234,31 +236,23 @@ impl OutputTemplates {
     }
 }
 
-/// Compile-check every template in a `QueryConfig` (added / updated / deleted).
+/// Check the static parts of a `QueryConfig` (added / updated / deleted): every
+/// metadata name is nonempty. The templates themselves are compiled by the
+/// sink with `drasi-template-common`, the same engine that renders them.
 fn validate_query_config(qc: &GrpcQueryConfig) -> anyhow::Result<()> {
     for spec in [qc.added.as_ref(), qc.updated.as_ref(), qc.deleted.as_ref()]
         .into_iter()
         .flatten()
     {
-        validate_template(&spec.template)?;
-        for (key, value_template) in &spec.extension.metadata {
-            if key.trim().is_empty() {
-                anyhow::bail!("metadata template key must not be empty");
-            }
-            validate_template(value_template)?;
+        if spec
+            .extension
+            .metadata
+            .keys()
+            .any(|key| key.trim().is_empty())
+        {
+            anyhow::bail!("metadata template key must not be empty");
         }
     }
-    Ok(())
-}
-
-/// Compile-check a single Handlebars template string. Empty / whitespace
-/// templates are valid and mean "use the default payload for this field".
-fn validate_template(template: &str) -> anyhow::Result<()> {
-    if template.trim().is_empty() {
-        return Ok(());
-    }
-    handlebars::Template::compile(template)
-        .map_err(|e| anyhow::anyhow!("invalid Handlebars template: {e}"))?;
     Ok(())
 }
 
@@ -453,17 +447,6 @@ mod validation_tests {
     }
 
     #[test]
-    fn validate_rejects_invalid_template_syntax() {
-        let cfg = with_templates(Some(qc_added("{{")), HashMap::new());
-        let err = cfg.validate(&["q1".to_string()]).unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(
-            msg.contains("defaultTemplate") && msg.contains("template"),
-            "unexpected error: {msg}"
-        );
-    }
-
-    #[test]
     fn validate_accepts_route_key_matching_query_id() {
         let mut routes = HashMap::new();
         routes.insert("q1".to_string(), qc_added(r#"{"id":"{{after.id}}"}"#));
@@ -489,20 +472,6 @@ mod validation_tests {
             .validate(&["q1".to_string()])
             .unwrap_err();
         assert!(err.to_string().contains("ghost"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn validate_rejects_invalid_route_template() {
-        let mut routes = HashMap::new();
-        routes.insert("q1".to_string(), qc_added("{{#if}}"));
-        let err = with_templates(None, routes)
-            .validate(&["q1".to_string()])
-            .unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(
-            msg.contains("q1") && msg.contains("template"),
-            "unexpected error: {msg}"
-        );
     }
 
     #[test]

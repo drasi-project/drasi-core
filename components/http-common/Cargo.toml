@@ -12,7 +12,7 @@ readme = "README.md"
 default = []
 adaptive = []
 reaction = [
-    "dep:drasi-reaction-common", "dep:reqwest", "dep:handlebars-reaction", "dep:utoipa",
+    "dep:drasi-reaction-common", "dep:reqwest", "dep:utoipa",
 ]
 bootstrap = [
     "dep:reqwest", "dep:drasi-mapping-common", "dep:serde_yaml", "dep:quick-xml",
@@ -48,7 +48,6 @@ hex = { version = "0.4", optional = true }
 regex = { version = "1.10", optional = true }
 tower-http = { version = "0.5", features = ["cors"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"], optional = true }
-handlebars-reaction = { package = "handlebars", version = "5.1", optional = true }
 url = { version = "2", optional = true }
 tokio = { version = "1", features = ["sync", "time"], optional = true }
 
