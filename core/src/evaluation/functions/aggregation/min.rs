@@ -19,7 +19,7 @@ use crate::{
         temporal_constants, variable_value::zoned_datetime::ZonedDateTime, FunctionError,
         FunctionEvaluationError,
     },
-    interface::ResultIndex,
+    interface::LazySortedSetStore,
 };
 
 use async_trait::async_trait;
@@ -45,7 +45,7 @@ impl AggregatingFunction for Min {
         _context: &ExpressionEvaluationContext,
         expression: &ast::FunctionExpression,
         grouping_keys: &Vec<VariableValue>,
-        index: Arc<dyn ResultIndex>,
+        index: Arc<dyn LazySortedSetStore>,
     ) -> Accumulator {
         Accumulator::LazySortedSet(LazySortedSet::new(
             expression.position_in_query,

@@ -22,7 +22,7 @@ use crate::{
         variable_value::VariableValue, ExpressionEvaluationContext, FunctionError,
         FunctionEvaluationError,
     },
-    interface::ResultIndex,
+    interface::LazySortedSetStore,
     models::ElementValue,
 };
 
@@ -38,7 +38,7 @@ impl AggregatingFunction for Collect {
         _context: &ExpressionEvaluationContext,
         _expression: &ast::FunctionExpression,
         _grouping_keys: &Vec<VariableValue>,
-        _index: Arc<dyn ResultIndex>,
+        _index: Arc<dyn LazySortedSetStore>,
     ) -> Accumulator {
         // Initialize with an empty list
         Accumulator::Value(ValueAccumulator::Value(ElementValue::List(vec![])))

@@ -25,7 +25,7 @@ pub use drasi_query_ast::ast;
 
 use super::{ExpressionEvaluationContext, FunctionError};
 use crate::evaluation::variable_value::VariableValue;
-use crate::interface::ResultIndex;
+use crate::interface::LazySortedSetStore;
 
 pub mod aggregation;
 pub mod context_mutators;
@@ -81,8 +81,8 @@ pub trait AggregatingFunction: Debug + Send + Sync {
         context: &ExpressionEvaluationContext,
         expression: &ast::FunctionExpression,
         grouping_keys: &Vec<VariableValue>,
-        index: Arc<dyn ResultIndex>,
-    ) -> Accumulator; //todo: switch `dyn ResultIndex` to `dyn LazySortedSetStore` after trait upcasting is stable
+        index: Arc<dyn LazySortedSetStore>,
+    ) -> Accumulator;
     async fn apply(
         &self,
         context: &ExpressionEvaluationContext,

@@ -16,7 +16,7 @@ use std::{fmt::Debug, sync::Arc};
 
 use crate::{
     evaluation::{FunctionError, FunctionEvaluationError},
-    interface::ResultIndex,
+    interface::LazySortedSetStore,
 };
 
 use async_trait::async_trait;
@@ -40,7 +40,7 @@ impl AggregatingFunction for LinearGradient {
         _context: &ExpressionEvaluationContext,
         _expression: &ast::FunctionExpression,
         _grouping_keys: &Vec<VariableValue>,
-        _index: Arc<dyn ResultIndex>,
+        _index: Arc<dyn LazySortedSetStore>,
     ) -> Accumulator {
         Accumulator::Value(ValueAccumulator::LinearGradient {
             count: 0,

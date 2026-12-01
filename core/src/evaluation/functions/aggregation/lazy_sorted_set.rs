@@ -22,7 +22,7 @@ use ordered_float::OrderedFloat;
 
 use crate::hashing::FxHasher;
 use crate::interface::IndexError;
-use crate::{evaluation::variable_value::VariableValue, interface::ResultIndex};
+use crate::{evaluation::variable_value::VariableValue, interface::LazySortedSetStore};
 
 #[derive(Clone)]
 pub struct SortedSetEntryCount {
@@ -36,14 +36,14 @@ pub type SortedSetChangeLog = BTreeMap<OrderedFloat<f64>, SortedSetEntryCount>;
 pub struct LazySortedSet {
     set_id: u64,
     change_log: SortedSetChangeLog,
-    store: Arc<dyn ResultIndex>, //todo: change to LazySortedSetStore after trait upcasting is supported by stable rust
+    store: Arc<dyn LazySortedSetStore>,
 }
 
 impl LazySortedSet {
     pub fn new(
         position_in_query: usize,
         grouping_values: &Vec<VariableValue>,
-        store: Arc<dyn ResultIndex>,
+        store: Arc<dyn LazySortedSetStore>,
     ) -> LazySortedSet {
         let mut hasher = FxHasher::default();
         position_in_query.hash(&mut hasher);

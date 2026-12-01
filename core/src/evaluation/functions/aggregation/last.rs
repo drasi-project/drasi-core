@@ -16,7 +16,7 @@ use std::{fmt::Debug, sync::Arc};
 
 use crate::{
     evaluation::{FunctionError, FunctionEvaluationError},
-    interface::ResultIndex,
+    interface::LazySortedSetStore,
     models::ElementValue,
 };
 
@@ -37,7 +37,7 @@ impl AggregatingFunction for AggregatingLast {
         _context: &ExpressionEvaluationContext,
         _expression: &ast::FunctionExpression,
         _grouping_keys: &Vec<VariableValue>,
-        _index: Arc<dyn ResultIndex>,
+        _index: Arc<dyn LazySortedSetStore>,
     ) -> Accumulator {
         Accumulator::Value(ValueAccumulator::Value(ElementValue::Null))
     }
