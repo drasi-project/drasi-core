@@ -5,15 +5,12 @@
 //! (`drasi_storedproc_common::sink`): the configuration, the endpoint login,
 //! the connector with the session KILL proof, and positional `?` parameters.
 
-use crate::{
-    config::{MySqlStoredProcConfig, SslMode},
-    management, MYSQL_STOREDPROC,
-};
+use crate::{config::MySqlStoredProcConfig, management, MYSQL_STOREDPROC};
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::SinkOutputs;
 use drasi_mysql_common::{
-    replication::{MySqlConnectionConfig, MySqlTlsMode},
+    replication::{MySqlConnectionConfig, ServerVerification},
     storedproc::{
         delivery::{quoted, CleanupPending, Effect, MySqlConnector, MySqlSession, Timeouts},
         parameter,
@@ -54,10 +51,8 @@ pub fn endpoint(
             database: config.database.clone(),
             user,
             password,
-            ssl_mode: match config.ssl_mode {
-                SslMode::Require => MySqlTlsMode::RequireVerifyFull,
-                SslMode::Disable => MySqlTlsMode::Disabled,
-            },
+            ssl_mode: config.ssl_mode,
+            tls_verify: ServerVerification::Full,
             tls_ca_pem: config.tls_ca_pem.clone(),
             tls_client_cert_pem: config.tls_client_certificate_pem.clone(),
             tls_client_key_pem: config.tls_client_private_key_pem.clone(),

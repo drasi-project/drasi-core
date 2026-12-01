@@ -14,7 +14,7 @@
 
 use super::{
     MySqlConfig, MySqlConnectionConfig, MySqlOutput, MySqlRetention, MySqlStartPosition,
-    MySqlTlsMode,
+    ServerVerification, TlsMode,
 };
 use anyhow::{Context, Result};
 use drasi_contracts::{ComponentId, SourceTransactionLimits};
@@ -84,8 +84,11 @@ pub struct MySqlSourceSettings {
     /// Optional when the host supplies activation credentials.
     #[serde(default)]
     pub password: String,
+    #[serde(default = "default_tls_mode")]
+    pub ssl_mode: TlsMode,
+    /// How a TLS connection checks the server certificate.
     #[serde(default)]
-    pub ssl_mode: MySqlTlsMode,
+    pub tls_verify: ServerVerification,
     /// Additional trusted CA certificates (PEM).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
@@ -150,6 +153,7 @@ impl fmt::Debug for MySqlSourceSettings {
             .field("user", &self.user)
             .field("password", &"[REDACTED]")
             .field("ssl_mode", &self.ssl_mode)
+            .field("tls_verify", &self.tls_verify)
             .field(
                 "tls_client_private_key_pem",
                 &self
@@ -162,6 +166,11 @@ impl fmt::Debug for MySqlSourceSettings {
             .field("start_from", &self.start_from)
             .finish_non_exhaustive()
     }
+}
+
+/// The default `sslMode`: opportunistic TLS.
+pub fn default_tls_mode() -> TlsMode {
+    TlsMode::Prefer
 }
 
 fn default_host() -> String {
@@ -239,7 +248,8 @@ impl MySqlSourceSettings {
             database: database.into(),
             user: user.into(),
             password: String::new(),
-            ssl_mode: MySqlTlsMode::default(),
+            ssl_mode: default_tls_mode(),
+            tls_verify: ServerVerification::default(),
             tls_ca_pem: None,
             tls_client_certificate_pem: None,
             tls_client_private_key_pem: None,
@@ -343,8 +353,8 @@ impl MySqlSourceSettings {
         let tls = self.client_tls();
         tls.validate()?;
         anyhow::ensure!(
-            !tls.has_identity() || self.ssl_mode != MySqlTlsMode::Disabled,
-            "a TLS client certificate requires an sslMode other than disabled"
+            !tls.has_identity() || self.ssl_mode.uses_tls(),
+            "a TLS client certificate requires an sslMode other than disable"
         );
         for (name, pem) in [
             ("tlsCaPem", &self.tls_ca_pem),
@@ -389,6 +399,7 @@ impl MySqlSourceSettings {
                 user: self.user.clone(),
                 password: self.password.clone(),
                 ssl_mode: self.ssl_mode,
+                tls_verify: self.tls_verify,
                 tls_ca_pem: self.tls_ca_pem.clone(),
                 tls_client_cert_pem: self.tls_client_certificate_pem.clone(),
                 tls_client_key_pem: self.tls_client_private_key_pem.clone(),
@@ -527,9 +538,9 @@ mod tests {
         assert!(settings.validate_static().is_err());
         settings.tls_client_private_key_pem = Some(key.serialize_pem());
         settings.validate_static().unwrap();
-        settings.ssl_mode = MySqlTlsMode::Disabled;
+        settings.ssl_mode = TlsMode::Disable;
         assert!(settings.validate_static().is_err());
-        settings.ssl_mode = MySqlTlsMode::RequireVerifyFull;
+        settings.ssl_mode = TlsMode::Require;
         settings.max_protocol_bytes = std::num::NonZeroUsize::new(256).unwrap();
         assert!(settings.validate_static().is_err(), "maxProtocolBytes");
         let debug = format!("{settings:?}");

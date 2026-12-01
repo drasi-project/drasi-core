@@ -6,7 +6,7 @@
 //! and the bootstrap providers so their schemas cannot drift.
 
 use super::settings::*;
-use drasi_network_common::client_tls::ClientTls;
+use drasi_network_common::client_tls::{ClientTls, ServerVerification, TlsMode};
 use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use serde_json::json;
 
@@ -32,9 +32,8 @@ pub fn options() -> Vec<ConfigOption> {
         string("database", true, "Database (schema) to capture. Any MySQL identifier."),
         string("user", true, "Login user. It needs REPLICATION SLAVE, REPLICATION CLIENT and SELECT on the captured tables (see CONFIGURATION.md)."),
         string("password", false, "Login password. A secret reference; omit when the host supplies activation credentials.").secret(),
-        string("sslMode", false, "disabled, if_available, require, require_verify_ca or require_verify_full. Only require_verify_full verifies the server certificate and host name.")
-            .default("if_available")
-            .allowed([json!("disabled"), json!("if_available"), json!("require"), json!("require_verify_ca"), json!("require_verify_full")]),
+        TlsMode::option(default_tls_mode(), "tlsVerify weakens the check explicitly."),
+        ServerVerification::option(),
         ConfigOption::new("serverId", ConfigType::Integer, false, "Replica server ID used for the binlog dump. Must be unique among the server's replicas.")
             .minimum(1)
             .maximum(u64::from(u32::MAX))
@@ -65,8 +64,8 @@ pub fn options() -> Vec<ConfigOption> {
     ]
     .into_iter()
     .chain(ClientTls::fields(
-        "The default roots are the system roots. Server verification follows sslMode; a \
-         client certificate requires an sslMode other than disabled.",
+        "The default roots are the system roots. Server verification follows tlsVerify; a \
+         client certificate requires an sslMode other than disable.",
         true,
     ))
     .collect()

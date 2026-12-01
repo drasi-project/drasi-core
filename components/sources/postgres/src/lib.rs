@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 pub use component::PostgresTransactionSource;
 pub use drasi_postgres_common::{
-    config::SslMode,
+    config::TlsMode,
     replication::{PostgresTableKey, PostgresTransactionConfig, SlotIdentity, SlotOwnership},
 };
 

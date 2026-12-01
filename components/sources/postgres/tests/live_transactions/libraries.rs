@@ -133,7 +133,7 @@ pub(super) fn sink_settings(database: &Database) -> Value {
     let mut settings = json!({
         "host": connection.host, "port": connection.port,
         "database": connection.database, "user": connection.user, "password": connection.password,
-        "sslMode": if connection.ssl_mode == SslMode::Require { "require" } else { "disable" },
+        "sslMode": if connection.ssl_mode == TlsMode::Require { "require" } else { "disable" },
         "commandTimeoutMs": 5000, "connectTimeoutMs": 5000, "shutdownTimeoutMs": 5000,
         "defaultTemplate": {
             "added": {"template": "CALL live_upsert('ADD', {{param after.id}}, {{param after.name}})"},

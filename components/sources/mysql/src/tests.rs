@@ -37,7 +37,7 @@ fn unreachable(extra: Value) -> Value {
         "database": "test",
         "user": "user",
         "password": "secret",
-        "sslMode": "disabled",
+        "sslMode": "disable",
         "ioTimeoutMs": 2000,
         "reconnectBudgetMs": 0
     });

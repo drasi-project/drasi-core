@@ -109,6 +109,7 @@ pub(crate) fn plan(
     planner.field("user", c.user != p.user, Stop);
     planner.field("password", c.password != p.password, Stop);
     planner.field("sslMode", c.ssl_mode != p.ssl_mode, Stop);
+    planner.field("tlsVerify", c.tls_verify != p.tls_verify, Stop);
     planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
     planner.field(
         "tlsClientCertificatePem",
@@ -224,7 +225,8 @@ mod tests {
                 ("port", json!(3307), Some(Stop)),
                 ("user", json!("other"), Some(Stop)),
                 ("password", json!("x"), Some(Stop)),
-                ("sslMode", json!("require_verify_full"), Some(Stop)),
+                ("sslMode", json!("require"), Some(Stop)),
+                ("tlsVerify", json!("chain"), Some(Stop)),
                 (
                     "tlsCaPem",
                     json!("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"),

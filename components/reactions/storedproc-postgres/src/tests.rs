@@ -372,6 +372,10 @@ fn configuration_rejects_injection_unknown_fields_and_invalid_bounds() {
         ),
         (
             "unknown ssl mode",
+            with(config(), "sslMode", json!("verify-full")),
+        ),
+        (
+            "remote opportunistic TLS",
             with(config(), "sslMode", json!("prefer")),
         ),
         (

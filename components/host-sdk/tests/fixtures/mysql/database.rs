@@ -348,7 +348,7 @@ impl Database {
     pub(crate) fn source_settings(&self) -> Value {
         json!({
             "host":"127.0.0.1","port":self.port,"database":MYSQL_DATABASE,"user":"root","password":MYSQL_PASSWORD,
-            "sslMode":"disabled","serverId":811,"heartbeatIntervalMs":100,
+            "sslMode":"disable","serverId":811,"heartbeatIntervalMs":100,
             "tables":["items"],"startFrom":"snapshot","snapshotLockTimeoutMs":5000,"retention":"server",
             "maxTransactionChanges":64,"maxTransactionBytes":1048576,"maxTransactionDurationMs":10000,
             "maxProtocolBytes":1048576,"ioTimeoutMs":10000

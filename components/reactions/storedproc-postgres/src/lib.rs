@@ -21,7 +21,7 @@ use drasi_storedproc_common::{StoredProcFactory, StoredProcSink};
 use std::sync::Arc;
 
 pub use backend::Postgres;
-pub use config::{CommandRoute, CommandSpec, PostgresStoredProcConfig, SslMode};
+pub use config::{CommandRoute, CommandSpec, PostgresStoredProcConfig, TlsMode};
 pub use connection::{ConnectError, APPLICATION_NAME};
 pub use drasi_postgres_common::delivery::progress::{
     create_table_sql, disposition_of_code, qualified, Disposition, ProgressTable,

@@ -31,9 +31,7 @@ pub fn options() -> Vec<ConfigOption> {
         string("database", true, "Database to replicate. Must match the server's reported database name."),
         string("user", true, "Login role. It needs the REPLICATION attribute and SELECT on the published tables; managed slots also need permission to create and drop slots."),
         string("password", false, "Login password. A secret reference; omit when the host supplies activation credentials.").secret(),
-        string("sslMode", false, "disable, prefer or require. require verifies the server certificate and host name; prefer falls back to plaintext only when the server refuses TLS.")
-            .default("prefer")
-            .allowed([json!("disable"), json!("prefer"), json!("require")]),
+        crate::config::TlsMode::option(crate::config::default_tls_mode(), ""),
         string("publication", true, "Publication to stream. It must publish insert, update and delete, and must not publish truncate; a TRUNCATE of a selected table published later fails the source."),
         ConfigOption::new("tables", ConfigType::Array, false, "Tables to emit as schema.table (public may be omitted). Empty emits every publication table; a table added to the publication later then stops the source with a schema-change error.")
             .default(json!([])),

@@ -11,7 +11,7 @@
 //! erasing disposal can find and remove exactly the slots this source owns.
 
 use super::*;
-use crate::config::SslMode;
+use crate::config::{default_tls_mode, TlsMode};
 use drasi_network_common::client_tls::ClientTls;
 
 /// Default PostgreSQL port.
@@ -47,12 +47,12 @@ pub const MAX_MANAGED_PREFIX_BYTES: usize = 30;
 /// every PEM value within the protocol limit.
 pub fn validate_client_tls(
     tls: &ClientTls,
-    ssl_mode: SslMode,
+    ssl_mode: TlsMode,
     max_protocol_bytes: usize,
 ) -> Result<()> {
     tls.validate()?;
     anyhow::ensure!(
-        !tls.has_identity() || ssl_mode != SslMode::Disable,
+        !tls.has_identity() || ssl_mode != TlsMode::Disable,
         "a TLS client certificate requires an sslMode other than disable"
     );
     for pem in [
@@ -153,8 +153,8 @@ pub struct PostgresTransactionConfig {
     /// Optional when the host supplies activation credentials.
     #[serde(default)]
     pub password: String,
-    #[serde(default)]
-    pub ssl_mode: SslMode,
+    #[serde(default = "default_tls_mode")]
+    pub ssl_mode: TlsMode,
     /// Additional trusted CA certificates (PEM) for TLS verification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
@@ -286,7 +286,7 @@ impl PostgresTransactionConfig {
             database: database.into(),
             user: user.into(),
             password: String::new(),
-            ssl_mode: SslMode::default(),
+            ssl_mode: default_tls_mode(),
             tls_ca_pem: None,
             tls_client_certificate_pem: None,
             tls_client_private_key_pem: None,
@@ -534,12 +534,12 @@ mod tests {
     fn client_tls_uses_the_shared_rules_within_the_protocol_limit() {
         let ca = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
         let tls = ClientTls::new(Some(ca), None, None);
-        validate_client_tls(&tls, SslMode::Prefer, 1024).unwrap();
-        validate_client_tls(&tls, SslMode::Disable, 1024).unwrap();
-        let error = validate_client_tls(&tls, SslMode::Require, 32).unwrap_err();
+        validate_client_tls(&tls, TlsMode::Prefer, 1024).unwrap();
+        validate_client_tls(&tls, TlsMode::Disable, 1024).unwrap();
+        let error = validate_client_tls(&tls, TlsMode::Require, 32).unwrap_err();
         assert!(error.to_string().contains("maxProtocolBytes"), "{error}");
         let unpaired = ClientTls::new(None, Some(ca), None);
-        let error = validate_client_tls(&unpaired, SslMode::Require, 1024).unwrap_err();
+        let error = validate_client_tls(&unpaired, TlsMode::Require, 1024).unwrap_err();
         assert!(
             format!("{error:#}").contains("tlsClientPrivateKeyPem"),
             "{error:#}"

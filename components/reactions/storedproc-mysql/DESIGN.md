@@ -249,9 +249,10 @@ and the proposed-output check are shared by the three stored-procedure sinks
   verifies the certificate chain and host name; `tlsCaPem` adds a trusted CA
   and `tlsClientCertificatePem` with `tlsClientPrivateKeyPem` presents a client
   certificate (mutual TLS).
-  `sslMode: disable` is refused at construction for a host other than
-  `localhost` or a loopback address unless `allowRemotePlaintext` is set, as
-  in the PostgreSQL sink.
+  `sslMode: prefer` verifies the same way when the server offers TLS.
+  `sslMode: disable` or `prefer` (which may fall back to plaintext) is refused
+  at construction for a host other than `localhost` or a loopback address
+  unless `allowRemotePlaintext` is set, as in the PostgreSQL sink.
 - KILL is issued only after the per-connection nonce proves ownership; a
   reused connection ID is never killed.
 - The cursor table name is a validated identifier; every cursor write is a

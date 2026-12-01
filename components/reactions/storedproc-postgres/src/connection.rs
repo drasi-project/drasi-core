@@ -3,7 +3,7 @@
 
 //! Opens the activation's PostgreSQL sessions.
 
-use crate::config::{PostgresStoredProcConfig, SslMode};
+use crate::config::{PostgresStoredProcConfig, TlsMode};
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_contracts::workers::spawn_component_worker;
@@ -78,8 +78,12 @@ impl PgConnector {
             ))
         };
         Ok(match config.ssl_mode {
-            SslMode::Require => {
-                settings.ssl_mode(tokio_postgres::config::SslMode::Require);
+            mode @ (TlsMode::Prefer | TlsMode::Require) => {
+                settings.ssl_mode(if mode == TlsMode::Require {
+                    tokio_postgres::config::SslMode::Require
+                } else {
+                    tokio_postgres::config::SslMode::Prefer
+                });
                 let connector = tls_connector(config).map_err(ConnectError::permanent)?;
                 let (client, connection) = tokio::time::timeout(limit, settings.connect(connector))
                     .await
@@ -87,7 +91,7 @@ impl PgConnector {
                     .map_err(ConnectError::classify)?;
                 (client, spawn_component_worker(drive(connection)))
             }
-            SslMode::Disable => {
+            TlsMode::Disable => {
                 settings.ssl_mode(tokio_postgres::config::SslMode::Disable);
                 let (client, connection) = tokio::time::timeout(limit, settings.connect(NoTls))
                     .await

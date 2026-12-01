@@ -1055,7 +1055,7 @@ fn source_configuration(case: &Case) -> (&'static str, &'static str, Value) {
             drasi_bootstrap_mysql::MYSQL_BOOTSTRAP,
             json!({
                 "host":"127.0.0.1","port":case.port,"database":"test","user":"root",
-                "sslMode":"disabled","serverId":812,"heartbeatIntervalMs":100,
+                "sslMode":"disable","serverId":812,"heartbeatIntervalMs":100,
                 "tables":["items"],"startFrom":"snapshot","snapshotLockTimeoutMs":5000,
                 "retention":"untilProcessed","maxTransactionChanges":64,
                 "maxTransactionBytes":1048576,"maxTransactionDurationMs":10000,

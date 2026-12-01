@@ -28,8 +28,8 @@ pub mod source;
 pub mod standalone_snapshot;
 #[cfg(test)]
 mod tests;
-pub use crate::dto::SslModeDto as MySqlTlsMode;
 pub use connection::MySqlServerError;
+pub use drasi_network_common::client_tls::{ServerVerification, TlsMode};
 pub use settings::{MySqlSourceSettings, StartFrom};
 pub use snapshot::MySqlSnapshot;
 pub use source::{MySqlCatchUp, MySqlSource};
@@ -80,7 +80,10 @@ pub struct MySqlConnectionConfig {
     pub database: String,
     pub user: String,
     pub password: String,
-    pub ssl_mode: MySqlTlsMode,
+    pub ssl_mode: TlsMode,
+    /// How a TLS connection checks the server certificate.
+    #[serde(default)]
+    pub tls_verify: ServerVerification,
     pub tls_ca_pem: Option<String>,
     /// Client certificate chain (PEM) presented for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,6 +157,7 @@ impl fmt::Debug for MySqlConnectionConfig {
             .field("user", &self.user)
             .field("password", &"[REDACTED]")
             .field("ssl_mode", &self.ssl_mode)
+            .field("tls_verify", &self.tls_verify)
             .field("client_certificate", &self.tls_client_cert_pem.is_some())
             .field("server_id", &self.server_id)
             .finish_non_exhaustive()

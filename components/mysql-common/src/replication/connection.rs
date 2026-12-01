@@ -21,7 +21,7 @@ use tokio::{
     time::{timeout, timeout_at, Instant},
 };
 
-use super::{MySqlConnectionConfig, MySqlTlsMode};
+use super::{MySqlConnectionConfig, TlsMode};
 
 const CHUNK: usize = 0xff_ffff;
 pub(super) const SESSION_ATTRIBUTE: &str = "_drasi_session";
@@ -414,14 +414,10 @@ impl Connection {
         .into_owned();
         let mut nonce = hello.nonce();
         validate_plugin(&plugin, &nonce)?;
-        let encrypted = config.ssl_mode != MySqlTlsMode::Disabled
+        let encrypted = config.ssl_mode.uses_tls()
             && hello.capabilities().contains(CapabilityFlags::CLIENT_SSL);
         anyhow::ensure!(
-            encrypted
-                || matches!(
-                    config.ssl_mode,
-                    MySqlTlsMode::Disabled | MySqlTlsMode::IfAvailable
-                ),
+            encrypted || config.ssl_mode != TlsMode::Require,
             "MySQL server refused required TLS"
         );
         let mut flags = if encrypted {
@@ -451,25 +447,18 @@ impl Connection {
             let mut request = Vec::new();
             SslRequest::new(flags, limit.try_into()?, 45).serialize(&mut request);
             packets.send(&request).await?;
-            let verification = if matches!(
-                config.ssl_mode,
-                MySqlTlsMode::IfAvailable | MySqlTlsMode::Require
-            ) && config.tls_ca_pem.is_none()
-            {
-                log::warn!(
-                    "MySQL TLS does not verify the server certificate or hostname; \
-                     configure require_verify_full and a trusted CA for remote connections"
-                );
-                ServerVerification::Skip
-            } else if config.ssl_mode != MySqlTlsMode::RequireVerifyFull {
-                log::warn!(
-                    "MySQL TLS verifies the certificate chain but not the hostname; \
-                     configure require_verify_full to verify the server identity"
-                );
-                ServerVerification::Chain
-            } else {
-                ServerVerification::Full
-            };
+            let verification = config.tls_verify;
+            match verification {
+                ServerVerification::Skip => log::warn!(
+                    "MySQL TLS does not verify the server certificate or host name (tlsVerify \
+                     none); use tlsVerify full and a trusted CA for remote connections"
+                ),
+                ServerVerification::Chain => log::warn!(
+                    "MySQL TLS verifies the certificate chain but not the host name (tlsVerify \
+                     chain); use tlsVerify full to verify the server identity"
+                ),
+                ServerVerification::Full => {}
+            }
             // A terminal NUL (MySQL-generated CA files) is ignored.
             let settings = ClientTls::new(
                 config.tls_ca_pem.as_deref(),
@@ -487,8 +476,9 @@ impl Connection {
                 Box::new(client_tls::connect(Arc::new(tls), &config.host, packets.stream).await?);
         } else {
             log::warn!(
-                "MySQL connection is not encrypted; disabled and if_available modes \
-                 can send database traffic without TLS. Use require_verify_full for remote connections"
+                "MySQL connection is not encrypted (sslMode {}); use sslMode require for remote \
+                 connections",
+                config.ssl_mode
             );
         }
         let scramble = plugin.gen_data(Some(&config.password), &nonce);

@@ -17,7 +17,7 @@ use crate::rows::RowEmission;
 use bytes::Bytes;
 use drasi_contracts::{SourceProgressKey, SourceTransactionError, SourceTransactionLimits};
 use drasi_postgres_common::{
-    config::SslMode,
+    config::TlsMode,
     connection::{parse_lsn, ReplicationConnection},
     replication::{Decoded, Position, ReplicationIo},
 };
@@ -852,7 +852,7 @@ async fn scripted_worker(
     let mut config =
         PostgresTransactionConfig::new("unused", 5432, "database", "user", "publication")
             .with_external_slot("slot");
-    config.ssl_mode = SslMode::Disable;
+    config.ssl_mode = TlsMode::Disable;
     config.start_lsn = Some("0/0".into());
     config.max_transaction_changes = limits.max_changes;
     config.max_transaction_bytes = limits.max_bytes;

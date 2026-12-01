@@ -58,7 +58,7 @@ impl Certificates {
             .await?;
         let mut database = Database::from_container(container).await?;
         database.config.host = "localhost".into();
-        database.config.ssl_mode = SslMode::Require;
+        database.config.ssl_mode = TlsMode::Require;
         database.config.tls_ca_pem = Some(self.ca.clone());
         Ok(database)
     }
@@ -141,7 +141,7 @@ async fn postgres_verified_tls_streams_initial_and_live_state_and_recovers() -> 
     for initialize in [false, true] {
         let mut database = certificates.database().await?;
         if !initialize {
-            database.config.ssl_mode = SslMode::Prefer;
+            database.config.ssl_mode = TlsMode::Prefer;
         }
         let path = tempfile::tempdir()?;
         if initialize {
@@ -216,7 +216,7 @@ async fn postgres_tls_rejects_untrusted_wrong_host_and_invalid_ca_without_progre
     let owner = progress();
     let mut query = query(path.path(), owner.clone()).await?;
     query.start(&lifecycle_ctx::start()).await?;
-    for mode in [SslMode::Prefer, SslMode::Require] {
+    for mode in [TlsMode::Prefer, TlsMode::Require] {
         for (host, ca) in [
             ("localhost", None),
             ("localhost", Some(unrelated.ca.clone())),
@@ -273,7 +273,7 @@ async fn postgres_tls_rejects_expired_certificates_without_plaintext_retry() -> 
     let owner = progress();
     let mut query = query(path.path(), owner.clone()).await?;
     query.start(&lifecycle_ctx::start()).await?;
-    for mode in [SslMode::Prefer, SslMode::Require] {
+    for mode in [TlsMode::Prefer, TlsMode::Require] {
         let mut config = database.config.clone();
         config.ssl_mode = mode;
         let mut source = source(config, owner.clone())?;

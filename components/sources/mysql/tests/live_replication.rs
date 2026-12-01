@@ -17,7 +17,7 @@ use drasi_lib::computation::v1::{
 };
 use drasi_mysql_common::replication::{
     binlog, catalog, connection, file_number, MySqlConfig, MySqlConnectionConfig, MySqlOutput,
-    MySqlRetention, MySqlServerError, MySqlStartPosition, MySqlTlsMode,
+    MySqlRetention, MySqlServerError, MySqlStartPosition, ServerVerification, TlsMode,
 };
 use shared_tests::databases::{mysql, DatabaseContainer, MySqlVersion, MYSQL_PASSWORD};
 use std::{
@@ -66,7 +66,8 @@ fn config(port: u16, output: MySqlOutput) -> MySqlConfig {
             database: "test".into(),
             user: "root".into(),
             password: MYSQL_PASSWORD.into(),
-            ssl_mode: MySqlTlsMode::Disabled,
+            ssl_mode: TlsMode::Disable,
+            tls_verify: ServerVerification::Full,
             tls_ca_pem: None,
             tls_client_cert_pem: None,
             tls_client_key_pem: None,

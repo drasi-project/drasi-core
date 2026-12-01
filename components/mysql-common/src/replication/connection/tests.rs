@@ -15,6 +15,84 @@ use testcontainers::{runners::AsyncRunner, ImageExt};
 use testcontainers_modules::mysql::Mysql;
 use tokio::io::{duplex, ReadBuf};
 
+/// `require` without a CA still verifies the server certificate (the default
+/// `tlsVerify` is `full`): a self-signed server certificate is refused
+/// during the TLS handshake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn require_without_a_ca_verifies_the_server_certificate() -> Result<()> {
+    use std::io::{Read, Write};
+    let certified = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()])?;
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(certified.key_pair.serialize_der().into());
+    let server_config = Arc::new(
+        rustls::ServerConfig::builder_with_provider(client_tls::provider())
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth()
+            .with_single_cert(vec![certified.cert.der().clone()], key)?,
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    let server = std::thread::spawn(move || -> Result<()> {
+        let (mut socket, _) = listener.accept()?;
+        let mut greeting = Vec::new();
+        HandshakePacket::new(
+            10,
+            b"8.0.36".as_slice(),
+            1,
+            *b"12345678",
+            Some(b"abcdefghijkl\0".as_slice()),
+            FLAGS | CapabilityFlags::CLIENT_SSL,
+            45,
+            mysql_common::constants::StatusFlags::empty(),
+            Some(b"caching_sha2_password".as_slice()),
+        )
+        .serialize(&mut greeting);
+        let mut packet = u32::try_from(greeting.len())?.to_le_bytes()[..3].to_vec();
+        packet.push(0);
+        packet.extend(greeting);
+        socket.write_all(&packet)?;
+        let mut header = [0; 4];
+        socket.read_exact(&mut header)?;
+        let mut request =
+            vec![0; u32::from_le_bytes([header[0], header[1], header[2], 0]) as usize];
+        socket.read_exact(&mut request)?;
+        let mut tls =
+            rustls::StreamOwned::new(rustls::ServerConnection::new(server_config)?, socket);
+        // The client refuses the certificate, so the handshake fails.
+        let _ = tls.conn.complete_io(&mut tls.sock);
+        Ok(())
+    });
+    let config = MySqlConnectionConfig {
+        host: "127.0.0.1".into(),
+        port,
+        database: "test".into(),
+        user: "user".into(),
+        password: "password".into(),
+        ssl_mode: TlsMode::Require,
+        tls_verify: ServerVerification::default(),
+        tls_ca_pem: None,
+        tls_client_cert_pem: None,
+        tls_client_key_pem: None,
+        server_id: NonZeroU32::new(1).context("server ID")?,
+        heartbeat_interval_ms: NonZeroU64::new(1000).context("heartbeat")?,
+    };
+    let error = match Connection::connect(&config, 1024 * 1024, Duration::from_secs(5)).await {
+        Ok(connection) => {
+            connection.close().await?;
+            anyhow::bail!("require accepted an unverified server certificate");
+        }
+        Err(error) => error,
+    };
+    assert!(
+        matches!(
+            error.downcast_ref::<rustls::Error>(),
+            Some(rustls::Error::InvalidCertificate(_))
+        ),
+        "{error:#}"
+    );
+    server.join().expect("server thread")?;
+    Ok(())
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn denied_session_ownership_query_never_falls_back_to_kill_by_id() -> Result<()> {
     use crate::replication::session::SessionCleanup;
@@ -510,7 +588,8 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
         database: "test".into(),
         user: "root".into(),
         password: "root".into(),
-        ssl_mode: MySqlTlsMode::Disabled,
+        ssl_mode: TlsMode::Disable,
+        tls_verify: ServerVerification::Full,
         tls_ca_pem: None,
         tls_client_cert_pem: None,
         tls_client_key_pem: None,
@@ -524,11 +603,7 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
     admin
         .execute("GRANT SELECT, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'owned'@'%'")
         .await?;
-    for ssl_mode in [
-        MySqlTlsMode::Disabled,
-        MySqlTlsMode::Require,
-        MySqlTlsMode::IfAvailable,
-    ] {
+    for ssl_mode in [TlsMode::Disable, TlsMode::Require, TlsMode::Prefer] {
         admin
             .execute("ALTER USER 'owned'@'%' IDENTIFIED WITH caching_sha2_password BY 'owned'")
             .await?;
@@ -536,9 +611,10 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
         settings.user = "owned".into();
         settings.password = "owned".into();
         settings.ssl_mode = ssl_mode;
+        settings.tls_verify = ServerVerification::Skip;
         let mut connection =
             Connection::connect(&settings, 1024 * 1024, Duration::from_secs(5)).await?;
-        assert_eq!(connection.encrypted, ssl_mode != MySqlTlsMode::Disabled);
+        assert_eq!(connection.encrypted, ssl_mode != TlsMode::Disable);
         let rows = connection.query("SELECT 'hello', NULL, 123").await?;
         assert_eq!(
             rows.values,
@@ -562,7 +638,8 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
         .await??;
     }
     let mut verified = config.clone();
-    verified.ssl_mode = MySqlTlsMode::RequireVerifyCa;
+    verified.ssl_mode = TlsMode::Require;
+    verified.tls_verify = ServerVerification::Chain;
     assert!(
         Connection::connect(&verified, 1024 * 1024, Duration::from_secs(5))
             .await
@@ -578,7 +655,7 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
     wrong_ca.not_before = before;
     wrong_ca.not_after = after;
     let wrong_ca = wrong_ca.self_signed(&wrong_ca_key)?;
-    for mode in [MySqlTlsMode::IfAvailable, MySqlTlsMode::Require] {
+    for mode in [TlsMode::Prefer, TlsMode::Require] {
         let mut configured = verified.clone();
         configured.ssl_mode = mode;
         configured.tls_ca_pem = Some(wrong_ca.pem());
@@ -600,7 +677,7 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
         assert!(connection.encrypted);
         connection.close().await?;
     }
-    verified.ssl_mode = MySqlTlsMode::RequireVerifyFull;
+    verified.tls_verify = ServerVerification::Full;
     assert!(
         Connection::connect(&verified, 1024 * 1024, Duration::from_secs(5))
             .await

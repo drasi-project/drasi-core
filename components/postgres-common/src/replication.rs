@@ -26,7 +26,7 @@ use tokio::{
 };
 
 use crate::{
-    config::SslMode,
+    config::TlsMode,
     connection::{format_lsn, parse_lsn, ReplicationConnection},
 };
 
@@ -149,7 +149,7 @@ pub struct ConnectionOptions<'a> {
     pub database: &'a str,
     pub user: &'a str,
     pub password: &'a str,
-    pub ssl_mode: SslMode,
+    pub ssl_mode: TlsMode,
     pub tls: ClientTls,
     pub max_protocol_bytes: NonZeroUsize,
     pub timeout: Duration,
@@ -202,7 +202,7 @@ pub async fn connect_with_options(
     }
     let mut stream = TcpStream::connect(addresses.as_slice()).await?;
     stream.set_nodelay(true)?;
-    let stream: Box<dyn ReplicationIo> = if settings.ssl_mode == SslMode::Disable {
+    let stream: Box<dyn ReplicationIo> = if settings.ssl_mode == TlsMode::Disable {
         Box::new(stream)
     } else {
         stream.write_all(&SSL_REQUEST).await?;
@@ -215,7 +215,7 @@ pub async fn connect_with_options(
                     .context("invalid PostgreSQL client TLS settings")?;
                 Box::new(client_tls::connect(Arc::new(config), settings.host, stream).await?)
             }
-            b'N' if settings.ssl_mode == SslMode::Prefer => Box::new(stream),
+            b'N' if settings.ssl_mode == TlsMode::Prefer => Box::new(stream),
             b'N' => anyhow::bail!("PostgreSQL server refused required TLS"),
             _ => anyhow::bail!("invalid PostgreSQL TLS negotiation response"),
         }

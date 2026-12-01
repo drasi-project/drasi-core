@@ -320,10 +320,11 @@ updates. Reconstruction accepts only `Recreate` with `Preserve`.
   static PEM configuration. (The host does not yet bind an identity resource to
   consumer factories; see Known limitations.)
 - **Transport.** `sslMode: require` (the default) verifies the certificate chain
-  (system roots plus `tlsCaPem`) and the host name. `sslMode: disable` to a host
-  other than `localhost` or a loopback address is refused at construction unless
-  `allowRemotePlaintext` is set. There is no `prefer` mode, which would permit a
-  silent downgrade.
+  (system roots plus `tlsCaPem`) and the host name; `prefer` verifies the same
+  way when the server offers TLS. `sslMode: disable` or `prefer` (which may fall
+  back to plaintext) to a host other than `localhost` or a loopback address is
+  refused at construction unless `allowRemotePlaintext` is set, so a downgrade
+  to a remote host is never silent.
 - **Logging.** Errors carry SQLSTATE-bearing database messages, never parameter
   values; the context and rendered SQL are not logged.
 

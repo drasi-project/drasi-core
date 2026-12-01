@@ -17,7 +17,7 @@ use drasi_core_types::models::{
 use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider};
 use drasi_postgres_common::{
-    config::SslMode,
+    config::{default_tls_mode, TlsMode},
     replication::settings::{
         validate_client_tls, PostgresTableKey, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES,
         DEFAULT_PORT,
@@ -55,8 +55,8 @@ pub struct PostgresBootstrapConfig {
     pub user: String,
     #[serde(default)]
     pub password: String,
-    #[serde(default)]
-    pub ssl_mode: SslMode,
+    #[serde(default = "default_tls_mode")]
+    pub ssl_mode: TlsMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

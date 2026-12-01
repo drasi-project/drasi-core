@@ -8,11 +8,12 @@
 use anyhow::{ensure, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
 use drasi_network_common::client_tls::ClientTls;
+pub use drasi_network_common::client_tls::TlsMode;
 use drasi_postgres_common::delivery::progress::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
 };
 use drasi_reaction_common::OperationType;
-pub use drasi_storedproc_common::settings::{is_loopback_host, SslMode};
+pub use drasi_storedproc_common::settings::is_loopback_host;
 use drasi_storedproc_common::{settings, Commands};
 use drasi_template_common::Placeholder;
 use serde::{Deserialize, Serialize};
@@ -70,6 +71,11 @@ impl CommandRoute {
     }
 }
 
+/// The default `sslMode`: verified TLS.
+fn default_ssl_mode() -> TlsMode {
+    TlsMode::Require
+}
+
 fn default_host() -> String {
     DEFAULT_HOST.into()
 }
@@ -108,8 +114,11 @@ pub struct PostgresStoredProcConfig {
     /// Secret. Optional when the host supplies activation credentials.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub password: String,
-    #[serde(default)]
-    pub ssl_mode: SslMode,
+    /// Verified TLS (`require`, the default), opportunistic TLS (`prefer`)
+    /// or plaintext (`disable`). `prefer` and `disable` are refused for a
+    /// non-loopback host unless `allow_remote_plaintext` is set.
+    #[serde(default = "default_ssl_mode")]
+    pub ssl_mode: TlsMode,
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_remote_plaintext: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,8 +195,8 @@ impl PostgresStoredProcConfig {
             Field::new("database", String, true, "Database that holds the procedures and the progress table.").default_description("Required; no default."),
             Field::new("user", String, true, "Login role. Replaced for one activation by host activation credentials.").default_description("Required; no default."),
             Field::new("password", String, false, "Password of user. Replaced for one activation by host activation credentials.").secret().default_description("Empty."),
-            Field::new("sslMode", String, false, SslMode::DESCRIPTION).default(json!(SslMode::Require)).allowed([json!(SslMode::Require), json!(SslMode::Disable)]),
-            Field::new("allowRemotePlaintext", Boolean, false, SslMode::ALLOW_REMOTE_PLAINTEXT).default(false),
+            TlsMode::option(default_ssl_mode(), settings::SSL_MODE_DETAIL),
+            Field::new("allowRemotePlaintext", Boolean, false, settings::ALLOW_REMOTE_PLAINTEXT).default(false),
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. An unaliased output is named after its producing component. The alias selects the route and appears in the template context.").default(json!({})).constraint(Constraint::output_aliases()),
             Field::new("routes", Object, false, "Per-output-alias commands: {alias: {added?, updated?, deleted?: {template}}}. A key matches the full alias or its last dotted segment.").default(json!({})).constraint(Constraint::try_new(json!({"type": "object", "additionalProperties": command_schema()})).expect("constant route schema")),
             Field::new("defaultTemplate", Object, false, "Commands used when no route supplies the operation: {added?, updated?, deleted?: {template}}.").constraint(Constraint::try_new(command_schema()).expect("constant command schema")),
@@ -244,11 +253,16 @@ impl PostgresStoredProcConfig {
         self.table()?;
         let tls = self.client_tls();
         ensure!(
-            self.ssl_mode == SslMode::Require || !tls.is_configured(),
-            "client TLS settings require sslMode require"
+            self.ssl_mode.uses_tls() || !tls.is_configured(),
+            "client TLS settings require sslMode prefer or require"
         );
         tls.validate()?;
-        settings::validate_transport(self.ssl_mode, self.allow_remote_plaintext, &self.host)?;
+        settings::validate_transport(
+            self.ssl_mode,
+            self.ssl_mode == TlsMode::Require,
+            self.allow_remote_plaintext,
+            &self.host,
+        )?;
         self.outputs.validate()?;
         let commands = Commands::compile(Placeholder::Dollar, self.templates())?;
         ensure!(

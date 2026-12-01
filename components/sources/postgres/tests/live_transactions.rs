@@ -23,7 +23,7 @@ use drasi_lib::{
     computation::v1::*,
     workers::{join_owned_worker, spawn_owned_scoped_worker, WorkerCompletion},
 };
-use drasi_source_postgres::{PostgresTransactionConfig, SslMode};
+use drasi_source_postgres::{PostgresTransactionConfig, TlsMode};
 use shared_tests::databases::{
     postgres, ContainerPort, DatabaseContainer, ImageExt, POSTGRES_PASSWORD,
 };
@@ -190,7 +190,7 @@ impl Database {
                 .with_external_slot("live_slot");
         config.password = POSTGRES_PASSWORD.into();
         config.tables = vec!["person".into()];
-        config.ssl_mode = SslMode::Prefer;
+        config.ssl_mode = TlsMode::Prefer;
         config.start_lsn = Some(row.get(0));
         config.max_transaction_changes = size(16);
         config.max_transaction_bytes = size(1 << 20);
@@ -928,7 +928,7 @@ async fn postgres_tls_requirement_and_unavailable_cursor_fail_before_publication
     let mut query = query(path.path(), progress.clone()).await?;
     query.start(&lifecycle_ctx::start()).await?;
     let mut config = database.config.clone();
-    config.ssl_mode = SslMode::Require;
+    config.ssl_mode = TlsMode::Require;
     let mut source_tls = source(config, progress.clone())?;
     let error = source_tls.start(&lifecycle_ctx::start()).await.unwrap_err();
     assert!(error.to_string().contains("refused required TLS"));

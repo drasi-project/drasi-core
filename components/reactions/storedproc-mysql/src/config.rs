@@ -12,9 +12,9 @@ use anyhow::{ensure, Context, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
 use drasi_mysql_common::storedproc::delivery;
 use drasi_network_common::client_tls::ClientTls;
+pub use drasi_network_common::client_tls::TlsMode;
 use drasi_reaction_common::{OperationType, QueryConfig};
 use drasi_storedproc_common::settings;
-pub use drasi_storedproc_common::settings::SslMode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, fmt};
@@ -78,10 +78,11 @@ pub struct MySqlStoredProcConfig {
     /// Secret. Empty when activation credentials supply the account.
     #[serde(default)]
     pub password: String,
-    /// Verified TLS (the default) or plaintext, which is refused for a
+    /// Verified TLS (`require`, the default), opportunistic TLS (`prefer`)
+    /// or plaintext (`disable`). `prefer` and `disable` are refused for a
     /// non-loopback host unless `allow_remote_plaintext` is set.
-    #[serde(default)]
-    pub ssl_mode: SslMode,
+    #[serde(default = "default_ssl_mode")]
+    pub ssl_mode: TlsMode,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_remote_plaintext: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -229,11 +230,16 @@ impl MySqlStoredProcConfig {
         );
         let tls = self.client_tls();
         ensure!(
-            self.ssl_mode == SslMode::Require || !tls.is_configured(),
-            "client TLS settings require sslMode require"
+            self.ssl_mode.uses_tls() || !tls.is_configured(),
+            "client TLS settings require sslMode prefer or require"
         );
         tls.validate()?;
-        settings::validate_transport(self.ssl_mode, self.allow_remote_plaintext, &self.host)?;
+        settings::validate_transport(
+            self.ssl_mode,
+            self.ssl_mode == TlsMode::Require,
+            self.allow_remote_plaintext,
+            &self.host,
+        )?;
         self.progress()?;
         settings::validate_max_streams(self.max_streams)?;
         for (name, value) in [
@@ -323,6 +329,11 @@ impl MySqlStoredProcConfig {
     }
 }
 
+/// The default `sslMode`: verified TLS.
+fn default_ssl_mode() -> TlsMode {
+    TlsMode::Require
+}
+
 /// Field descriptions, defaults and ranges published to hosts.
 pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
     use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
@@ -335,8 +346,8 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         Field::new("database", String, true, "Database that holds the procedures and the delivery progress table (letters, digits and underscores).").default_description("Required; no default."),
         Field::new("user", String, false, "MySQL account. Required unless the component binds activation credentials (an identity provider), which then supply the account at each Start.").default_description("Required unless activation credentials are bound."),
         Field::new("password", String, false, "Password for user. Ignored when activation credentials are bound.").secret().default_description("Empty."),
-        Field::new("sslMode", String, false, SslMode::DESCRIPTION).default(json!(SslMode::Require)).allowed([json!(SslMode::Require), json!(SslMode::Disable)]),
-        Field::new("allowRemotePlaintext", Boolean, false, SslMode::ALLOW_REMOTE_PLAINTEXT).default(false),
+        TlsMode::option(default_ssl_mode(), settings::SSL_MODE_DETAIL),
+        Field::new("allowRemotePlaintext", Boolean, false, settings::ALLOW_REMOTE_PLAINTEXT).default(false),
         Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. Routes are keyed by alias.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
         Field::new("routes", Object, false, &format!("Per-output-alias command templates. {template} A route key matches an alias or its last dotted segment.")).default(json!({})),
         Field::new("defaultTemplate", Object, false, &format!("Command templates used when no route matches. {template}")),

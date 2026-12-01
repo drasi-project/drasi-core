@@ -14,28 +14,10 @@
 
 //! Connection configuration shared by PostgreSQL replication and snapshots.
 
-use serde::{Deserialize, Serialize};
+pub use drasi_network_common::client_tls::TlsMode;
 
-/// SSL mode for PostgreSQL connections
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-#[derive(Default)]
-pub enum SslMode {
-    /// Disable SSL encryption
-    Disable,
-    /// Prefer SSL but allow unencrypted connections
-    #[default]
-    Prefer,
-    /// Require SSL encryption
-    Require,
-}
-
-impl std::fmt::Display for SslMode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Disable => write!(f, "disable"),
-            Self::Prefer => write!(f, "prefer"),
-            Self::Require => write!(f, "require"),
-        }
-    }
+/// The default `sslMode` of the source and its bootstrap providers:
+/// opportunistic TLS.
+pub fn default_tls_mode() -> TlsMode {
+    TlsMode::Prefer
 }

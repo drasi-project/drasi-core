@@ -406,7 +406,7 @@ async fn expect_suffix(layout: &Layout, label: &str, work: &Workload, end: usize
 fn source_settings(port: u16) -> Value {
     json!({
         "host":"127.0.0.1","port":port,"database":"test","user":"root","password":MYSQL_PASSWORD,
-        "sslMode":"disabled","serverId":813,"heartbeatIntervalMs":100,
+        "sslMode":"disable","serverId":813,"heartbeatIntervalMs":100,
         "tables":["items"],"tableKeys":[{"table":"items","keyColumns":["id"]}],
         "startFrom":"snapshot","snapshotLockTimeoutMs":5000,
         "retention":"untilProcessed","maxTransactionChanges":64,"maxTransactionBytes":1048576,

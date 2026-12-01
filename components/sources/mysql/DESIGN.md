@@ -363,8 +363,9 @@ configuration, the plan or the proposed configuration does not match.
 - Activation credentials (user/password from the host) replace the configured
   user and password for one activation; the context is the configured host
   and port.
-- Only `require_verify_full` verifies the server certificate and host name;
-  weaker modes log a warning (see CONFIGURATION.md).
+- Every TLS connection (`sslMode` `prefer` or `require`) verifies the server
+  certificate chain and host name unless `tlsVerify` weakens it explicitly
+  (`chain` or `none`, which log a warning; see CONFIGURATION.md).
 - Catalog queries use hex string literals (`_utf8mb4 0x...`), and snapshot
   statements quote table names with backticks, doubling embedded backticks
   (`keys::quote_identifier`), so any MySQL identifier is safe.

@@ -355,6 +355,10 @@ changed, the proposal is invalid, or the boundary was not established.
   certificate verified). `loginOnly` and `disabled` are explicit opt-ins and
   log a warning at start, as does `trustServerCertificate`. `tlsCaPem`
   adds trust roots; `hostNameInCertificate` overrides the expected name.
+- SQL Server keeps its own `encryption` setting rather than the shared
+  `sslMode` (`disable`, `prefer`, `require`) of the PostgreSQL and MySQL
+  components: `loginOnly`, TLS for the login packet and plaintext afterwards,
+  has no `sslMode` value, and there is no opportunistic SQL Server mode.
 - `password` is the only secret, a top-level field; `Debug` redacts it.
   Activation credentials replace the literal login per activation:
   username/password as SQL authentication, a token as a Microsoft Entra ID

@@ -20,7 +20,6 @@
 
 pub mod config;
 pub mod decoder;
-pub mod dto;
 pub mod keys;
 #[doc(hidden)]
 pub mod replication;
@@ -31,7 +30,6 @@ pub mod types;
 // Re-export main types
 pub use config::is_valid_identifier;
 pub use drasi_contracts::TableKey;
-pub use dto::SslModeDto;
 pub use keys::{escape_identifier, format_value_for_key, quote_identifier};
 pub use types::{
     canonicalize_json_text, enum_label, format_datetime, format_time, format_timestamp_epoch,

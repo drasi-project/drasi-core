@@ -17,11 +17,13 @@
 //! Server, whose driver cannot present a client certificate). Each PEM value
 //! is at most [`MAX_PEM_BYTES`].
 //!
-//! **Mode.** Whether a connection uses TLS stays each protocol's own setting
-//! (`sslMode`, `encryption` or the URL scheme), with its own documented
-//! default. When a connection uses TLS, [`ServerVerification::Full`] (the
-//! default) checks the chain and the host name; a protocol mode may weaken it
-//! explicitly.
+//! **Mode.** The PostgreSQL and MySQL sources, bootstrap providers and sinks
+//! share one `sslMode` setting ([`TlsMode`]: `disable`, `prefer`,
+//! `require`), each with its own documented default. SQL Server keeps its
+//! own `encryption` setting and HTTP and gRPC the URL scheme. When a
+//! connection uses TLS, [`ServerVerification::Full`] (the default) checks the
+//! chain and the host name; only an explicit `tlsVerify`
+//! ([`ServerVerification`], offered by MySQL) weakens it.
 
 use crate::config::SecretString;
 use anyhow::{ensure, Context, Result};
@@ -37,6 +39,7 @@ use rustls::{
     },
     CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, LazyLock};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::{client::TlsStream, TlsConnector};
@@ -50,10 +53,68 @@ pub const CLIENT_PRIVATE_KEY_PEM: &str = "tlsClientPrivateKeyPem";
 /// Largest accepted PEM value of any client TLS setting.
 pub const MAX_PEM_BYTES: usize = crate::config::MAX_PEM_BYTES;
 
-/// How much of the server's certificate a connection checks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Whether a PostgreSQL or MySQL connection uses TLS: the `sslMode`
+/// setting, with the same three values for every component. Each component
+/// documents its own default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TlsMode {
+    /// Plaintext.
+    Disable,
+    /// TLS when the server offers it, plaintext when it does not. A TLS
+    /// connection is verified as with `require`.
+    Prefer,
+    /// TLS; a server that does not offer it is refused. Verifies the
+    /// certificate chain and the host name ([`ServerVerification::Full`]).
+    Require,
+}
+
+impl TlsMode {
+    /// The configuration key.
+    pub const KEY: &'static str = "sslMode";
+
+    /// Whether the connection may use TLS.
+    pub fn uses_tls(self) -> bool {
+        self != Self::Disable
+    }
+
+    /// The published `sslMode` option with `default`; `detail` (may be
+    /// empty) is appended to the shared description.
+    pub fn option(default: Self, detail: &str) -> ConfigOption {
+        let description = "disable: plaintext. prefer: TLS when the server offers it, \
+             plaintext otherwise. require: TLS, refused when the server does not offer it. A \
+             TLS connection verifies the certificate chain and the host name.";
+        let description = if detail.is_empty() {
+            description.to_owned()
+        } else {
+            format!("{description} {detail}")
+        };
+        ConfigOption::new(Self::KEY, ConfigType::String, false, &description)
+            .default(default.to_string())
+            .allowed(
+                [Self::Disable, Self::Prefer, Self::Require]
+                    .map(|mode| serde_json::Value::from(mode.to_string())),
+            )
+    }
+}
+
+impl std::fmt::Display for TlsMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Disable => "disable",
+            Self::Prefer => "prefer",
+            Self::Require => "require",
+        })
+    }
+}
+
+/// How much of the server's certificate a connection checks. Configured as
+/// `tlsVerify` (`full`, `chain` or `none`) where a component offers it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ServerVerification {
     /// Encrypt without checking the certificate or the host name.
+    #[serde(rename = "none")]
     Skip,
     /// Check the certificate chain, but not that it names the host.
     Chain,
@@ -66,6 +127,24 @@ pub enum ServerVerification {
 pub struct ClientIdentity {
     pub chain: Vec<CertificateDer<'static>>,
     pub key: PrivateKeyDer<'static>,
+}
+
+impl ServerVerification {
+    /// The configuration key.
+    pub const KEY: &'static str = "tlsVerify";
+
+    /// The published `tlsVerify` option (default `full`).
+    pub fn option() -> ConfigOption {
+        ConfigOption::new(
+            Self::KEY,
+            ConfigType::String,
+            false,
+            "How a TLS connection checks the server certificate. full: the chain and the host \
+             name. chain: the chain only. none: no check (encryption without authentication).",
+        )
+        .default("full")
+        .allowed(["full", "chain", "none"].map(serde_json::Value::from))
+    }
 }
 
 impl ClientIdentity {
@@ -458,6 +537,46 @@ mod tests {
     fn certificate(name: &str) -> (String, String) {
         let certified = self_signed(&[name]);
         (certified.certificate, certified.private_key)
+    }
+
+    #[test]
+    fn tls_mode_and_verification_take_one_set_of_values() {
+        for (value, mode) in [
+            ("disable", TlsMode::Disable),
+            ("prefer", TlsMode::Prefer),
+            ("require", TlsMode::Require),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<TlsMode>(value.into()).unwrap(),
+                mode
+            );
+            assert_eq!(serde_json::to_value(mode).unwrap(), value);
+            assert_eq!(mode.to_string(), value);
+        }
+        for refused in [
+            "disabled",
+            "if_available",
+            "require_verify_ca",
+            "require_verify_full",
+            "Require",
+        ] {
+            assert!(
+                serde_json::from_value::<TlsMode>(refused.into()).is_err(),
+                "{refused}"
+            );
+        }
+        for (value, verification) in [
+            ("full", ServerVerification::Full),
+            ("chain", ServerVerification::Chain),
+            ("none", ServerVerification::Skip),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<ServerVerification>(value.into()).unwrap(),
+                verification
+            );
+            assert_eq!(serde_json::to_value(verification).unwrap(), value);
+        }
+        assert!(serde_json::from_value::<ServerVerification>("skip".into()).is_err());
     }
 
     #[test]

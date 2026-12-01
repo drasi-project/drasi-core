@@ -7,7 +7,7 @@ also accepted by the MySQL bootstrap providers
 
 ```json
 {"stream": "orders", "database": "shop", "user": "drasi",
- "password": {"secret": "mysql-password"}, "sslMode": "require_verify_full",
+ "password": {"secret": "mysql-password"}, "sslMode": "require",
  "tables": ["orders"], "startFrom": "position",
  "startBinlogFile": "binlog.000042", "startBinlogPosition": 4}
 ```
@@ -62,9 +62,10 @@ fails when it returns.
 | `database` | string, required | | 1-64 chars, any identifier | | unsupported |
 | `user` | string, required | | | | restart |
 | `password` | string | `""` | no NUL | yes | restart |
-| `sslMode` | `disabled`, `if_available`, `require`, `require_verify_ca`, `require_verify_full` | `if_available` | | | restart |
+| `sslMode` | `disable`, `prefer`, `require` | `prefer` | see [TLS](#tls) | | restart |
+| `tlsVerify` | `full`, `chain`, `none` | `full` | see [TLS](#tls) | | restart |
 | `tlsCaPem` | PEM | none | ≤ 256 KiB and `maxProtocolBytes` | | restart |
-| `tlsClientCertificatePem` | PEM | none | with `tlsClientPrivateKeyPem`; ≤ 256 KiB; an `sslMode` other than `disabled`. Formerly `tlsClientCertPem` (still accepted) | | restart |
+| `tlsClientCertificatePem` | PEM | none | with `tlsClientPrivateKeyPem`; ≤ 256 KiB; an `sslMode` other than `disable`. Formerly `tlsClientCertPem` (still accepted) | | restart |
 | `tlsClientPrivateKeyPem` | PEM (PKCS#8, PKCS#1 or SEC1) | none | with `tlsClientCertificatePem`; ≤ 256 KiB. Formerly `tlsClientKeyPem` (still accepted) | yes | restart |
 | `serverId` | integer | derived from the component ID | 1..2^32-1, unique among replicas | | restart |
 | `heartbeatIntervalMs` | integer | `30000` | ≥ 1 | | restart |
@@ -80,6 +81,28 @@ fails when it returns.
 | `maxProtocolBytes` | integer | `16777216` | ≥ 256; also bounds the pause buffer | | restart |
 | `ioTimeoutMs` | integer | `30000` | ≥ 1 | | restart |
 | `reconnectBudgetMs` | integer | `300000` | 0..86400000; 0 disables | | in place |
+
+### TLS
+
+`sslMode` has the same values as in the PostgreSQL source and the
+stored-procedure sinks: `disable` (plaintext), `prefer` (TLS when the server
+offers it, plaintext otherwise) and `require` (TLS; a server that does not
+offer it is refused). A TLS connection checks the server certificate as
+`tlsVerify` says: `full` (the default) checks the chain against the system
+roots plus `tlsCaPem`, and the host name; `chain` checks only the chain;
+`none` checks nothing (encryption without authentication). So `require`
+without `tlsVerify` always verifies the chain and the host name, with or
+without `tlsCaPem`. `chain` and `none` log a warning.
+
+A MySQL server's auto-generated certificate is signed by its own CA and
+names no host, so the default `tlsVerify: full` refuses it: give the server a
+certificate for its host name, or give its CA in `tlsCaPem` and set
+`tlsVerify: chain`.
+
+The earlier values are refused: use `disable` for `disabled`, `prefer` with
+`tlsVerify: none` for `if_available`, `require` with `tlsVerify: none` for the
+earlier `require`, `require` with `tlsVerify: chain` for `require_verify_ca`,
+and `require` for `require_verify_full`.
 
 An empty `tables` selection skips (with a warning) tables it cannot capture:
 unsupported column types or character sets, no usable key, prefix primary

@@ -57,7 +57,7 @@ for the process.
 | `database` | string | required | At most 63 bytes. Must equal the server's reported database. | | unsupported |
 | `user` | string | required | Needs `REPLICATION` and `SELECT` on published tables; managed slots also need slot create/drop rights. Replaced by activation credentials. | | Restart |
 | `password` | string | empty | Secret reference. Replaced by activation credentials. | yes | Restart |
-| `sslMode` | string | `prefer` | `disable`, `prefer` or `require`. TLS always verifies the certificate and host name; `prefer` falls back to plaintext only when the server refuses TLS, never after a failed handshake. | | Restart |
+| `sslMode` | string | `prefer` | `disable`, `prefer` or `require`, as in the MySQL source and the stored-procedure sinks. TLS always verifies the certificate and host name; `prefer` falls back to plaintext only when the server refuses TLS, never after a failed handshake. | | Restart |
 | `tlsCaPem` | string | none | Extra trusted CA certificates (PEM), at most 256 KiB and within `maxProtocolBytes`. | | Restart |
 | `tlsClientCertificatePem` | string | none | Client certificate chain (PEM) for mutual TLS, at most 256 KiB and within `maxProtocolBytes`. Requires `tlsClientPrivateKeyPem` and an `sslMode` other than `disable`. | | Restart |
 | `tlsClientPrivateKeyPem` | string | none | Private key (PEM: PKCS#8, PKCS#1 or SEC1) of `tlsClientCertificatePem`. | yes | Restart |
