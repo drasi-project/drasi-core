@@ -206,9 +206,10 @@ mod tests {
     }
 
     #[test]
-    fn password_is_a_top_level_secret() {
+    fn password_and_client_key_are_top_level_secrets() {
         let schema = definition(Mode::Transactions).schema();
         assert!(schema.fields["password"].secret);
-        assert!(schema.fields.values().filter(|field| field.secret).count() == 1);
+        assert!(schema.fields["tlsClientPrivateKeyPem"].secret);
+        assert!(schema.fields.values().filter(|field| field.secret).count() == 2);
     }
 }

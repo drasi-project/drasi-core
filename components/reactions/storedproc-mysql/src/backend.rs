@@ -59,8 +59,8 @@ pub fn endpoint(
                 SslMode::Disable => MySqlTlsMode::Disabled,
             },
             tls_ca_pem: config.tls_ca_pem.clone(),
-            tls_client_cert_pem: None,
-            tls_client_key_pem: None,
+            tls_client_cert_pem: config.tls_client_certificate_pem.clone(),
+            tls_client_key_pem: config.tls_client_private_key_pem.clone(),
             // A SQL session never registers as a replica; the shared
             // connection settings require these binlog-only values.
             server_id: NonZeroU32::MAX,

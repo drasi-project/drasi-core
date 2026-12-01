@@ -358,7 +358,7 @@ configuration, the plan or the proposed configuration does not match.
 
 ## Security
 
-- `password` and `tlsClientKeyPem` are the only secret fields; both are top
+- `password` and `tlsClientPrivateKeyPem` are the only secret fields; both are top
   level, so hosts resolve them from secret references. `Debug` redacts them.
 - Activation credentials (user/password from the host) replace the configured
   user and password for one activation; the context is the configured host

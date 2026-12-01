@@ -20,7 +20,9 @@ limits are gone. There is no migration path; re-create the component.
 | `password` | string | empty | ignored with activation credentials | **yes** | Restart |
 | `sslMode` | string | `require` | `require` (TLS with certificate chain and host-name verification), `disable` (plaintext; refused for a non-loopback `host` unless `allowRemotePlaintext`) | no | Restart |
 | `allowRemotePlaintext` | boolean | `false` | permits `sslMode: disable` to a host other than `localhost` or a loopback address | no | Restart |
-| `tlsCaPem` | string | none | PEM, at most 64 KiB; requires `sslMode: require` | no | Restart |
+| `tlsCaPem` | string | none | PEM, at most 256 KiB; requires `sslMode: require` | no | Restart |
+| `tlsClientCertificatePem` | string | none | PEM client certificate chain for mutual TLS, at most 256 KiB; requires `tlsClientPrivateKeyPem` and `sslMode: require` | no | Restart |
+| `tlsClientPrivateKeyPem` | string | none | PEM private key (PKCS#8, PKCS#1 or SEC1) of `tlsClientCertificatePem` | **yes** | Restart |
 | `outputs` | object | `{}` | alias → `{component, port?}` | no | Replace |
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?}`; each `{template}`; keys must match an output | no | In place |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?}` | no | In place |
@@ -223,7 +225,7 @@ outside MySQL.
 | Boundary | Fields |
 |---|---|
 | In place (Pause) | `routes`, `defaultTemplate`, `maxStreams`, `commandTimeoutMs`, `connectTimeoutMs`, `shutdownTimeoutMs` |
-| Restart (Stop) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `maxProtocolBytes` |
+| Restart (Stop) | `user`, `password`, `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `maxProtocolBytes` |
 | Replace | `outputs`, changed incoming edges, `deliveryGuarantee`, `onPermanentFailure` (declared in the description) |
 | Unsupported | `host`, `port`, `database`, `progressTable`, the graph identity (they locate the receipts; remove with Erase and add again) |
 

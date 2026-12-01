@@ -160,7 +160,7 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
             GraphChangeCodec::schema().descriptor()
         );
         assert!(metadata.configuration.fields["password"].secret);
-        assert!(metadata.configuration.fields["tlsClientKeyPem"].secret);
+        assert!(metadata.configuration.fields["tlsClientPrivateKeyPem"].secret);
         assert!(!metadata.configuration.fields.contains_key("settings"));
         assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
         assert!(!metadata.configuration.fields.contains_key("persistent"));

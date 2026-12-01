@@ -8,6 +8,7 @@
 
 use super::settings::*;
 use crate::client::Encryption;
+use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use serde_json::json;
 
@@ -39,8 +40,13 @@ pub fn options() -> Vec<ConfigOption> {
         string("encryption", false, "required encrypts the session and verifies the server certificate. loginOnly encrypts only the login packet and disabled sends everything in plaintext; both log a warning.")
             .default(json!(Encryption::Required))
             .allowed([json!(Encryption::Required), json!(Encryption::LoginOnly), json!(Encryption::Disabled)]),
-        ConfigOption::new("trustServerCertificate", ConfigType::Boolean, false, "Skip server certificate validation (testing only; logs a warning). Mutually exclusive with trustedCaPem.").default(false),
-        string("trustedCaPem", false, "PEM CA certificates trusted in addition to the system roots when verifying the server certificate."),
+        ConfigOption::new("trustServerCertificate", ConfigType::Boolean, false, "Skip server certificate validation (testing only; logs a warning). Mutually exclusive with tlsCaPem.").default(false),
+        ClientTls::fields(
+            "The default roots are the system roots. Requires encryption; mutually exclusive with \
+             trustServerCertificate. SQL Server takes no client certificate.",
+            false,
+        )
+        .remove(0),
         string("hostNameInCertificate", false, "Host name expected in the server certificate when it differs from host.").default_description("The value of host."),
         integer("connectTimeoutMs", "Deadline for TCP, TLS and login of one connection attempt.", DEFAULT_CONNECT_TIMEOUT_MS, 1, MAX_TIMEOUT_MS),
         integer("commandTimeoutMs", "Deadline for each server round trip (catalog, key and range reads).", DEFAULT_COMMAND_TIMEOUT_MS, 1, MAX_TIMEOUT_MS),

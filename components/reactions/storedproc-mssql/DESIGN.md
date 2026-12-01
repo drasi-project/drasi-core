@@ -244,7 +244,7 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 ## Security
 
 * TLS is required by default (`encryption: required`) and verifies the server
-  certificate against the system roots plus `trustedCaPem`.
+  certificate against the system roots plus `tlsCaPem`.
   `trustServerCertificate`, `encryption: loginOnly` and `encryption:
   disabled` are explicit opt-ins and log a warning at start.
 * The password is the only secret field. It is redacted from `Debug`;

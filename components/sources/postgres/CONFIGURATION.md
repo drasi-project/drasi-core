@@ -58,7 +58,9 @@ for the process.
 | `user` | string | required | Needs `REPLICATION` and `SELECT` on published tables; managed slots also need slot create/drop rights. Replaced by activation credentials. | | Restart |
 | `password` | string | empty | Secret reference. Replaced by activation credentials. | yes | Restart |
 | `sslMode` | string | `prefer` | `disable`, `prefer` or `require`. TLS always verifies the certificate and host name; `prefer` falls back to plaintext only when the server refuses TLS, never after a failed handshake. | | Restart |
-| `tlsCaPem` | string | none | Extra trusted CA certificates (PEM), at most 64 KiB and within `maxProtocolBytes`. | | Restart |
+| `tlsCaPem` | string | none | Extra trusted CA certificates (PEM), at most 256 KiB and within `maxProtocolBytes`. | | Restart |
+| `tlsClientCertificatePem` | string | none | Client certificate chain (PEM) for mutual TLS, at most 256 KiB and within `maxProtocolBytes`. Requires `tlsClientPrivateKeyPem` and an `sslMode` other than `disable`. | | Restart |
+| `tlsClientPrivateKeyPem` | string | none | Private key (PEM: PKCS#8, PKCS#1 or SEC1) of `tlsClientCertificatePem`. | yes | Restart |
 | `publication` | string | required | Must publish `insert, update, delete` and must not publish `truncate`. At most 63 bytes. | | unsupported |
 | `tables` | array of strings | `[]` | `schema.table` (`public` may be omitted), each in the publication. Empty emits every publication table. | | unsupported |
 | `tableKeys` | array | `[]` | `{"table": "schema.table", "keyColumns": ["a", "b"]}` for tables without a usable primary key. Columns nonempty and unique; the replica identity must carry them. | | unsupported |

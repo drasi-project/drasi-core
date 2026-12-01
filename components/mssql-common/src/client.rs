@@ -10,6 +10,7 @@
 //! [`ConnectionSettings`], so the TLS, trust and authentication rules are
 //! implemented once. Classification never inspects message text.
 
+use drasi_network_common::client_tls::{self, ClientTls};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tiberius::{AuthMethod, Client, Config};
@@ -19,8 +20,8 @@ use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 /// A Tiberius client over a Tokio TCP stream.
 pub type SqlClient = Client<Compat<TcpStream>>;
 
-/// Largest accepted `trustedCaPem` bundle.
-pub const MAX_PEM_BYTES: usize = 256 * 1024;
+/// Largest accepted `tlsCaPem` bundle (the shared client TLS limit).
+pub const MAX_PEM_BYTES: usize = client_tls::MAX_PEM_BYTES;
 /// Longest accepted host name.
 pub const MAX_HOST_BYTES: usize = 253;
 /// Longest SQL Server identifier (database names included).
@@ -91,7 +92,9 @@ pub struct ConnectionSettings<'a> {
     pub database: &'a str,
     pub encryption: Encryption,
     pub trust_server_certificate: bool,
-    pub trusted_ca_pem: Option<&'a str>,
+    /// The shared client TLS `tlsCaPem`. SQL Server takes no client
+    /// certificate: Tiberius cannot present one.
+    pub tls_ca_pem: Option<&'a str>,
     pub host_name_in_certificate: Option<&'a str>,
     /// Per-round-trip deadline Tiberius applies to each command.
     pub command_timeout: Duration,
@@ -116,20 +119,15 @@ impl ConnectionSettings<'_> {
                 && !self.database.contains('\0'),
             "database must be a nonempty name of at most {MAX_IDENTIFIER_CHARS} characters"
         );
-        if let Some(pem) = self.trusted_ca_pem {
-            ensure!(
-                pem.len() <= MAX_PEM_BYTES && pem.contains("-----BEGIN CERTIFICATE-----"),
-                "trustedCaPem must hold PEM certificates of at most {MAX_PEM_BYTES} bytes"
-            );
-            ensure!(
-                !self.trust_server_certificate,
-                "trustServerCertificate and trustedCaPem are mutually exclusive"
-            );
-        }
+        self.client_tls().validate()?;
+        ensure!(
+            !(self.trust_server_certificate && self.tls_ca_pem.is_some()),
+            "trustServerCertificate and tlsCaPem are mutually exclusive"
+        );
         if self.encryption == Encryption::Disabled {
             ensure!(
                 !self.trust_server_certificate
-                    && self.trusted_ca_pem.is_none()
+                    && self.tls_ca_pem.is_none()
                     && self.host_name_in_certificate.is_none(),
                 "certificate settings require encryption"
             );
@@ -141,6 +139,11 @@ impl ConnectionSettings<'_> {
             );
         }
         Ok(())
+    }
+
+    /// The client TLS settings ([`ClientTls`]): CA certificates only.
+    pub fn client_tls(&self) -> ClientTls {
+        ClientTls::new(self.tls_ca_pem, None, None)
     }
 
     /// Whether query data travels in plaintext.
@@ -166,7 +169,7 @@ impl ConnectionSettings<'_> {
         if self.trust_server_certificate {
             log::warn!(
                 "{component} does not validate the server certificate \
-                 (trustServerCertificate=true); use trustedCaPem instead outside tests."
+                 (trustServerCertificate=true); use tlsCaPem instead outside tests."
             );
         }
     }
@@ -180,11 +183,11 @@ impl ConnectionSettings<'_> {
         tiberius.database(self.database);
         tiberius.application_name(self.application_name);
         tiberius.encryption(self.encryption.level());
-        if self.trust_server_certificate {
-            tiberius.trust_cert();
-        } else if let Some(pem) = self.trusted_ca_pem {
-            tiberius.trust_cert_ca_bundle(pem.as_bytes().to_vec());
-        }
+        apply_client_tls(
+            &mut tiberius,
+            &self.client_tls(),
+            self.trust_server_certificate,
+        );
         if let Some(name) = self.host_name_in_certificate {
             tiberius.hostname_in_certificate(name);
         }
@@ -192,6 +195,20 @@ impl ConnectionSettings<'_> {
         tiberius.handshake_timeout(Some(self.connect_timeout));
         tiberius.authentication(authentication.method());
         tiberius
+    }
+}
+
+/// The Tiberius adapter of the shared client TLS settings: the server
+/// certificate is checked against the system roots plus `tls`'s CA
+/// certificates (Tiberius keeps its own native-tls or rustls backend), or not
+/// at all with `trust_server_certificate`. Tiberius cannot present a client
+/// certificate, so `tls`'s identity is not used; validation refuses one.
+pub fn apply_client_tls(config: &mut Config, tls: &ClientTls, trust_server_certificate: bool) {
+    if trust_server_certificate {
+        config.trust_cert();
+    } else if let Some(pem) = &tls.ca_pem {
+        let pem = pem.strip_suffix('\0').unwrap_or(pem);
+        config.trust_cert_ca_bundle(pem.as_bytes().to_vec());
     }
 }
 
@@ -369,7 +386,7 @@ mod tests {
             database: "app",
             encryption: Encryption::Required,
             trust_server_certificate: false,
-            trusted_ca_pem: None,
+            tls_ca_pem: None,
             host_name_in_certificate: None,
             command_timeout: Duration::from_secs(30),
             connect_timeout: Duration::from_secs(15),
@@ -404,7 +421,7 @@ mod tests {
         assert!(!settings().plaintext());
         let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
         let mut both = settings();
-        both.trusted_ca_pem = Some(pem);
+        both.tls_ca_pem = Some(pem);
         both.trust_server_certificate = true;
         assert!(both.validate().is_err());
         let mut plaintext = settings();

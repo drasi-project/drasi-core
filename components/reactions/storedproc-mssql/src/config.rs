@@ -11,6 +11,7 @@
 
 use anyhow::{bail, ensure, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
+use drasi_network_common::client_tls::ClientTls;
 use drasi_reaction_common::{OperationType, QueryConfig};
 pub use drasi_storedproc_common::cursor::ProgressTable;
 use drasi_storedproc_common::{settings, Commands};
@@ -37,7 +38,7 @@ pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 15_000;
 pub const MAX_CONNECT_TIMEOUT_MS: u64 = 300_000;
 /// Default bound on closing the connection at Stop and Dispose.
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = settings::DEFAULT_SHUTDOWN_TIMEOUT_MS;
-/// Upper bound on `trustedCaPem`.
+/// Upper bound on `tlsCaPem`.
 pub const MAX_PEM_BYTES: usize = drasi_mssql_common::client::MAX_PEM_BYTES;
 
 fn port() -> u16 {
@@ -79,8 +80,12 @@ pub struct MsSqlStoredProcConfig {
     pub encryption: Encryption,
     #[serde(default)]
     pub trust_server_certificate: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trusted_ca_pem: Option<String>,
+    #[serde(
+        default,
+        alias = "trustedCaPem",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name_in_certificate: Option<String>,
     #[serde(default = "progress_table")]
@@ -119,7 +124,7 @@ impl std::fmt::Debug for MsSqlStoredProcConfig {
             .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
             .field("encryption", &self.encryption)
             .field("trust_server_certificate", &self.trust_server_certificate)
-            .field("trusted_ca_pem", &self.trusted_ca_pem.is_some())
+            .field("tls_ca_pem", &self.tls_ca_pem.is_some())
             .field("host_name_in_certificate", &self.host_name_in_certificate)
             .field("progress_table", &self.progress_table)
             .field("max_streams", &self.max_streams)
@@ -148,8 +153,7 @@ impl MsSqlStoredProcConfig {
             Field::new("user", String, false, "SQL authentication login. Required unless an activation identity is bound, which supplies the login (or an Entra ID access token) at each start.").default_description("None; required without an identity binding."),
             Field::new("password", String, false, "SQL authentication password. Required unless an activation identity is bound.").secret(),
             Field::new("encryption", String, false, "required encrypts the session and verifies the server certificate. loginOnly encrypts only the login packet and disabled sends everything in plaintext; both log a warning.").default(json!(Encryption::Required)).allowed([json!(Encryption::Required), json!(Encryption::LoginOnly), json!(Encryption::Disabled)]),
-            Field::new("trustServerCertificate", Boolean, false, "Skip server certificate validation (testing only; logs a warning). Mutually exclusive with trustedCaPem.").default(false),
-            Field::new("trustedCaPem", String, false, "PEM CA certificates trusted in addition to the system roots when verifying the server certificate."),
+            Field::new("trustServerCertificate", Boolean, false, "Skip server certificate validation (testing only; logs a warning). Mutually exclusive with tlsCaPem.").default(false),
             Field::new("hostNameInCertificate", String, false, "Host name expected in the server certificate when it differs from host.").default_description("The value of host."),
             Field::new("progressTable", String, false, "Destination cursor table (format 4, shared by the stored-procedure sinks), as table (in schema dbo) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Created at start when missing; see CONFIGURATION.md for grants. Changing it is unsupported in place.").default(DEFAULT_PROGRESS_TABLE),
             Field::new("maxStreams", Integer, false, "Delivery streams this sink may keep in the progress table (one per producer output).").default(DEFAULT_MAX_STREAMS).minimum(1).maximum(MAX_MAX_STREAMS as u64),
@@ -161,7 +165,13 @@ impl MsSqlStoredProcConfig {
             Field::new("commandTimeoutMs", Integer, false, "Deadline for each server round trip of a delivery statement (never for a whole input). An expired command drops the connection.").default(DEFAULT_COMMAND_TIMEOUT_MS).minimum(1).maximum(MAX_COMMAND_TIMEOUT_MS),
             Field::new("connectTimeoutMs", Integer, false, "Deadline for TCP, TLS and login of one connection attempt.").default(DEFAULT_CONNECT_TIMEOUT_MS).minimum(1).maximum(MAX_CONNECT_TIMEOUT_MS),
             Field::new("shutdownTimeoutMs", Integer, false, "Bound on closing the connection at Stop and Dispose when the host gives no earlier deadline.").default(DEFAULT_SHUTDOWN_TIMEOUT_MS).minimum(1).maximum(settings::MAX_DURATION_MS),
-        ])
+        ]
+        .into_iter()
+        .chain(ClientTls::fields(
+            "The default roots are the system roots. Requires encryption; mutually exclusive \
+             with trustServerCertificate. SQL Server takes no client certificate.",
+            false,
+        )))
         .expect("constant SQL Server stored-procedure configuration")
     }
 
@@ -296,7 +306,7 @@ impl MsSqlStoredProcConfig {
             database: &self.database,
             encryption: self.encryption,
             trust_server_certificate: self.trust_server_certificate,
-            trusted_ca_pem: self.trusted_ca_pem.as_deref(),
+            tls_ca_pem: self.tls_ca_pem.as_deref(),
             host_name_in_certificate: self.host_name_in_certificate.as_deref(),
             command_timeout: self.command_timeout(),
             connect_timeout: self.connect_timeout(),

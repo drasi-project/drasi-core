@@ -7,7 +7,7 @@ use crate::config::{PostgresStoredProcConfig, SslMode};
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_contracts::workers::spawn_component_worker;
-use drasi_network_common::client_tls::{self, ClientIdentity, ServerVerification};
+use drasi_network_common::client_tls::ServerVerification;
 pub use drasi_postgres_common::delivery::progress::ConnectError;
 use drasi_postgres_common::delivery::progress::{Driver, PgSession};
 use drasi_storedproc_common::driver::Connector;
@@ -118,25 +118,12 @@ impl Connector for PgConnector {
 /// rustls with the ring provider, verifying the server against the system
 /// roots plus `tlsCaPem` and presenting the configured client identity.
 fn tls_connector(config: &PostgresStoredProcConfig) -> anyhow::Result<MakeRustlsConnect> {
-    let ca = match &config.tls_ca_pem {
-        Some(pem) => client_tls::certificates(pem).context("invalid tlsCaPem")?,
-        None => Vec::new(),
-    };
-    let identity = match (
-        &config.tls_client_certificate_pem,
-        &config.tls_client_private_key_pem,
-    ) {
-        (Some(certificate), Some(key)) => Some(
-            ClientIdentity::from_pkcs8_pem(certificate, key)
-                .context("invalid TLS client certificate or key")?,
-        ),
-        _ => None,
-    };
-    Ok(MakeRustlsConnect::new(client_tls::client_config(
-        ServerVerification::Full,
-        ca,
-        identity,
-    )?))
+    Ok(MakeRustlsConnect::new(
+        config
+            .client_tls()
+            .client_config(ServerVerification::Full)
+            .context("invalid client TLS settings")?,
+    ))
 }
 
 async fn drive(

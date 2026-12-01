@@ -14,11 +14,13 @@ use drasi_contracts::{
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
+use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{QuiescentBootstrapProvider, Scope};
 use drasi_postgres_common::{
     config::SslMode,
     replication::settings::{
-        PostgresTableKey, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES, DEFAULT_PORT,
+        validate_client_tls, PostgresTableKey, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES,
+        DEFAULT_PORT,
     },
     replication::{connect_with_options, field, row_element, Connection, ConnectionOptions},
     snapshot::{CursorReader, RelationPolicy, SnapshotTable},
@@ -57,6 +59,11 @@ pub struct PostgresBootstrapConfig {
     pub ssl_mode: SslMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_certificate_pem: Option<String>,
+    /// Secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_private_key_pem: Option<String>,
     pub tables: Vec<String>,
     #[serde(default)]
     pub table_keys: Vec<PostgresTableKey>,
@@ -94,7 +101,7 @@ fn default_max_duration_ms() -> NonZeroU64 {
 /// the snapshot's explicit table list and bounds, with the serde defaults.
 pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
     use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
-    const SHARED: [&str; 9] = [
+    const SHARED: [&str; 11] = [
         "host",
         "port",
         "database",
@@ -102,6 +109,8 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         "password",
         "sslMode",
         "tlsCaPem",
+        "tlsClientCertificatePem",
+        "tlsClientPrivateKeyPem",
         "tableKeys",
         "maxProtocolBytes",
     ];
@@ -141,16 +150,14 @@ impl PostgresBootstrapConfig {
             "PostgreSQL connection fields cannot contain NUL"
         );
         anyhow::ensure!(
-            self.max_protocol_bytes.get() >= 64
-                && self
-                    .tls_ca_pem
-                    .as_ref()
-                    .is_none_or(|value| !value.is_empty()
-                        && value.len() <= 65536
-                        && value.len() <= self.max_protocol_bytes.get()
-                        && !value.contains('\0')),
-            "invalid PostgreSQL protocol or CA certificate limit"
+            self.max_protocol_bytes.get() >= 64,
+            "invalid PostgreSQL protocol limit"
         );
+        validate_client_tls(
+            &self.client_tls(),
+            self.ssl_mode,
+            self.max_protocol_bytes.get(),
+        )?;
         anyhow::ensure!(
             !self.tables.is_empty() && self.tables.len() <= self.max_tables.get(),
             "PostgreSQL snapshot requires an explicit table selection within maxTables"
@@ -189,6 +196,13 @@ impl PostgresBootstrapConfig {
         }
         Ok(())
     }
+    fn client_tls(&self) -> ClientTls {
+        ClientTls::new(
+            self.tls_ca_pem.as_deref(),
+            self.tls_client_certificate_pem.as_deref(),
+            self.tls_client_private_key_pem.as_deref(),
+        )
+    }
     fn timeout(&self) -> Duration {
         Duration::from_millis(self.io_timeout_ms.get())
     }
@@ -200,7 +214,7 @@ impl PostgresBootstrapConfig {
             user: &self.user,
             password: &self.password,
             ssl_mode: self.ssl_mode,
-            tls_ca_pem: self.tls_ca_pem.as_deref(),
+            tls: self.client_tls(),
             max_protocol_bytes: self.max_protocol_bytes,
             timeout: self.timeout(),
         }

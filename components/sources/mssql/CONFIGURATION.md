@@ -38,8 +38,8 @@ credentials then replace `user` and `password` for each activation.
 | `user` | string | none | SQL login; required unless an activation identity is bound. | | Restart |
 | `password` | string | none | Secret reference; required unless an activation identity is bound. | yes | Restart |
 | `encryption` | string | `required` | `required` (TLS for the session, certificate verified), `loginOnly` (TLS for the login packet only) or `disabled` (plaintext). The last two log a warning. | | Restart |
-| `trustServerCertificate` | boolean | `false` | Skip certificate validation (testing only; warns). Exclusive with `trustedCaPem`; requires encryption. | | Restart |
-| `trustedCaPem` | string | none | Extra trusted CA certificates (PEM, ≤ 256 KiB). | | Restart |
+| `trustServerCertificate` | boolean | `false` | Skip certificate validation (testing only; warns). Exclusive with `tlsCaPem`; requires encryption. | | Restart |
+| `tlsCaPem` | string | none | Extra trusted CA certificates (PEM, ≤ 256 KiB). Formerly `trustedCaPem` (still accepted). SQL Server takes no client certificate (the Tiberius driver cannot present one). | | Restart |
 | `hostNameInCertificate` | string | `host` | Expected certificate name when it differs from `host`. | | Restart |
 | `connectTimeoutMs` | integer | `15000` | 1..=3600000. TCP, TLS and login of one attempt. | | Restart |
 | `commandTimeoutMs` | integer | `30000` | 1..=3600000. Each server round trip. Pause waits up to this long for an in-flight query; Stop abandons it at once. With `connectTimeoutMs`, it is the I/O timeout that bounds a snapshot's cleanup attempts. | | Restart |
@@ -91,7 +91,7 @@ tables and INSERT/DELETE on `barrierTable`.
 ## Encryption and authentication
 
 - Encryption is required by default and verifies the server certificate
-  against the system roots plus `trustedCaPem`. Plaintext is an explicit
+  against the system roots plus `tlsCaPem`. Plaintext is an explicit
   opt-in (`loginOnly`, `disabled`) and logs a warning at every start.
 - SQL authentication uses `user` and `password`.
 - With an activation identity bound by the host, each start receives fresh
@@ -194,7 +194,7 @@ reported as `SchemaChanged`, so remove and re-add existing sources.
 | `connection.host`, `port`, `database`, `user`, `password` | Same names, top level. |
 | `connection.auth_mode` | Removed: SQL authentication, or activation credentials (including Entra ID tokens). |
 | `connection.encryption` (`off`/`on`/`not_supported`, default `not_supported`) | `encryption`: `disabled`/`required`/`loginOnly`, default `required`. |
-| `connection.trust_server_certificate` | `trustServerCertificate`; new `trustedCaPem`, `hostNameInCertificate`. |
+| `connection.trust_server_certificate` | `trustServerCertificate`; new `tlsCaPem`, `hostNameInCertificate`. |
 | `connection.tables`, `connection.table_keys[].key_columns` | `tables`, `tableKeys[].keyColumns`; bracket-quoted names allowed. |
 | `connection.start_position` | `startPosition`. |
 | `connection.poll_interval_ms` | `pollIntervalMs`. |

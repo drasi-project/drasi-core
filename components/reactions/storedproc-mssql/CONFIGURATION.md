@@ -17,7 +17,7 @@ configuration is one flat camelCase object; unknown fields are rejected.
 | `password` | string | none | ≤ 1024 bytes | without an identity binding | **yes** | Restart |
 | `encryption` | string | `required` | `required`, `loginOnly`, `disabled` | no | no | Restart |
 | `trustServerCertificate` | boolean | `false` | — | no | no | Restart |
-| `trustedCaPem` | string | none | PEM certificates, ≤ 256 KiB | no | no | Restart |
+| `tlsCaPem` | string | none | PEM certificates, ≤ 256 KiB. Formerly `trustedCaPem` (still accepted). No client certificate: the Tiberius driver cannot present one | no | no | Restart |
 | `hostNameInCertificate` | string | `host` | host name | no | no | Restart |
 | `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `dbo`) or `schema.table`, lowercase identifiers (schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | no | Unsupported |
 | `maxStreams` | integer | `4096` | 1–1 000 000 | no | no | InPlace |
@@ -37,7 +37,7 @@ Rules checked at construction:
 * Every template must be parameter-only (see [Templates](#templates)).
 * Every `routes` key must name an output alias, fully or as its last dotted
   segment.
-* `trustServerCertificate` and `trustedCaPem` are mutually exclusive.
+* `trustServerCertificate` and `tlsCaPem` are mutually exclusive.
   Certificate settings require encryption.
 * Without an identity binding, `user` and a non-empty `password` are required.
 * The sink needs its graph scope (the host always provides it for consumers).
@@ -76,7 +76,7 @@ Routes for two outputs, a private CA, a pre-created cursor table:
 {
   "host": "10.0.4.12", "port": 1433, "database": "analytics",
   "user": "drasi_sink", "password": {"secretRef": "analytics-sink-password"},
-  "trustedCaPem": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n",
+  "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n",
   "hostNameInCertificate": "sql.analytics.internal",
   "progressTable": "drasi.delivery_progress",
   "outputs": {
@@ -278,7 +278,7 @@ credentials works at runtime today.
 
 | `encryption` | Behaviour |
 |---|---|
-| `required` (default) | TLS for the whole session; the certificate is verified against system roots plus `trustedCaPem` |
+| `required` (default) | TLS for the whole session; the certificate is verified against system roots plus `tlsCaPem` |
 | `loginOnly` | TLS for the login only; data is plaintext. Logs a warning |
 | `disabled` | No TLS; credentials and data are plaintext. Logs a warning |
 
@@ -292,7 +292,7 @@ only) and logs a warning.
 | `routes`, `defaultTemplate` | InPlace (Pause) | Rendered per operation; recompiled on apply |
 | `maxStreams`, `shutdownTimeoutMs` | InPlace (Pause) | Read per operation or at Stop |
 | `commandTimeoutMs`, `connectTimeoutMs` | InPlace (Pause) | The idle connection is replaced; the next operation reconnects |
-| `user`, `password`, `encryption`, `trustServerCertificate`, `trustedCaPem`, `hostNameInCertificate` | Restart (Stop) | The login and transport are established at Start |
+| `user`, `password`, `encryption`, `trustServerCertificate`, `tlsCaPem`, `hostNameInCertificate` | Restart (Stop) | The login and transport are established at Start |
 | `deliveryGuarantee`, `onPermanentFailure` | Recreate (Replace) | Declared in the description; the graph re-checks every producer against the guarantee |
 | `outputs`, bound inputs | Recreate (Replace) | Route aliases and delivery streams change (live rebinding is CW-94) |
 | `host`, `port`, `database`, `progressTable`, the graph identity | **Unsupported** | They locate the cursor (the graph identity names its owner). Moving it would lose every stream's completed prefix (duplicates or refused operations) and leave old rows behind. Remove the sink with Erase and create a new one. For failover, use an address (DNS name or listener) that stays the same. |

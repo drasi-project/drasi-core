@@ -6,6 +6,7 @@
 //! and the standalone snapshot so their schemas cannot drift.
 
 use super::settings::*;
+use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use serde_json::json;
 
@@ -33,7 +34,6 @@ pub fn options() -> Vec<ConfigOption> {
         string("sslMode", false, "disable, prefer or require. require verifies the server certificate and host name; prefer falls back to plaintext only when the server refuses TLS.")
             .default("prefer")
             .allowed([json!("disable"), json!("prefer"), json!("require")]),
-        string("tlsCaPem", false, "Additional trusted CA certificates (PEM, at most 64 KiB) for server verification."),
         string("publication", true, "Publication to stream. It must publish insert, update and delete, and must not publish truncate; a TRUNCATE of a selected table published later fails the source."),
         ConfigOption::new("tables", ConfigType::Array, false, "Tables to emit as schema.table (public may be omitted). Empty emits every publication table; a table added to the publication later then stops the source with a schema-change error.")
             .default(json!([])),
@@ -58,6 +58,19 @@ pub fn options() -> Vec<ConfigOption> {
             .default(DEFAULT_STOPPED_HISTORY_LIMIT_BYTES)
             .minimum(0),
     ]
+    .into_iter()
+    .chain(tls_options())
+    .collect()
+}
+
+/// The client TLS options ([`ClientTls`]), shared with the standalone
+/// snapshot.
+pub fn tls_options() -> Vec<ConfigOption> {
+    ClientTls::fields(
+        "The default roots are the system roots. A client certificate requires an sslMode \
+         other than disable.",
+        true,
+    )
 }
 
 #[cfg(test)]

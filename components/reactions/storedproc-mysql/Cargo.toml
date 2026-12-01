@@ -27,6 +27,7 @@ drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-storedproc-common.workspace = true
 drasi-mysql-common = { workspace = true, features = ["storedproc"] }
+drasi-network-common = { workspace = true, features = ["client-tls"] }
 drasi-reaction-common.workspace = true
 drasi-template-common.workspace = true
 anyhow = "1"

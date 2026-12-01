@@ -131,9 +131,9 @@ impl MySqlConnectionConfig {
         ] {
             anyhow::ensure!(
                 pem.as_ref().is_none_or(|pem| !pem.is_empty()
-                    && pem.len() <= 64 * 1024
+                    && pem.len() <= settings::MAX_PEM_BYTES
                     && pem.len() <= max_bytes),
-                "MySQL TLS PEM material must fit protocol limit and 64 KiB"
+                "MySQL TLS PEM material must fit the protocol limit and 256 KiB"
             );
         }
         anyhow::ensure!(

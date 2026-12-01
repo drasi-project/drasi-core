@@ -65,7 +65,7 @@ fn configuration_round_trips_through_construction() -> Result<()> {
     let mut full = config();
     full["port"] = json!(1444);
     full["encryption"] = json!("loginOnly");
-    full["trustedCaPem"] = json!("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
+    full["tlsCaPem"] = json!("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n");
     full["hostNameInCertificate"] = json!("sql.example");
     full["progressTable"] = json!("drasi.progress");
     full["maxStreams"] = json!(8);
@@ -142,7 +142,7 @@ fn invalid_and_retired_configuration_is_rejected() {
         ("shutdownTimeoutMs", json!(0)),
         ("onPermanentFailure", json!("deadLetter")),
         ("progressTable", json!("Dbo.T")),
-        ("trustedCaPem", json!("not a certificate")),
+        ("tlsCaPem", json!("not a certificate")),
         (
             "outputs",
             json!({"bad id": {"component": OUTPUT_ID, "port": "out"}}),
@@ -166,7 +166,7 @@ fn invalid_and_retired_configuration_is_rejected() {
     }
     let mut both = config();
     both["trustServerCertificate"] = json!(true);
-    both["trustedCaPem"] = json!(pem);
+    both["tlsCaPem"] = json!(pem);
     assert!(
         MsSqlStoredProcConfig::parse(both).is_err(),
         "exclusive trust"
@@ -296,4 +296,21 @@ fn encryption_maps_to_tiberius_levels() {
         Encryption::Disabled.level(),
         tiberius::EncryptionLevel::NotSupported
     );
+}
+
+#[test]
+fn the_renamed_trusted_ca_pem_is_an_alias_of_tls_ca_pem() -> Result<()> {
+    let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+    let mut renamed = config();
+    renamed["trustedCaPem"] = json!(pem);
+    let parsed = MsSqlStoredProcConfig::parse(renamed)?;
+    assert_eq!(parsed.tls_ca_pem.as_deref(), Some(pem));
+    let exposed = serde_json::to_value(&parsed)?;
+    assert_eq!(exposed["tlsCaPem"], pem);
+    assert!(exposed.get("trustedCaPem").is_none());
+    let mut both = config();
+    both["trustedCaPem"] = json!(pem);
+    both["tlsCaPem"] = json!(pem);
+    assert!(MsSqlStoredProcConfig::parse(both).is_err(), "one name only");
+    Ok(())
 }

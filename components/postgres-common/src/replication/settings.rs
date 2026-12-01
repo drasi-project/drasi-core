@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::config::SslMode;
+use drasi_network_common::client_tls::ClientTls;
 
 /// Default PostgreSQL port.
 pub const DEFAULT_PORT: u16 = 5432;
@@ -40,8 +41,35 @@ pub const MAX_RECONNECT_BUDGET_MS: u64 = 86_400_000;
 pub const MAX_IDENTIFIER_BYTES: usize = 63;
 /// Longest coordinated slot prefix: the provider appends `_` and 32 hex digits.
 pub const MAX_MANAGED_PREFIX_BYTES: usize = 30;
-/// Largest accepted CA certificate bundle.
-pub const MAX_CA_PEM_BYTES: usize = 64 * 1024;
+
+/// The client TLS rules shared by the source and the standalone snapshot:
+/// the shared [`ClientTls`] checks, a client certificate only with TLS, and
+/// every PEM value within the protocol limit.
+pub fn validate_client_tls(
+    tls: &ClientTls,
+    ssl_mode: SslMode,
+    max_protocol_bytes: usize,
+) -> Result<()> {
+    tls.validate()?;
+    anyhow::ensure!(
+        !tls.has_identity() || ssl_mode != SslMode::Disable,
+        "a TLS client certificate requires an sslMode other than disable"
+    );
+    for pem in [
+        tls.ca_pem.as_deref(),
+        tls.certificate_pem.as_deref(),
+        tls.private_key_pem.as_ref().map(|key| key.expose()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        anyhow::ensure!(
+            pem.len() <= max_protocol_bytes,
+            "PostgreSQL TLS PEM values must fit maxProtocolBytes"
+        );
+    }
+    Ok(())
+}
 
 /// Who creates, owns and removes the replication slot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +158,12 @@ pub struct PostgresTransactionConfig {
     /// Additional trusted CA certificates (PEM) for TLS verification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) presented for mutual TLS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_certificate_pem: Option<String>,
+    /// Private key (PEM) of the client certificate. Secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_private_key_pem: Option<String>,
     /// The publication to stream. It must publish inserts, updates and
     /// deletes, and must not publish TRUNCATE.
     pub publication: String,
@@ -183,6 +217,10 @@ impl std::fmt::Debug for PostgresTransactionConfig {
             .field("user", &self.user)
             .field("password", &"[REDACTED]")
             .field("ssl_mode", &self.ssl_mode)
+            .field(
+                "client_certificate",
+                &self.tls_client_certificate_pem.is_some(),
+            )
             .field("publication", &self.publication)
             .field("tables", &self.tables)
             .field("slot_ownership", &self.slot_ownership)
@@ -224,6 +262,15 @@ fn default_stopped_history_limit_bytes() -> u64 {
 }
 
 impl PostgresTransactionConfig {
+    /// The client TLS settings ([`ClientTls`]).
+    pub fn client_tls(&self) -> ClientTls {
+        ClientTls::new(
+            self.tls_ca_pem.as_deref(),
+            self.tls_client_certificate_pem.as_deref(),
+            self.tls_client_private_key_pem.as_deref(),
+        )
+    }
+
     /// A configuration with every operational default, for the given
     /// connection, publication and slot ownership.
     pub fn new(
@@ -241,6 +288,8 @@ impl PostgresTransactionConfig {
             password: String::new(),
             ssl_mode: SslMode::default(),
             tls_ca_pem: None,
+            tls_client_certificate_pem: None,
+            tls_client_private_key_pem: None,
             publication: publication.into(),
             tables: Vec::new(),
             table_keys: Vec::new(),
@@ -416,13 +465,11 @@ impl PostgresTransactionConfig {
             self.max_protocol_bytes.get() >= 64,
             "PostgreSQL protocol byte limit must be at least 64"
         );
-        anyhow::ensure!(
-            self.tls_ca_pem.as_ref().is_none_or(|pem| !pem.is_empty()
-                && pem.len() <= MAX_CA_PEM_BYTES
-                && pem.len() <= self.max_protocol_bytes.get()
-                && !pem.contains('\0')),
-            "PostgreSQL CA certificate must fit the protocol limit and 64 KiB without NUL"
-        );
+        validate_client_tls(
+            &self.client_tls(),
+            self.ssl_mode,
+            self.max_protocol_bytes.get(),
+        )?;
         anyhow::ensure!(
             self.reconnect_budget_ms <= MAX_RECONNECT_BUDGET_MS,
             "PostgreSQL reconnectBudgetMs is at most {MAX_RECONNECT_BUDGET_MS}"
@@ -482,6 +529,30 @@ pub use crate::{quote_identifier, quote_literal};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_tls_uses_the_shared_rules_within_the_protocol_limit() {
+        let ca = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        let tls = ClientTls::new(Some(ca), None, None);
+        validate_client_tls(&tls, SslMode::Prefer, 1024).unwrap();
+        validate_client_tls(&tls, SslMode::Disable, 1024).unwrap();
+        let error = validate_client_tls(&tls, SslMode::Require, 32).unwrap_err();
+        assert!(error.to_string().contains("maxProtocolBytes"), "{error}");
+        let unpaired = ClientTls::new(None, Some(ca), None);
+        let error = validate_client_tls(&unpaired, SslMode::Require, 1024).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("tlsClientPrivateKeyPem"),
+            "{error:#}"
+        );
+        let mut config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
+            "database": "app", "user": "drasi", "publication": "pub",
+            "tlsClientCertificatePem": ca
+        }))
+        .unwrap();
+        assert!(config.validate_static().is_err());
+        config.tls_client_certificate_pem = None;
+        config.validate_static().unwrap();
+    }
 
     #[test]
     fn managed_identity_is_stable_distinct_and_fits_postgres_limits() {

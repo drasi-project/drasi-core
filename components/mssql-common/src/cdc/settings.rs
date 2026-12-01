@@ -111,8 +111,14 @@ pub struct CdcSettings {
     pub encryption: Encryption,
     #[serde(default)]
     pub trust_server_certificate: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trusted_ca_pem: Option<String>,
+    /// `tlsCaPem` (the shared client TLS key); renamed from `trustedCaPem`,
+    /// still accepted.
+    #[serde(
+        default,
+        alias = "trustedCaPem",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_name_in_certificate: Option<String>,
     #[serde(default = "default_connect_timeout")]
@@ -156,7 +162,7 @@ impl std::fmt::Debug for CdcSettings {
             .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
             .field("encryption", &self.encryption)
             .field("trust_server_certificate", &self.trust_server_certificate)
-            .field("trusted_ca_pem", &self.trusted_ca_pem.is_some())
+            .field("tls_ca_pem", &self.tls_ca_pem.is_some())
             .field("host_name_in_certificate", &self.host_name_in_certificate)
             .field("connect_timeout_ms", &self.connect_timeout_ms)
             .field("command_timeout_ms", &self.command_timeout_ms)
@@ -183,7 +189,7 @@ pub const SETTINGS_FIELDS: &[&str] = &[
     "password",
     "encryption",
     "trustServerCertificate",
-    "trustedCaPem",
+    "tlsCaPem",
     "hostNameInCertificate",
     "connectTimeoutMs",
     "commandTimeoutMs",
@@ -209,7 +215,7 @@ impl CdcSettings {
             password: None,
             encryption: Encryption::default(),
             trust_server_certificate: false,
-            trusted_ca_pem: None,
+            tls_ca_pem: None,
             host_name_in_certificate: None,
             connect_timeout_ms: DEFAULT_CONNECT_TIMEOUT_MS,
             command_timeout_ms: DEFAULT_COMMAND_TIMEOUT_MS,
@@ -370,7 +376,7 @@ impl CdcSettings {
             database: &self.database,
             encryption: self.encryption,
             trust_server_certificate: self.trust_server_certificate,
-            trusted_ca_pem: self.trusted_ca_pem.as_deref(),
+            tls_ca_pem: self.tls_ca_pem.as_deref(),
             host_name_in_certificate: self.host_name_in_certificate.as_deref(),
             command_timeout: self.command_timeout(),
             connect_timeout: self.connect_timeout(),
@@ -402,6 +408,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn the_renamed_trusted_ca_pem_is_an_alias_of_tls_ca_pem() {
+        let pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        let settings =
+            CdcSettings::from_value(json!({"database": "app", "trustedCaPem": pem})).unwrap();
+        assert_eq!(settings.tls_ca_pem.as_deref(), Some(pem));
+        let value = serde_json::to_value(&settings).unwrap();
+        assert_eq!(value["tlsCaPem"], pem);
+        assert!(value.get("trustedCaPem").is_none());
+    }
+
+    #[test]
     fn defaults_round_trip_and_unknown_or_retired_fields_are_rejected() {
         let settings = CdcSettings::from_value(json!({"database": "app"})).unwrap();
         assert_eq!(settings, CdcSettings::new("app"));
@@ -413,7 +430,7 @@ mod tests {
             [
                 "user",
                 "password",
-                "trustedCaPem",
+                "tlsCaPem",
                 "hostNameInCertificate",
                 "serverTimeZone",
                 "barrierTable",

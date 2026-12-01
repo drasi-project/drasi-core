@@ -111,13 +111,13 @@ pub(crate) fn plan(
     planner.field("sslMode", c.ssl_mode != p.ssl_mode, Stop);
     planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
     planner.field(
-        "tlsClientCertPem",
-        c.tls_client_cert_pem != p.tls_client_cert_pem,
+        "tlsClientCertificatePem",
+        c.tls_client_certificate_pem != p.tls_client_certificate_pem,
         Stop,
     );
     planner.field(
-        "tlsClientKeyPem",
-        c.tls_client_key_pem != p.tls_client_key_pem,
+        "tlsClientPrivateKeyPem",
+        c.tls_client_private_key_pem != p.tls_client_private_key_pem,
         Stop,
     );
     planner.field("serverId", c.server_id != p.server_id, Stop);
@@ -176,8 +176,8 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::ComponentUpdateData;
     use crate::config::MODES;
+    use drasi_contracts::ComponentUpdateData;
     use serde_json::{json, Value};
 
     fn base(mode: Mode) -> Value {
@@ -225,7 +225,11 @@ mod tests {
                 ("user", json!("other"), Some(Stop)),
                 ("password", json!("x"), Some(Stop)),
                 ("sslMode", json!("require_verify_full"), Some(Stop)),
-                ("tlsCaPem", json!("pem"), Some(Stop)),
+                (
+                    "tlsCaPem",
+                    json!("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"),
+                    Some(Stop),
+                ),
                 ("serverId", json!(42), Some(Stop)),
                 ("heartbeatIntervalMs", json!(1000), Some(Stop)),
                 ("snapshotLockTimeoutMs", json!(1000), Some(Stop)),
@@ -254,12 +258,13 @@ mod tests {
                     "{mode:?}: {field} = {value}"
                 );
             }
+            let client = drasi_plugin_sdk::testing::network::self_signed(&["client"]);
             assert_eq!(
                 change(
                     mode,
                     &[
-                        ("tlsClientCertPem", json!("cert")),
-                        ("tlsClientKeyPem", json!("key"))
+                        ("tlsClientCertificatePem", json!(client.certificate)),
+                        ("tlsClientPrivateKeyPem", json!(client.private_key))
                     ],
                     false
                 ),

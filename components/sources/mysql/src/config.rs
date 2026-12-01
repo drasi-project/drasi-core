@@ -318,7 +318,7 @@ mod tests {
                 .filter(|(_, field)| field.secret)
                 .map(|(name, _)| name.to_string())
                 .collect();
-            assert_eq!(secret, vec!["password", "tlsClientKeyPem"]);
+            assert_eq!(secret, vec!["password", "tlsClientPrivateKeyPem"]);
         }
     }
 }

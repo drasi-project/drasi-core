@@ -111,7 +111,7 @@ fn settings_reject_unsafe_replay_and_redact_passwords() -> Result<()> {
     names.tables = vec!["items".into()];
     names.connection.database = "d".repeat(65);
     assert!(names.validate().is_err());
-    config.connection.tls_ca_pem = Some("x".repeat(65537));
+    config.connection.tls_ca_pem = Some("x".repeat(256 * 1024 + 1));
     assert!(config.validate().is_err());
     for file in [
         "../mysql-bin.000001",

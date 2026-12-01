@@ -8,7 +8,7 @@
 //!   `connectTimeoutMs` (applied by replacing the idle connection; the next
 //!   operation reconnects).
 //! * **Restart (Stop):** `user`, `password`, `encryption`,
-//!   `trustServerCertificate`, `trustedCaPem`, `hostNameInCertificate`: the
+//!   `trustServerCertificate`, `tlsCaPem`, `hostNameInCertificate`: the
 //!   login and transport are established at start.
 //! * **Recreate (Replace):** `outputs` and a change to the bound inputs: the
 //!   route aliases and delivery streams change, which is not a live update
@@ -41,7 +41,7 @@ pub const FIELD_BOUNDARIES: [(&str, Option<UpdateBoundary>); 20] = [
     ("password", Some(UpdateBoundary::Stop)),
     ("encryption", Some(UpdateBoundary::Stop)),
     ("trustServerCertificate", Some(UpdateBoundary::Stop)),
-    ("trustedCaPem", Some(UpdateBoundary::Stop)),
+    ("tlsCaPem", Some(UpdateBoundary::Stop)),
     ("hostNameInCertificate", Some(UpdateBoundary::Stop)),
     ("progressTable", None),
     ("maxStreams", Some(UpdateBoundary::Pause)),
@@ -83,7 +83,7 @@ pub(crate) fn fields(
         c.trust_server_certificate != p.trust_server_certificate,
         Stop,
     );
-    planner.field("trustedCaPem", c.trusted_ca_pem != p.trusted_ca_pem, Stop);
+    planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
     planner.field(
         "hostNameInCertificate",
         c.host_name_in_certificate != p.host_name_in_certificate,

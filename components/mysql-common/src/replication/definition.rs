@@ -6,6 +6,7 @@
 //! and the bootstrap providers so their schemas cannot drift.
 
 use super::settings::*;
+use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{ConfigOption, ConfigType};
 use serde_json::json;
 
@@ -34,9 +35,6 @@ pub fn options() -> Vec<ConfigOption> {
         string("sslMode", false, "disabled, if_available, require, require_verify_ca or require_verify_full. Only require_verify_full verifies the server certificate and host name.")
             .default("if_available")
             .allowed([json!("disabled"), json!("if_available"), json!("require"), json!("require_verify_ca"), json!("require_verify_full")]),
-        string("tlsCaPem", false, "Additional trusted CA certificates (PEM, at most 64 KiB) for server verification."),
-        string("tlsClientCertPem", false, "Client certificate chain (PEM) for mutual TLS. Requires tlsClientKeyPem."),
-        string("tlsClientKeyPem", false, "PKCS#8 private key (PEM) of tlsClientCertPem. A secret reference.").secret(),
         ConfigOption::new("serverId", ConfigType::Integer, false, "Replica server ID used for the binlog dump. Must be unique among the server's replicas.")
             .minimum(1)
             .maximum(u64::from(u32::MAX))
@@ -65,6 +63,13 @@ pub fn options() -> Vec<ConfigOption> {
             .minimum(0)
             .maximum(MAX_RECONNECT_BUDGET_MS),
     ]
+    .into_iter()
+    .chain(ClientTls::fields(
+        "The default roots are the system roots. Server verification follows sslMode; a \
+         client certificate requires an sslMode other than disabled.",
+        true,
+    ))
+    .collect()
 }
 
 #[cfg(test)]
@@ -77,8 +82,8 @@ mod tests {
     fn options_describe_exactly_the_settings_and_their_defaults() {
         let mut settings = MySqlSourceSettings::new("h", 3306, "app", "u");
         settings.tls_ca_pem = Some("x".into());
-        settings.tls_client_cert_pem = Some("x".into());
-        settings.tls_client_key_pem = Some("x".into());
+        settings.tls_client_certificate_pem = Some("x".into());
+        settings.tls_client_private_key_pem = Some("x".into());
         settings.server_id = std::num::NonZeroU32::new(1);
         settings.start_gtid_set = Some("x".into());
         settings.start_binlog_file = Some("x".into());

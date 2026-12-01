@@ -23,8 +23,8 @@ proof, error codes).
   parameters, bound with MySQL prepared statements.
 - Deliver each operation exactly once when the procedure keeps to the
   delivery transaction (see [Delivery profile](#delivery-profile)).
-- Out of scope: MariaDB (the owned protocol layer refuses it), client
-  certificates, batching several operations into one transaction.
+- Out of scope: MariaDB (the owned protocol layer refuses it), batching
+  several operations into one transaction.
 
 ## Architecture
 
@@ -242,11 +242,13 @@ and the proposed-output check are shared by the three stored-procedure sinks
 
 ## Security model
 
-- `password` is the only secret field and is never printed by `Debug`;
-  templates and routes are inspectable.
+- `password` and `tlsClientPrivateKeyPem` are the only secret fields and are
+  never printed by `Debug`; templates and routes are inspectable.
 - Values reach SQL only as bound parameters; procedure names are literal text.
 - **Secure by default.** `sslMode: require` (the default) requires TLS and
-  verifies the certificate chain and host name; `tlsCaPem` adds a trusted CA.
+  verifies the certificate chain and host name; `tlsCaPem` adds a trusted CA
+  and `tlsClientCertificatePem` with `tlsClientPrivateKeyPem` presents a client
+  certificate (mutual TLS).
   `sslMode: disable` is refused at construction for a host other than
   `localhost` or a loopback address unless `allowRemotePlaintext` is set, as
   in the PostgreSQL sink.

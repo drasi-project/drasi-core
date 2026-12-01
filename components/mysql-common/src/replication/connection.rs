@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_network_common::client_tls::{self, ClientIdentity, ServerVerification};
+use drasi_network_common::client_tls::{self, ClientTls, ServerVerification};
 use mysql_common::{
     constants::{CapabilityFlags, ColumnType},
     io::ParseBuf,
@@ -470,25 +470,18 @@ impl Connection {
             } else {
                 ServerVerification::Full
             };
-            let mut ca = Vec::new();
-            if let Some(pem) = &config.tls_ca_pem {
-                // MySQL-generated CA files can include a terminal C-string NUL.
-                let pem = pem.strip_suffix('\0').unwrap_or(pem);
-                let (label, certificate) = rsa::pkcs8::der::Document::from_pem(pem)
-                    .context("invalid MySQL CA certificate PEM")?;
-                anyhow::ensure!(
-                    label == "CERTIFICATE",
-                    "MySQL CA PEM must contain a certificate"
-                );
-                ca.push(certificate.as_bytes().to_vec().into());
-            }
-            let identity = match (&config.tls_client_cert_pem, &config.tls_client_key_pem) {
-                (Some(certificate), Some(key)) => Some(
-                    ClientIdentity::from_pkcs8_pem(certificate, key)
-                        .context("invalid MySQL client certificate or PKCS#8 key")?,
-                ),
-                _ => None,
-            };
+            // A terminal NUL (MySQL-generated CA files) is ignored.
+            let settings = ClientTls::new(
+                config.tls_ca_pem.as_deref(),
+                config.tls_client_cert_pem.as_deref(),
+                config.tls_client_key_pem.as_deref(),
+            );
+            let ca = settings
+                .ca_certificates()
+                .context("invalid MySQL CA certificate PEM")?;
+            let identity = settings
+                .identity()
+                .context("invalid MySQL client certificate or key")?;
             let tls = client_tls::client_config(verification, ca, identity)?;
             packets.stream =
                 Box::new(client_tls::connect(Arc::new(tls), &config.host, packets.stream).await?);

@@ -105,6 +105,16 @@ pub(crate) fn plan(
     planner.field("sslMode", c.ssl_mode != p.ssl_mode, Stop);
     planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
     planner.field(
+        "tlsClientCertificatePem",
+        c.tls_client_certificate_pem != p.tls_client_certificate_pem,
+        Stop,
+    );
+    planner.field(
+        "tlsClientPrivateKeyPem",
+        c.tls_client_private_key_pem != p.tls_client_private_key_pem,
+        Stop,
+    );
+    planner.field(
         "maxTransactionChanges",
         c.max_transaction_changes != p.max_transaction_changes,
         Stop,
@@ -194,7 +204,11 @@ mod tests {
             ("user", json!("other"), Some(Stop)),
             ("password", json!("x"), Some(Stop)),
             ("sslMode", json!("require"), Some(Stop)),
-            ("tlsCaPem", json!("pem"), Some(Stop)),
+            (
+                "tlsCaPem",
+                json!("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"),
+                Some(Stop),
+            ),
             ("maxTransactionChanges", json!(200_000), Some(Stop)),
             ("maxTransactionChanges", json!(10), None),
             ("maxTransactionBytes", json!(128 * 1024 * 1024), Some(Stop)),
@@ -221,6 +235,18 @@ mod tests {
                 expected,
                 "{field} = {value}"
             );
+        }
+        // The client identity fields restart too (checked through the
+        // planner, since a valid identity needs real key material).
+        let current = SourceConfig::from_value(mode, &base()).unwrap();
+        for identity in [true, false] {
+            let mut proposed = current.clone();
+            if identity {
+                proposed.settings.tls_client_certificate_pem = Some("cert".into());
+            } else {
+                proposed.settings.tls_client_private_key_pem = Some("key".into());
+            }
+            assert_eq!(boundary(&plan(&current, &proposed, false)), Some(Stop));
         }
         let mut external = base();
         external["slotOwnership"] = json!("external");

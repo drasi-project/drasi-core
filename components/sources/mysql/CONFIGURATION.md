@@ -63,9 +63,9 @@ fails when it returns.
 | `user` | string, required | | | | restart |
 | `password` | string | `""` | no NUL | yes | restart |
 | `sslMode` | `disabled`, `if_available`, `require`, `require_verify_ca`, `require_verify_full` | `if_available` | | | restart |
-| `tlsCaPem` | PEM | none | ≤ 64 KiB | | restart |
-| `tlsClientCertPem` | PEM | none | with `tlsClientKeyPem` | | restart |
-| `tlsClientKeyPem` | PKCS#8 PEM | none | with `tlsClientCertPem` | yes | restart |
+| `tlsCaPem` | PEM | none | ≤ 256 KiB and `maxProtocolBytes` | | restart |
+| `tlsClientCertificatePem` | PEM | none | with `tlsClientPrivateKeyPem`; ≤ 256 KiB; an `sslMode` other than `disabled`. Formerly `tlsClientCertPem` (still accepted) | | restart |
+| `tlsClientPrivateKeyPem` | PEM (PKCS#8, PKCS#1 or SEC1) | none | with `tlsClientCertificatePem`; ≤ 256 KiB. Formerly `tlsClientKeyPem` (still accepted) | yes | restart |
 | `serverId` | integer | derived from the component ID | 1..2^32-1, unique among replicas | | restart |
 | `heartbeatIntervalMs` | integer | `30000` | ≥ 1 | | restart |
 | `tables` | array of names | `[]` (all supported base tables) | distinct, 1-64 chars | | unsupported |
@@ -105,7 +105,7 @@ selection fails instead.
 
 ## Credentials
 
-`password` and `tlsClientKeyPem` must be secret references in host
+`password` and `tlsClientPrivateKeyPem` must be secret references in host
 definitions. With activation credentials the host supplies user and password
 per activation (context: `host`, `port`); `password` may then be omitted.
 
@@ -156,7 +156,7 @@ refuses while running. Binlogs are never purged by the source.
 | `replay: server \| until_processed \| null` | `retention: server \| untilProcessed` (tracked factories only) |
 | `transactions.max_changes/max_bytes/max_duration_ms` | `maxTransactionChanges`, `maxTransactionBytes`, `maxTransactionDurationMs` |
 | `max_protocol_bytes`, `io_timeout_ms` | `maxProtocolBytes`, `ioTimeoutMs` |
-| (none) | `reconnectBudgetMs`, `tlsClientCertPem`, `tlsClientKeyPem` |
+| (none) | `reconnectBudgetMs`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem` |
 
 Existing committed cursors use binding v1 and fail with `SchemaChanged`;
 re-create those sources.

@@ -27,6 +27,7 @@ drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-core-types.workspace = true
 drasi-postgres-common = { workspace = true, features = ["replication"] }
+drasi-network-common = { workspace = true, features = ["client-tls"] }
 anyhow = "1"
 async-trait = "0.1"
 futures = "0.3"

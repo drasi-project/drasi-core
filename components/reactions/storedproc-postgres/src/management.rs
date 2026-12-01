@@ -18,6 +18,7 @@
 
 use crate::{backend::Postgres, config::PostgresStoredProcConfig};
 use anyhow::Result;
+use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::BoundaryPlanner,
@@ -42,17 +43,9 @@ pub(crate) fn fields(
         c.allow_remote_plaintext != p.allow_remote_plaintext,
         Stop,
     );
-    planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
-    planner.field(
-        "tlsClientCertificatePem",
-        c.tls_client_certificate_pem != p.tls_client_certificate_pem,
-        Stop,
-    );
-    planner.field(
-        "tlsClientPrivateKeyPem",
-        c.tls_client_private_key_pem != p.tls_client_private_key_pem,
-        Stop,
-    );
+    for (field, changed) in ClientTls::changes(&c.client_tls(), &p.client_tls()) {
+        planner.field(field, changed, Stop);
+    }
     planner.field("routes", c.routes != p.routes, Pause);
     planner.field(
         "defaultTemplate",

@@ -10,7 +10,7 @@ use drasi_contracts::{
     ComponentId, SourceProgressKey, SourceProgressSnapshot, SourceTransactionError,
     SourceTransactionLimits, StreamId,
 };
-use drasi_network_common::client_tls::{self, ServerVerification};
+use drasi_network_common::client_tls::{self, ClientTls, ServerVerification};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -150,7 +150,7 @@ pub struct ConnectionOptions<'a> {
     pub user: &'a str,
     pub password: &'a str,
     pub ssl_mode: SslMode,
-    pub tls_ca_pem: Option<&'a str>,
+    pub tls: ClientTls,
     pub max_protocol_bytes: NonZeroUsize,
     pub timeout: Duration,
 }
@@ -164,7 +164,7 @@ pub async fn connect(config: &PostgresTransactionConfig) -> Result<Connection> {
             user: &config.user,
             password: &config.password,
             ssl_mode: config.ssl_mode,
-            tls_ca_pem: config.tls_ca_pem.as_deref(),
+            tls: config.client_tls(),
             max_protocol_bytes: config.max_protocol_bytes,
             timeout: config.timeout(),
         },
@@ -209,12 +209,10 @@ pub async fn connect_with_options(
         stream.flush().await?;
         match stream.read_u8().await? {
             b'S' => {
-                let ca = match settings.tls_ca_pem {
-                    Some(pem) => client_tls::certificates(pem)
-                        .context("invalid PostgreSQL CA certificate")?,
-                    None => Vec::new(),
-                };
-                let config = client_tls::client_config(ServerVerification::Full, ca, None)?;
+                let config = settings
+                    .tls
+                    .client_config(ServerVerification::Full)
+                    .context("invalid PostgreSQL client TLS settings")?;
                 Box::new(client_tls::connect(Arc::new(config), settings.host, stream).await?)
             }
             b'N' if settings.ssl_mode == SslMode::Prefer => Box::new(stream),

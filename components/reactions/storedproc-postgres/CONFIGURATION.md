@@ -23,9 +23,9 @@ destination cursor owner.
 | `password` | string | empty | ≤ 4096 bytes; replaced by activation credentials | **yes** | Stop |
 | `sslMode` | string | `require` | `require` (verified TLS: trusted chain and matching host name, libpq `verify-full`), `disable` | no | Stop |
 | `allowRemotePlaintext` | boolean | `false` | permits `sslMode: disable` to a host other than `localhost` or a loopback address | no | Stop |
-| `tlsCaPem` | string | none | PEM, ≤ 64 KiB; requires `require`; trusted in addition to the system roots | no | Stop |
-| `tlsClientCertificatePem` | string | none | PEM, ≤ 64 KiB; requires `tlsClientPrivateKeyPem` | no | Stop |
-| `tlsClientPrivateKeyPem` | string | none | PKCS#8 PEM, ≤ 64 KiB; requires `tlsClientCertificatePem` | **yes** | Stop |
+| `tlsCaPem` | string | none | PEM, ≤ 256 KiB; requires `require`; trusted in addition to the system roots | no | Stop |
+| `tlsClientCertificatePem` | string | none | PEM, ≤ 256 KiB; requires `tlsClientPrivateKeyPem` | no | Stop |
+| `tlsClientPrivateKeyPem` | string | none | PEM (PKCS#8, PKCS#1 or SEC1), ≤ 256 KiB; requires `tlsClientCertificatePem` | **yes** | Stop |
 | `outputs` | object | `{}` | alias → `{component, port?}` | no | Replace |
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?: {template}}`; each key must match an output alias or its last dotted segment | no | Pause |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?: {template}}` | no | Pause |
@@ -245,7 +245,7 @@ PostgreSQL.
 
 `sslMode: require` verifies the server certificate against the system roots
 plus `tlsCaPem` and checks that it names `host`. For mutual TLS supply
-`tlsClientCertificatePem` and a PKCS#8 `tlsClientPrivateKeyPem`. When the host
+`tlsClientCertificatePem` and its `tlsClientPrivateKeyPem` (PKCS#8, PKCS#1 or SEC1). When the host
 supplies activation credentials (username/password or token), they replace
 `user` and `password` for that activation; certificate identity providers are
 not supported, use static PEM. The host does not yet bind identity resources

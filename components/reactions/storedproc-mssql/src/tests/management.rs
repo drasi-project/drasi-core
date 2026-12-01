@@ -124,7 +124,7 @@ fn every_field_has_a_classified_boundary() -> Result<()> {
         ("password", json!("rotated")),
         ("encryption", json!("loginOnly")),
         ("trustServerCertificate", json!(true)),
-        ("trustedCaPem", json!(pem)),
+        ("tlsCaPem", json!(pem)),
         ("hostNameInCertificate", json!("sql.example")),
         ("progressTable", json!("dbo.other_progress")),
         ("onPermanentFailure", json!("skip")),

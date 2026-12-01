@@ -11,6 +11,7 @@
 use anyhow::{ensure, Context, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
 use drasi_mysql_common::storedproc::delivery;
+use drasi_network_common::client_tls::ClientTls;
 use drasi_reaction_common::{OperationType, QueryConfig};
 use drasi_storedproc_common::settings;
 pub use drasi_storedproc_common::settings::SslMode;
@@ -85,6 +86,12 @@ pub struct MySqlStoredProcConfig {
     pub allow_remote_plaintext: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_certificate_pem: Option<String>,
+    /// Secret. Private key (PEM) of the client certificate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_private_key_pem: Option<String>,
     /// Optional aliases for the incoming outputs; the graph supplies each
     /// output's producing component, port and stream.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
@@ -220,17 +227,13 @@ impl MySqlStoredProcConfig {
             (MIN_PROTOCOL_BYTES..=MAX_PROTOCOL_BYTES).contains(&self.max_protocol_bytes),
             "maxProtocolBytes must be in {MIN_PROTOCOL_BYTES}..={MAX_PROTOCOL_BYTES}"
         );
+        let tls = self.client_tls();
         ensure!(
-            self.ssl_mode == SslMode::Require || self.tls_ca_pem.is_none(),
-            "tlsCaPem requires sslMode require"
+            self.ssl_mode == SslMode::Require || !tls.is_configured(),
+            "client TLS settings require sslMode require"
         );
+        tls.validate()?;
         settings::validate_transport(self.ssl_mode, self.allow_remote_plaintext, &self.host)?;
-        if let Some(pem) = &self.tls_ca_pem {
-            ensure!(
-                !pem.is_empty() && pem.len() <= 64 * 1024,
-                "tlsCaPem must be a nonempty PEM of at most 64 KiB"
-            );
-        }
         self.progress()?;
         settings::validate_max_streams(self.max_streams)?;
         for (name, value) in [
@@ -305,6 +308,15 @@ impl MySqlStoredProcConfig {
         .map(|template| template.template.as_str())
     }
 
+    /// The client TLS settings ([`ClientTls`]).
+    pub fn client_tls(&self) -> ClientTls {
+        ClientTls::new(
+            self.tls_ca_pem.as_deref(),
+            self.tls_client_certificate_pem.as_deref(),
+            self.tls_client_private_key_pem.as_deref(),
+        )
+    }
+
     /// The validated cursor table (`table` lives in `database`).
     pub fn progress(&self) -> Result<delivery::ProgressTable> {
         delivery::ProgressTable::parse(&self.progress_table)
@@ -325,7 +337,6 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         Field::new("password", String, false, "Password for user. Ignored when activation credentials are bound.").secret().default_description("Empty."),
         Field::new("sslMode", String, false, SslMode::DESCRIPTION).default(json!(SslMode::Require)).allowed([json!(SslMode::Require), json!(SslMode::Disable)]),
         Field::new("allowRemotePlaintext", Boolean, false, SslMode::ALLOW_REMOTE_PLAINTEXT).default(false),
-        Field::new("tlsCaPem", String, false, "PEM CA certificate trusted in addition to the system roots; requires sslMode require (at most 64 KiB)."),
         Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. Routes are keyed by alias.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
         Field::new("routes", Object, false, &format!("Per-output-alias command templates. {template} A route key matches an alias or its last dotted segment.")).default(json!({})),
         Field::new("defaultTemplate", Object, false, &format!("Command templates used when no route matches. {template}")),
@@ -337,7 +348,12 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         Field::new("connectTimeoutMs", Integer, false, "Deadline for one connection attempt (TCP, TLS, authentication and session ownership check). A failed attempt is retried by the graph (delivery) or the host lifecycle policy (Start).").default(DEFAULT_CONNECT_TIMEOUT_MS).minimum(1).maximum(MAX_DURATION_MS),
         Field::new("shutdownTimeoutMs", Integer, false, "Bound on session cleanup in Stop and Dispose when the host gives no deadline, and on retiring a failed session during delivery.").default(DEFAULT_SHUTDOWN_TIMEOUT_MS).minimum(1).maximum(MAX_DURATION_MS),
         Field::new("maxProtocolBytes", Integer, false, "Largest MySQL protocol packet, which bounds one command and its parameters (and any result read).").default(DEFAULT_MAX_PROTOCOL_BYTES as u64).minimum(MIN_PROTOCOL_BYTES as i64).maximum(MAX_PROTOCOL_BYTES as u64),
-    ])
+    ]
+    .into_iter()
+    .chain(ClientTls::fields(
+        "The default roots are the system roots. Requires sslMode require.",
+        true,
+    )))
     .expect("constant MySQL stored-procedure configuration")
 }
 
@@ -404,6 +420,9 @@ mod tests {
             json!({"user": ""}),
             json!({"sslMode": "disable", "tlsCaPem": "pem-without-ssl"}),
             json!({"tlsCaPem": ""}),
+            json!({"tlsCaPem": "not pem"}),
+            json!({"tlsClientCertificatePem": "not pem"}),
+            json!({"tlsClientPrivateKeyPem": "not pem"}),
             json!({"host": "db.example", "sslMode": "disable"}),
             json!({"hostname": "localhost"}),
             json!({"ssl": false}),

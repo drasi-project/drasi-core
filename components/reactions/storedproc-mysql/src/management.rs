@@ -7,7 +7,8 @@
 //!   `routes`, `defaultTemplate`, `commandTimeoutMs`, `connectTimeoutMs`,
 //!   `shutdownTimeoutMs` and `maxStreams`.
 //! * Stop (restart): the login and transport — `user`, `password`,
-//!   `sslMode`, `allowRemotePlaintext`, `tlsCaPem` and `maxProtocolBytes`.
+//!   `sslMode`, `allowRemotePlaintext`, `tlsCaPem`, `tlsClientCertificatePem`,
+//!   `tlsClientPrivateKeyPem` and `maxProtocolBytes`.
 //! * Replace: output aliases, the incoming edges, `deliveryGuarantee` and
 //!   `onPermanentFailure` (both are declared in the description the graph
 //!   checks).
@@ -25,6 +26,7 @@
 
 use crate::{backend::MySql, config::MySqlStoredProcConfig};
 use anyhow::Result;
+use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::BoundaryPlanner,
@@ -49,7 +51,9 @@ pub(crate) fn fields(
         c.allow_remote_plaintext != p.allow_remote_plaintext,
         Stop,
     );
-    planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
+    for (field, changed) in ClientTls::changes(&c.client_tls(), &p.client_tls()) {
+        planner.field(field, changed, Stop);
+    }
     planner.field(
         "maxProtocolBytes",
         c.max_protocol_bytes != p.max_protocol_bytes,

@@ -5,9 +5,9 @@
 //! `tlsClientPrivateKeyPem` are top-level secret fields; templates, routes and
 //! every other field are inspectable.
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
-use drasi_network_common::client_tls::{self, ClientIdentity, ServerVerification};
+use drasi_network_common::client_tls::ClientTls;
 use drasi_postgres_common::delivery::progress::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
 };
@@ -28,8 +28,8 @@ pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = settings::DEFAULT_SHUTDOWN_TIMEOUT_
 pub const MAX_DURATION_MS: u64 = settings::MAX_DURATION_MS;
 /// `statement_timeout` is a 32-bit millisecond setting.
 pub const MAX_COMMAND_TIMEOUT_MS: u64 = i32::MAX as u64;
-/// Largest accepted PEM value.
-pub const MAX_PEM_BYTES: usize = 64 * 1024;
+/// Largest accepted PEM value (the shared client TLS limit).
+pub const MAX_PEM_BYTES: usize = drasi_network_common::client_tls::MAX_PEM_BYTES;
 /// Largest accepted credential field.
 pub const MAX_CREDENTIAL_BYTES: usize = 4096;
 
@@ -116,7 +116,7 @@ pub struct PostgresStoredProcConfig {
     pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
-    /// Secret PKCS#8 PEM key for `tlsClientCertificatePem`.
+    /// Secret PEM key (PKCS#8, PKCS#1 or SEC1) for `tlsClientCertificatePem`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_private_key_pem: Option<String>,
     /// Optional aliases for the incoming outputs.
@@ -188,9 +188,6 @@ impl PostgresStoredProcConfig {
             Field::new("password", String, false, "Password of user. Replaced for one activation by host activation credentials.").secret().default_description("Empty."),
             Field::new("sslMode", String, false, SslMode::DESCRIPTION).default(json!(SslMode::Require)).allowed([json!(SslMode::Require), json!(SslMode::Disable)]),
             Field::new("allowRemotePlaintext", Boolean, false, SslMode::ALLOW_REMOTE_PLAINTEXT).default(false),
-            Field::new("tlsCaPem", String, false, "PEM CA certificates trusted in addition to the system roots; requires sslMode require."),
-            Field::new("tlsClientCertificatePem", String, false, "PEM client certificate for mutual TLS; requires tlsClientPrivateKeyPem."),
-            Field::new("tlsClientPrivateKeyPem", String, false, "PKCS#8 PEM private key for tlsClientCertificatePem.").secret(),
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. An unaliased output is named after its producing component. The alias selects the route and appears in the template context.").default(json!({})).constraint(Constraint::output_aliases()),
             Field::new("routes", Object, false, "Per-output-alias commands: {alias: {added?, updated?, deleted?: {template}}}. A key matches the full alias or its last dotted segment.").default(json!({})).constraint(Constraint::try_new(json!({"type": "object", "additionalProperties": command_schema()})).expect("constant route schema")),
             Field::new("defaultTemplate", Object, false, "Commands used when no route supplies the operation: {added?, updated?, deleted?: {template}}.").constraint(Constraint::try_new(command_schema()).expect("constant command schema")),
@@ -201,7 +198,12 @@ impl PostgresStoredProcConfig {
             Field::new("commandTimeoutMs", Integer, false, "Server statement_timeout for each command; the client waits this long plus a 5 second grace before discarding the connection.").default(DEFAULT_COMMAND_TIMEOUT_MS).minimum(1).maximum(MAX_COMMAND_TIMEOUT_MS),
             Field::new("connectTimeoutMs", Integer, false, "Deadline for one connection attempt (TCP, TLS and authentication).").default(DEFAULT_CONNECT_TIMEOUT_MS).minimum(1).maximum(MAX_DURATION_MS),
             Field::new("shutdownTimeoutMs", Integer, false, "Bound on closing the connection at Stop and Dispose when the host gives no earlier deadline.").default(DEFAULT_SHUTDOWN_TIMEOUT_MS).minimum(1).maximum(MAX_DURATION_MS),
-        ])
+        ]
+        .into_iter()
+        .chain(ClientTls::fields(
+            "The default roots are the system roots. Requires sslMode require.",
+            true,
+        )))
         .expect("constant PostgreSQL stored-procedure configuration")
     }
 
@@ -240,40 +242,12 @@ impl PostgresStoredProcConfig {
         settings::validate_duration("shutdownTimeoutMs", self.shutdown_timeout_ms)?;
         settings::validate_max_streams(self.max_streams)?;
         self.table()?;
+        let tls = self.client_tls();
         ensure!(
-            self.tls_client_certificate_pem.is_some() == self.tls_client_private_key_pem.is_some(),
-            "tlsClientCertificatePem and tlsClientPrivateKeyPem must be supplied together"
+            self.ssl_mode == SslMode::Require || !tls.is_configured(),
+            "client TLS settings require sslMode require"
         );
-        for (name, value) in [
-            ("tlsCaPem", &self.tls_ca_pem),
-            ("tlsClientCertificatePem", &self.tls_client_certificate_pem),
-            ("tlsClientPrivateKeyPem", &self.tls_client_private_key_pem),
-        ] {
-            if let Some(value) = value {
-                ensure!(
-                    self.ssl_mode == SslMode::Require,
-                    "{name} requires sslMode require"
-                );
-                ensure!(
-                    !value.is_empty() && value.len() <= MAX_PEM_BYTES && !value.contains('\0'),
-                    "{name} must be 1..={MAX_PEM_BYTES} bytes without NUL"
-                );
-            }
-        }
-        if let Some(pem) = &self.tls_ca_pem {
-            client_tls::certificates(pem).context("invalid tlsCaPem")?;
-        }
-        if let (Some(certificate), Some(key)) = (
-            &self.tls_client_certificate_pem,
-            &self.tls_client_private_key_pem,
-        ) {
-            client_tls::client_config(
-                ServerVerification::Skip,
-                Vec::new(),
-                Some(ClientIdentity::from_pkcs8_pem(certificate, key)?),
-            )
-            .context("invalid tlsClientCertificatePem or tlsClientPrivateKeyPem")?;
-        }
+        tls.validate()?;
         settings::validate_transport(self.ssl_mode, self.allow_remote_plaintext, &self.host)?;
         self.outputs.validate()?;
         let commands = Commands::compile(Placeholder::Dollar, self.templates())?;
@@ -323,6 +297,15 @@ impl PostgresStoredProcConfig {
             outputs.aliases(),
         )?;
         Ok(())
+    }
+
+    /// The client TLS settings ([`ClientTls`]).
+    pub fn client_tls(&self) -> ClientTls {
+        ClientTls::new(
+            self.tls_ca_pem.as_deref(),
+            self.tls_client_certificate_pem.as_deref(),
+            self.tls_client_private_key_pem.as_deref(),
+        )
     }
 
     pub fn table(&self) -> Result<ProgressTable> {

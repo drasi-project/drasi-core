@@ -47,7 +47,7 @@ pub async fn describe_schema(config: &PostgresTransactionConfig) -> Result<Sourc
             user: &config.user,
             password: &config.password,
             ssl_mode: config.ssl_mode,
-            tls_ca_pem: config.tls_ca_pem.as_deref(),
+            tls: config.client_tls(),
             max_protocol_bytes: config.max_protocol_bytes,
             timeout: config.timeout(),
         },

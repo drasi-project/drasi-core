@@ -61,7 +61,7 @@ up.
 The `snapshot` factory takes one flat camelCase object: the same shared
 settings as the MySQL source (see the source's
 [CONFIGURATION.md](../../sources/mysql/CONFIGURATION.md)) plus `labels`. Only
-`password` and `tlsClientKeyPem` are secret; use secret references for them.
+`password` and `tlsClientPrivateKeyPem` are secret; use secret references for them.
 The served source (whose element identities and server id it uses) and its
 stream come from the graph relation, not from configuration. It takes no
 `sourceProgress`, requires an explicit `tables` allowlist and `startFrom: end`,

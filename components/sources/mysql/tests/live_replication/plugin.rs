@@ -60,8 +60,8 @@ pub fn configuration(settings: &MySqlConfig, stream: &str) -> Result<Value> {
     flat.password = connection.password.clone();
     flat.ssl_mode = connection.ssl_mode;
     flat.tls_ca_pem = connection.tls_ca_pem.clone();
-    flat.tls_client_cert_pem = connection.tls_client_cert_pem.clone();
-    flat.tls_client_key_pem = connection.tls_client_key_pem.clone();
+    flat.tls_client_certificate_pem = connection.tls_client_cert_pem.clone();
+    flat.tls_client_private_key_pem = connection.tls_client_key_pem.clone();
     flat.server_id = Some(connection.server_id);
     flat.heartbeat_interval_ms = connection.heartbeat_interval_ms;
     flat.tables = settings.tables.clone();

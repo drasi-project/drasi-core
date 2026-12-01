@@ -353,7 +353,7 @@ changed, the proposal is invalid, or the boundary was not established.
 
 - `encryption` defaults to `required` (TLS for the whole session, server
   certificate verified). `loginOnly` and `disabled` are explicit opt-ins and
-  log a warning at start, as does `trustServerCertificate`. `trustedCaPem`
+  log a warning at start, as does `trustServerCertificate`. `tlsCaPem`
   adds trust roots; `hostNameInCertificate` overrides the expected name.
 - `password` is the only secret, a top-level field; `Debug` redacts it.
   Activation credentials replace the literal login per activation:

@@ -164,7 +164,11 @@ mod tests {
             .filter(|(_, field)| field.secret)
             .map(|(name, _)| name.as_str())
             .collect();
-        assert_eq!(secrets, ["password"], "only the password is secret");
+        assert_eq!(
+            secrets,
+            ["password", "tlsClientPrivateKeyPem"],
+            "only the password and the client key are secret"
+        );
         Ok(())
     }
 
@@ -242,6 +246,8 @@ mod tests {
             "port",
             "sslMode",
             "tlsCaPem",
+            "tlsClientCertificatePem",
+            "tlsClientPrivateKeyPem",
             "tableKeys",
             "password",
         ] {

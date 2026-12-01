@@ -88,7 +88,7 @@ pub(crate) fn plan(current: &SourceConfig, proposed: &SourceConfig) -> Assessmen
         c.trust_server_certificate != p.trust_server_certificate,
         Stop,
     );
-    planner.field("trustedCaPem", c.trusted_ca_pem != p.trusted_ca_pem, Stop);
+    planner.field("tlsCaPem", c.tls_ca_pem != p.tls_ca_pem, Stop);
     planner.field(
         "hostNameInCertificate",
         c.host_name_in_certificate != p.host_name_in_certificate,
@@ -157,7 +157,7 @@ pub(crate) mod tests {
             ("password", json!("rotated"), Some(Stop)),
             ("encryption", json!("loginOnly"), Some(Stop)),
             ("trustServerCertificate", json!(true), Some(Stop)),
-            ("trustedCaPem", json!(pem), Some(Stop)),
+            ("tlsCaPem", json!(pem), Some(Stop)),
             ("hostNameInCertificate", json!("sql.corp"), Some(Stop)),
             ("connectTimeoutMs", json!(1000), Some(Stop)),
             ("commandTimeoutMs", json!(1000), Some(Stop)),

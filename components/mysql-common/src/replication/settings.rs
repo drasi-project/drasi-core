@@ -5,7 +5,7 @@
 //! and the MySQL bootstrap providers.
 //!
 //! The configuration is one object of camelCase fields. `password` and
-//! `tlsClientKeyPem` are top-level fields so the host can resolve them from
+//! `tlsClientPrivateKeyPem` are top-level fields so the host can resolve them from
 //! secret references; nothing else is secret. Each factory adds its own mode
 //! fields (`stream`, `retention`, `persistent`, `source`, `labels`) at the same
 //! level and converts the shared part into the engine's [`MySqlConfig`] with
@@ -18,6 +18,7 @@ use super::{
 };
 use anyhow::{Context, Result};
 use drasi_contracts::{ComponentId, SourceTransactionLimits};
+use drasi_network_common::client_tls::ClientTls;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -46,8 +47,9 @@ pub const DEFAULT_RECONNECT_BUDGET_MS: u64 = 300_000;
 pub const MAX_RECONNECT_BUDGET_MS: u64 = 86_400_000;
 /// Default `FLUSH TABLES WITH READ LOCK` wait of a coordinated snapshot.
 pub const DEFAULT_SNAPSHOT_LOCK_TIMEOUT_MS: u64 = 10_000;
-/// Largest accepted PEM bundle (CA, client certificate or client key).
-pub const MAX_PEM_BYTES: usize = 64 * 1024;
+/// Largest accepted PEM bundle (CA, client certificate or client key): the
+/// shared client TLS limit.
+pub const MAX_PEM_BYTES: usize = drasi_network_common::client_tls::MAX_PEM_BYTES;
 /// Longest MySQL schema or table identifier, in characters.
 pub const MAX_IDENTIFIER_CHARS: usize = 64;
 
@@ -97,12 +99,22 @@ pub struct MySqlSourceSettings {
     /// Additional trusted CA certificates (PEM).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
-    /// Client certificate chain (PEM) for mutual TLS.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_cert_pem: Option<String>,
-    /// PKCS#8 private key (PEM) of the client certificate. Secret.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_key_pem: Option<String>,
+    /// Client certificate chain (PEM) for mutual TLS. Renamed from
+    /// `tlsClientCertPem`, still accepted.
+    #[serde(
+        default,
+        alias = "tlsClientCertPem",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tls_client_certificate_pem: Option<String>,
+    /// Private key (PEM) of the client certificate. Secret. Renamed from
+    /// `tlsClientKeyPem`, still accepted.
+    #[serde(
+        default,
+        alias = "tlsClientKeyPem",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tls_client_private_key_pem: Option<String>,
     /// Replica server ID. Derived from the component ID when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_id: Option<NonZeroU32>,
@@ -149,8 +161,11 @@ impl fmt::Debug for MySqlSourceSettings {
             .field("password", &"[REDACTED]")
             .field("ssl_mode", &self.ssl_mode)
             .field(
-                "tls_client_key_pem",
-                &self.tls_client_key_pem.as_ref().map(|_| "[REDACTED]"),
+                "tls_client_private_key_pem",
+                &self
+                    .tls_client_private_key_pem
+                    .as_ref()
+                    .map(|_| "[REDACTED]"),
             )
             .field("server_id", &self.server_id)
             .field("tables", &self.tables)
@@ -236,8 +251,8 @@ impl MySqlSourceSettings {
             password: String::new(),
             ssl_mode: MySqlTlsMode::default(),
             tls_ca_pem: None,
-            tls_client_cert_pem: None,
-            tls_client_key_pem: None,
+            tls_client_certificate_pem: None,
+            tls_client_private_key_pem: None,
             server_id: None,
             heartbeat_interval_ms: default_heartbeat_interval_ms(),
             tables: Vec::new(),
@@ -312,6 +327,15 @@ impl MySqlSourceSettings {
         })
     }
 
+    /// The client TLS settings ([`ClientTls`]).
+    pub fn client_tls(&self) -> ClientTls {
+        ClientTls::new(
+            self.tls_ca_pem.as_deref(),
+            self.tls_client_certificate_pem.as_deref(),
+            self.tls_client_private_key_pem.as_deref(),
+        )
+    }
+
     /// Validation that needs no owner identity and no I/O.
     pub fn validate_static(&self) -> Result<()> {
         for (name, value) in [("host", &self.host), ("user", &self.user)] {
@@ -326,24 +350,21 @@ impl MySqlSourceSettings {
             !self.password.contains('\0'),
             "MySQL password cannot contain NUL"
         );
+        let tls = self.client_tls();
+        tls.validate()?;
         anyhow::ensure!(
-            self.tls_client_cert_pem.is_some() == self.tls_client_key_pem.is_some(),
-            "tlsClientCertPem and tlsClientKeyPem must be configured together"
-        );
-        anyhow::ensure!(
-            self.tls_client_cert_pem.is_none() || self.ssl_mode != MySqlTlsMode::Disabled,
+            !tls.has_identity() || self.ssl_mode != MySqlTlsMode::Disabled,
             "a TLS client certificate requires an sslMode other than disabled"
         );
         for (name, pem) in [
             ("tlsCaPem", &self.tls_ca_pem),
-            ("tlsClientCertPem", &self.tls_client_cert_pem),
-            ("tlsClientKeyPem", &self.tls_client_key_pem),
+            ("tlsClientCertificatePem", &self.tls_client_certificate_pem),
+            ("tlsClientPrivateKeyPem", &self.tls_client_private_key_pem),
         ] {
             anyhow::ensure!(
-                pem.as_ref().is_none_or(|pem| !pem.is_empty()
-                    && pem.len() <= MAX_PEM_BYTES
-                    && pem.len() <= self.max_protocol_bytes.get()),
-                "MySQL {name} must be nonempty and fit 64 KiB and the protocol limit"
+                pem.as_ref()
+                    .is_none_or(|pem| pem.len() <= self.max_protocol_bytes.get()),
+                "MySQL {name} must fit maxProtocolBytes"
             );
         }
         for table in &self.tables {
@@ -379,8 +400,8 @@ impl MySqlSourceSettings {
                 password: self.password.clone(),
                 ssl_mode: self.ssl_mode,
                 tls_ca_pem: self.tls_ca_pem.clone(),
-                tls_client_cert_pem: self.tls_client_cert_pem.clone(),
-                tls_client_key_pem: self.tls_client_key_pem.clone(),
+                tls_client_cert_pem: self.tls_client_certificate_pem.clone(),
+                tls_client_key_pem: self.tls_client_private_key_pem.clone(),
                 server_id: self
                     .server_id
                     .unwrap_or_else(|| derived_server_id(component)),
@@ -511,16 +532,47 @@ mod tests {
 
     #[test]
     fn client_certificates_are_paired_and_secret_in_debug() {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let certificate = rcgen::CertificateParams::new(vec!["client".into()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap()
+            .pem();
         let mut settings = MySqlSourceSettings::new("h", 3306, "app", "u");
         settings.password = "hunter2".into();
-        settings.tls_client_cert_pem = Some("cert".into());
+        settings.tls_client_certificate_pem = Some(certificate.clone());
         assert!(settings.validate_static().is_err());
-        settings.tls_client_key_pem = Some("very-secret-key".into());
+        settings.tls_client_private_key_pem = Some(key.serialize_pem());
         settings.validate_static().unwrap();
         settings.ssl_mode = MySqlTlsMode::Disabled;
         assert!(settings.validate_static().is_err());
+        settings.ssl_mode = MySqlTlsMode::RequireVerifyFull;
+        settings.max_protocol_bytes = std::num::NonZeroUsize::new(256).unwrap();
+        assert!(settings.validate_static().is_err(), "maxProtocolBytes");
         let debug = format!("{settings:?}");
-        assert!(!debug.contains("hunter2") && !debug.contains("very-secret-key"));
+        assert!(!debug.contains("hunter2") && !debug.contains("PRIVATE KEY"));
+    }
+
+    #[test]
+    fn renamed_client_certificate_keys_are_aliases() {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let certificate = rcgen::CertificateParams::new(vec!["client".into()])
+            .unwrap()
+            .self_signed(&key)
+            .unwrap()
+            .pem();
+        let settings: MySqlSourceSettings = serde_json::from_value(serde_json::json!({
+            "database": "app", "user": "u",
+            "tlsClientCertPem": certificate, "tlsClientKeyPem": key.serialize_pem()
+        }))
+        .unwrap();
+        settings.validate_static().unwrap();
+        let exposed = serde_json::to_value(&settings).unwrap();
+        assert!(exposed.get("tlsClientCertificatePem").is_some());
+        assert!(exposed.get("tlsClientPrivateKeyPem").is_some());
+        assert!(
+            exposed.get("tlsClientCertPem").is_none() && exposed.get("tlsClientKeyPem").is_none()
+        );
     }
 
     #[test]
