@@ -29,22 +29,27 @@ trait HashWord {
     fn hash_word(&mut self, word: Self);
 }
 
-macro_rules! impl_hash_word {
-    ($($ty:ty = $key:ident),* $(,)*) => (
-        $(
-            impl HashWord for $ty {
-                #[inline]
-                fn hash_word(&mut self, word: Self) {
-                    *self = self.rotate_left(ROTATE).bitxor(word).wrapping_mul($key);
-                }
-            }
-        )*
-    )
+impl HashWord for usize {
+    #[inline]
+    fn hash_word(&mut self, word: Self) {
+        *self = self.rotate_left(ROTATE).bitxor(word).wrapping_mul(SEED);
+    }
 }
 
-impl_hash_word!(usize = SEED, u64 = SEED64);
+impl HashWord for u64 {
+    #[inline]
+    fn hash_word(&mut self, word: Self) {
+        *self = self.rotate_left(ROTATE).bitxor(word).wrapping_mul(SEED64);
+    }
+}
+
 #[cfg(target_pointer_width = "32")]
-impl_hash_word!(u32 = SEED32);
+impl HashWord for u32 {
+    #[inline]
+    fn hash_word(&mut self, word: Self) {
+        *self = self.rotate_left(ROTATE).bitxor(word).wrapping_mul(SEED32);
+    }
+}
 
 #[inline]
 #[cfg(target_pointer_width = "32")]
