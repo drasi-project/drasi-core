@@ -59,6 +59,7 @@ mod query_read;
 mod query_recovery;
 pub mod reconnect;
 mod scheduling;
+mod secret;
 mod snapshot;
 mod snapshot_consumer;
 pub mod source_failure;
@@ -95,6 +96,7 @@ pub use ports::*;
 pub use primary_ports::PortPrimaries;
 pub use progress::*;
 pub use query_codec::*;
+pub use secret::SecretString;
 pub use snapshot::*;
 pub use snapshot_consumer::SnapshotConsumer;
 pub use source_failure::{

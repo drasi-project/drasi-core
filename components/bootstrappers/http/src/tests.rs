@@ -55,7 +55,8 @@ fn construction_is_query_scoped_and_does_not_resolve_or_fetch_credentials() -> R
     ExportedPlugin::new(plugin()?)?;
     let mut request = request()?;
     request.configuration["settings"]["endpoints"][0]["auth"] = json!({
-        "type":"bearer","tokenEnv":"DRASI_BOOTSTRAP_NOT_RESOLVED_AT_CONSTRUCTION"
+        "type":"oauth2-client-credentials","tokenUrl":"https://example.invalid/token",
+        "clientId":"client","clientSecret":"not fetched at construction"
     });
     let provider = create(&request)?;
     assert_eq!(
@@ -180,7 +181,7 @@ fn nested_typos_and_invalid_limits_are_rejected_before_io() -> Result<()> {
             }
             "auth" => {
                 request.configuration["settings"]["endpoints"][0]["auth"] =
-                    json!({"type":"bearer","tokenEnv":"TOKEN","usernameEnv":"USER"})
+                    json!({"type":"bearer","token":"token","username":"user"})
             }
             "bounds" => request.configuration["outputCapacity"] = json!(0),
             "header" => {
@@ -212,23 +213,23 @@ fn nested_typos_and_invalid_limits_are_rejected_before_io() -> Result<()> {
 fn camel_case_authentication_and_pagination_shapes_are_accepted() -> Result<()> {
     for (auth, pagination) in [
         (
-            json!({"type":"bearer","tokenEnv":"TOKEN"}),
+            json!({"type":"bearer","token":"token"}),
             json!({"type":"offset-limit","pageSize":10}),
         ),
         (
-            json!({"type":"basic","usernameEnv":"USER","passwordEnv":"PASSWORD"}),
+            json!({"type":"basic","username":"user","password":"password"}),
             json!({"type":"page-number","pageSize":10,"pageSizeParam":"per_page"}),
         ),
         (
-            json!({"type":"api-key","location":"query","name":"key","valueEnv":"KEY"}),
+            json!({"type":"api-key","location":"query","name":"key","value":"key"}),
             json!({"type":"cursor","cursorParam":"cursor","cursorPath":"$.cursor"}),
         ),
         (
-            json!({"type":"api-key","location":"header","name":"x-key","valueEnv":"KEY"}),
+            json!({"type":"api-key","location":"header","name":"x-key","value":"key"}),
             json!({"type":"link-header"}),
         ),
         (
-            json!({"type":"oauth2-client-credentials","tokenUrl":"https://example.invalid/token","clientIdEnv":"CLIENT","clientSecretEnv":"SECRET"}),
+            json!({"type":"oauth2-client-credentials","tokenUrl":"https://example.invalid/token","clientId":"client","clientSecret":"secret"}),
             json!({"type":"next-url","nextUrlPath":"$.next"}),
         ),
     ] {
@@ -252,14 +253,41 @@ fn published_defaults_are_the_parsed_defaults() -> Result<()> {
         .eq(schema.fields.keys()));
     drasi_plugin_sdk::testing::ensure_camel_case_configuration(&schema)?;
     let parsed = serde_json::to_value(HttpBootstrapConfig::from_value(&configuration())?)?;
-    for name in schema.fields.keys() {
-        if name != "settings" {
-            assert_eq!(
-                definition.details().fields[name].default.as_ref(),
-                Some(&parsed[name]),
-                "{name}"
-            );
+    for (name, details) in &definition.details().fields {
+        if details.default.is_some() {
+            assert_eq!(details.default.as_ref(), Some(&parsed[name]), "{name}");
         }
     }
+    Ok(())
+}
+
+#[test]
+fn client_settings_are_validated_and_environment_secret_names_are_refused() -> Result<()> {
+    let schema = HttpBootstrapFactory.metadata().configuration;
+    let mut valid = configuration();
+    valid["maxRedirects"] = json!(3);
+    valid["httpVersion"] = json!("auto");
+    schema.validate(&valid)?;
+    HttpBootstrapConfig::from_value(&valid)?;
+    for (field, value) in [
+        ("maxRedirects", json!(11)),
+        ("httpVersion", json!("http3")),
+        ("tlsCaPem", json!("not a certificate")),
+        ("tlsClientCertificatePem", json!("not a certificate")),
+    ] {
+        let mut invalid = configuration();
+        invalid[field] = value;
+        assert!(
+            schema.validate(&invalid).is_err()
+                || HttpBootstrapConfig::from_value(&invalid).is_err(),
+            "{field}"
+        );
+    }
+    let mut named = configuration();
+    named["settings"]["endpoints"][0]["auth"] = json!({"type":"bearer","tokenEnv":"TOKEN"});
+    assert!(
+        HttpBootstrapConfig::from_value(&named).is_err(),
+        "removed key"
+    );
     Ok(())
 }

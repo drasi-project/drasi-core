@@ -14,6 +14,7 @@
 
 //! Configuration shared by HTTP bootstrap providers.
 
+use drasi_contracts::SecretString;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -98,7 +99,9 @@ pub enum HttpMethod {
     Put,
 }
 
-/// Authentication configuration.
+/// Authentication configuration. Secret values (`token`, `value`,
+/// `password`, `clientSecret`) are secret positions: the Host resolves a
+/// secret reference there before the provider sees the value.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(
     tag = "type",
@@ -109,8 +112,8 @@ pub enum HttpMethod {
 pub enum AuthConfig {
     /// Bearer token authentication.
     Bearer {
-        /// Environment variable containing the token.
-        token_env: String,
+        /// The token.
+        token: SecretString,
     },
     /// API key authentication (in header or query parameter).
     ApiKey {
@@ -118,26 +121,26 @@ pub enum AuthConfig {
         location: ApiKeyLocation,
         /// Header name or query parameter name.
         name: String,
-        /// Environment variable containing the API key value.
-        value_env: String,
+        /// The API key.
+        value: SecretString,
     },
     /// HTTP Basic authentication.
     Basic {
-        /// Environment variable containing the username.
-        username_env: String,
-        /// Environment variable containing the password (optional, can be empty).
+        /// The user name.
+        username: String,
+        /// The password (optional, empty when absent).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        password_env: Option<String>,
+        password: Option<SecretString>,
     },
     /// OAuth2 Client Credentials flow.
     #[serde(rename = "oauth2-client-credentials")]
     OAuth2ClientCredentials {
         /// Token endpoint URL.
         token_url: String,
-        /// Environment variable containing the client ID.
-        client_id_env: String,
-        /// Environment variable containing the client secret.
-        client_secret_env: String,
+        /// The client ID.
+        client_id: String,
+        /// The client secret.
+        client_secret: SecretString,
         /// Optional scopes to request.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         scopes: Vec<String>,
@@ -460,7 +463,7 @@ mod tests {
                 "method": "GET",
                 "auth": {
                     "type": "bearer",
-                    "tokenEnv": "API_TOKEN"
+                    "token": "api-token"
                 },
                 "pagination": {
                     "type": "offset-limit",
@@ -531,8 +534,8 @@ mod tests {
         let json = r#"{
             "type": "oauth2-client-credentials",
             "tokenUrl": "https://auth.example.com/token",
-            "clientIdEnv": "CLIENT_ID",
-            "clientSecretEnv": "CLIENT_SECRET",
+            "clientId": "client-id",
+            "clientSecret": "client-secret",
             "scopes": ["read", "write"]
         }"#;
 
@@ -586,7 +589,7 @@ mod tests {
         };
         let template = serde_json::json!({"id": "{{item.id}}", "labels": ["User"]});
         let good = endpoint(
-            serde_json::json!({"type": "bearer", "tokenEnv": "TOKEN"}),
+            serde_json::json!({"type": "bearer", "token": "token"}),
             serde_json::json!({"type": "offset-limit", "offsetParam": "o", "pageSize": 10}),
             template.clone(),
         );
@@ -594,6 +597,12 @@ mod tests {
         for (auth, pagination, template) in [
             (
                 serde_json::json!({"type": "bearer", "token_env": "TOKEN"}),
+                serde_json::Value::Null,
+                template.clone(),
+            ),
+            // Environment-variable names were replaced by secret values.
+            (
+                serde_json::json!({"type": "bearer", "tokenEnv": "TOKEN"}),
                 serde_json::Value::Null,
                 template.clone(),
             ),

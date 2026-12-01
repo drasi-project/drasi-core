@@ -12,6 +12,11 @@ use drasi_http_common::bootstrap::{
     config::HttpBootstrapConfig as RestConfig,
     reader::{HttpSnapshotReader, SnapshotRequest},
 };
+use drasi_network_common::{
+    client_tls::ClientTls,
+    config::SecretString,
+    http_client::{self, HttpVersion, MAX_REDIRECTS},
+};
 use drasi_plugin_sdk::{
     bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider, ServedSource,
 };
@@ -48,19 +53,104 @@ fn shutdown_ms() -> u64 {
 /// The published configuration: the fields of [`HttpBootstrapConfig`] with
 /// their serde defaults and the bounds `validate` enforces. `settings` is
 /// the typed `drasi_http_common` bootstrap settings object (camelCase at
-/// every level; an unknown key at any level is refused when parsed).
+/// every level; an unknown key at any level is refused when parsed); its
+/// endpoints' authentication secrets are secret positions.
 pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
     use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
     use serde_json::json;
-    ConfigDefinition::try_new([
-        Field::new("settings", Object, true, "HTTP endpoints to read: {endpoints: [{url, method, headers, body, auth, pagination, response}], timeoutSeconds, maxRetries, retryDelayMs, maxPages}. Every key is camelCase (auth {type: bearer, tokenEnv}, pagination {type: offset-limit, offsetParam, limitParam, pageSize, totalPath}, ...); unknown keys are refused."),
-        Field::new("nodeLabels", Array, false, "Upper bound on the node labels read; empty reads every label. Each query's labels narrow it further.").default(json!([])),
-        Field::new("relationLabels", Array, false, "Upper bound on the relation labels read; empty reads every label.").default(json!([])),
-        Field::new("maxResponseBytes", Integer, false, "Largest response body accepted, in bytes.").default(DEFAULT_MAX_RESPONSE_BYTES as u64).minimum(1).maximum(MAX_RESPONSE_BYTES as u64),
-        Field::new("outputCapacity", Integer, false, "Elements buffered between the HTTP reader and the query.").default(DEFAULT_OUTPUT_CAPACITY as u64).minimum(1).maximum(MAX_OUTPUT_CAPACITY as u64),
-        Field::new("maxDurationMs", Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1),
-        Field::new("shutdownTimeoutMs", Integer, false, "Bound on waiting for the reader to stop.").default(DEFAULT_SHUTDOWN_TIMEOUT_MS).minimum(1),
+    let auth = ConfigDefinition::try_new([
+        Field::new(
+            "type",
+            String,
+            true,
+            "bearer, api-key, basic or oauth2-client-credentials.",
+        )
+        .allowed(
+            ["bearer", "api-key", "basic", "oauth2-client-credentials"].map(|kind| json!(kind)),
+        ),
+        Field::new("token", String, false, "Bearer token (bearer).").secret(),
+        Field::new(
+            "location",
+            String,
+            false,
+            "Where the API key goes (api-key): header or query.",
+        )
+        .allowed([json!("header"), json!("query")]),
+        Field::new(
+            "name",
+            String,
+            false,
+            "Header or query parameter name of the API key (api-key).",
+        ),
+        Field::new("value", String, false, "The API key (api-key).").secret(),
+        Field::new("username", String, false, "User name (basic)."),
+        Field::new(
+            "password",
+            String,
+            false,
+            "Password (basic); empty when absent.",
+        )
+        .secret(),
+        Field::new(
+            "tokenUrl",
+            String,
+            false,
+            "Token endpoint (oauth2-client-credentials).",
+        ),
+        Field::new(
+            "clientId",
+            String,
+            false,
+            "Client ID (oauth2-client-credentials).",
+        ),
+        Field::new(
+            "clientSecret",
+            String,
+            false,
+            "Client secret (oauth2-client-credentials).",
+        )
+        .secret(),
+        Field::new(
+            "scopes",
+            Array,
+            false,
+            "Scopes requested (oauth2-client-credentials).",
+        ),
     ])
+    .expect("constant HTTP bootstrap authentication");
+    let endpoint = ConfigDefinition::try_new([
+        Field::new("url", String, true, "The http:// or https:// URL to read, without credentials or a fragment."),
+        Field::new("method", String, false, "GET, POST or PUT.").allowed([json!("GET"), json!("POST"), json!("PUT")]),
+        Field::map("headers", false, "Request headers.", Field::item(String, "One header value.")),
+        Field::new("body", Json, false, "JSON request body (POST and PUT)."),
+        Field::object("auth", false, "Authentication of the endpoint's requests.", auth),
+        Field::new("pagination", Object, false, "Pagination: {type: offset-limit|page-number|cursor|link-header|next-url, ...} (see the README)."),
+        Field::new("response", Object, true, "Response parsing and element mapping: {itemsPath, contentType, mappings} (see the README)."),
+    ])
+    .expect("constant HTTP bootstrap endpoint");
+    let settings = ConfigDefinition::try_new([
+        Field::array("endpoints", true, "HTTP endpoints to read, in order.", Field::item(Object, "One endpoint.").members(endpoint)),
+        Field::new("timeoutSeconds", Integer, false, "Deadline of one request, in seconds.").default(30).minimum(1),
+        Field::new("maxRetries", Integer, false, "Retries of a failed request.").default(3).minimum(0).maximum(100),
+        Field::new("retryDelayMs", Integer, false, "First retry delay ceiling; it doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's Retry-After raises it.").default(1000).minimum(0),
+        Field::new("maxPages", Integer, false, "Pages read from one endpoint at most.").default(10_000).minimum(1),
+    ])
+    .expect("constant HTTP bootstrap settings");
+    ConfigDefinition::try_new(
+        [
+            Field::object("settings", true, "HTTP endpoints to read. Every key is camelCase at every level; unknown keys are refused.", settings),
+            Field::new("nodeLabels", Array, false, "Upper bound on the node labels read; empty reads every label. Each query's labels narrow it further.").default(json!([])),
+            Field::new("relationLabels", Array, false, "Upper bound on the relation labels read; empty reads every label.").default(json!([])),
+            Field::new("maxResponseBytes", Integer, false, "Largest response body accepted, in bytes.").default(DEFAULT_MAX_RESPONSE_BYTES as u64).minimum(1).maximum(MAX_RESPONSE_BYTES as u64),
+            Field::new("outputCapacity", Integer, false, "Elements buffered between the HTTP reader and the query.").default(DEFAULT_OUTPUT_CAPACITY as u64).minimum(1).maximum(MAX_OUTPUT_CAPACITY as u64),
+            Field::new("maxDurationMs", Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1),
+            Field::new("shutdownTimeoutMs", Integer, false, "Bound on waiting for the reader to stop.").default(DEFAULT_SHUTDOWN_TIMEOUT_MS).minimum(1),
+            Field::new("maxRedirects", Integer, false, "Redirects followed within the endpoint's origin (scheme, host and port); 0 follows none and fails on a redirect status.").default(0).minimum(0).maximum(u64::from(MAX_REDIRECTS)),
+            Field::new("httpVersion", String, false, "http1 (HTTP/1.1 only), http2 (HTTP/2 only: ALPN over TLS, prior knowledge over http://) or auto (HTTP/2 when the server offers it through ALPN).").default(json!(HttpVersion::default())).allowed(HttpVersion::VALUES.map(|version| json!(version))),
+        ]
+        .into_iter()
+        .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)),
+    )
     .expect("constant HTTP bootstrap configuration")
 }
 
@@ -85,6 +175,16 @@ pub struct HttpBootstrapConfig {
     pub max_duration_ms: u64,
     #[serde(default = "shutdown_ms")]
     pub shutdown_timeout_ms: u64,
+    #[serde(default)]
+    pub max_redirects: u32,
+    #[serde(default)]
+    pub http_version: HttpVersion,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_certificate_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_private_key_pem: Option<SecretString>,
 }
 
 impl HttpBootstrapConfig {
@@ -95,8 +195,22 @@ impl HttpBootstrapConfig {
         Ok(config)
     }
 
+    /// The client TLS settings of every endpoint.
+    pub fn client_tls(&self) -> ClientTls {
+        ClientTls {
+            ca_pem: self.tls_ca_pem.clone(),
+            certificate_pem: self.tls_client_certificate_pem.clone(),
+            private_key_pem: self.tls_client_private_key_pem.clone(),
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         HttpSnapshotReader::validate_bounded_config(&self.settings)?;
+        self.client_tls().validate()?;
+        ensure!(
+            self.max_redirects <= MAX_REDIRECTS,
+            "maxRedirects must not exceed {MAX_REDIRECTS}"
+        );
         ensure!(
             (1..=MAX_RESPONSE_BYTES).contains(&self.max_response_bytes),
             "maxResponseBytes must be in 1..=33554432"
@@ -227,8 +341,16 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
         let (outputs, receiver) = mpsc::channel(config.output_capacity);
         let cancel = self.shared.worker.spawn(|worker_cancel| async move {
             let work = async {
+                let client = http_client::builder(
+                    &config.client_tls(),
+                    config.max_redirects,
+                    config.http_version,
+                )?
+                .build()
+                .context("Failed to build HTTP client")?;
                 let reader = HttpSnapshotReader::bounded(
                     config.settings.clone(),
+                    client,
                     config.max_response_bytes,
                 )?;
                 let mut sequence = 0u64;

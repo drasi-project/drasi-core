@@ -86,6 +86,124 @@ pub struct HttpSourceConfig {
     pub webhooks: Option<WebhookConfig>,
 }
 
+/// The published `webhooks` object. Route authentication secrets are secret
+/// positions, so the Host resolves secret references there; mappings and
+/// CORS stay opaque objects (CONFIGURATION.md describes them).
+fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
+    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    use serde_json::json;
+    let behavior =
+        || ["accept_and_log", "accept_and_skip", "reject"].map(|behavior| json!(behavior));
+    let signature = ConfigDefinition::try_new([
+        Field::new("type", String, true, "hmac-sha1 or hmac-sha256.")
+            .allowed([json!("hmac-sha1"), json!("hmac-sha256")]),
+        Field::new("secret", String, true, "The HMAC key.").secret(),
+        Field::new(
+            "header",
+            String,
+            true,
+            "The request header that carries the signature.",
+        ),
+        Field::new(
+            "prefix",
+            String,
+            false,
+            "A prefix before the encoded signature, such as sha256=.",
+        ),
+        Field::new("encoding", String, false, "hex or base64.")
+            .default(json!("hex"))
+            .allowed([json!("hex"), json!("base64")]),
+    ])
+    .expect("constant webhook signature configuration");
+    let bearer = ConfigDefinition::try_new([Field::new(
+        "token",
+        String,
+        true,
+        "The expected bearer token (the scheme is case-insensitive).",
+    )
+    .secret()])
+    .expect("constant webhook bearer configuration");
+    let auth = ConfigDefinition::try_new([
+        Field::object(
+            "signature",
+            false,
+            "An HMAC signature of the request body.",
+            signature,
+        ),
+        Field::object(
+            "bearer",
+            false,
+            "A bearer token in the Authorization header.",
+            bearer,
+        ),
+    ])
+    .expect("constant webhook authentication configuration");
+    let route = ConfigDefinition::try_new([
+        Field::new(
+            "path",
+            String,
+            true,
+            "The route path; it starts with / and may contain {name} parameters.",
+        ),
+        Field::new(
+            "methods",
+            Array,
+            false,
+            "HTTP methods accepted (GET, POST, PUT, PATCH, DELETE).",
+        )
+        .default(json!(["POST"])),
+        Field::object(
+            "auth",
+            false,
+            "Authentication; when both are configured, both must pass.",
+            auth,
+        ),
+        Field::new(
+            "errorBehavior",
+            String,
+            false,
+            "Overrides the routes' errorBehavior.",
+        )
+        .allowed(behavior()),
+        Field::new(
+            "mappings",
+            Array,
+            true,
+            "Payload-to-graph mappings (see CONFIGURATION.md).",
+        ),
+    ])
+    .expect("constant webhook route configuration");
+    let webhooks = ConfigDefinition::try_new([
+        Field::new(
+            "errorBehavior",
+            String,
+            false,
+            "What a mapping or routing problem does: accept_and_log, accept_and_skip or reject.",
+        )
+        .default(json!("accept_and_log"))
+        .allowed(behavior()),
+        Field::new(
+            "cors",
+            Object,
+            false,
+            "CORS settings (see CONFIGURATION.md).",
+        ),
+        Field::array(
+            "routes",
+            true,
+            "Webhook routes.",
+            Field::item(Object, "One route.").members(route),
+        ),
+    ])
+    .expect("constant webhooks configuration");
+    Field::object(
+        "webhooks",
+        false,
+        "Custom webhook routes with authentication, JSON/XML/YAML/text parsing, conditions, mapping, timestamps and CORS. When present, replaces the standard event routes. See CONFIGURATION.md.",
+        webhooks,
+    )
+}
+
 impl HttpSourceConfig {
     pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
@@ -98,7 +216,7 @@ impl HttpSourceConfig {
             Field::new("maxBatchEvents", Integer, false, "Maximum events in one batch request.").default(batch_events()).minimum(1).maximum(MAX_BATCH_EVENTS as u64),
             Field::new("headerReadTimeoutMs", Integer, false, "Deadline in milliseconds for a client to send complete request headers; bounds slow clients and graceful shutdown.").default(header_read_timeout_ms()).minimum(1).maximum(600_000),
             Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Bounded prefetch in volatile mode using throughput tiers; each event remains a separate graph envelope. Not allowed with durable admission.", "ingressCapacity")),
-            Field::new("webhooks", Object, false, "Custom webhook routes with authentication, JSON/XML/YAML/text parsing, conditions, mapping, timestamps and CORS. When present, replaces the standard event routes. See CONFIGURATION.md for the nested schema."),
+            webhooks_option(),
         ]);
         ConfigDefinition::try_new(fields)
             .unwrap_or_else(|error| unreachable!("constant HTTP source configuration: {error}"))
@@ -278,9 +396,9 @@ mod tests {
         };
         // Volatile webhook mode relies on route authentication, not the token.
         assert!(webhook(Value::Null)?.validate_exposure(false).is_err());
-        webhook(json!({"bearer":{"tokenEnv":"HOOK_TOKEN"}}))?.validate_exposure(false)?;
+        webhook(json!({"bearer":{"token":"hook-token"}}))?.validate_exposure(false)?;
         // Durable webhook mode also exposes the admission routes.
-        assert!(webhook(json!({"bearer":{"tokenEnv":"HOOK_TOKEN"}}))?
+        assert!(webhook(json!({"bearer":{"token":"hook-token"}}))?
             .validate_exposure(true)
             .is_err());
         Ok(())

@@ -17,7 +17,7 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
   "settings": {
     "endpoints": [{
       "url": "https://api.example/rooms",
-      "auth": {"type": "bearer", "tokenEnv": "ROOM_API_TOKEN"},
+      "auth": {"type": "bearer", "token": {"kind": "Secret", "name": "room-api-token"}},
       "pagination": {"type": "offset-limit", "pageSize": 100},
       "response": {
         "itemsPath": "$.items",
@@ -40,9 +40,33 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
   "outputCapacity": 64,
   "maxResponseBytes": 16777216,
   "maxDurationMs": 300000,
-  "shutdownTimeoutMs": 5000
+  "shutdownTimeoutMs": 5000,
+  "maxRedirects": 0,
+  "httpVersion": "http1"
 }
 ```
+
+### Credentials, TLS, redirects and HTTP version
+
+- **Credentials** are secret values, not environment variable names:
+  `auth.token` (`bearer`), `auth.value` (`api-key`), `auth.password` (`basic`)
+  and `auth.clientSecret` (`oauth2-client-credentials`) are secret positions of
+  the published schema, so under a Host they are secret references the Host
+  resolves; `username`, `clientId` and `tokenUrl` are ordinary fields. The
+  former `tokenEnv`, `valueEnv`, `usernameEnv`, `passwordEnv`, `clientIdEnv`
+  and `clientSecretEnv` are refused as unknown keys.
+- **TLS:** `tlsCaPem` (CAs trusted in addition to the bundled Mozilla roots),
+  `tlsClientCertificatePem` and the secret `tlsClientPrivateKeyPem` (mutual
+  TLS), the same settings as the HTTP sink (`drasi_network_common::client_tls`).
+- **`maxRedirects`** (0 to 10, default 0): redirects followed within the
+  endpoint's origin; with 0 a redirect status fails the request.
+- **`httpVersion`** (`http1`, the default; `http2`, HTTP/2 only; `auto`,
+  HTTP/2 when the server offers it through TLS ALPN).
+- **Retries:** a failed request is retried up to `maxRetries` times with the
+  shared jittered backoff (`drasi_contracts::reconnect`): the delay ceiling
+  starts at `retryDelayMs` and doubles up to 60 s, and a 429 or 503 response's
+  `Retry-After` raises it (capped at 60 s). `timeoutSeconds` bounds each
+  request, including OAuth2 token requests.
 
 `settings` is required. Other fields have the defaults shown, except absent
 `nodeLabels`/`relationLabels` select all mapped labels. They are an upper
@@ -60,7 +84,7 @@ single served source is refused when it binds. See the
 multiple endpoints, GET/POST/PUT, headers/body, bearer/API-key/basic/OAuth2 client
 credentials, offset/page/cursor/Link/next-URL pagination, JSON/XML/YAML parsing
 and node/relation response mapping. Unlike the legacy provider's descriptor, every
-key is camelCase at every level (`tokenEnv`, `usernameEnv`, `clientIdEnv`,
+key is camelCase at every level (`tokenUrl`, `clientId`, `clientSecret`,
 `offsetParam`, `pageSizeParam`, `pageSize`, `cursorPath`, `nextUrlPath`, ...)
 and an unknown key at any level is refused when the graph asks for the
 provider's description, before any I/O. The published schema comes from
@@ -90,8 +114,8 @@ naming the served source and stream, and bind it with
 `computation_pipeline().query_bootstrap(query_id, provider)`. Use the same
 labels as the live HTTP/gRPC source.
 
-Construction validates configuration but opens no socket, resolves no credential
-environment variables and starts no worker. Snapshot polling owns the REST
+Construction validates configuration but opens no socket, fetches no OAuth2
+token and starts no worker. Snapshot polling owns the REST
 reader and a bounded output channel. Dropping the stream cancels it; `stop`
 awaits its worker and retains cleanup ownership after a cancelled/timed-out
 stop. Old streams cannot cancel a replacement snapshot.
@@ -100,8 +124,8 @@ Both request/body failures and truncated JSON/XML/YAML responses retry the same
 page. Snapshots fail explicitly on mapping errors, pagination cycles or
 exhausted page limits; they never report a truncated initial state as complete.
 Response bodies and output admission are bounded, OAuth responses are limited
-to 64 KiB, redirects are disabled, and followed pagination URLs stay on the
-endpoint's origin. The whole snapshot has an independent deadline.
+to 64 KiB, redirects are followed only when `maxRedirects` allows and only within
+the endpoint's origin, and followed pagination URLs stay on the endpoint's origin. The whole snapshot has an independent deadline.
 
 REST snapshots do **not** establish an atomic live-source/replay boundary and
 return no invented watermark. The application must order initialization before

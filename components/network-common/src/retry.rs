@@ -11,6 +11,7 @@
 //! (Stop with `Abort`, or a deadline) drops it immediately, including any
 //! backoff sleep; a Drain stop waits at most for the remaining budget.
 
+pub use drasi_contracts::reconnect::parse_retry_after;
 use drasi_contracts::reconnect::{Backoff, BackoffPolicy};
 use std::time::Duration;
 
@@ -69,17 +70,6 @@ impl Retry {
     pub async fn wait(&mut self, requested: Option<Duration>) -> bool {
         self.0.wait_after(requested).await
     }
-}
-
-/// Parses an HTTP `Retry-After` value: delay-seconds or an HTTP date.
-pub fn parse_retry_after(value: &str) -> Option<Duration> {
-    let value = value.trim();
-    if let Ok(seconds) = value.parse::<u64>() {
-        return Some(Duration::from_secs(seconds));
-    }
-    let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
-    let delay = date.signed_duration_since(chrono::Utc::now());
-    Some(delay.to_std().unwrap_or(Duration::ZERO))
 }
 
 /// Applies a sink's declared `onPermanentFailure` to the changes of one
@@ -186,15 +176,5 @@ mod tests {
         tokio::time::advance(Duration::from_millis(1_001)).await;
         assert!(retry.next_delay(None).is_none());
         assert_eq!(retry.attempt(), 0);
-    }
-
-    #[test]
-    fn retry_after_accepts_seconds_and_dates() {
-        assert_eq!(parse_retry_after(" 7 "), Some(Duration::from_secs(7)));
-        assert_eq!(
-            parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"),
-            Some(Duration::ZERO)
-        );
-        assert_eq!(parse_retry_after("soon"), None);
     }
 }

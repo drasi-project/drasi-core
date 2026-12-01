@@ -67,6 +67,7 @@ pub struct OAuth2TokenProvider {
     client: Client,
     cached_token: RwLock<Option<CachedToken>>,
     response_limit: Option<usize>,
+    timeout: Option<Duration>,
 }
 
 #[derive(Clone)]
@@ -101,6 +102,7 @@ impl OAuth2TokenProvider {
             client,
             cached_token: RwLock::new(None),
             response_limit: None,
+            timeout: None,
         }
     }
 
@@ -143,10 +145,11 @@ impl OAuth2TokenProvider {
             form.push(("scope", self.scopes.join(" ")));
         }
 
-        let mut response = self
-            .client
-            .post(&self.token_url)
-            .form(&form)
+        let mut request = self.client.post(&self.token_url).form(&form);
+        if let Some(timeout) = self.timeout {
+            request = request.timeout(timeout);
+        }
+        let mut response = request
             .send()
             .await
             .context("Failed to request OAuth2 token")?;
@@ -215,88 +218,78 @@ fn cached_token(response: OAuth2TokenResponse) -> Result<CachedToken> {
     })
 }
 
-/// Resolve an AuthConfig into a ResolvedAuth by reading environment variables.
-pub fn resolve_auth(config: &AuthConfig, client: &Client) -> Result<ResolvedAuth> {
-    resolve_auth_inner(config, client, None)
+/// The authentication of one endpoint, with the configured (Host-resolved)
+/// secret values. `timeout` bounds each OAuth2 token request.
+pub fn resolve_auth(config: &AuthConfig, client: &Client, timeout: Duration) -> ResolvedAuth {
+    resolve_auth_inner(config, client, timeout, None)
 }
 
+/// [`resolve_auth`] with OAuth2 token responses read up to
+/// `max_response_bytes`.
 pub fn resolve_auth_bounded(
     config: &AuthConfig,
     client: &Client,
+    timeout: Duration,
     max_response_bytes: usize,
 ) -> Result<ResolvedAuth> {
     anyhow::ensure!(
         max_response_bytes > 0,
         "OAuth2 response limit must be positive"
     );
-    resolve_auth_inner(config, client, Some(max_response_bytes))
+    Ok(resolve_auth_inner(
+        config,
+        client,
+        timeout,
+        Some(max_response_bytes),
+    ))
 }
 
 fn resolve_auth_inner(
     config: &AuthConfig,
     client: &Client,
+    timeout: Duration,
     response_limit: Option<usize>,
-) -> Result<ResolvedAuth> {
+) -> ResolvedAuth {
     match config {
-        AuthConfig::Bearer { token_env } => {
-            let token = std::env::var(token_env)
-                .with_context(|| format!("Environment variable '{token_env}' not set"))?;
-            Ok(ResolvedAuth::Bearer { token })
-        }
+        AuthConfig::Bearer { token } => ResolvedAuth::Bearer {
+            token: token.expose().to_owned(),
+        },
         AuthConfig::ApiKey {
             location,
             name,
-            value_env,
+            value,
         } => {
-            let value = std::env::var(value_env)
-                .with_context(|| format!("Environment variable '{value_env}' not set"))?;
+            let (name, value) = (name.clone(), value.expose().to_owned());
             match location {
-                ApiKeyLocation::Header => Ok(ResolvedAuth::ApiKeyHeader {
-                    name: name.clone(),
-                    value,
-                }),
-                ApiKeyLocation::Query => Ok(ResolvedAuth::ApiKeyQuery {
-                    name: name.clone(),
-                    value,
-                }),
+                ApiKeyLocation::Header => ResolvedAuth::ApiKeyHeader { name, value },
+                ApiKeyLocation::Query => ResolvedAuth::ApiKeyQuery { name, value },
             }
         }
-        AuthConfig::Basic {
-            username_env,
-            password_env,
-        } => {
-            let username = std::env::var(username_env)
-                .with_context(|| format!("Environment variable '{username_env}' not set"))?;
-            let password = match password_env {
-                Some(env) => std::env::var(env)
-                    .with_context(|| format!("Environment variable '{env}' not set"))?,
-                None => String::new(),
-            };
-            Ok(ResolvedAuth::Basic { username, password })
-        }
+        AuthConfig::Basic { username, password } => ResolvedAuth::Basic {
+            username: username.clone(),
+            password: password
+                .as_ref()
+                .map(|password| password.expose().to_owned())
+                .unwrap_or_default(),
+        },
         AuthConfig::OAuth2ClientCredentials {
             token_url,
-            client_id_env,
-            client_secret_env,
+            client_id,
+            client_secret,
             scopes,
         } => {
-            let client_id = std::env::var(client_id_env)
-                .with_context(|| format!("Environment variable '{client_id_env}' not set"))?;
-            let client_secret = std::env::var(client_secret_env)
-                .with_context(|| format!("Environment variable '{client_secret_env}' not set"))?;
-
             let mut provider = OAuth2TokenProvider::new(
                 token_url.clone(),
-                client_id,
-                client_secret,
+                client_id.clone(),
+                client_secret.expose().to_owned(),
                 scopes.clone(),
                 client.clone(),
             );
             provider.response_limit = response_limit;
-
-            Ok(ResolvedAuth::OAuth2 {
+            provider.timeout = Some(timeout);
+            ResolvedAuth::OAuth2 {
                 token_provider: Arc::new(provider),
-            })
+            }
         }
     }
 }

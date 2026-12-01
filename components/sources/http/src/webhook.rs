@@ -17,11 +17,16 @@ use drasi_contracts::ProducerSession;
 use drasi_http_common::content::{parse_content, ContentType};
 use drasi_http_common::template::{TemplateEngine, WebhookContext};
 use drasi_http_common::webhook::{
-    auth::{AuthResult, ResolvedAuth},
-    config::{ErrorBehavior, WebhookConfig, WebhookRoute},
+    config::{
+        AuthConfig, ErrorBehavior, SignatureAlgorithm, SignatureEncoding, WebhookConfig,
+        WebhookRoute,
+    },
     route_matcher::{convert_method, find_matching_mappings, headers_to_map, RouteMatcher},
 };
-use drasi_network_common::diag;
+use drasi_network_common::{
+    diag,
+    security::{self, Authenticator, RequestSignature},
+};
 use std::sync::Arc;
 
 /// Header carrying an explicit producer session for durable webhooks.
@@ -33,26 +38,46 @@ pub(crate) struct Webhooks {
     pub config: WebhookConfig,
     matcher: RouteMatcher,
     engine: TemplateEngine,
-    /// Each route's authentication with secrets resolved, by route index.
-    auth: Vec<Option<ResolvedAuth>>,
+    /// Each route's authentication, by route index.
+    auth: Vec<Option<Authenticator>>,
+}
+
+/// A route's authentication: its bearer token and body signature, with the
+/// configured (Host-resolved) secret values.
+fn authenticator(auth: &AuthConfig) -> Authenticator {
+    let authenticator = Authenticator::new(
+        auth.bearer
+            .iter()
+            .map(|bearer| bearer.token.clone())
+            .collect(),
+    );
+    match &auth.signature {
+        Some(signature) => authenticator.with_signature(RequestSignature {
+            algorithm: match signature.algorithm {
+                SignatureAlgorithm::HmacSha1 => security::SignatureAlgorithm::HmacSha1,
+                SignatureAlgorithm::HmacSha256 => security::SignatureAlgorithm::HmacSha256,
+            },
+            secret: signature.secret.clone(),
+            header: signature.header.clone(),
+            prefix: signature.prefix.clone(),
+            encoding: match signature.encoding {
+                SignatureEncoding::Hex => security::SignatureEncoding::Hex,
+                SignatureEncoding::Base64 => security::SignatureEncoding::Base64,
+            },
+        }),
+        None => authenticator,
+    }
 }
 
 impl Webhooks {
-    /// Resolves every route's secrets once for this configuration; a missing
-    /// secret refuses the configuration instead of failing each request.
+    /// Builds every route's matcher and authentication for this
+    /// configuration.
     pub fn new(config: WebhookConfig) -> anyhow::Result<Self> {
         let auth = config
             .routes
             .iter()
-            .map(|route| {
-                route
-                    .auth
-                    .as_ref()
-                    .map(ResolvedAuth::resolve)
-                    .transpose()
-                    .map_err(|error| error.context(format!("webhook route {}", route.path)))
-            })
-            .collect::<anyhow::Result<_>>()?;
+            .map(|route| route.auth.as_ref().map(authenticator))
+            .collect();
         Ok(Self {
             matcher: RouteMatcher::new(&config.routes),
             engine: TemplateEngine::new(),
@@ -61,7 +86,8 @@ impl Webhooks {
         })
     }
 
-    fn verify(&self, route: &WebhookRoute, headers: &HeaderMap, body: &[u8]) -> AuthResult {
+    /// Authenticates a request to `route`; the error is for diagnostics only.
+    fn verify(&self, route: &WebhookRoute, headers: &HeaderMap, body: &[u8]) -> Result<(), String> {
         // Fails closed: the route always comes from this configuration.
         match self
             .config
@@ -71,8 +97,8 @@ impl Webhooks {
         {
             Some(index) => self.auth[index]
                 .as_ref()
-                .map_or(AuthResult::NotConfigured, |auth| auth.verify(headers, body)),
-            None => AuthResult::Failed("route is not part of the resolved configuration".into()),
+                .map_or(Ok(()), |auth| auth.verify(headers, body)),
+            None => Err("route is not part of the resolved configuration".into()),
         }
     }
 }
@@ -155,7 +181,7 @@ pub(crate) async fn handle(
         .unwrap_or(&webhooks.config.error_behavior);
     // Authentication failures are always 401 with a generic message, whatever
     // the error policy: callers learn nothing about the configured secrets.
-    if let AuthResult::Failed(reason) = webhooks.verify(route, &headers, &body) {
+    if let Err(reason) = webhooks.verify(route, &headers, &body) {
         diag!(
             Debug,
             "HTTP webhook authentication failed for {}: {reason}",

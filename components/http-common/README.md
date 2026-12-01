@@ -12,9 +12,9 @@ existing Rust imports remain valid.
 
 | Feature | Shared logic |
 |---|---|
-| `webhook` | Authentication, JSON/XML/YAML/text parsing, route/condition matching, mapping, CORS and the published HTTP configuration DTO boundary |
+| `webhook` | Route configuration (authentication secrets are `SecretString` values; the checks run in `drasi-network-common`'s `Authenticator`), JSON/XML/YAML/text parsing, route/condition matching, mapping, CORS and the published HTTP configuration DTO boundary |
 | `adaptive` | Original ingress throughput tiers and bounded telemetry |
-| `bootstrap` | Endpoint configuration, auth/OAuth caching, pagination, response mapping and streamed REST snapshot reading |
+| `bootstrap` | Endpoint configuration, secret-valued auth and OAuth caching, pagination, response mapping, retries with the shared `drasi_contracts::reconnect` backoff and `Retry-After`, and streamed REST snapshot reading through a client the caller builds (`drasi_network_common::http_client`) |
 | `reaction` | HTTP output configuration, the batch envelope wire DTO and template routing |
 | `client` (enabled by `bootstrap` and `reaction`) | reqwest clients on rustls with the ring provider passed explicitly (reqwest is built with `rustls-no-provider`): the bundled Mozilla roots plus configured CAs, an optional client identity, HTTP/1.1 |
 

@@ -74,7 +74,7 @@ A webhook receiver:
     "routes": [{
       "path": "/rooms/:tenant",
       "methods": ["POST"],
-      "auth": { "bearer": { "tokenEnv": "ROOM_WEBHOOK_TOKEN" } },
+      "auth": { "bearer": { "token": { "kind": "Secret", "name": "room-webhook-token" } } },
       "mappings": [{
         "operation": "update",
         "elementType": "node",
@@ -140,8 +140,8 @@ source. Error-policy values are snake_case.
 | `cors` | `enabled`, `allowOrigins`, `allowMethods`, `allowHeaders`, `exposeHeaders`, `allowCredentials`, `maxAge` |
 | `routes[].path` | Path with `:name` parameters. Must not be `/health` or start with `/sources/`. |
 | `routes[].methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
-| `routes[].auth.signature` | `type` (`hmac-sha1`, `hmac-sha256`), `secretEnv`, `header`, optional `prefix`, `encoding` (`hex`, `base64`) |
-| `routes[].auth.bearer` | `tokenEnv` |
+| `routes[].auth.signature` | `type` (`hmac-sha1`, `hmac-sha256`), `secret` (secret), `header`, optional `prefix`, `encoding` (`hex`, `base64`) |
+| `routes[].auth.bearer` | `token` (secret). The `Bearer` scheme is matched case-insensitively (RFC 7235). |
 | `routes[].errorBehavior` | Per-route override |
 | `routes[].mappings[]` | `when` condition; `operation` (`insert`, `update`, `delete`), or `operationFrom` plus `operationMap` to read it from the payload; `elementType` (`node`, `relation`); `effectiveFrom` (`value`, `format`: `iso8601`, `unix_seconds`, `unix_millis`, `unix_nanos`); `template` (`id`, `labels`, `properties`, `from`, `to`) |
 
@@ -154,11 +154,12 @@ Templates use Handlebars syntax and can reference `payload`, `route`, `query`,
   yields the same template values on both paths; see that provider's README
   for the XML conversion rules.
 - When signature and bearer checks are both configured, both must pass.
-- Webhook secrets are read from the named environment variables once, when a
-  configuration is accepted: construction, and assessment and apply of an
-  update. An unset or empty variable refuses the configuration or update.
-  Requests never read the environment; a changed variable takes effect with
-  the next configuration.
+- `secret` and `token` are secret positions of the published `webhooks`
+  schema: under a Host they must be secret references, which the Host
+  resolves before the source sees the configuration. An empty value refuses
+  the configuration or update. They replace the former `secretEnv` and
+  `tokenEnv`, which named environment variables and are now refused as
+  unknown keys.
 
 ## Durable admission
 

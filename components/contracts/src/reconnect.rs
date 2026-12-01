@@ -309,6 +309,19 @@ async fn idle(pause: &mut PauseGate, delay: Duration) {
     }
 }
 
+/// Parses an HTTP `Retry-After` value: delay-seconds or an HTTP date (a
+/// date in the past is no delay). Callers bound the result before passing it
+/// as a requested delay.
+pub fn parse_retry_after(value: &str) -> Option<Duration> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    let delay = date.signed_duration_since(chrono::Utc::now());
+    Some(delay.to_std().unwrap_or(Duration::ZERO))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +347,16 @@ mod tests {
             BackoffPolicy::reconnect(Duration::from_secs(5)),
             BackoffPolicy::with_budget(RECONNECT_INITIAL, RECONNECT_MAX, Duration::from_secs(5))
         );
+    }
+
+    #[test]
+    fn retry_after_accepts_seconds_and_dates() {
+        assert_eq!(parse_retry_after(" 7 "), Some(Duration::from_secs(7)));
+        assert_eq!(
+            parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(parse_retry_after("soon"), None);
     }
 
     #[test]

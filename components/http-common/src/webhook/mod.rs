@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Shared webhook authentication, parsing, routing and graph mapping.
+//! Shared webhook configuration, parsing, routing and graph mapping. The
+//! routes' authentication runs in `drasi_network_common::security::Authenticator`.
 
-pub mod auth;
 pub mod config;
 pub mod cors;
 pub mod dto;

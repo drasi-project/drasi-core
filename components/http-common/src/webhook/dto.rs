@@ -5,6 +5,7 @@
 //! types without importing a plugin SDK or a secret resolver.
 
 use super::config::*;
+use drasi_contracts::SecretString;
 use drasi_mapping_common::SourceMappingDto;
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +47,7 @@ struct AuthDto {
 struct SignatureDto {
     #[serde(rename = "type")]
     algorithm: SignatureAlgorithm,
-    secret_env: String,
+    secret: SecretString,
     header: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prefix: Option<String>,
@@ -56,7 +57,7 @@ struct SignatureDto {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BearerDto {
-    token_env: String,
+    token: SecretString,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -165,13 +166,13 @@ impl From<WebhookDto> for WebhookConfig {
                     auth: route.auth.map(|auth| AuthConfig {
                         signature: auth.signature.map(|signature| SignatureConfig {
                             algorithm: signature.algorithm,
-                            secret_env: signature.secret_env,
+                            secret: signature.secret,
                             header: signature.header,
                             prefix: signature.prefix,
                             encoding: signature.encoding,
                         }),
                         bearer: auth.bearer.map(|bearer| BearerConfig {
-                            token_env: bearer.token_env,
+                            token: bearer.token,
                         }),
                     }),
                     mappings: route
@@ -220,13 +221,13 @@ impl TryFrom<&WebhookConfig> for WebhookDto {
                     auth: route.auth.as_ref().map(|auth| AuthDto {
                         signature: auth.signature.as_ref().map(|signature| SignatureDto {
                             algorithm: signature.algorithm.clone(),
-                            secret_env: signature.secret_env.clone(),
+                            secret: signature.secret.clone(),
                             header: signature.header.clone(),
                             prefix: signature.prefix.clone(),
                             encoding: signature.encoding.clone(),
                         }),
                         bearer: auth.bearer.as_ref().map(|bearer| BearerDto {
-                            token_env: bearer.token_env.clone(),
+                            token: bearer.token.clone(),
                         }),
                     }),
                     mappings,

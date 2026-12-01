@@ -121,8 +121,6 @@ async fn incoming_http_trace_context_survives_requests_batches_and_transport() -
 #[tokio::test(flavor = "current_thread")]
 async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Result<()> {
     const BODY: &str = r#"{"id":"r1","value":21,"time":1700000000000}"#;
-    std::env::set_var("HTTP_FAMILY_HMAC_TEST", "plugin-http-test-only");
-    std::env::set_var("HTTP_FAMILY_BEARER_TEST", "plugin-http-test-token");
     for linked in [true, false] {
         let port = free_port();
         let config = json!({
@@ -131,9 +129,9 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
             "webhooks":{"errorBehavior":"reject","cors":{"allowOrigins":["https://example.test"]},
                 "routes":[{
                     "path":"/hooks/:tenant","methods":["POST"],
-                    "auth":{"signature":{"type":"hmac-sha256","secretEnv":"HTTP_FAMILY_HMAC_TEST",
+                    "auth":{"signature":{"type":"hmac-sha256","secret":"plugin-http-test-only",
                         "header":"x-signature","prefix":"sha256="},
-                        "bearer":{"tokenEnv":"HTTP_FAMILY_BEARER_TEST"}},
+                        "bearer":{"token":"plugin-http-test-token"}},
                     "mappings":[
                         {"operation":"insert","elementType":"node",
                          "effectiveFrom":{"value":"{{payload.time}}","format":"unix_millis"},
@@ -253,8 +251,6 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
         source.dispose(&crate::hooks::dispose_ctx()).await?;
         drop(TcpListener::bind(("127.0.0.1", port)).await?);
     }
-    std::env::remove_var("HTTP_FAMILY_HMAC_TEST");
-    std::env::remove_var("HTTP_FAMILY_BEARER_TEST");
     Ok(())
 }
 
@@ -423,7 +419,7 @@ fn snapshot_config(address: SocketAddr) -> Value {
             "endpoints":[{
                 "url":format!("http://{address}/rows"),
                 "auth":{"type":"oauth2-client-credentials","tokenUrl":format!("http://{address}/token"),
-                    "clientIdEnv":"HTTP_BOOTSTRAP_CLIENT_TEST","clientSecretEnv":"HTTP_BOOTSTRAP_SECRET_TEST"},
+                    "clientId":"test-client","clientSecret":"test-only-secret"},
                 "pagination":{"type":"offset-limit","pageSize":1,"totalPath":"$.total"},
                 "response":{"itemsPath":"$.items","mappings":[{"elementType":"node","template":{
                     "id":"{{item.id}}","labels":["Room"],"properties":{"value":"{{item.value}}"}
@@ -511,8 +507,6 @@ async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract(
 #[serial_test::serial(http_bootstrap)]
 async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_instance(
 ) -> Result<()> {
-    std::env::set_var("HTTP_BOOTSTRAP_CLIENT_TEST", "test-client");
-    std::env::set_var("HTTP_BOOTSTRAP_SECRET_TEST", "test-only-secret");
     let server = rest().await?;
     for linked in [true, false] {
         server.state.truncate_first.store(1, Ordering::SeqCst);
@@ -661,16 +655,12 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
         "OAuth token is cached for each snapshot"
     );
     server.stop().await?;
-    std::env::remove_var("HTTP_BOOTSTRAP_CLIENT_TEST");
-    std::env::remove_var("HTTP_BOOTSTRAP_SECRET_TEST");
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 #[serial_test::serial(http_bootstrap)]
 async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_success() -> Result<()> {
-    std::env::set_var("HTTP_BOOTSTRAP_CLIENT_TEST", "test-client");
-    std::env::set_var("HTTP_BOOTSTRAP_SECRET_TEST", "test-only-secret");
     let server = rest().await?;
     for linked in [true, false] {
         let bootstrap_plugin = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
@@ -771,7 +761,5 @@ async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_succes
         provider.stop().await?;
     }
     server.stop().await?;
-    std::env::remove_var("HTTP_BOOTSTRAP_CLIENT_TEST");
-    std::env::remove_var("HTTP_BOOTSTRAP_SECRET_TEST");
     Ok(())
 }

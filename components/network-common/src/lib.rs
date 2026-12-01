@@ -4,8 +4,8 @@
 //! Shared helpers for the network components: ingress configuration,
 //! listener security (authentication, rate limiting, TLS) and the shared
 //! HTTP listener, the source ingress runtime with pause/stop control, durable
-//! admission, sink retry policy, client TLS, delivery identities and wire
-//! conversion.
+//! admission, sink retry policy, client TLS, the outbound HTTP client,
+//! delivery identities and wire conversion.
 //!
 //! This crate registers no component factories. Each component crate owns its
 //! configuration type, factory, transport and export.
@@ -19,6 +19,8 @@ pub mod config;
 pub mod durable;
 #[cfg(feature = "grpc-listener")]
 pub mod grpc_incoming;
+#[cfg(feature = "http-client")]
+pub mod http_client;
 #[cfg(feature = "ingress")]
 pub mod ingress;
 #[cfg(feature = "sink")]

@@ -26,6 +26,7 @@ drasi-plugin-sdk = { workspace = true }
 drasi-contracts = { workspace = true }
 drasi-core-types = { workspace = true }
 drasi-http-common = { workspace = true, features = ["bootstrap"] }
+drasi-network-common = { workspace = true, features = ["http-client"] }
 anyhow = "1"
 async-trait = "0.1"
 chrono = "0.4"

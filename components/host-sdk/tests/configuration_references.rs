@@ -156,3 +156,82 @@ fn nested_secret_positions_require_secret_references() -> Result<()> {
     assert!(references.value(json!("${A B}")).is_err());
     Ok(())
 }
+
+/// The HTTP source's webhook secrets and the HTTP bootstrap provider's
+/// endpoint credentials are nested secret positions of their published
+/// schemas: the Host resolves secret references there and refuses literals.
+#[tokio::test]
+async fn http_webhook_and_bootstrap_secrets_resolve_from_secret_references() -> Result<()> {
+    let (id, resources) = resources();
+    let references = ConfigurationReferences::new(id);
+    let route = |auth: serde_json::Value| {
+        json!({"stream": "events", "webhooks": {"routes": [{
+            "path": "/hook", "auth": auth,
+            "mappings": [{"operation": "insert", "elementType": "node",
+                "template": {"id": "{{payload.id}}", "labels": ["Hook"]}}],
+        }]}})
+    };
+    let endpoint = |auth: serde_json::Value| {
+        json!({"settings": {"endpoints": [{
+            "url": "https://api.example/items", "auth": auth,
+            "response": {"mappings": [{"elementType": "node",
+                "template": {"id": "{{item.id}}", "labels": ["Item"]}}]},
+        }]}})
+    };
+    let source = drasi_host_sdk::computation::runtime_configuration_schema(
+        &drasi_source_http::HttpSourceConfig::definition().schema(),
+    );
+    let provider = drasi_host_sdk::computation::runtime_configuration_schema(
+        &drasi_bootstrap_http::definition().schema(),
+    );
+    let secret = json!({"kind": "Secret", "name": "token"});
+    for (schema, configuration, path) in [
+        (
+            &source,
+            route(json!({"bearer": {"token": secret},
+                "signature": {"type": "hmac-sha256", "secret": secret, "header": "X-Signature"}})),
+            ["webhooks", "routes"],
+        ),
+        (
+            &provider,
+            endpoint(json!({"type": "bearer", "token": secret})),
+            ["settings", "endpoints"],
+        ),
+    ] {
+        let values = references.configuration(configuration)?;
+        schema.validate_values(&values, &declarations(&resources), &resources)?;
+        let resolved = schema
+            .resolve_values(&values, &resources)
+            .await
+            .map_err(|error| error.source)?;
+        let auth = &resolved[path[0]][path[1]][0]["auth"];
+        let tokens = [
+            &auth["token"],
+            &auth["bearer"]["token"],
+            &auth["signature"]["secret"],
+        ];
+        assert!(
+            tokens.iter().any(|token| **token == json!("t0ken")),
+            "{auth}"
+        );
+        assert!(tokens
+            .iter()
+            .all(|token| token.is_null() || **token == json!("t0ken")));
+    }
+    for (schema, configuration) in [
+        (&source, route(json!({"bearer": {"token": "literal"}}))),
+        (
+            &provider,
+            endpoint(json!({"type": "bearer", "token": "literal"})),
+        ),
+    ] {
+        let values = references.configuration(configuration.clone())?;
+        assert!(
+            schema
+                .validate_values(&values, &declarations(&resources), &resources)
+                .is_err(),
+            "{configuration}"
+        );
+    }
+    Ok(())
+}

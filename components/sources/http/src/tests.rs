@@ -438,10 +438,9 @@ async fn tls_and_mutual_tls_listeners() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn webhook_auth_failure_is_always_a_generic_401() -> Result<()> {
-    const VARIABLE: &str = "DRASI_HTTP_SOURCE_TEST_WEBHOOK_TOKEN";
-    std::env::set_var(VARIABLE, "webhook-secret-token-value");
+    const TOKEN_VALUE: &str = "webhook-secret-token-value";
     let port = free_port();
-    let config = webhook_config(port, json!({"bearer":{"tokenEnv": VARIABLE}}));
+    let config = webhook_config(port, json!({"bearer":{"token": TOKEN_VALUE}}));
     let mut source = started(config).await?;
     let url = format!("http://127.0.0.1:{port}/hook");
     let denied = client()
@@ -453,12 +452,21 @@ async fn webhook_auth_failure_is_always_a_generic_401() -> Result<()> {
     assert_eq!(denied.status(), reqwest::StatusCode::UNAUTHORIZED);
     let text = denied.text().await?;
     assert!(
-        !text.contains(VARIABLE),
+        !text.contains(TOKEN_VALUE),
         "auth failures must not reveal configuration: {text}"
     );
+    // The scheme is case-insensitive (RFC 7235).
+    let uppercase = client()
+        .post(&url)
+        .header("authorization", format!("BEARER {TOKEN_VALUE}"))
+        .json(&json!({"id":"a","value":1}))
+        .send()
+        .await?;
+    assert!(uppercase.status().is_success());
+    assert!(source.next().await?.is_some());
     let accepted = client()
         .post(&url)
-        .bearer_auth("webhook-secret-token-value")
+        .bearer_auth(TOKEN_VALUE)
         .json(&json!({"id":"a","value":1}))
         .send()
         .await?;
@@ -500,17 +508,18 @@ async fn volatile_webhooks_refuse_producer_session_headers() -> Result<()> {
 }
 
 #[test]
-fn missing_webhook_secrets_are_refused_at_configuration_and_update() -> Result<()> {
+fn empty_webhook_secrets_are_refused_at_configuration_and_update() -> Result<()> {
     let id = drasi_contracts::ComponentId::try_new(ID)?;
-    let missing = webhook_config(
-        free_port(),
-        json!({"bearer":{"tokenEnv":"DRASI_HTTP_SOURCE_TEST_UNSET_TOKEN_93f"}}),
-    );
-    assert!(create_source(&HttpSourceFactory, &id, missing.clone()).is_err());
-    // An in-place update that adds a route whose secret is unset is refused
+    let empty = webhook_config(free_port(), json!({"bearer":{"token":""}}));
+    assert!(create_source(&HttpSourceFactory, &id, empty.clone()).is_err());
+    // Secrets are values (secret references the Host resolves), no longer
+    // names of environment variables.
+    let named = webhook_config(free_port(), json!({"bearer":{"tokenEnv":"HOOK_TOKEN"}}));
+    assert!(create_source(&HttpSourceFactory, &id, named).is_err());
+    // An in-place update that adds a route with an empty secret is refused
     // when assessed, not discovered on the first delivery.
     let current = webhook_config(free_port(), Value::Null);
-    let mut proposed = missing;
+    let mut proposed = empty;
     proposed["port"] = current["port"].clone();
     let mut source = create_source(&HttpSourceFactory, &id, current.clone())?;
     let request =
@@ -519,9 +528,9 @@ fn missing_webhook_secrets_are_refused_at_configuration_and_update() -> Result<(
         .management()
         .context("management")?
         .assess(&request)
-        .expect_err("unset webhook secret");
+        .expect_err("empty webhook secret");
     assert!(
-        format!("{error:#}").contains("DRASI_HTTP_SOURCE_TEST_UNSET_TOKEN_93f"),
+        format!("{error:#}").contains("auth.bearer.token cannot be empty"),
         "{error:#}"
     );
     Ok(())

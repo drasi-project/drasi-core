@@ -3,6 +3,7 @@
 
 //! Webhook configuration shared with the original HTTP source.
 
+use drasi_contracts::SecretString;
 use serde::{Deserialize, Serialize};
 
 pub use drasi_mapping_common::{
@@ -120,7 +121,8 @@ pub struct AuthConfig {
 pub struct SignatureConfig {
     #[serde(rename = "type")]
     pub algorithm: SignatureAlgorithm,
-    pub secret_env: String,
+    /// The HMAC key; a secret position.
+    pub secret: SecretString,
     pub header: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
@@ -145,7 +147,8 @@ pub enum SignatureEncoding {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BearerConfig {
-    pub token_env: String,
+    /// The expected token; a secret position.
+    pub token: SecretString,
 }
 
 impl WebhookConfig {
@@ -172,6 +175,20 @@ impl WebhookRoute {
         anyhow::ensure!(self.path.starts_with('/'), "path must start with '/'");
         anyhow::ensure!(!self.methods.is_empty(), "methods cannot be empty");
         anyhow::ensure!(!self.mappings.is_empty(), "mappings cannot be empty");
+        if let Some(auth) = &self.auth {
+            anyhow::ensure!(
+                auth.signature
+                    .as_ref()
+                    .is_none_or(|signature| !signature.secret.expose().is_empty()),
+                "auth.signature.secret cannot be empty"
+            );
+            anyhow::ensure!(
+                auth.bearer
+                    .as_ref()
+                    .is_none_or(|bearer| !bearer.token.expose().is_empty()),
+                "auth.bearer.token cannot be empty"
+            );
+        }
         for (idx, mapping) in self.mappings.iter().enumerate() {
             mapping
                 .validate()

@@ -12,11 +12,11 @@
 use anyhow::Result;
 use bytes::Bytes;
 use drasi_contracts::DeliveryFailure;
-use drasi_http_common::client::{self, IdentityPem};
 use drasi_network_common::{
     client_tls::ClientTls,
     config::{sanitize, DELIVERY_ID_HEADER},
     diag,
+    http_client::{self, HttpVersion},
     retry::{parse_retry_after, Retry, RetryPolicy},
 };
 use reqwest::{header::HeaderMap, Method, StatusCode};
@@ -33,19 +33,11 @@ pub(crate) struct ClientSettings<'a> {
     pub tls: &'a ClientTls,
 }
 
-/// Builds a rustls (ring) client that never follows redirects. Per-attempt
-/// timeouts are set on each request so they can change in place.
+/// Builds the shared outbound client (`drasi_network_common::http_client`)
+/// over HTTP/1.1 that never follows redirects. Per-attempt timeouts are set
+/// on each request so they can change in place.
 pub(crate) fn build_client(settings: &ClientSettings<'_>) -> Result<reqwest::Client> {
-    let identity = match (&settings.tls.certificate_pem, &settings.tls.private_key_pem) {
-        (Some(certificate), Some(key)) => Some(IdentityPem {
-            certificate,
-            private_key: key.expose(),
-        }),
-        _ => None,
-    };
-    let tls = client::rustls_config(settings.tls.ca_pem.as_deref(), identity)?;
-    Ok(client::builder_with(tls)
-        .redirect(reqwest::redirect::Policy::none())
+    Ok(http_client::builder(settings.tls, 0, HttpVersion::Http1)?
         .connect_timeout(settings.connect_timeout)
         .pool_idle_timeout(settings.pool_idle_timeout)
         .pool_max_idle_per_host(settings.pool_max_idle_per_host)

@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Listener access control: bearer-token authentication, per-client rate
-//! limiting and TLS server configuration.
+//! Listener access control: bearer-token and request-signature
+//! authentication, per-client rate limiting and TLS server configuration.
 
 use crate::config::{RateLimit, SecretString, TlsMaterial, MAX_PEM_BYTES};
 use anyhow::{ensure, Context, Result};
@@ -14,39 +14,170 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 
-/// Validates `Authorization: Bearer <token>` against the configured tokens in
-/// constant time with respect to token contents.
+/// Authenticates requests: `Authorization: Bearer <token>` against the
+/// configured tokens, in constant time with respect to token contents (the
+/// scheme is case-insensitive, RFC 7235), and, when configured
+/// ([`Authenticator::with_signature`]), an HMAC signature of the body. The
+/// listener's tokens and each webhook route's authentication use it.
 #[derive(Clone, Debug, Default)]
 pub struct Authenticator {
     tokens: Vec<SecretString>,
+    #[cfg(feature = "request-signatures")]
+    signature: Option<RequestSignature>,
 }
 
 impl Authenticator {
     pub fn new(tokens: Vec<SecretString>) -> Self {
-        Self { tokens }
+        Self {
+            tokens,
+            #[cfg(feature = "request-signatures")]
+            signature: None,
+        }
     }
 
-    /// Whether any token is configured; without one every request is accepted.
+    /// Also requires `signature` of every request body.
+    #[cfg(feature = "request-signatures")]
+    pub fn with_signature(mut self, signature: RequestSignature) -> Self {
+        self.signature = Some(signature);
+        self
+    }
+
+    /// Whether a token or a signature is configured; without either every
+    /// request is accepted.
     pub fn enabled(&self) -> bool {
+        #[cfg(feature = "request-signatures")]
+        if self.signature.is_some() {
+            return true;
+        }
         !self.tokens.is_empty()
     }
 
-    /// Checks an `Authorization` header value.
+    /// Checks an `Authorization` header value against the tokens.
     pub fn authorize(&self, authorization: Option<&str>) -> bool {
-        if self.tokens.is_empty() {
-            return true;
+        self.bearer(authorization).is_ok()
+    }
+
+    /// Checks a request: its body's signature and its bearer token, each
+    /// when configured. The error names the failed check, for diagnostics
+    /// only; never return it to the caller.
+    #[cfg(feature = "request-signatures")]
+    pub fn verify(&self, headers: &axum::http::HeaderMap, body: &[u8]) -> Result<(), String> {
+        if let Some(signature) = &self.signature {
+            signature
+                .verify(headers, body)
+                .map_err(|error| format!("Signature verification failed: {error}"))?;
         }
-        let Some(presented) = authorization.and_then(|value| {
-            let (scheme, token) = value.trim().split_once(' ')?;
-            scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
-        }) else {
-            return false;
+        let authorization = match headers.get(axum::http::header::AUTHORIZATION) {
+            Some(value) => Some(value.to_str().map_err(|_| {
+                "Bearer token verification failed: Invalid Authorization header value".to_owned()
+            })?),
+            None => None,
         };
+        self.bearer(authorization)
+            .map_err(|error| format!("Bearer token verification failed: {error}"))
+    }
+
+    fn bearer(&self, authorization: Option<&str>) -> Result<(), &'static str> {
+        if self.tokens.is_empty() {
+            return Ok(());
+        }
+        let presented = authorization
+            .ok_or("Authorization header not found")?
+            .trim()
+            .split_once(' ')
+            .and_then(|(scheme, token)| scheme.eq_ignore_ascii_case("bearer").then(|| token.trim()))
+            .ok_or("Authorization header is not a Bearer token")?;
         // Compare against every token so the number of comparisons does not
         // reveal which token matched.
-        self.tokens.iter().fold(false, |matched, token| {
+        let matched = self.tokens.iter().fold(false, |matched, token| {
             matched | bool::from(token.expose().as_bytes().ct_eq(presented.as_bytes()))
-        })
+        });
+        if matched {
+            Ok(())
+        } else {
+            Err("Bearer token mismatch")
+        }
+    }
+}
+
+#[cfg(feature = "request-signatures")]
+pub use signature::{RequestSignature, SignatureAlgorithm, SignatureEncoding};
+
+#[cfg(feature = "request-signatures")]
+mod signature {
+    use super::SecretString;
+    use anyhow::{anyhow, Result};
+    use hmac::{Hmac, Mac};
+    use subtle::ConstantTimeEq;
+
+    /// The HMAC of a request signature.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SignatureAlgorithm {
+        HmacSha1,
+        HmacSha256,
+    }
+
+    /// How a signature header encodes the MAC.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SignatureEncoding {
+        Hex,
+        Base64,
+    }
+
+    /// An HMAC of the request body that the sender puts in `header`, after
+    /// an optional `prefix` (GitHub's `sha256=`, Shopify's base64 MAC).
+    #[derive(Clone, Debug)]
+    pub struct RequestSignature {
+        pub algorithm: SignatureAlgorithm,
+        pub secret: SecretString,
+        pub header: String,
+        pub prefix: Option<String>,
+        pub encoding: SignatureEncoding,
+    }
+
+    impl RequestSignature {
+        pub(super) fn verify(&self, headers: &axum::http::HeaderMap, body: &[u8]) -> Result<()> {
+            let value = headers
+                .get(&self.header)
+                .ok_or_else(|| anyhow!("Signature header '{}' not found", self.header))?
+                .to_str()
+                .map_err(|_| anyhow!("Invalid signature header value"))?;
+            let value = match &self.prefix {
+                Some(prefix) => value.strip_prefix(prefix.as_str()).ok_or_else(|| {
+                    anyhow!("Signature header missing expected prefix '{prefix}'")
+                })?,
+                None => value,
+            };
+            let received = match self.encoding {
+                SignatureEncoding::Hex => {
+                    hex::decode(value).map_err(|error| anyhow!("Invalid hex signature: {error}"))?
+                }
+                SignatureEncoding::Base64 => {
+                    base64::Engine::decode(&base64::engine::general_purpose::STANDARD, value)
+                        .map_err(|error| anyhow!("Invalid base64 signature: {error}"))?
+                }
+            };
+            let key = self.secret.expose().as_bytes();
+            let expected = match self.algorithm {
+                SignatureAlgorithm::HmacSha1 => {
+                    let mut mac = Hmac::<sha1::Sha1>::new_from_slice(key)
+                        .map_err(|error| anyhow!("HMAC-SHA1 key error: {error}"))?;
+                    mac.update(body);
+                    mac.finalize().into_bytes().to_vec()
+                }
+                SignatureAlgorithm::HmacSha256 => {
+                    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key)
+                        .map_err(|error| anyhow!("HMAC-SHA256 key error: {error}"))?;
+                    mac.update(body);
+                    mac.finalize().into_bytes().to_vec()
+                }
+            };
+            if received.len() == expected.len() && bool::from(received.ct_eq(&expected)) {
+                Ok(())
+            } else {
+                Err(anyhow!("Signature mismatch"))
+            }
+        }
     }
 }
 
@@ -198,6 +329,159 @@ mod tests {
         assert!(!auth.authorize(Some("0123456789abcdef")));
         assert!(!auth.authorize(None));
         assert!(Authenticator::default().authorize(None));
+    }
+
+    #[cfg(feature = "request-signatures")]
+    mod signatures {
+        use super::*;
+        use axum::http::{HeaderMap, HeaderName, HeaderValue};
+        use hmac::{Hmac, Mac};
+
+        fn headers(values: &[(&str, &str)]) -> HeaderMap {
+            values
+                .iter()
+                .map(|(name, value)| {
+                    (
+                        HeaderName::from_bytes(name.as_bytes()).expect("name"),
+                        HeaderValue::from_str(value).expect("value"),
+                    )
+                })
+                .collect()
+        }
+
+        fn sha256(key: &str, body: &[u8]) -> Vec<u8> {
+            let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key.as_bytes()).expect("key");
+            mac.update(body);
+            mac.finalize().into_bytes().to_vec()
+        }
+
+        fn signature(
+            algorithm: SignatureAlgorithm,
+            header: &str,
+            prefix: Option<&str>,
+            encoding: SignatureEncoding,
+        ) -> RequestSignature {
+            RequestSignature {
+                algorithm,
+                secret: SecretString::new("signing-secret"),
+                header: header.into(),
+                prefix: prefix.map(str::to_owned),
+                encoding,
+            }
+        }
+
+        #[test]
+        fn hex_and_base64_hmac_signatures_are_verified() {
+            let body = b"order data";
+            let github = Authenticator::default().with_signature(signature(
+                SignatureAlgorithm::HmacSha256,
+                "X-Hub-Signature-256",
+                Some("sha256="),
+                SignatureEncoding::Hex,
+            ));
+            let valid = format!("sha256={}", hex::encode(sha256("signing-secret", body)));
+            assert!(github.enabled());
+            github
+                .verify(&headers(&[("X-Hub-Signature-256", &valid)]), body)
+                .expect("GitHub style");
+            let shopify = Authenticator::default().with_signature(signature(
+                SignatureAlgorithm::HmacSha256,
+                "X-Shopify-Hmac-Sha256",
+                None,
+                SignatureEncoding::Base64,
+            ));
+            let encoded = base64::Engine::encode(
+                &base64::engine::general_purpose::STANDARD,
+                sha256("signing-secret", body),
+            );
+            shopify
+                .verify(&headers(&[("X-Shopify-Hmac-Sha256", &encoded)]), body)
+                .expect("Shopify style");
+            let mut mac = Hmac::<sha1::Sha1>::new_from_slice(b"signing-secret").expect("key");
+            mac.update(body);
+            let sha1 = Authenticator::default().with_signature(signature(
+                SignatureAlgorithm::HmacSha1,
+                "X-Signature",
+                Some("sha1="),
+                SignatureEncoding::Hex,
+            ));
+            sha1.verify(
+                &headers(&[(
+                    "X-Signature",
+                    &format!("sha1={}", hex::encode(mac.finalize().into_bytes())),
+                )]),
+                body,
+            )
+            .expect("SHA-1");
+            let error = github
+                .verify(
+                    &headers(&[("X-Hub-Signature-256", &format!("sha256={}", "0".repeat(64)))]),
+                    body,
+                )
+                .expect_err("mismatch");
+            assert!(error.contains("mismatch"), "{error}");
+            let error = github.verify(&HeaderMap::new(), body).expect_err("missing");
+            assert!(error.contains("not found"), "{error}");
+        }
+
+        #[test]
+        fn a_signature_and_a_bearer_token_must_both_pass() {
+            let body = b"body";
+            let auth = Authenticator::new(vec![SecretString::new("bearer-token")]).with_signature(
+                signature(
+                    SignatureAlgorithm::HmacSha256,
+                    "X-Signature",
+                    None,
+                    SignatureEncoding::Hex,
+                ),
+            );
+            let valid = hex::encode(sha256("signing-secret", body));
+            auth.verify(
+                &headers(&[
+                    ("X-Signature", &valid),
+                    ("authorization", "Bearer bearer-token"),
+                ]),
+                body,
+            )
+            .expect("both");
+            let error = auth
+                .verify(
+                    &headers(&[
+                        ("X-Signature", &"0".repeat(64)),
+                        ("authorization", "Bearer bearer-token"),
+                    ]),
+                    body,
+                )
+                .expect_err("signature");
+            assert!(error.contains("Signature"), "{error}");
+            let error = auth
+                .verify(&headers(&[("X-Signature", &valid)]), body)
+                .expect_err("bearer");
+            assert!(error.contains("not found"), "{error}");
+            let error = auth
+                .verify(
+                    &headers(&[("X-Signature", &valid), ("authorization", "Bearer wrong")]),
+                    body,
+                )
+                .expect_err("bearer");
+            assert!(error.contains("mismatch"), "{error}");
+        }
+
+        #[test]
+        fn the_bearer_scheme_is_case_insensitive() {
+            let auth = Authenticator::new(vec![SecretString::new("bearer-token")]);
+            for value in [
+                "Bearer bearer-token",
+                "bearer bearer-token",
+                "BEARER bearer-token",
+            ] {
+                auth.verify(&headers(&[("authorization", value)]), b"")
+                    .expect(value);
+            }
+            assert!(Authenticator::default()
+                .verify(&HeaderMap::new(), b"")
+                .is_ok());
+        }
     }
 
     #[test]

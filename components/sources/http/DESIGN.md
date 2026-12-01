@@ -171,7 +171,9 @@ stopped source. A refused apply leaves the object unchanged.
 - **Bearer tokens:** constant-time comparison against one or two configured
   tokens (two allow rotation). The tokens are secret configuration fields.
 - **Webhook authentication:** HMAC-SHA1 or HMAC-SHA256 signatures, or bearer
-  tokens read from environment variables. Comparison is constant-time. A
+  tokens, whose values are secret references resolved by the Host. Both run
+  in network-common's `Authenticator`, the listener's bearer check. Comparison
+  is constant-time. A
   failure always returns 401 with a generic message, whatever the route's error
   policy, so callers learn nothing about the configuration.
 - **Rate limiting:** an optional token bucket per client IP address. It is
@@ -231,11 +233,6 @@ rejections cannot flood the logs.
 
 ## Known limitations
 
-- Webhook secrets come from environment variables, not host secret references,
-  because references resolve only for top-level fields. They are read once,
-  when a configuration is accepted (construction, assess and apply), so an
-  unset variable refuses the configuration or update rather than failing each
-  delivery. Changing the variable takes effect with the next configuration.
 - There are no metrics yet beyond logs and the health route.
 - The listener does not report readiness through the control interface. Start
   returns once the socket is bound.

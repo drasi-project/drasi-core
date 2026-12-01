@@ -21,6 +21,7 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::time::Duration;
 
+use drasi_contracts::reconnect;
 use drasi_core_types::models::SourceChange;
 
 use super::auth::{self, ResolvedAuth};
@@ -33,7 +34,8 @@ use crate::template::TemplateEngine;
 /// Default maximum number of pages to fetch per endpoint to prevent infinite loops.
 const DEFAULT_MAX_PAGES: u64 = 10_000;
 
-/// Maximum backoff delay (60 seconds) to prevent unbounded sleep.
+/// Largest delay between attempts (60 seconds), also the cap on a requested
+/// `Retry-After` delay.
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
 
 /// Safely truncate a string to at most `max_chars` characters without panicking
@@ -90,44 +92,39 @@ impl HttpSnapshotReader {
         }
         Ok(())
     }
-    /// Create a new HTTP bootstrap provider from configuration.
-    pub fn new(config: HttpBootstrapConfig) -> Result<Self> {
-        Self::build(config, None)
+    /// A reader of `config`'s endpoints through `client`. The caller builds
+    /// the client (TLS, redirects, HTTP version); the reader bounds each
+    /// request by `timeoutSeconds`.
+    pub fn new(config: HttpBootstrapConfig, client: Client) -> Result<Self> {
+        Self::build(config, client, None)
     }
 
     /// Snapshots fail closed on mapping errors, pagination cycles and
     /// page-limit exhaustion rather than reporting a partial snapshot as complete.
-    pub fn bounded(config: HttpBootstrapConfig, max_response_bytes: usize) -> Result<Self> {
+    pub fn bounded(
+        config: HttpBootstrapConfig,
+        client: Client,
+        max_response_bytes: usize,
+    ) -> Result<Self> {
         anyhow::ensure!(max_response_bytes > 0, "response limit must be positive");
         Self::validate_bounded_config(&config)?;
-        Self::build(config, Some(max_response_bytes))
+        Self::build(config, client, Some(max_response_bytes))
     }
 
-    fn build(config: HttpBootstrapConfig, response_limit: Option<usize>) -> Result<Self> {
+    fn build(
+        config: HttpBootstrapConfig,
+        client: Client,
+        response_limit: Option<usize>,
+    ) -> Result<Self> {
         let timeout = Duration::from_secs(config.timeout_seconds);
-        let mut builder = crate::client::builder()?
-            .timeout(timeout)
-            // Force HTTP/1.1 to avoid HTTP/2 multiplexing issues when multiple
-            // bootstrap calls share this client concurrently. H2 frame reassembly
-            // under heavy multiplexing can corrupt large response bodies.
-            .http1_only();
-        if response_limit.is_some() {
-            builder = builder.redirect(reqwest::redirect::Policy::none());
-        }
-        let client = builder.build().context("Failed to build HTTP client")?;
-
-        // Resolve authentication for each endpoint and bundle them together
         let mut endpoints = Vec::new();
         for endpoint in &config.endpoints {
             let auth = match &endpoint.auth {
-                Some(auth_config) => Some(
-                    (if response_limit.is_some() {
-                        auth::resolve_auth_bounded(auth_config, &client, 65_536)
-                    } else {
-                        auth::resolve_auth(auth_config, &client)
-                    })
-                    .context("Failed to resolve authentication")?,
-                ),
+                Some(auth_config) => Some(match response_limit {
+                    Some(_) => auth::resolve_auth_bounded(auth_config, &client, timeout, 65_536)
+                        .context("Failed to resolve authentication")?,
+                    None => auth::resolve_auth(auth_config, &client, timeout),
+                }),
                 None => None,
             };
             endpoints.push(ResolvedEndpoint {
@@ -349,14 +346,18 @@ impl HttpSnapshotReader {
         let max_retries = self.config.max_retries;
         let retry_delay = Duration::from_millis(self.config.retry_delay_ms);
 
-        let mut last_error = None;
+        let mut last_error: Option<anyhow::Error> = None;
 
         for attempt in 0..=max_retries {
             if attempt > 0 {
-                let factor = 1u64.checked_shl(attempt - 1).unwrap_or(u64::MAX);
-                let delay = retry_delay
-                    .saturating_mul(factor.min(u32::MAX as u64) as u32)
-                    .min(MAX_RETRY_DELAY);
+                // The shared backoff, raised to the delay a 429 or 503
+                // response asked for (capped like the backoff).
+                let requested = last_error
+                    .as_ref()
+                    .and_then(|error| error.downcast_ref::<StatusError>())
+                    .and_then(|error| error.retry_after)
+                    .map(|delay| delay.min(MAX_RETRY_DELAY));
+                let delay = reconnect::delay(retry_delay, MAX_RETRY_DELAY, attempt - 1, requested);
                 debug!("Retry attempt {attempt} after {delay:?} delay");
                 tokio::time::sleep(delay).await;
             }
@@ -420,7 +421,8 @@ impl HttpSnapshotReader {
             HttpMethod::Get => self.client.get(url),
             HttpMethod::Post => self.client.post(url),
             HttpMethod::Put => self.client.put(url),
-        };
+        }
+        .timeout(Duration::from_secs(self.config.timeout_seconds));
 
         // Add headers
         for (key, value) in &endpoint.headers {
@@ -466,10 +468,14 @@ impl HttpSnapshotReader {
                 );
                 body.extend_from_slice(&chunk);
             }
-            anyhow::ensure!(
-                status.is_success(),
-                "HTTP snapshot request returned {status}"
-            );
+            if !status.is_success() {
+                return Err(StatusError::new(
+                    status,
+                    &headers,
+                    format!("HTTP snapshot request returned {status}"),
+                )
+                .into());
+            }
             return Ok((
                 String::from_utf8(body).context("HTTP snapshot body is not UTF-8")?,
                 headers,
@@ -478,6 +484,7 @@ impl HttpSnapshotReader {
 
         if !response.status().is_success() {
             let status = response.status();
+            let headers = response.headers().clone();
             let body = response
                 .text()
                 .await
@@ -487,9 +494,12 @@ impl HttpSnapshotReader {
             } else {
                 body
             };
-            return Err(anyhow::anyhow!(
-                "HTTP request returned error status {status}: {truncated}"
-            ));
+            return Err(StatusError::new(
+                status,
+                &headers,
+                format!("HTTP request returned error status {status}: {truncated}"),
+            )
+            .into());
         }
 
         let headers = response.headers().clone();
@@ -501,6 +511,46 @@ impl HttpSnapshotReader {
         Ok((body_text, headers))
     }
 }
+
+/// A response whose status did not complete the request, with the delay a
+/// 429 or 503 response asked for in `Retry-After`.
+#[derive(Debug)]
+struct StatusError {
+    message: String,
+    retry_after: Option<Duration>,
+}
+
+impl StatusError {
+    fn new(
+        status: reqwest::StatusCode,
+        headers: &reqwest::header::HeaderMap,
+        message: String,
+    ) -> Self {
+        let retry_after = matches!(
+            status,
+            reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+        )
+        .then(|| {
+            headers
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(reconnect::parse_retry_after)
+        })
+        .flatten();
+        Self {
+            message,
+            retry_after,
+        }
+    }
+}
+
+impl std::fmt::Display for StatusError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StatusError {}
 
 /// Resolve the content type from the override or response headers.
 fn resolve_content_type(
@@ -576,5 +626,78 @@ impl HttpSnapshotReader {
         }
 
         Ok(total_events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    /// A throttled response's `Retry-After` raises the jittered backoff.
+    #[tokio::test]
+    async fn retries_wait_for_the_requested_retry_after() {
+        let requests = Arc::new(AtomicUsize::new(0));
+        let app = {
+            let requests = requests.clone();
+            axum::Router::new().route(
+                "/items",
+                axum::routing::get(move || {
+                    let requests = requests.clone();
+                    async move {
+                        use axum::response::IntoResponse;
+                        if requests.fetch_add(1, Ordering::SeqCst) == 0 {
+                            (
+                                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                                [("retry-after", "1")],
+                                "busy",
+                            )
+                                .into_response()
+                        } else {
+                            axum::Json(serde_json::json!([{"id": 1}])).into_response()
+                        }
+                    }
+                }),
+            )
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(); // DevSkim: ignore DS137138
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let config: HttpBootstrapConfig = serde_json::from_value(serde_json::json!({
+            "endpoints": [{
+                "url": format!("http://127.0.0.1:{port}/items"), // DevSkim: ignore DS137138
+                "response": {"mappings": [{"elementType": "node",
+                    "template": {"id": "{{item.id}}", "labels": ["Item"]}}]}
+            }],
+            "maxRetries": 1,
+            "retryDelayMs": 1
+        }))
+        .unwrap();
+        let client = crate::client::builder().unwrap().build().unwrap();
+        let reader = HttpSnapshotReader::bounded(config, client, 1 << 20).unwrap();
+        let source =
+            drasi_core_types::ComponentId::try_new("4a4b64d8-9d8b-5ddd-867d-2f925822946c").unwrap();
+        let started = std::time::Instant::now();
+        let read = reader
+            .read(
+                SnapshotRequest {
+                    source_id: &source,
+                    node_labels: &[],
+                    relation_labels: &[],
+                },
+                |_| async { Ok(()) },
+            )
+            .await
+            .unwrap();
+        assert_eq!(read, 1);
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        assert!(
+            started.elapsed() >= Duration::from_millis(950),
+            "{:?}",
+            started.elapsed()
+        );
     }
 }

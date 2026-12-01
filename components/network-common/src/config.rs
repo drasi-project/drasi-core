@@ -6,7 +6,6 @@
 use anyhow::{ensure, Result};
 #[cfg(feature = "ingress")]
 use drasi_contracts::StreamId;
-use serde::{Deserialize, Serialize};
 #[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
 use serde_json::Value;
 #[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
@@ -55,26 +54,8 @@ pub fn max_connections() -> usize {
 }
 
 /// A configuration string, such as a token or private key, that is never
-/// printed by `Debug`. Serialization is transparent: `configuration()` is the
-/// persistence hook and must return the configured value.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct SecretString(String);
-
-impl SecretString {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Debug for SecretString {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("<redacted>")
-    }
-}
+/// printed by `Debug` (the shared contracts type).
+pub use drasi_contracts::SecretString;
 
 /// Per-client admission rate, in requests (and streamed messages) per second.
 #[cfg(feature = "listener")]

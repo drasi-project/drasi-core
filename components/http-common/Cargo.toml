@@ -17,17 +17,17 @@ reaction = [
 # reqwest clients on rustls with an explicit ring provider (`client`).
 client = ["dep:reqwest", "dep:rustls", "dep:webpki-roots"]
 bootstrap = [
-    "client", "dep:drasi-mapping-common", "dep:serde_yaml", "dep:quick-xml",
-    "dep:url", "dep:tokio",
+    "client", "dep:drasi-contracts", "dep:drasi-mapping-common", "dep:serde_yaml",
+    "dep:quick-xml", "dep:url", "dep:tokio",
 ]
 webhook = [
-    "dep:drasi-mapping-common", "dep:axum", "dep:serde_yaml", "dep:quick-xml",
-    "dep:hmac", "dep:sha1", "dep:sha2", "dep:subtle", "dep:base64", "dep:hex",
-    "dep:regex", "dep:tower-http",
+    "dep:drasi-contracts", "dep:drasi-mapping-common", "dep:axum", "dep:serde_yaml",
+    "dep:quick-xml", "dep:regex", "dep:tower-http",
 ]
 
 [dependencies]
 drasi-core-types = { workspace = true }
+drasi-contracts = { workspace = true, optional = true }
 drasi-mapping-common = { workspace = true, optional = true }
 drasi-reaction-common = { workspace = true, optional = true }
 utoipa = { workspace = true, optional = true }
@@ -41,12 +41,6 @@ thiserror = "2"
 axum = { version = "0.8", optional = true }
 serde_yaml = { version = "0.9", optional = true }
 quick-xml = { version = "0.41", features = ["serialize"], optional = true }
-hmac = { version = "0.12", optional = true }
-sha1 = { version = "0.10", optional = true }
-sha2 = { version = "0.10", optional = true }
-subtle = { version = "2", optional = true }
-base64 = { version = "0.22", optional = true }
-hex = { version = "0.4", optional = true }
 regex = { version = "1.10", optional = true }
 tower-http = { version = "0.6", features = ["cors"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form", "query"], optional = true }

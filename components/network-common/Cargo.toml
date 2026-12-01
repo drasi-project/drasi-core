@@ -13,14 +13,18 @@ default = []
 # connection limits, shared by the HTTP source and the SSE sink.
 listener = ["dep:rustls", "dep:rustls-pemfile", "dep:subtle", "dep:axum", "dep:hyper", "dep:hyper-util", "dep:tokio-rustls", "dep:tower"]
 ingress = ["listener", "dep:drasi-http-common", "drasi-http-common/adaptive"]
-http-source = ["ingress", "dep:drasi-http-common"]
+http-source = ["ingress", "request-signatures", "dep:drasi-http-common"]
+# HMAC request signatures (webhooks) in the listener's Authenticator.
+request-signatures = ["listener", "dep:hmac", "dep:sha1", "dep:sha2", "dep:hex", "dep:base64"]
 # The connection-limited, TLS-capable incoming stream for tonic servers.
 grpc-listener = ["listener", "dep:tonic", "dep:async-stream"]
 grpc-source = ["ingress", "grpc-listener", "dep:drasi-grpc-common", "drasi-grpc-common/source", "dep:prost-types"]
 sink = ["client-tls"]
 # rustls (ring) client connections for database protocols: PostgreSQL, MySQL.
 client-tls = ["dep:rustls", "dep:rustls-native-certs", "dep:tokio-rustls"]
-http-sink = ["sink", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]
+# The outbound HTTP client (reqwest on rustls, ClientTls, redirects, HTTP version).
+http-client = ["client-tls", "dep:reqwest", "reqwest/http2", "dep:drasi-http-common", "drasi-http-common/client"]
+http-sink = ["sink", "http-client", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]
 grpc-sink = ["sink", "dep:drasi-grpc-common", "drasi-grpc-common/reaction", "dep:reqwest", "dep:drasi-http-common", "drasi-http-common/adaptive"]
 
 [dependencies]
@@ -35,6 +39,11 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = { version = "0.8", optional = true }
 rustls-pemfile = { version = "2", optional = true }
 subtle = { version = "2", optional = true }
+hmac = { version = "0.12", optional = true }
+sha1 = { version = "0.10", optional = true }
+sha2 = { version = "0.10", optional = true }
+hex = { version = "0.4", optional = true }
+base64 = { version = "0.22", optional = true }
 axum = { version = "0.8", optional = true }
 hyper = { version = "1", features = ["server", "http1", "http2"], optional = true }
 hyper-util = { version = "0.1", features = ["server", "server-auto", "server-graceful", "service", "tokio", "http1", "http2"], optional = true }
