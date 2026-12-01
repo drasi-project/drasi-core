@@ -91,5 +91,6 @@ jobs:
           RUST_BACKTRACE: full
           NEXTEST_PROFILE: ci
         run: |
-          cargo nextest run --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher --no-fail-fast
-          cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher --doc --no-fail-fast
+          # The Cargo profile `make test` uses for these features (Cargo.toml).
+          cargo nextest run --locked --cargo-profile test-host -p drasi-host-sdk --features test-support,registry,fetcher,watcher --no-fail-fast
+          cargo test --locked --profile test-host -p drasi-host-sdk --features test-support,registry,fetcher,watcher --doc --no-fail-fast

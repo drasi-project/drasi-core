@@ -97,6 +97,7 @@ drasi-grpc-common = { workspace = true }
 drasi-config-store-redb = { workspace = true }
 tempfile = "3"
 libloading = "0.8"
+libc = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "test-util", "process"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "stream", "http2", "charset"] }

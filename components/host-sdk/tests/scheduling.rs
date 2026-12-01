@@ -77,14 +77,13 @@ impl PhysicalClock for Clock {
 }
 
 fn library() -> Result<PathBuf> {
+    // The staged libraries in the target directory, whichever profile built
+    // this test.
     let executable = std::env::current_exe()?;
-    let debug = executable
-        .parent()
-        .and_then(Path::parent)
-        .context("test target directory")?;
+    let target = executable.ancestors().nth(3).context("target directory")?;
     let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| debug.join("plugins"));
+        .unwrap_or_else(|| target.join("debug/plugins"));
     let library = directory.join("examples").join(format!(
         "{}scheduling_fixture{}",
         std::env::consts::DLL_PREFIX,

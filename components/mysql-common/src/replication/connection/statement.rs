@@ -209,19 +209,16 @@ fn ok_status(packet: &[u8]) -> Result<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use testcontainers::{runners::AsyncRunner, ImageExt};
-    use testcontainers_modules::mysql::Mysql;
+    use shared_tests::databases::{mysql, MySqlVersion};
 
     #[tokio::test]
     #[ignore = "requires isolated Podman MySQL"]
     async fn prepared_calls_bind_values_and_drain_multiple_result_sets() -> Result<()> {
-        let database = Mysql::default()
-            .with_env_var("MYSQL_DATABASE", "test")
-            .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-            .start()
+        let database = mysql(MySqlVersion::V8_4)
+            .start("components/mysql-common/src/replication/connection/statement.rs")
             .await?;
-        let config = crate::replication::tests::config(
-            database.get_host_port_ipv4(3306).await?,
+        let config = crate::replication::tests::container_config(
+            &database,
             crate::replication::MySqlOutput::Changes,
         );
         let mut connection =

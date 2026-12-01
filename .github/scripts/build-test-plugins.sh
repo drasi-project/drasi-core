@@ -47,22 +47,27 @@ stage() {
     echo "Verified $destination"
 }
 
-# Stage each library immediately: later Cargo invocations can rebuild the same
-# output filename without its dynamic-plugin feature.
+# Each build uses the profile (Cargo.toml) of the test builds it matches, so
+# that the plugin crates, whose outputs Cargo keeps once per profile, are not
+# rebuilt between this script and the tests. Each library is built with its
+# dynamic-plugin feature in `test-plugins` and staged at once.
 for plugin in "${plugins[@]}"; do
-    cargo build --locked --lib -p "$plugin" --features "$plugin/dynamic-plugin"
+    cargo build --locked --profile test-plugins --lib -p "$plugin" --features "$plugin/dynamic-plugin"
     artifact="${prefix}${plugin//-/_}.${ext}"
-    stage "$build_dir/$artifact" "$plugin_dir/$artifact"
+    stage "$target_dir/test-plugins/$artifact" "$plugin_dir/$artifact"
 done
 
-cargo build --locked -p drasi-host-sdk --examples
+# The fixtures are examples. The Host SDK's are built without features, as the
+# `test-host-base` tests build them; the Instance Host's with the workspace
+# selection, as the `dev` workspace tests build it.
+cargo build --locked --profile test-host-base -p drasi-host-sdk --examples
 for fixture in recovery_fixture position_policy_metadata_fixture \
     bootstrap_coordination_metadata_fixture bootstrap_coordination_partial_fixture \
     activation_credentials_fixture custom_query_fixture scheduling_fixture worker_failure_fixture; do
     artifact="${prefix}${fixture}.${ext}"
-    stage "$build_dir/examples/$artifact" "$plugin_dir/examples/$artifact"
+    stage "$target_dir/test-host-base/examples/$artifact" "$plugin_dir/examples/$artifact"
 done
-cargo build --locked -p drasi-instance-host --example instance_host_fixture
+cargo build --locked --workspace --exclude drasi-host-sdk --example instance_host_fixture
 artifact="${prefix}instance_host_fixture.${ext}"
 stage "$build_dir/examples/$artifact" "$plugin_dir/examples/$artifact"
 

@@ -213,12 +213,13 @@ fn rocks(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
 fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
     let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
         Some(path) => PathBuf::from(path),
+        // The staged libraries in the target directory, whichever profile
+        // built this test (`make` uses `test-host-base`).
         None => std::env::current_exe()?
-            .parent()
-            .context("test executable directory")?
-            .parent()
-            .context("library directory")?
-            .join("plugins"),
+            .ancestors()
+            .nth(3)
+            .context("target directory")?
+            .join("debug/plugins"),
     };
     let name = match kind {
         Kind::MySql => "reaction_storedproc_mysql",

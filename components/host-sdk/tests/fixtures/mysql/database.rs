@@ -10,6 +10,10 @@ use shared_tests::{
 use std::{
     path::{Path, PathBuf},
     process::Command,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, LazyLock, Mutex, Once,
+    },
     time::Duration,
 };
 
@@ -49,9 +53,35 @@ pub(crate) struct Database {
     pub(crate) container: String,
     pub(crate) port: u16,
     pub(crate) volumes: Vec<String>,
+    /// The database the fixture's SQL and plugin settings use.
+    pub(crate) name: String,
     ownership: Option<Value>,
     record: Option<PathBuf>,
+    /// On a shared server, this test's turn, held until [`Database::cleanup`].
+    turn: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
+
+/// The servers that consecutive tests of this process share, by GTID mode and
+/// version (5.7), each idle between turns. They are removed when the process
+/// exits.
+static SHARED: Mutex<Vec<(bool, bool, Database)>> = Mutex::new(Vec::new());
+/// One test at a time uses the shared servers: the tests' session checks
+/// cover the whole server.
+static TURN: LazyLock<Arc<tokio::sync::Mutex<()>>> = LazyLock::new(Default::default);
+static SHARED_DATABASES: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn remove_shared_servers() {
+    let servers = match SHARED.lock() {
+        Ok(mut servers) => std::mem::take(&mut *servers),
+        Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
+    };
+    for (_, _, mut server) in servers {
+        if let Err(error) = server.cleanup() {
+            eprintln!("shared MySQL fixture cleanup: {error:#}");
+        }
+    }
+}
+
 impl Database {
     pub(crate) fn evidence_directory() -> PathBuf {
         std::env::var_os("DRASI_MYSQL_FIXTURE_RECORDS")
@@ -158,8 +188,10 @@ impl Database {
             container,
             port: 0,
             volumes: Vec::new(),
+            name: MYSQL_DATABASE.into(),
             ownership: None,
             record: None,
+            turn: None,
         };
         database.record_ownership(records)?;
         let output = tokio::process::Command::new("podman")
@@ -223,6 +255,62 @@ impl Database {
                 database.container, database.record, diagnostic,
             )));
         }
+        Ok(database)
+    }
+    /// A fresh database on this process's shared server for `gtid` and
+    /// `mysql57`, for a test whose statements stay in its own database and
+    /// that neither stops, pauses nor purges the server, nor kills its
+    /// sessions. The test has the server to itself until
+    /// [`Database::cleanup`] drops the database. A server that still has
+    /// sessions from an earlier test (one that failed before closing them)
+    /// is replaced by a new one.
+    pub(crate) async fn shared(gtid: bool, mysql57: bool) -> Result<Self> {
+        let turn = TURN.clone().lock_owned().await;
+        static REMOVE_AT_EXIT: Once = Once::new();
+        REMOVE_AT_EXIT.call_once(|| {
+            // SAFETY: `remove_shared_servers` is a plain function that stays
+            // valid until the process ends.
+            unsafe { libc::atexit(remove_shared_servers) };
+        });
+        let idle = {
+            let mut servers = SHARED
+                .lock()
+                .map_err(|_| anyhow::anyhow!("shared MySQL servers"))?;
+            servers
+                .iter()
+                .position(|(g, v, _)| (*g, *v) == (gtid, mysql57))
+                .map(|index| servers.swap_remove(index).2)
+        };
+        let server = match idle {
+            Some(mut server) => {
+                let sessions = server
+                    .sql("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID()")
+                    .await;
+                if matches!(sessions.as_deref(), Ok("0")) {
+                    server
+                } else {
+                    server.cleanup()?;
+                    Self::start(gtid, mysql57).await?
+                }
+            }
+            None => Self::start(gtid, mysql57).await?,
+        };
+        let name = format!("test_{}", SHARED_DATABASES.fetch_add(1, Ordering::Relaxed));
+        let created = server.sql(&format!("CREATE DATABASE {name}")).await;
+        let database = Self {
+            container: server.container.clone(),
+            port: server.port,
+            volumes: Vec::new(),
+            name,
+            ownership: None,
+            record: None,
+            turn: Some(turn),
+        };
+        SHARED
+            .lock()
+            .map_err(|_| anyhow::anyhow!("shared MySQL servers"))?
+            .push((gtid, mysql57, server));
+        created?;
         Ok(database)
     }
     fn record_ownership(&mut self, directory: Option<&Path>) -> Result<()> {
@@ -301,7 +389,7 @@ impl Database {
                 &format!("-p{MYSQL_PASSWORD}"),
                 "--batch",
                 "--skip-column-names",
-                "test",
+                &self.name,
                 "-e",
                 sql,
             ])
@@ -347,7 +435,7 @@ impl Database {
     /// coordinated bootstrap providers; untracked users remove it.
     pub(crate) fn source_settings(&self) -> Value {
         json!({
-            "host":"127.0.0.1","port":self.port,"database":MYSQL_DATABASE,"user":"root","password":MYSQL_PASSWORD,
+            "host":"127.0.0.1","port":self.port,"database":self.name,"user":"root","password":MYSQL_PASSWORD,
             "sslMode":"disable","serverId":811,"heartbeatIntervalMs":100,
             "tables":["items"],"startFrom":"snapshot","snapshotLockTimeoutMs":5000,"retention":"server",
             "maxTransactionChanges":64,"maxTransactionBytes":1048576,"maxTransactionDurationMs":10000,
@@ -356,7 +444,7 @@ impl Database {
     }
     pub(crate) fn sink_settings(&self) -> Value {
         json!({
-            "host":"127.0.0.1","sslMode":"disable","port":self.port,"database":MYSQL_DATABASE,"user":"root","password":MYSQL_PASSWORD,
+            "host":"127.0.0.1","sslMode":"disable","port":self.port,"database":self.name,"user":"root","password":MYSQL_PASSWORD,
             "outputs":{"left":{"component":fixture_id("left"),"port":"out"},"right":{"component":fixture_id("right"),"port":"out"}},
             "defaultTemplate":{
                 "added":{"template":"CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{param after.value}})"},
@@ -367,6 +455,33 @@ impl Database {
     }
     pub(crate) fn cleanup(&mut self) -> Result<()> {
         if self.container.is_empty() {
+            return Ok(());
+        }
+        if self.turn.is_some() {
+            let result = Command::new("podman")
+                .args([
+                    "exec",
+                    &self.container,
+                    "mysql",
+                    "-uroot",
+                    &format!("-p{MYSQL_PASSWORD}"),
+                    "-e",
+                    // A session the test left open fails the drop instead of
+                    // blocking it; the next test then gets a new server.
+                    &format!(
+                        "SET SESSION lock_wait_timeout=10; DROP DATABASE {}",
+                        self.name
+                    ),
+                ])
+                .output()?;
+            anyhow::ensure!(
+                result.status.success(),
+                "shared MySQL fixture database {} cleanup failed: {}",
+                self.name,
+                String::from_utf8_lossy(&result.stderr)
+            );
+            self.container.clear();
+            self.turn = None;
             return Ok(());
         }
         if self.ownership.is_none() {

@@ -6,11 +6,7 @@
 //! withdraws its readiness, and Retry restarts it cleanly, on both Tokio
 //! flavours. Run `make build-test-plugins` before this target.
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -41,14 +37,13 @@ fn stream() -> StreamId {
 }
 
 fn library() -> Result<PathBuf> {
+    // The staged libraries in the target directory, whichever profile built
+    // this test.
     let executable = std::env::current_exe()?;
-    let debug = executable
-        .parent()
-        .and_then(Path::parent)
-        .context("test target directory")?;
+    let target = executable.ancestors().nth(3).context("target directory")?;
     let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| debug.join("plugins"));
+        .unwrap_or_else(|| target.join("debug/plugins"));
     let library = directory.join("examples").join(format!(
         "{}worker_failure_fixture{}",
         std::env::consts::DLL_PREFIX,

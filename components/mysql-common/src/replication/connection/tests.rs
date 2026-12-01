@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use shared_tests::databases::{mysql, ImageExt, MySqlVersion, MYSQL_PASSWORD};
 use std::{
     num::{NonZeroU32, NonZeroU64},
     pin::Pin,
@@ -11,8 +12,6 @@ use std::{
     },
     task::{Context as TaskContext, Poll},
 };
-use testcontainers::{runners::AsyncRunner, ImageExt};
-use testcontainers_modules::mysql::Mysql;
 use tokio::io::{duplex, ReadBuf};
 
 /// `require` without a CA still verifies the server certificate (the default
@@ -564,13 +563,18 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
     server.not_after = after;
     server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let server = server.signed_by(&key, &ca, &ca_key)?;
-    let container = Mysql::default()
-        .with_copy_to("/tmp/plugin-ca.pem", ca.pem().into_bytes())
-        .with_copy_to("/tmp/plugin-server.pem", server.pem().into_bytes())
-        .with_copy_to("/tmp/plugin-key.pem", key.serialize_pem().into_bytes())
-        .with_env_var("MYSQL_DATABASE", "test")
-        .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-        .with_cmd(vec![
+    let files = [
+        ("/tmp/plugin-ca.pem", ca.pem()),
+        ("/tmp/plugin-server.pem", server.pem()),
+        ("/tmp/plugin-key.pem", key.serialize_pem()),
+    ];
+    let container = mysql(MySqlVersion::V8_4)
+        .with(move |request| {
+            files.into_iter().fold(request, |request, (path, pem)| {
+                request.with_copy_to(path, pem.into_bytes())
+            })
+        })
+        .with_args([
             "--log-bin=mysql-bin",
             "--binlog-format=ROW",
             "--binlog-row-image=FULL",
@@ -580,14 +584,14 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
             "--ssl-cert=/tmp/plugin-server.pem",
             "--ssl-key=/tmp/plugin-key.pem",
         ])
-        .start()
+        .start("components/mysql-common/src/replication/connection/tests.rs")
         .await?;
     let config = MySqlConnectionConfig {
         host: "127.0.0.1".into(),
-        port: container.get_host_port_ipv4(3306).await?,
+        port: container.port(),
         database: "test".into(),
         user: "root".into(),
-        password: "root".into(),
+        password: MYSQL_PASSWORD.into(),
         ssl_mode: TlsMode::Disable,
         tls_verify: ServerVerification::Full,
         tls_ca_pem: None,

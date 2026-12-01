@@ -36,33 +36,37 @@ if args[0] == "metadata":
     }))
     sys.exit(0)
 assert args[0] == "build"
-package = args[args.index("-p") + 1]
-if package == os.environ.get("TEST_FAIL"):
+package = args[args.index("-p") + 1] if "-p" in args else None
+if package is not None and package == os.environ.get("TEST_FAIL"):
     sys.exit(17)
 prefix, ext = os.environ["TEST_PREFIX"], os.environ["TEST_EXT"]
-# Later feature configurations can replace plain Cargo outputs.
-for previous in (root / "custom target/debug").glob(f"*{ext}"):
+profile = args[args.index("--profile") + 1] if "--profile" in args else "dev"
+output = root / "custom target" / ("debug" if profile == "dev" else profile)
+# Later builds can replace plain Cargo outputs in any profile folder.
+for previous in (root / "custom target").glob(f"*/*{ext}"):
     previous.write_text("rebuilt without plugin exports")
 def artifact(name, example=False):
     if name == os.environ.get("TEST_MISSING"):
         return
-    directory = root / "custom target/debug"
-    if example:
-        directory /= "examples"
+    directory = output / "examples" if example else output
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{prefix}{name}.{ext}").write_text("fresh")
 if "--lib" in args:
+    assert profile == "test-plugins"
     assert args[args.index("--features") + 1] == package + "/dynamic-plugin"
     artifact(package.replace("-", "_"))
 elif package == "drasi-host-sdk":
-    assert "--examples" in args
+    assert profile == "test-host-base"
+    assert "--examples" in args and "--features" not in args
     for name in ("recovery_fixture", "position_policy_metadata_fixture",
                  "bootstrap_coordination_metadata_fixture", "bootstrap_coordination_partial_fixture",
                  "activation_credentials_fixture", "custom_query_fixture", "scheduling_fixture",
                  "worker_failure_fixture"):
         artifact(name, True)
 else:
-    assert package == "drasi-instance-host"
+    assert package is None and profile == "dev"
+    assert args[args.index("--exclude") + 1] == "drasi-host-sdk" and "--workspace" in args
+    assert args[args.index("--example") + 1] == "instance_host_fixture"
     assert "--features" not in args
     artifact("instance_host_fixture", True)
 """
