@@ -26,7 +26,6 @@
 
 use crate::config::{Mode, SourceConfig};
 use anyhow::{Context, Result};
-use drasi_contracts::ComponentUpdateData;
 use drasi_mysql_common::replication::StartFrom;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
@@ -174,18 +173,10 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
     Ok(plan(&current, &proposed, false))
 }
 
-/// Whether an assessment names a supported, data-preserving plan at
-/// `boundary`.
-pub(crate) fn same_plan(left: &Assessment, boundary: UpdateBoundary) -> bool {
-    matches!(
-        left,
-        Assessment::Supported { boundary: b, data: ComponentUpdateData::Preserve, .. } if *b == boundary
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::ComponentUpdateData;
     use crate::config::MODES;
     use serde_json::{json, Value};
 

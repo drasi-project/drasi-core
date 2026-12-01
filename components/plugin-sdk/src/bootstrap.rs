@@ -226,6 +226,97 @@ pub struct SourceBootstrapOpen {
     pub catch_up_after: Option<drasi_contracts::SourceCatchUp>,
 }
 
+/// The query a bootstrap provider serves: the instance and graph of the
+/// query's scope and the query's ID. A provider refuses every other query
+/// with [`QueryScope::validate`] from its `validate_query_scope` hook.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryScope {
+    pub instance_id: String,
+    pub graph_id: String,
+    pub query: ComponentId,
+}
+
+impl QueryScope {
+    pub fn new(
+        instance_id: impl Into<String>,
+        graph_id: impl Into<String>,
+        query: ComponentId,
+    ) -> Self {
+        Self {
+            instance_id: instance_id.into(),
+            graph_id: graph_id.into(),
+            query,
+        }
+    }
+
+    /// The query a provider's create request is for: the request's scope
+    /// and ID. Refused when the request has no scope or an invalid scope
+    /// identifier; `provider` names the provider in the error.
+    pub fn of_request(request: &CreateRequest, provider: &str) -> anyhow::Result<Self> {
+        let scope = request
+            .scope
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("{provider} requires query scope"))?;
+        drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
+        drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
+        Ok(Self::new(
+            scope.instance_id.clone(),
+            scope.graph_id.clone(),
+            request.id.clone(),
+        ))
+    }
+
+    /// The subscriber whose progress is `progress`, in the instance of the
+    /// coordinator created by `coordinator`: the scope of a paired provider.
+    pub fn of_subscriber(
+        coordinator: &CreateRequest,
+        progress: &SourceProgressView,
+    ) -> anyhow::Result<Self> {
+        let scope = coordinator
+            .scope
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("bootstrap coordinator scope is missing"))?;
+        Ok(Self::new(
+            scope.instance_id.clone(),
+            progress.graph_id(),
+            progress.component_id().clone(),
+        ))
+    }
+
+    /// Refuses use by any query but this one; `provider` names the provider
+    /// in the error.
+    pub fn validate(
+        &self,
+        instance_id: &str,
+        graph_id: &str,
+        query: &ComponentId,
+        provider: &str,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.instance_id == instance_id && self.graph_id == graph_id && &self.query == query,
+            "{provider} belongs to another query"
+        );
+        Ok(())
+    }
+}
+
+/// [`QueryScope::validate`] for a provider that may have been constructed
+/// without a scope, outside its factory. Every factory binds its provider to
+/// the requesting query; an unbound provider serves no particular query and
+/// accepts any, as the Host does for a provider it created without a scope.
+pub fn validate_query_scope(
+    scope: Option<&QueryScope>,
+    instance_id: &str,
+    graph_id: &str,
+    query: &ComponentId,
+    provider: &str,
+) -> anyhow::Result<()> {
+    match scope {
+        Some(scope) => scope.validate(instance_id, graph_id, query, provider),
+        None => Ok(()),
+    }
+}
+
 /// A provider that only streams records: no watermarks, no completion state,
 /// no progress binding and always-ready preparation. Every hook is required.
 #[async_trait]

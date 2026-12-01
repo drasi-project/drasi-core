@@ -28,7 +28,8 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, QueryScope, SourceBootstrapLiveProgress,
+    SourceBootstrapProgress,
 };
 use drasi_sqlite_common::execution::{snapshot::SqliteSnapshot, subscribers::LiveJournal};
 use std::{
@@ -154,6 +155,7 @@ impl Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQLite bootstrap requires the actual progress of a subscriber of the source"
         );
+        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
         let session = Arc::new(self.snapshot.session());
         {
             let mut sessions = self
@@ -170,13 +172,7 @@ impl Coordinator {
             progress,
             after,
             retired: self.retired.clone(),
-            instance: self
-                .request
-                .scope
-                .as_ref()
-                .context("SQLite scope is missing")?
-                .instance_id
-                .clone(),
+            scope,
             source: self.current_source.clone(),
         }))
     }
@@ -227,25 +223,7 @@ impl Coordinator {
 
     fn validate_request(&self, request: &CreateRequest) -> Result<()> {
         self.ensure_active()?;
-        let expected = self
-            .request
-            .scope
-            .as_ref()
-            .context("SQLite coordinator scope is missing")?;
-        let actual = request
-            .scope
-            .as_ref()
-            .context("SQLite source scope is missing")?;
-        anyhow::ensure!(
-            request.id == self.request.id
-                && request.implementation == self.request.implementation
-                && request.configuration_version == self.request.configuration_version
-                && request.configuration == self.request.configuration
-                && actual.instance_id == expected.instance_id
-                && actual.graph_id == expected.graph_id,
-            "SQLite source does not match its actual coordinator binding"
-        );
-        Ok(())
+        drasi_plugin_sdk::ensure_coordinated_request(&self.request, request, "SQLite")
     }
 }
 
@@ -315,7 +293,7 @@ struct Provider {
     /// catch-up instead of a snapshot.
     after: Option<SourceCatchUp>,
     retired: Retired,
-    instance: String,
+    scope: QueryScope,
     source: Arc<Mutex<Weak<OwnedSemaphorePermit>>>,
 }
 
@@ -345,13 +323,8 @@ impl DurableBootstrapProvider for Provider {
     }
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
         self.ensure_active()?;
-        anyhow::ensure!(
-            instance == self.instance
-                && graph == self.progress.graph_id()
-                && query == self.progress.component_id(),
-            "SQLite paired bootstrap belongs to another query"
-        );
-        Ok(())
+        self.scope
+            .validate(instance, graph, query, "SQLite paired bootstrap")
     }
     async fn prepare(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapPreparation> {
         self.ensure_active()?;

@@ -19,7 +19,8 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, QueryScope, SourceBootstrapLiveProgress,
+    SourceBootstrapProgress,
 };
 use std::sync::{Arc, Mutex};
 
@@ -79,26 +80,7 @@ impl Coordinator {
     }
 
     fn validate_request(&self, request: &CreateRequest) -> Result<()> {
-        let (expected, actual) = (
-            self.request
-                .scope
-                .as_ref()
-                .context("PostgreSQL coordinator scope is missing")?,
-            request
-                .scope
-                .as_ref()
-                .context("PostgreSQL source scope is missing")?,
-        );
-        anyhow::ensure!(
-            request.id == self.request.id
-                && request.implementation == self.request.implementation
-                && request.configuration_version == self.request.configuration_version
-                && request.configuration == self.request.configuration
-                && actual.instance_id == expected.instance_id
-                && actual.graph_id == expected.graph_id,
-            "PostgreSQL source does not match its actual coordinator binding"
-        );
-        Ok(())
+        drasi_plugin_sdk::ensure_coordinated_request(&self.request, request, "PostgreSQL")
     }
 
     fn stream(&self) -> Result<StreamId> {
@@ -180,9 +162,13 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.config.settings.clone(),
         );
         if !self.config.coordinated_snapshot {
-            return Ok(Arc::new(drasi_plugin_sdk::LiveStartProvider::new(progress)));
+            return Ok(Arc::new(drasi_plugin_sdk::LiveStartProvider::new(
+                &self.request,
+                progress,
+            )?));
         }
         let labels = labels.cloned();
+        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
         let snapshot = match self.mode {
             Mode::Transactions => PostgresSnapshot::new(source, stream, settings, progress)?,
             Mode::Rows => PostgresSnapshot::rows(source, stream, settings, progress)?,
@@ -190,6 +176,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         Ok(Arc::new(
             snapshot
                 .with_labels(labels)
+                .with_scope(scope)
                 .with_activation(activation)
                 .with_shared(self.shared.clone(), self.source_view()),
         ))
@@ -213,6 +200,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "PostgreSQL catch-up requires the actual progress of a subscriber of the source"
         );
+        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
         Ok(Arc::new(PostgresCatchUp::new(
             self.request.id.clone(),
             self.stream()?,
@@ -224,6 +212,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.mode == Mode::Rows,
             self.config.coordinated_snapshot,
             after.clone(),
+            scope,
         )?))
     }
 

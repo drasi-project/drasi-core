@@ -1117,7 +1117,7 @@ fn snapshot_rows(
     // A table's rows carry its name as their label: select at table level.
     for (name, table) in tables
         .into_iter()
-        .filter(|(name, _)| super::table_selected(labels, name))
+        .filter(|(name, _)| drasi_contracts::labels_select(labels, name))
     {
         let outcome = crate::read_table(
             &database.connection,

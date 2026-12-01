@@ -12,7 +12,9 @@ use drasi_http_common::bootstrap::{
     config::HttpBootstrapConfig as RestConfig,
     reader::{HttpSnapshotReader, SnapshotRequest},
 };
-use drasi_plugin_sdk::{QuiescentBootstrapProvider, Scope, ServedSource};
+use drasi_plugin_sdk::{
+    bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider, ServedSource,
+};
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
 use tokio::{sync::mpsc, time::Instant};
@@ -133,7 +135,7 @@ pub struct HttpBootstrapProvider {
     served: ServedSource,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(crate) query_scope: Option<(Scope, ComponentId)>,
+    pub(crate) query_scope: Option<QueryScope>,
 }
 
 impl HttpBootstrapProvider {
@@ -204,15 +206,13 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        if let Some((scope, query)) = &self.query_scope {
-            ensure!(
-                scope.instance_id == instance_id
-                    && scope.graph_id == graph_id
-                    && query == component_id,
-                "HTTP snapshot belongs to another query"
-            );
-        }
-        Ok(())
+        validate_query_scope(
+            self.query_scope.as_ref(),
+            instance_id,
+            graph_id,
+            component_id,
+            "HTTP snapshot",
+        )
     }
 
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {

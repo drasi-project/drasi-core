@@ -22,12 +22,13 @@
 mod coordinated;
 mod snapshot;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
     CreateRequest, ElementNamespace, HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
+    QueryScope,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -246,17 +247,12 @@ impl BootstrapFactory for FileBootstrapFactory {
         );
         let config = parse(&request.configuration)?;
         let settings = config.settings();
-        let scope = request
-            .scope
-            .clone()
-            .context("SQLite file bootstrap requires query scope")?;
-        drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
-        drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
+        let scope = QueryScope::of_request(request, "SQLite file bootstrap")?;
         let served = session.served()?;
         let mut provider =
             SqliteBootstrapProvider::new(served.source.clone(), served.stream.clone(), settings)?
                 .with_labels(session.labels.clone());
-        provider.query_scope = Some((scope, request.id.clone()));
+        provider.query_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }

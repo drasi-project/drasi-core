@@ -644,7 +644,7 @@ impl Work {
         .context("MySQL snapshot history verification timed out")??;
         let selected: catalog::Tables = tables
             .iter()
-            .filter(|(table, _)| super::table_selected(self.labels.as_ref(), table))
+            .filter(|(table, _)| drasi_contracts::labels_select(self.labels.as_ref(), table))
             .map(|(table, columns)| (table.clone(), columns.clone()))
             .collect();
         read_rows(

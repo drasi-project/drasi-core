@@ -68,10 +68,11 @@ pub use bootstrap::{
     BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol, BootstrapSession,
     DurableBootstrapProvider, ElementIdentity, ElementNamespace, PairedBootstrapFactory,
-    PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource, SourceBootstrapOpen,
+    PluginBootstrapProvider, QueryScope, QuiescentBootstrapProvider, ServedSource,
+    SourceBootstrapOpen,
 };
 pub use bootstrap_coordination::{
-    CoordinatorDescription, LinkedBootstrapProvider, LiveStartProvider,
+    ensure_coordinated_request, CoordinatorDescription, LinkedBootstrapProvider, LiveStartProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapMetadata,
     SourceBootstrapPairing, SourceBootstrapProgress,
 };

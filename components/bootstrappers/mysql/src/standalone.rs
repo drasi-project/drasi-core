@@ -4,6 +4,7 @@
 use super::*;
 use drasi_core_types::interface::FailureSurvival;
 use drasi_mysql_common::replication::standalone_snapshot::StandaloneSnapshot;
+use drasi_plugin_sdk::QueryScope;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct MySqlStandaloneBootstrapFactory;
@@ -13,9 +14,7 @@ pub struct MySqlStandaloneBootstrapFactory;
 /// it missed), so it declares a durable completion. It never returns a
 /// watermark or completion state.
 struct Provider {
-    instance: String,
-    graph: String,
-    query: ComponentId,
+    scope: QueryScope,
     inner: StandaloneSnapshot,
     refresh_pending: AtomicBool,
 }
@@ -23,11 +22,8 @@ struct Provider {
 #[async_trait]
 impl DurableBootstrapProvider for Provider {
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        anyhow::ensure!(
-            instance == self.instance && graph == self.graph && query == &self.query,
-            "MySQL standalone snapshot belongs to another query"
-        );
-        Ok(())
+        self.scope
+            .validate(instance, graph, query, "MySQL standalone snapshot")
     }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         None
@@ -110,16 +106,8 @@ impl BootstrapFactory for MySqlStandaloneBootstrapFactory {
         let config = BootstrapConfig::from_value(&request.configuration)?;
         let served = session.served()?;
         let settings = config.engine_config(&served.source)?;
-        let scope = request
-            .scope
-            .as_ref()
-            .context("MySQL standalone snapshot requires query scope")?;
-        drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
-        drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
         Ok(PluginBootstrapProvider::Durable(Arc::new(Provider {
-            instance: scope.instance_id.clone(),
-            graph: scope.graph_id.clone(),
-            query: request.id.clone(),
+            scope: QueryScope::of_request(request, "MySQL standalone snapshot")?,
             refresh_pending: AtomicBool::new(false),
             inner: StandaloneSnapshot::new(served.source.clone(), served.stream.clone(), settings)?
                 .for_labels(&config.labels)

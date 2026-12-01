@@ -32,7 +32,8 @@ use drasi_mssql_common::cdc::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, QueryScope, SourceBootstrapLiveProgress,
+    SourceBootstrapProgress,
 };
 use std::sync::{Arc, Mutex};
 
@@ -127,28 +128,7 @@ impl Coordinator {
     }
 
     fn validate_request(&self, request: &CreateRequest) -> Result<()> {
-        let (expected, actual) = (
-            self.request
-                .scope
-                .as_ref()
-                .context("SQL Server coordinator scope is missing")?,
-            request
-                .scope
-                .as_ref()
-                .context("SQL Server source scope is missing")?,
-        );
-        anyhow::ensure!(
-            request.id == self.request.id
-                && request.implementation == self.request.implementation
-                && request.configuration_version == self.request.configuration_version
-                && request.configuration == self.request.configuration
-                && request.activation_credentials_bound
-                    == self.request.activation_credentials_bound
-                && actual.instance_id == expected.instance_id
-                && actual.graph_id == expected.graph_id,
-            "SQL Server source does not match its actual coordinator binding"
-        );
-        Ok(())
+        drasi_plugin_sdk::ensure_coordinated_request(&self.request, request, "SQL Server")
     }
 }
 
@@ -196,8 +176,12 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             "SQL Server bootstrap requires the actual progress of a subscriber of the source"
         );
         if self.config.settings.barrier_table.is_none() {
-            return Ok(Arc::new(drasi_plugin_sdk::LiveStartProvider::new(progress)));
+            return Ok(Arc::new(drasi_plugin_sdk::LiveStartProvider::new(
+                &self.request,
+                progress,
+            )?));
         }
+        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
         let credentials = self.credential_source()?;
         let inner = SnapshotProvider::coordinated(
             self.request.id.clone(),
@@ -207,7 +191,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             credentials,
         )?
         .with_labels(labels.cloned());
-        Ok(Arc::new(Provider { inner }))
+        Ok(Arc::new(Provider { scope, inner }))
     }
 
     fn catches_up(&self) -> bool {
@@ -228,15 +212,19 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQL Server catch-up requires the actual progress of a subscriber of the source"
         );
-        Ok(Arc::new(CatchUp::new(
-            self.request.id.clone(),
-            StreamId::try_new(self.config.stream.clone())?,
-            self.config.settings.clone(),
-            self.connectors.clone(),
-            self.credential_source()?,
-            progress,
-            after.clone(),
-        )?))
+        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        Ok(Arc::new(
+            CatchUp::new(
+                self.request.id.clone(),
+                StreamId::try_new(self.config.stream.clone())?,
+                self.config.settings.clone(),
+                self.connectors.clone(),
+                self.credential_source()?,
+                progress,
+                after.clone(),
+            )?
+            .with_scope(scope),
+        ))
     }
 
     /// The providers own their snapshot runs and catch-up reads and are
@@ -247,18 +235,15 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
 }
 
 struct Provider {
+    scope: QueryScope,
     inner: SnapshotProvider,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for Provider {
-    fn validate_query_scope(
-        &self,
-        _instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        self.inner.validate_query(graph, query)
+    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+        self.scope
+            .validate(instance, graph, query, "SQL Server bootstrap")
     }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         self.inner.recovery_reader()

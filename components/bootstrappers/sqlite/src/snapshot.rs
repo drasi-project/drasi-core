@@ -15,7 +15,7 @@ use drasi_contracts::{
     StreamId,
 };
 use drasi_core_types::models::SourceChange;
-use drasi_plugin_sdk::{QuiescentBootstrapProvider, Scope};
+use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider};
 use drasi_sqlite_common::{read_table, read_table_schemas, validate_selection, TableKeyConfig};
 use rusqlite::{limits::Limit, Connection, ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -92,7 +92,7 @@ pub struct SqliteBootstrapProvider {
     config: SqliteBootstrapConfig,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(super) query_scope: Option<(Scope, ComponentId)>,
+    pub(super) query_scope: Option<QueryScope>,
 }
 
 struct Shared {
@@ -159,15 +159,13 @@ impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        if let Some((scope, query)) = &self.query_scope {
-            anyhow::ensure!(
-                scope.instance_id == instance_id
-                    && scope.graph_id == graph_id
-                    && query == component_id,
-                "SQLite file snapshot belongs to another query"
-            );
-        }
-        Ok(())
+        validate_query_scope(
+            self.query_scope.as_ref(),
+            instance_id,
+            graph_id,
+            component_id,
+            "SQLite file snapshot",
+        )
     }
 
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
@@ -318,9 +316,10 @@ impl SnapshotWork {
         // A row's label is its table's name: the query's labels select tables
         // within the configured selection, which stays the upper bound.
         let labels = self.labels.clone();
-        for (name, table) in tables.into_iter().filter(|(name, _)| {
-            drasi_sqlite_common::execution::table_selected(labels.as_ref(), name)
-        }) {
+        for (name, table) in tables
+            .into_iter()
+            .filter(|(name, _)| drasi_contracts::labels_select(labels.as_ref(), name))
+        {
             let outcome = read_table(
                 &connection,
                 source.as_str(),

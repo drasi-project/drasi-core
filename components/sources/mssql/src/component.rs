@@ -602,7 +602,7 @@ impl PluginManagement for MsSqlSource {
                 if self.worker.get_mut().is_some() && !self.pause.is_paused() {
                     return Err(refused("in-place updates require a completed pause"));
                 }
-                if !management::same_plan(&assessment, UpdateBoundary::Pause) {
+                if !assessment.preserves_at(UpdateBoundary::Pause) {
                     return Err(refused(
                         "only pollIntervalMs, maxRows, maxBytes and reconnectBudgetMs change in place",
                     ));

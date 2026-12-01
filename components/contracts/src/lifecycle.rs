@@ -329,6 +329,15 @@ impl Assessment {
         }
     }
 
+    /// Whether this is the supported, data-preserving plan at `boundary`.
+    pub fn preserves_at(&self, boundary: UpdateBoundary) -> bool {
+        matches!(
+            self,
+            Self::Supported { boundary: supported, data: ComponentUpdateData::Preserve, .. }
+                if *supported == boundary
+        )
+    }
+
     pub fn fingerprint(&self) -> Option<&str> {
         match self {
             Self::Supported { fingerprint, .. } => fingerprint.as_deref(),
@@ -459,6 +468,13 @@ mod tests {
             })
         );
         assert_eq!(Assessment::unsupported("no").plan(), None);
+        assert!(supported.preserves_at(UpdateBoundary::Pause));
+        assert!(!supported.preserves_at(UpdateBoundary::Stop));
+        assert!(
+            !Assessment::supported(UpdateBoundary::Pause, ComponentUpdateData::Reset)
+                .preserves_at(UpdateBoundary::Pause)
+        );
+        assert!(!Assessment::unsupported("no").preserves_at(UpdateBoundary::Pause));
         Ok(())
     }
 }

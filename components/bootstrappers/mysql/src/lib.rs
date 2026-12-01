@@ -20,7 +20,7 @@ mod standalone;
 mod tests;
 pub use standalone::MySqlStandaloneBootstrapFactory;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use async_trait::async_trait;
 use config::BootstrapConfig;
 use drasi_contracts::{

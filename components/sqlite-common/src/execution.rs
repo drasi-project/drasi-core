@@ -51,12 +51,6 @@ pub fn element_identity(
     })
 }
 
-/// Whether a table is read for a query declaring `labels`: a row's label is
-/// its table's name, and `None` reads every captured table.
-pub fn table_selected(labels: Option<&drasi_contracts::BootstrapLabels>, table: &str) -> bool {
-    labels.is_none_or(|labels| labels.requests_node(table))
-}
-
 /// Where a source's replay progress is bound, which decides its declared
 /// description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

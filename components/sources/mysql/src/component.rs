@@ -168,7 +168,7 @@ impl PluginManagement for MySqlComponent {
                 if self.source.is_running() && !self.source.is_paused() {
                     return Err(refused("in-place updates require a completed pause"));
                 }
-                if !management::same_plan(&assessment, UpdateBoundary::Pause) {
+                if !assessment.preserves_at(UpdateBoundary::Pause) {
                     return Err(refused("only reconnectBudgetMs can change in place"));
                 }
                 self.source

@@ -37,7 +37,7 @@ use drasi_contracts::{
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
     ComputationBootstrapSnapshot, SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
 };
-use drasi_plugin_sdk::DurableBootstrapProvider;
+use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
 use drasi_postgres_common::{
     connection::parse_lsn,
     decoder::PgOutputDecoder,
@@ -162,6 +162,7 @@ pub(crate) struct PostgresCatchUp {
     /// positions name its managed main slot.
     coordinated: bool,
     request: SourceCatchUp,
+    scope: QueryScope,
     session: Mutex<Option<Session>>,
     watermark: Arc<Mutex<Option<BootstrapWatermark>>>,
 }
@@ -179,6 +180,7 @@ impl PostgresCatchUp {
         rows: bool,
         coordinated: bool,
         request: SourceCatchUp,
+        scope: QueryScope,
     ) -> Result<Self> {
         config.resolve(progress.graph_id(), &source)?;
         if coordinated {
@@ -201,6 +203,7 @@ impl PostgresCatchUp {
             rows,
             coordinated,
             request,
+            scope,
             session: Mutex::new(None),
             watermark: Arc::new(Mutex::new(None)),
         })
@@ -392,15 +395,12 @@ impl PostgresCatchUp {
 impl DurableBootstrapProvider for PostgresCatchUp {
     fn validate_query_scope(
         &self,
-        _instance_id: &str,
+        instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        anyhow::ensure!(
-            self.progress.graph_id() == graph_id && self.progress.component_id() == component_id,
-            "PostgreSQL catch-up belongs to another query"
-        );
-        Ok(())
+        self.scope
+            .validate(instance_id, graph_id, component_id, "PostgreSQL catch-up")
     }
 
     fn recovery_reader(&self) -> Option<SourceProgressView> {

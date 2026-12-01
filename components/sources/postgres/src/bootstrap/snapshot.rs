@@ -22,8 +22,9 @@ use drasi_contracts::{
     SourceProgressView, StreamId,
 };
 use drasi_core_types::{interface::FailureMode, models::SourceChange};
-use drasi_plugin_sdk::DurableBootstrapProvider;
+use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_position, RowPosition};
+use drasi_postgres_common::replication::schema::table_label;
 use drasi_postgres_common::{
     connection::parse_lsn,
     quote_identifier,
@@ -103,6 +104,9 @@ pub struct PostgresSnapshot {
     shared: Arc<Shared>,
     /// The source's own port view, whose positions name the main slot.
     source_view: Option<SourceProgressView>,
+    /// The subscriber's scope; without it (constructed outside the
+    /// coordinator) any instance is accepted.
+    scope: Option<QueryScope>,
 }
 
 impl PostgresSnapshot {
@@ -125,6 +129,7 @@ impl PostgresSnapshot {
             activation: None,
             shared: Arc::default(),
             source_view: None,
+            scope: None,
         })
     }
 
@@ -150,6 +155,12 @@ impl PostgresSnapshot {
         } else {
             read_position(&progress, &self.source)?.and_then(|position| position.managed_slot)
         })
+    }
+
+    /// Serve only the subscriber `scope`.
+    pub(crate) fn with_scope(mut self, scope: QueryScope) -> Self {
+        self.scope = Some(scope);
+        self
     }
 
     /// Read only the published tables whose label the query declares.
@@ -378,15 +389,20 @@ impl DurableBootstrapProvider for PostgresSnapshot {
 
     fn validate_query_scope(
         &self,
-        _instance_id: &str,
+        instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        anyhow::ensure!(
-            self.progress.graph_id() == graph_id && self.progress.component_id() == component_id,
-            "PostgreSQL snapshot belongs to another query"
-        );
-        Ok(())
+        self.scope
+            .clone()
+            .unwrap_or_else(|| {
+                QueryScope::new(
+                    instance_id,
+                    self.progress.graph_id(),
+                    self.progress.component_id().clone(),
+                )
+            })
+            .validate(instance_id, graph_id, component_id, "PostgreSQL snapshot")
     }
 
     fn has_pending_snapshot(&self) -> Result<bool> {
@@ -715,20 +731,6 @@ pub(super) async fn validate_snapshot_publication(
     Ok(())
 }
 
-/// Whether the query reads a published table: its rows carry the table's
-/// label (`schema.table`, or `table` in `public`). `None` reads every table.
-pub(crate) fn table_selected(
-    labels: Option<&BootstrapLabels>,
-    namespace: &str,
-    name: &str,
-) -> bool {
-    labels.is_none_or(|labels| {
-        labels.requests_node(&drasi_postgres_common::replication::schema::table_label(
-            namespace, name,
-        ))
-    })
-}
-
 async fn snapshot_tables(
     connection: &mut Connection,
     config: &PostgresTransactionConfig,
@@ -737,10 +739,9 @@ async fn snapshot_tables(
 ) -> Result<VecDeque<SnapshotTable>> {
     let mut tables = VecDeque::new();
     let mut bytes = 0usize;
-    for ((namespace, name), keys) in keys
-        .into_iter()
-        .filter(|((namespace, name), _)| table_selected(labels, namespace, name))
-    {
+    for ((namespace, name), keys) in keys.into_iter().filter(|((namespace, name), _)| {
+        drasi_contracts::labels_select(labels, &table_label(namespace, name))
+    }) {
         connection
             .query_rows(
                 format!(

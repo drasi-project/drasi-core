@@ -5,7 +5,7 @@
 
 use crate::{
     abi::{self, bootstrap_coordination::*},
-    bootstrap,
+    bootstrap::{self, QueryScope},
     transport::{self, Failure},
     ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
 };
@@ -195,18 +195,53 @@ impl Drop for LinkedBootstrapProvider {
     }
 }
 
+/// Refuses a source create request that is not the one its coordinator was
+/// created with: the same component, implementation, configuration version
+/// and configuration, activation-credential binding, instance and graph.
+/// `source` names the source in the error.
+pub fn ensure_coordinated_request(
+    coordinator: &CreateRequest,
+    request: &CreateRequest,
+    source: &str,
+) -> anyhow::Result<()> {
+    let expected = coordinator
+        .scope
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("{source} coordinator scope is missing"))?;
+    let actual = request
+        .scope
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("{source} source scope is missing"))?;
+    anyhow::ensure!(
+        request.id == coordinator.id
+            && request.implementation == coordinator.implementation
+            && request.configuration_version == coordinator.configuration_version
+            && request.configuration == coordinator.configuration
+            && request.activation_credentials_bound == coordinator.activation_credentials_bound
+            && actual.instance_id == expected.instance_id
+            && actual.graph_id == expected.graph_id,
+        "{source} source does not match its actual coordinator binding"
+    );
+    Ok(())
+}
+
 /// The paired provider a coordinator opens for a new subscriber when its
 /// source takes no snapshot: the subscriber starts with the live stream, so
 /// its session completes at once with nothing. A returning subscriber catches
 /// up through [`PluginSourceBootstrapCoordinator::open_catch_up`] instead.
 pub struct LiveStartProvider {
+    scope: QueryScope,
     progress: SourceProgressView,
 }
 
 impl LiveStartProvider {
-    /// A live start for the subscriber `progress` belongs to.
-    pub fn new(progress: SourceProgressView) -> Self {
-        Self { progress }
+    /// A live start for the subscriber `progress` belongs to, opened by the
+    /// coordinator created by `coordinator`.
+    pub fn new(coordinator: &CreateRequest, progress: SourceProgressView) -> anyhow::Result<Self> {
+        Ok(Self {
+            scope: QueryScope::of_subscriber(coordinator, &progress)?,
+            progress,
+        })
     }
 }
 
@@ -214,15 +249,11 @@ impl LiveStartProvider {
 impl DurableBootstrapProvider for LiveStartProvider {
     fn validate_query_scope(
         &self,
-        _instance: &str,
+        instance: &str,
         graph: &str,
         query: &ComponentId,
     ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.progress.graph_id() == graph && self.progress.component_id() == query,
-            "live start belongs to another query"
-        );
-        Ok(())
+        self.scope.validate(instance, graph, query, "live start")
     }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())

@@ -309,16 +309,26 @@ async fn snapshot_rows_use_database_clock_before_boundary_not_host_wall_clock() 
 
 #[test]
 fn query_labels_select_published_tables_by_their_labels() -> Result<()> {
+    use drasi_contracts::labels_select;
     let labels = BootstrapLabels::new(["person", "sales.orders"], Vec::<String>::new())?;
-    assert!(table_selected(Some(&labels), "public", "person"));
+    assert!(labels_select(
+        Some(&labels),
+        &table_label("public", "person")
+    ));
     assert!(
-        table_selected(Some(&labels), "sales", "orders"),
+        labels_select(Some(&labels), &table_label("sales", "orders")),
         "a table outside public is labelled schema.table"
     );
-    assert!(!table_selected(Some(&labels), "public", "orders"));
-    assert!(!table_selected(Some(&labels), "public", "address"));
+    assert!(!labels_select(
+        Some(&labels),
+        &table_label("public", "orders")
+    ));
+    assert!(!labels_select(
+        Some(&labels),
+        &table_label("public", "address")
+    ));
     assert!(
-        table_selected(None, "public", "address"),
+        labels_select(None, &table_label("public", "address")),
         "no request reads every table"
     );
     Ok(())

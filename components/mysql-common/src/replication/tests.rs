@@ -128,15 +128,6 @@ fn transaction_binding_hashes_only_the_bound_key_facts_stably() -> Result<()> {
 }
 
 #[test]
-fn bootstrap_tables_are_selected_by_the_querys_labels() {
-    let labels =
-        drasi_contracts::BootstrapLabels::new(["items"], Vec::<String>::new()).expect("labels");
-    assert!(table_selected(Some(&labels), "items"));
-    assert!(!table_selected(Some(&labels), "orders"));
-    assert!(table_selected(None, "orders"));
-}
-
-#[test]
 fn paired_snapshots_connect_with_the_sources_activation_credentials() {
     let base = config(3306, MySqlOutput::Changes);
     let activation: ActivationCredentials = Default::default();

@@ -340,12 +340,6 @@ pub fn with_activation(
     }
 }
 
-/// Whether a table is read for a query declaring `labels`: a row's label is
-/// its table's name, and `None` reads every selected table.
-pub fn table_selected(labels: Option<&drasi_contracts::BootstrapLabels>, table: &str) -> bool {
-    labels.is_none_or(|labels| labels.requests_node(table))
-}
-
 /// Source/bootstrap coordination protocols shared by the MySQL source
 /// (which declares and implements them) and the bootstrap library (whose
 /// paired factories require them).

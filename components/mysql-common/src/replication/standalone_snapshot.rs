@@ -95,7 +95,7 @@ impl StandaloneSnapshot {
     /// configured tables and `labels` remain the upper bound.
     pub fn for_request(mut self, labels: Option<&drasi_contracts::BootstrapLabels>) -> Self {
         self.selected
-            .retain(|table| super::table_selected(labels, table));
+            .retain(|table| drasi_contracts::labels_select(labels, table));
         self
     }
 

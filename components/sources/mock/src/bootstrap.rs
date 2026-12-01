@@ -19,8 +19,8 @@ use drasi_core_types::models::{
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, CreateRequest,
-    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, QuiescentBootstrapProvider,
-    Scope, ServedSource,
+    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, QueryScope,
+    QuiescentBootstrapProvider, ServedSource,
 };
 use std::sync::Arc;
 
@@ -84,8 +84,9 @@ impl BootstrapFactory for MockBootstrapFactory {
                 labels: session.labels.clone(),
                 query_scope: request
                     .scope
-                    .clone()
-                    .map(|scope| (scope, request.id.clone())),
+                    .is_some()
+                    .then(|| QueryScope::of_request(request, "mock bootstrap"))
+                    .transpose()?,
             },
         )))
     }
@@ -96,7 +97,7 @@ impl BootstrapFactory for MockBootstrapFactory {
 pub struct MockBootstrapProvider {
     served: ServedSource,
     labels: Option<BootstrapLabels>,
-    query_scope: Option<(Scope, ComponentId)>,
+    query_scope: Option<QueryScope>,
 }
 
 /// The bootstrap changes for `source`, in order.
@@ -132,15 +133,13 @@ impl QuiescentBootstrapProvider for MockBootstrapProvider {
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        if let Some((scope, query)) = &self.query_scope {
-            anyhow::ensure!(
-                scope.instance_id == instance_id
-                    && scope.graph_id == graph_id
-                    && query == component_id,
-                "mock bootstrap belongs to another query"
-            );
-        }
-        Ok(())
+        drasi_plugin_sdk::bootstrap::validate_query_scope(
+            self.query_scope.as_ref(),
+            instance_id,
+            graph_id,
+            component_id,
+            "mock bootstrap",
+        )
     }
 
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {

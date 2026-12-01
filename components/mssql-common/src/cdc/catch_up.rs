@@ -36,7 +36,7 @@ use drasi_contracts::{
     ComponentId, ComputationBootstrapSnapshot, SourceCatchUp, SourceFailure, SourceProgressView,
     StreamId,
 };
-use drasi_plugin_sdk::DurableBootstrapProvider;
+use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
 use std::{
     cmp::Ordering,
     collections::VecDeque,
@@ -75,6 +75,7 @@ pub struct CatchUp {
     prepared: tokio::sync::Mutex<Option<Prepared>>,
     reached: Arc<Mutex<Option<Reached>>>,
     stop: watch::Sender<bool>,
+    scope: Option<QueryScope>,
 }
 
 impl CatchUp {
@@ -105,7 +106,15 @@ impl CatchUp {
             prepared: tokio::sync::Mutex::new(None),
             reached: Arc::default(),
             stop: watch::channel(false).0,
+            scope: None,
         })
+    }
+
+    /// Serve only the subscriber `scope`. Without it any instance is
+    /// accepted.
+    pub fn with_scope(mut self, scope: QueryScope) -> Self {
+        self.scope = Some(scope);
+        self
     }
 
     fn stopped(&self) -> Result<()> {
@@ -173,17 +182,17 @@ impl CatchUp {
 
 #[async_trait]
 impl DurableBootstrapProvider for CatchUp {
-    fn validate_query_scope(
-        &self,
-        _instance: &str,
-        graph: &str,
-        query: &ComponentId,
-    ) -> Result<()> {
-        anyhow::ensure!(
-            self.progress.graph_id() == graph && self.progress.component_id() == query,
-            "SQL Server catch-up progress belongs to another subscriber"
-        );
-        Ok(())
+    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+        self.scope
+            .clone()
+            .unwrap_or_else(|| {
+                QueryScope::new(
+                    instance,
+                    self.progress.graph_id(),
+                    self.progress.component_id().clone(),
+                )
+            })
+            .validate(instance, graph, query, "SQL Server catch-up")
     }
 
     fn recovery_reader(&self) -> Option<SourceProgressView> {

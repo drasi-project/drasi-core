@@ -5,12 +5,12 @@ pub(crate) mod snapshot;
 #[cfg(test)]
 mod tests;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
-    HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
+    HostSourceProgress, PluginBootstrapProvider, PluginDefinition, QueryScope,
 };
 use std::sync::Arc;
 
@@ -74,18 +74,13 @@ impl BootstrapFactory for HttpBootstrapFactory {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
-        let scope = request
-            .scope
-            .clone()
-            .context("HTTP bootstrap requires query scope")?;
-        drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
-        drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
+        let scope = QueryScope::of_request(request, "HTTP bootstrap")?;
         let mut provider = HttpBootstrapProvider::new(
             serde_json::from_value(request.configuration.clone())?,
             session.served()?.clone(),
             session.labels.clone(),
         )?;
-        provider.query_scope = Some((scope, request.id.clone()));
+        provider.query_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }

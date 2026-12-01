@@ -28,7 +28,7 @@ use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
     CreateRequest, ElementNamespace, HostSourceProgress, PairedBootstrapFactory,
-    PluginBootstrapProvider, PluginDefinition, QuiescentBootstrapProvider, Scope,
+    PluginBootstrapProvider, PluginDefinition, QueryScope, QuiescentBootstrapProvider,
 };
 use std::sync::Arc;
 
@@ -172,13 +172,7 @@ impl BootstrapFactory for MsSqlReadOnlySnapshotFactory {
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(
             MsSqlReadOnlySnapshot {
                 inner,
-                scope: (
-                    request
-                        .scope
-                        .clone()
-                        .context("SQL Server snapshot requires query scope")?,
-                    request.id.clone(),
-                ),
+                scope: QueryScope::of_request(request, "SQL Server snapshot")?,
             },
         )))
     }
@@ -187,18 +181,14 @@ impl BootstrapFactory for MsSqlReadOnlySnapshotFactory {
 /// A query's read-only SQL Server snapshot.
 pub struct MsSqlReadOnlySnapshot {
     inner: SnapshotProvider,
-    scope: (Scope, ComponentId),
+    scope: QueryScope,
 }
 
 #[async_trait]
 impl QuiescentBootstrapProvider for MsSqlReadOnlySnapshot {
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        let (scope, id) = &self.scope;
-        ensure!(
-            scope.instance_id == instance && scope.graph_id == graph && id == query,
-            "SQL Server snapshot query scope mismatch"
-        );
-        Ok(())
+        self.scope
+            .validate(instance, graph, query, "SQL Server snapshot")
     }
     async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
         self.inner.snapshot().await
@@ -252,7 +242,7 @@ mod tests {
             id: ComponentId::try_new("c3f6a5b3-08d4-5c1f-8f61-d10a5e0de2f8")?,
             implementation: MsSqlReadOnlySnapshotFactory.metadata().implementation,
             configuration_version: 1,
-            scope: Some(Scope {
+            scope: Some(drasi_plugin_sdk::Scope {
                 instance_id: "instance".into(),
                 graph_id: "graph".into(),
                 generation: 1,

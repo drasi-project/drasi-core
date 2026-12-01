@@ -700,6 +700,18 @@ mod tests {
     }
 
     #[test]
+    fn a_table_is_selected_by_any_requested_label() -> anyhow::Result<()> {
+        // The database snapshots used to read a table only for a requested
+        // node label; a table named as a relation label was skipped.
+        let labels = BootstrapLabels::new(["items"], ["orders"])?;
+        assert!(labels_select(Some(&labels), "items"));
+        assert!(labels_select(Some(&labels), "orders"));
+        assert!(!labels_select(Some(&labels), "address"));
+        assert!(labels_select(None, "address"));
+        Ok(())
+    }
+
+    #[test]
     fn markers_round_trip_through_control() -> anyhow::Result<()> {
         let session = BootstrapSessionId::new();
         let watermark = BootstrapWatermark {

@@ -358,14 +358,8 @@ impl TableSelection {
                     || label.eq_ignore_ascii_case(&table.canonical())
             });
         // A row's label is its table's name.
-        configured && table_selected(self.requested.as_ref(), &table.name)
+        configured && drasi_contracts::labels_select(self.requested.as_ref(), &table.name)
     }
-}
-
-/// Whether a table is read for a query declaring `labels` (`None` reads
-/// every selected table).
-pub fn table_selected(labels: Option<&drasi_contracts::BootstrapLabels>, table: &str) -> bool {
-    labels.is_none_or(|labels| labels.requests_node(table))
 }
 
 fn check_cancel(cancel: &watch::Receiver<bool>) -> Result<()> {
