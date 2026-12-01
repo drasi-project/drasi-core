@@ -36,13 +36,9 @@ const TABLE_LOCK: i32 = 2;
 /// The PostgreSQL connection driver task.
 pub type Driver = JoinHandle<Result<(), tokio_postgres::Error>>;
 
-fn quote(part: &str) -> String {
-    format!("\"{part}\"")
-}
-
 /// The quoted, schema-qualified name of `table`.
 pub fn qualified(table: &ProgressTable) -> String {
-    table.quoted(DEFAULT_SCHEMA, quote)
+    table.quoted(DEFAULT_SCHEMA, crate::quote_identifier)
 }
 
 /// The statements that create the format-4 cursor table and its dead-letter

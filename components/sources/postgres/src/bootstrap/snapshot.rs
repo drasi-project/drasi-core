@@ -26,12 +26,13 @@ use drasi_plugin_sdk::DurableBootstrapProvider;
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_position, RowPosition};
 use drasi_postgres_common::{
     connection::parse_lsn,
+    quote_identifier,
     replication::{
         checkpoint, connect, field, quote_literal, read_position, row_element, slot_exists,
         source_binding, validate_managed_slot, validate_retention, Connection, Position,
         PostgresCdcError, PostgresTransactionConfig, TableKeys,
     },
-    types::{ColumnInfo, PostgresValue, RelationInfo, ReplicaIdentity},
+    snapshot::{CursorReader, RelationPolicy, SnapshotTable},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -544,16 +545,9 @@ impl DurableBootstrapProvider for PostgresSnapshot {
     }
 }
 
-struct SnapshotTable {
-    relation: RelationInfo,
-    keys: Vec<String>,
-}
-
 pub(super) struct SnapshotReader {
     connection: Connection,
-    config: PostgresTransactionConfig,
-    tables: VecDeque<SnapshotTable>,
-    opened: bool,
+    reader: CursorReader,
     ordinal: u64,
     timestamp: u64,
     source: ComponentId,
@@ -575,9 +569,12 @@ impl SnapshotReader {
         let tables = snapshot_tables(&mut connection, &config, keys, labels).await?;
         Ok(Self {
             connection,
-            config,
-            tables,
-            opened: false,
+            reader: CursorReader::new(
+                RelationPolicy::Published,
+                tables,
+                config.max_protocol_bytes,
+                Some(config.timeout()),
+            ),
             ordinal: 0,
             timestamp,
             source,
@@ -587,101 +584,33 @@ impl SnapshotReader {
     }
 
     pub(super) async fn next(&mut self) -> Result<Option<ChangeEnvelope>> {
-        loop {
-            let Some(table) = self.tables.front() else {
-                tokio::time::timeout(
-                    self.config.timeout(),
-                    self.connection
-                        .query_rows("COMMIT".into(), self.config.max_protocol_bytes),
-                )
-                .await??;
-                if let Some((handover, completed)) = &mut self.completed {
-                    handover.completed = true;
-                    *completed
-                        .lock()
-                        .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? =
-                        Some(handover.clone());
-                }
-                return Ok(None);
-            };
-            if !self.opened {
-                let columns = table
-                    .relation
-                    .columns
-                    .iter()
-                    .map(|column| format!("{}::text", quote(&column.name)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let statement = format!(
-                    "DECLARE drasi_snapshot NO SCROLL CURSOR FOR SELECT {columns} FROM ONLY {}.{}",
-                    quote(&table.relation.namespace),
-                    quote(&table.relation.name)
-                );
-                tokio::time::timeout(
-                    self.config.timeout(),
-                    self.connection
-                        .query_rows(statement, self.config.max_protocol_bytes),
-                )
-                .await??;
-                self.opened = true;
+        let Some(row) = self.reader.next(&mut self.connection).await? else {
+            if let Some((handover, completed)) = &mut self.completed {
+                handover.completed = true;
+                *completed
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("PostgreSQL handover poisoned"))? =
+                    Some(handover.clone());
             }
-            let rows = tokio::time::timeout(
-                self.config.timeout(),
-                self.connection.query_rows(
-                    "FETCH FORWARD 1 FROM drasi_snapshot".into(),
-                    self.config.max_protocol_bytes,
-                ),
-            )
-            .await??;
-            if rows.is_empty() {
-                tokio::time::timeout(
-                    self.config.timeout(),
-                    self.connection.query_rows(
-                        "CLOSE drasi_snapshot".into(),
-                        self.config.max_protocol_bytes,
-                    ),
-                )
-                .await??;
-                self.tables.pop_front();
-                self.opened = false;
-                continue;
-            }
-            let [row] = rows.as_slice() else {
-                anyhow::bail!("PostgreSQL cursor returned more than one row");
-            };
-            anyhow::ensure!(
-                row.len() == table.relation.columns.len(),
-                "PostgreSQL snapshot column count changed"
-            );
-            let tuple = row
-                .iter()
-                .zip(&table.relation.columns)
-                .map(|(value, column)| match value {
-                    None => Ok(PostgresValue::Null),
-                    Some(bytes) => drasi_postgres_common::decode_text_to_postgres_value(
-                        std::str::from_utf8(bytes)?,
-                        column.type_oid,
-                    ),
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let element = row_element(
-                &self.source,
-                &table.relation,
-                &table.keys,
-                &tuple,
-                self.timestamp,
-            )?;
-            self.ordinal = self
-                .ordinal
-                .checked_add(1)
-                .context("snapshot ordinal exhausted")?;
-            return Ok(Some(GraphChangeCodec::encode_change(
-                SourceChange::Insert { element },
-                self.stream.clone(),
-                self.ordinal,
-                None,
-            )?));
-        }
+            return Ok(None);
+        };
+        let element = row_element(
+            &self.source,
+            &row.table.relation,
+            &row.table.keys,
+            &row.values,
+            self.timestamp,
+        )?;
+        self.ordinal = self
+            .ordinal
+            .checked_add(1)
+            .context("snapshot ordinal exhausted")?;
+        Ok(Some(GraphChangeCodec::encode_change(
+            SourceChange::Insert { element },
+            self.stream.clone(),
+            self.ordinal,
+            None,
+        )?))
     }
 }
 
@@ -762,10 +691,6 @@ async fn persistent_owned_slots(
         .collect()
 }
 
-fn quote(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
-}
-
 pub(super) async fn validate_snapshot_publication(
     connection: &mut Connection,
     config: &PostgresTransactionConfig,
@@ -820,66 +745,28 @@ async fn snapshot_tables(
             .query_rows(
                 format!(
                     "LOCK TABLE {}.{} IN ACCESS SHARE MODE",
-                    quote(&namespace),
-                    quote(&name)
+                    quote_identifier(&namespace),
+                    quote_identifier(&name)
                 ),
                 config.max_protocol_bytes,
             )
             .await?;
-        let rows = connection.query_rows(
-            format!("SELECT a.attname, a.atttypid::text FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '{}' AND c.relname = '{}' AND c.relkind = 'r' AND NOT c.relispartition AND NOT c.relhassubclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY a.attnum", namespace.replace('\'', "''"), name.replace('\'', "''")),
-            config.max_protocol_bytes,
-        ).await?;
+        let columns = RelationPolicy::Published
+            .columns(connection, &namespace, &name, config.max_protocol_bytes)
+            .await?;
         anyhow::ensure!(
-            !rows.is_empty(),
+            !columns.is_empty(),
             "coordinated PostgreSQL snapshots require regular non-partitioned tables"
         );
-        let columns = rows
-            .iter()
-            .map(|row| {
-                let name = field(row, 0)?;
-                Ok(ColumnInfo {
-                    is_key: keys.contains(&name),
-                    name,
-                    type_oid: field(row, 1)?.parse()?,
-                    type_modifier: -1,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        anyhow::ensure!(
-            keys.iter()
-                .all(|key| columns.iter().any(|column| &column.name == key)),
-            "PostgreSQL snapshot key is incomplete"
-        );
+        let table = SnapshotTable::new(namespace, name, columns, keys)?;
         bytes = bytes
-            .checked_add(
-                std::mem::size_of::<SnapshotTable>()
-                    + namespace.len()
-                    + name.len()
-                    + columns
-                        .iter()
-                        .map(|column| std::mem::size_of::<ColumnInfo>() + column.name.len())
-                        .sum::<usize>()
-                    + keys
-                        .iter()
-                        .map(|key| std::mem::size_of::<String>() + key.len())
-                        .sum::<usize>(),
-            )
+            .checked_add(table.metadata_bytes())
             .context("snapshot metadata overflow")?;
         anyhow::ensure!(
             bytes <= config.max_protocol_bytes.get(),
             "PostgreSQL snapshot metadata exceeds configured byte limit"
         );
-        tables.push_back(SnapshotTable {
-            relation: RelationInfo {
-                id: 0,
-                namespace,
-                name,
-                replica_identity: ReplicaIdentity::Full,
-                columns,
-            },
-            keys,
-        });
+        tables.push_back(table);
     }
     Ok(tables)
 }

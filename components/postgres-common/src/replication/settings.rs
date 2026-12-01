@@ -477,15 +477,7 @@ pub fn validate_slot_name(slot: &str) -> Result<()> {
     Ok(())
 }
 
-/// Quotes a SQL string literal for the simple-query protocol.
-pub fn quote_literal(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
-
-/// Quotes a SQL identifier.
-pub fn quote_identifier(value: &str) -> String {
-    format!("\"{}\"", value.replace('"', "\"\""))
-}
+pub use crate::{quote_identifier, quote_literal};
 
 #[cfg(test)]
 mod tests {

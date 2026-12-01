@@ -239,7 +239,7 @@ async fn database(listener: TcpListener, state: &State) -> Result<()> {
                 &[&[Some("id"), Some("23")], &[Some("name"), Some("25")]],
             )
             .await?;
-        } else if sql == "FETCH FORWARD 1 FROM drasi_snapshot" {
+        } else if sql.starts_with("FETCH FORWARD ") && sql.ends_with(" FROM drasi_snapshot") {
             if fetched {
                 response(&mut reader, &[]).await?;
             } else {

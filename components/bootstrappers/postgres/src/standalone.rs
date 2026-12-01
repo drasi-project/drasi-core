@@ -19,8 +19,7 @@ use drasi_postgres_common::{
         PostgresTableKey, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES, DEFAULT_PORT,
     },
     replication::{connect_with_options, field, row_element, Connection, ConnectionOptions},
-    types::{ColumnInfo, RelationInfo, ReplicaIdentity},
-    PostgresValue,
+    snapshot::{CursorReader, RelationPolicy, SnapshotTable},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -304,16 +303,11 @@ impl PostgresBootstrapProvider {
             })
         }) {
             let (schema, table) = table_name(selected);
-            let rows = connection.query_rows(format!(
-                "SELECT a.attname, CASE WHEN t.typtype='d' THEN t.typbasetype ELSE a.atttypid END::text \
-                 FROM pg_attribute a JOIN pg_class c ON a.attrelid=c.oid \
-                 JOIN pg_namespace n ON c.relnamespace=n.oid JOIN pg_type t ON a.atttypid=t.oid \
-                 WHERE n.nspname='{}' AND c.relname='{}' AND c.relkind IN ('r','p','v','m','f') \
-                 AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum",
-                schema.replace('\'', "''"), table.replace('\'', "''"),
-            ), self.config.max_protocol_bytes).await?;
+            let columns = RelationPolicy::Readable
+                .columns(connection, schema, table, self.config.max_protocol_bytes)
+                .await?;
             anyhow::ensure!(
-                !rows.is_empty(),
+                !columns.is_empty(),
                 "PostgreSQL snapshot table '{selected}' has no readable columns"
             );
             let keys = match self
@@ -338,54 +332,18 @@ impl PostgresBootstrapProvider {
                     .map(|row| field(row, 2))
                     .collect::<Result<Vec<_>>>()?,
             };
-            let columns = rows
-                .iter()
-                .map(|row| {
-                    let name = field(row, 0)?;
-                    Ok(ColumnInfo {
-                        is_key: keys.contains(&name),
-                        name,
-                        type_oid: field(row, 1)?.parse()?,
-                        type_modifier: -1,
-                    })
-                })
-                .collect::<Result<Vec<_>>>()?;
-            anyhow::ensure!(
-                keys.iter()
-                    .all(|key| columns.iter().any(|column| &column.name == key)),
-                "PostgreSQL snapshot key is not a selected column"
-            );
             if keys.is_empty() {
                 log::warn!("PostgreSQL snapshot table '{selected}' has no key; rows receive snapshot-local IDs");
             }
-            let size = std::mem::size_of::<Table>()
-                + schema.len()
-                + table.len()
-                + columns
-                    .iter()
-                    .map(|column| std::mem::size_of::<ColumnInfo>() + column.name.len())
-                    .sum::<usize>()
-                + keys
-                    .iter()
-                    .map(|key| std::mem::size_of::<String>() + key.len())
-                    .sum::<usize>();
+            let table = SnapshotTable::new(schema, table, columns, keys)?;
             metadata_bytes = metadata_bytes
-                .checked_add(size)
+                .checked_add(table.metadata_bytes())
                 .context("PostgreSQL snapshot metadata overflow")?;
             anyhow::ensure!(
                 metadata_bytes <= self.config.max_protocol_bytes.get(),
                 "PostgreSQL snapshot metadata exceeds configured byte limit"
             );
-            tables.push_back(Table {
-                relation: RelationInfo {
-                    id: 0,
-                    namespace: schema.into(),
-                    name: table.into(),
-                    replica_identity: ReplicaIdentity::Full,
-                    columns,
-                },
-                keys,
-            });
+            tables.push_back(table);
         }
         drop(owner);
         Ok(Reader {
@@ -393,8 +351,12 @@ impl PostgresBootstrapProvider {
             stream: self.stream.clone(),
             config: self.config.clone(),
             run,
-            tables,
-            opened: false,
+            reader: CursorReader::new(
+                RelationPolicy::Readable,
+                tables,
+                self.config.max_protocol_bytes,
+                None,
+            ),
             ordinal: 0,
             timestamp,
             deadline,
@@ -487,18 +449,12 @@ impl Drop for PostgresBootstrapProvider {
     }
 }
 
-struct Table {
-    relation: RelationInfo,
-    keys: Vec<String>,
-}
-
 struct Reader {
     source: ComponentId,
     stream: StreamId,
     config: Arc<PostgresBootstrapConfig>,
     run: Arc<Run>,
-    tables: VecDeque<Table>,
-    opened: bool,
+    reader: CursorReader,
     ordinal: u64,
     timestamp: u64,
     deadline: Instant,
@@ -530,114 +486,53 @@ impl Reader {
     }
 
     async fn read(&mut self, connection: &mut Connection) -> Result<Option<ChangeEnvelope>> {
-        loop {
-            let Some(table) = self.tables.front() else {
-                connection
-                    .query_rows("COMMIT".into(), self.config.max_protocol_bytes)
-                    .await?;
-                self.run.complete.store(true, Ordering::Release);
-                return Ok(None);
-            };
-            if !self.opened {
-                let columns = table
-                    .relation
-                    .columns
-                    .iter()
-                    .map(|column| format!("{}::text", quote(&column.name)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                connection
-                    .query_rows(
-                        format!(
-                    "DECLARE drasi_snapshot NO SCROLL CURSOR FOR SELECT {columns} FROM {}.{}",
-                    quote(&table.relation.namespace), quote(&table.relation.name),
-                ),
-                        self.config.max_protocol_bytes,
-                    )
-                    .await?;
-                self.opened = true;
+        let Some(row) = self.reader.next(connection).await? else {
+            self.run.complete.store(true, Ordering::Release);
+            return Ok(None);
+        };
+        let (table, values) = (row.table, row.values);
+        let element = if table.keys.is_empty() {
+            let mut properties = ElementPropertyMap::new();
+            for (column, value) in table.relation.columns.iter().zip(&values) {
+                properties.insert(&column.name, value.to_element_value());
             }
-            let rows = connection
-                .query_rows(
-                    "FETCH FORWARD 1 FROM drasi_snapshot".into(),
-                    self.config.max_protocol_bytes,
-                )
-                .await?;
-            if rows.is_empty() {
-                connection
-                    .query_rows(
-                        "CLOSE drasi_snapshot".into(),
-                        self.config.max_protocol_bytes,
-                    )
-                    .await?;
-                self.tables.pop_front();
-                self.opened = false;
-                continue;
-            }
-            let [row] = rows.as_slice() else {
-                anyhow::bail!("PostgreSQL cursor returned multiple rows");
-            };
-            anyhow::ensure!(
-                row.len() == table.relation.columns.len(),
-                "PostgreSQL snapshot columns changed"
+            let label = drasi_postgres_common::replication::schema::table_label(
+                &table.relation.namespace,
+                &table.relation.name,
             );
-            let values = row
-                .iter()
-                .zip(&table.relation.columns)
-                .map(|(value, column)| match value {
-                    None => Ok(PostgresValue::Null),
-                    Some(bytes) => drasi_postgres_common::decode_text_to_postgres_value(
-                        std::str::from_utf8(bytes)?,
-                        column.type_oid,
+            Element::Node {
+                metadata: ElementMetadata {
+                    reference: ElementReference::new(
+                        self.source.as_str(),
+                        &format!("{label}:{}", uuid::Uuid::new_v4()),
                     ),
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let element = if table.keys.is_empty() {
-                let mut properties = ElementPropertyMap::new();
-                for (column, value) in table.relation.columns.iter().zip(&values) {
-                    properties.insert(&column.name, value.to_element_value());
-                }
-                let label = drasi_postgres_common::replication::schema::table_label(
-                    &table.relation.namespace,
-                    &table.relation.name,
-                );
-                Element::Node {
-                    metadata: ElementMetadata {
-                        reference: ElementReference::new(
-                            self.source.as_str(),
-                            &format!("{label}:{}", uuid::Uuid::new_v4()),
-                        ),
-                        labels: Arc::from([Arc::from(label)]),
-                        effective_from: self.timestamp,
-                    },
-                    properties,
-                }
-            } else {
-                row_element(
-                    &self.source,
-                    &table.relation,
-                    &table.keys,
-                    &values,
-                    self.timestamp,
-                )?
-            };
-            self.ordinal = self
-                .ordinal
-                .checked_add(1)
-                .context("snapshot ordinal exhausted")?;
-            return Ok(Some(GraphChangeCodec::encode_change(
-                SourceChange::Insert { element },
-                self.stream.clone(),
-                self.ordinal,
-                None,
-            )?));
-        }
+                    labels: Arc::from([Arc::from(label)]),
+                    effective_from: self.timestamp,
+                },
+                properties,
+            }
+        } else {
+            row_element(
+                &self.source,
+                &table.relation,
+                &table.keys,
+                &values,
+                self.timestamp,
+            )?
+        };
+        self.ordinal = self
+            .ordinal
+            .checked_add(1)
+            .context("snapshot ordinal exhausted")?;
+        Ok(Some(GraphChangeCodec::encode_change(
+            SourceChange::Insert { element },
+            self.stream.clone(),
+            self.ordinal,
+            None,
+        )?))
     }
 }
 
 fn table_name(table: &str) -> (&str, &str) {
     table.split_once('.').unwrap_or(("public", table))
-}
-fn quote(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
 }

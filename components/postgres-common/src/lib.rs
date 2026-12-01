@@ -40,6 +40,8 @@ pub mod protocol;
 pub mod replication;
 #[cfg(feature = "replication")]
 pub mod scram;
+#[cfg(feature = "replication")]
+pub mod snapshot;
 #[cfg(feature = "storedproc")]
 pub mod sql;
 #[cfg(feature = "replication")]
@@ -69,6 +71,17 @@ pub use oid::{
     VARCHAR,
 };
 pub use value::{encode_base64, parse_bytea_text, PostgresValue};
+
+/// Quotes a SQL identifier, doubling any embedded `"`.
+pub fn quote_identifier(value: &str) -> String {
+    format!("\"{}\"", value.replace('"', "\"\""))
+}
+
+/// Quotes a SQL string literal for the simple-query protocol, doubling any
+/// embedded `'`.
+pub fn quote_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
 
 /// Unambiguous key encoding for complete-transaction sources and their snapshots.
 /// The legacy underscore-joined encoding remains unchanged.
