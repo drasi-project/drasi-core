@@ -541,9 +541,9 @@ impl PluginComponent for SseSink {
             }
             Ok(_) => Ok(()),
             Err(error @ WorkerCleanupError::TimedOut { .. }) => {
-                return Err(LifecycleError::retryable(
-                    anyhow::Error::new(error).context("SSE listener is still draining"),
-                ));
+                return Err(anyhow::Error::new(error)
+                    .context("SSE listener is still draining")
+                    .into());
             }
             // The SDK reported the panic to the graph when it happened.
             Err(WorkerCleanupError::Join(error)) if error.is_panic() => {

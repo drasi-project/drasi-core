@@ -1397,3 +1397,54 @@ async fn stopped_subscribers_release_wal_beyond_the_limit() -> Result<()> {
     );
     Ok(())
 }
+
+/// A worker that outlives the stop deadline, even its abort (it blocks
+/// its thread), stays owned and the stop is retryable, so a later stop
+/// joins it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<()> {
+    let config: PostgresTransactionConfig = serde_json::from_value(serde_json::json!({
+        "database": "database", "user": "user", "publication": "publication",
+        "ioTimeoutMs": 1000
+    }))?;
+    let mut source = PostgresTransactionSource::new(
+        ComponentId::try_new("6f2b9c0e-2c1a-5d7e-9a3b-1f4e8d6c2a10")?,
+        stream(),
+        config,
+        SourceProgressView::new(Arc::new(NoProgress(ComponentId::try_new(
+            "3f79afd1-493c-5244-9192-130ea10d824f",
+        )?))),
+        false,
+    )?;
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    spawn_owned_component_worker(&source.worker, async move {
+        let _ = held.recv();
+        Ok(())
+    })
+    .await?;
+    let stop = |deadline: Duration| {
+        StopContext::new(
+            drasi_plugin_sdk::lifecycle::OperationScope::new(
+                "test",
+                "component",
+                1,
+                Some(Instant::now() + deadline),
+                drasi_plugin_sdk::lifecycle::CancellationToken::new(),
+            ),
+            StopMode::Drain,
+        )
+    };
+    let error = source
+        .stop(&stop(Duration::from_millis(50)))
+        .await
+        .expect_err("the held worker outlives the deadline");
+    assert_eq!(
+        error.kind(),
+        drasi_plugin_sdk::lifecycle::LifecycleErrorKind::Retryable
+    );
+    assert!(source.worker.get_mut().is_some(), "the worker stays owned");
+    let _ = release.send(());
+    source.stop(&stop(Duration::from_secs(5))).await?;
+    assert!(source.worker.get_mut().is_none());
+    Ok(())
+}

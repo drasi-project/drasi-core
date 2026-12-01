@@ -891,3 +891,33 @@ async fn idle_selected_tables_commit_progress_so_a_restart_survives_cdc_cleanup(
 
 #[path = "subscriber_tests.rs"]
 mod subscribers;
+
+/// A worker that outlives the stop deadline stays owned and the stop is
+/// retryable, so a later stop joins it.
+#[tokio::test]
+async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() {
+    let mut f = fixture();
+    let (release, held) = tokio::sync::oneshot::channel::<()>();
+    spawn_owned_component_worker(&f.source.worker, async move {
+        let _ = held.await;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let error = step(
+        f.source
+            .stop(&stop_ctx(StopMode::Drain, Duration::from_millis(50))),
+    )
+    .await
+    .expect_err("the held worker outlives the deadline");
+    assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+    assert!(
+        f.source.worker.get_mut().is_some(),
+        "the worker stays owned"
+    );
+    let _ = release.send(());
+    step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
+        .await
+        .unwrap();
+    assert!(f.source.worker.get_mut().is_none());
+}

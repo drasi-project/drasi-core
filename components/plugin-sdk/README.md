@@ -402,8 +402,14 @@ engine does this itself. `StopContext::mode()` is `Drain` or `Abort`.
 observe its deadline and cancellation. If the deadline passes first, both return
 a retryable error: a pause is withdrawn, and a stop keeps the unjoined workers so
 that a retried Stop can join them. Return `LifecycleError::retryable`,
-`terminal`, `unsupported` or `cancelled` to classify failures; a plain
-`anyhow::Error` is terminal.
+`terminal`, `unsupported` or `cancelled` to classify failures. A plain
+`anyhow::Error` is classified by one rule (`lifecycle_error_kind`): a worker
+still owned after its deadline (`WorkerCleanupError::TimedOut`) or an
+interrupted deadline is retryable, a typed `SourceFailure` is terminal, and
+otherwise a transport failure (`is_transport_failure`: an I/O error or an
+elapsed timeout) is retryable and anything else, such as a configuration or
+authentication failure, is terminal. Keep the cause in the chain
+(`.context(...)`), or the rule cannot see it.
 
 The normal order is
 `create → initialize → (start → [pause → resume]* → stop)* → dispose → release`.

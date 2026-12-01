@@ -557,9 +557,9 @@ impl Running {
                 Ok(())
             }
             Ok(WorkerCompletion::Absent | WorkerCompletion::Cancelled) => Ok(()),
-            Err(error @ WorkerCleanupError::TimedOut { .. }) => Err(LifecycleError::retryable(
-                anyhow::Error::new(error).context("listener is still draining"),
-            )),
+            Err(error @ WorkerCleanupError::TimedOut { .. }) => Err(anyhow::Error::new(error)
+                .context("listener is still draining")
+                .into()),
             Err(error) => Err(anyhow::Error::new(error)
                 .context("listener task failed")
                 .into()),

@@ -351,8 +351,8 @@ impl MsSqlSource {
             .await
             .map_err(|error| {
                 if error.is_retryable() {
-                    LifecycleError::retryable(anyhow::anyhow!(
-                        "SQL Server could not finish its in-flight page before the pause deadline"
+                    LifecycleError::retryable(error.into_source().context(
+                        "SQL Server could not finish its in-flight page before the pause deadline",
                     ))
                 } else {
                     error
@@ -381,12 +381,14 @@ impl MsSqlSource {
                 log::debug!("SQL Server worker had already failed: {error:#}");
             }
             Ok(_) => {}
-            Err(error @ WorkerCleanupError::TimedOut { .. }) => return Err(
-                LifecycleError::retryable(anyhow::Error::new(error).context(
-                    "the SQL Server worker did not stop within the deadline; its in-flight query \
-                     is still owned and a later stop completes it",
-                )),
-            ),
+            Err(error @ WorkerCleanupError::TimedOut { .. }) => {
+                return Err(anyhow::Error::new(error)
+                    .context(
+                        "the SQL Server worker did not stop within the deadline; its in-flight \
+                         query is still owned and a later stop completes it",
+                    )
+                    .into())
+            }
             Err(error) => return Err(anyhow::Error::from(error).into()),
         }
         self.receiver = None;

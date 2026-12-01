@@ -421,10 +421,12 @@ impl ActivationScope {
                 .run(async { Ok::<_, LifecycleError>(self.workers.join_next().await) })
                 .await
                 .map_err(|error| match error.kind() {
-                    LifecycleErrorKind::Retryable => LifecycleError::retryable(anyhow::anyhow!(
-                        "{} activation worker(s) still running at the stop deadline",
-                        self.workers.len()
-                    )),
+                    LifecycleErrorKind::Retryable => {
+                        let running = self.workers.len();
+                        LifecycleError::retryable(error.into_source().context(format!(
+                            "{running} activation worker(s) still running at the stop deadline"
+                        )))
+                    }
                     _ => error,
                 })?;
             let Some(result) = joined else { break };

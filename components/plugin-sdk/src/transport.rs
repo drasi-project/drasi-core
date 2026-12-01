@@ -1325,4 +1325,24 @@ mod tests {
         assert_eq!(result.unwrap_err().code, status::CANCELLED);
         assert_eq!(released.load(Ordering::SeqCst), 2);
     }
+
+    #[test]
+    fn failures_carry_the_shared_lifecycle_classification() {
+        use drasi_contracts::{workers::WorkerCleanupError, SourceFailure};
+        let transport =
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
+                .context("connect");
+        assert!(Failure::from(transport).retryable);
+        let kept = anyhow::Error::new(WorkerCleanupError::TimedOut {
+            timeout: std::time::Duration::from_secs(1),
+        });
+        assert!(Failure::from(kept).retryable);
+        let typed = anyhow::Error::new(SourceFailure::SchemaChanged("orders".into()));
+        assert!(!Failure::from(typed).retryable);
+        assert!(!Failure::from(anyhow::anyhow!("invalid configuration")).retryable);
+        let classified = anyhow::Error::new(drasi_contracts::lifecycle::LifecycleError::terminal(
+            std::io::Error::from(std::io::ErrorKind::ConnectionReset),
+        ));
+        assert!(!Failure::from(classified).retryable);
+    }
 }

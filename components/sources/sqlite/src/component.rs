@@ -351,7 +351,7 @@ impl PluginComponent for SqliteSource {
         match result {
             Ok(()) => Ok(()),
             Err(_) if ctx.cancellation().is_cancelled() => Err(LifecycleError::cancelled()),
-            Err(error) => Err(LifecycleError::retryable(error)),
+            Err(error) => Err(error.into()),
         }
     }
     async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
@@ -367,11 +367,7 @@ impl PluginComponent for SqliteSource {
             StopMode::Abort => StopMode::Abort,
             _ => StopMode::Drain,
         };
-        let stopped = self
-            .runtime
-            .stop(mode, ctx.deadline())
-            .await
-            .map_err(LifecycleError::retryable)?;
+        let stopped = self.runtime.stop(mode, ctx.deadline()).await?;
         if stopped.lost_volatile_transactions > 0 {
             drasi_network_common::diag!(
                 Warn,

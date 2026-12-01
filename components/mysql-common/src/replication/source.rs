@@ -1773,3 +1773,48 @@ async fn progress_changed(progress: &mut Option<Box<dyn SourceProgressUpdates>>)
         None => std::future::pending().await,
     }
 }
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+
+    /// A worker that outlives the stop deadline, even its abort (it blocks
+    /// its thread), stays owned and the stop is retryable, so a later stop
+    /// joins it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<()> {
+        let mut source = MySqlSource::new(
+            ComponentId::try_new("7a4cd0f1-5c2e-4b7d-8e9f-0a1b2c3d4e5f")?,
+            StreamId::try_new("items/out")?,
+            super::super::tests::config(3306, MySqlOutput::Changes),
+            None,
+        )?;
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        spawn_owned_component_worker(&source.worker, async move {
+            let _ = held.recv();
+            Ok(())
+        })
+        .await?;
+        let error = source
+            .stop_with(
+                StopMode::Drain,
+                Some(Instant::now() + Duration::from_millis(50)),
+            )
+            .await
+            .expect_err("the held worker outlives the deadline");
+        assert_eq!(
+            drasi_contracts::lifecycle::LifecycleError::from(error).kind(),
+            drasi_contracts::lifecycle::LifecycleErrorKind::Retryable
+        );
+        assert!(source.worker.get_mut().is_some(), "the worker stays owned");
+        let _ = release.send(());
+        source
+            .stop_with(
+                StopMode::Drain,
+                Some(Instant::now() + Duration::from_secs(5)),
+            )
+            .await?;
+        assert!(source.worker.get_mut().is_none());
+        Ok(())
+    }
+}

@@ -600,8 +600,8 @@ impl PostgresTransactionSource {
             .await
             .map_err(|error| {
                 if error.is_retryable() {
-                    LifecycleError::retryable(anyhow::anyhow!(
-                        "PostgreSQL could not reach a transaction boundary before the pause deadline"
+                    LifecycleError::retryable(error.into_source().context(
+                        "PostgreSQL could not reach a transaction boundary before the pause deadline",
                     ))
                 } else {
                     error

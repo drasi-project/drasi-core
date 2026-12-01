@@ -79,8 +79,9 @@ pub enum LifecycleErrorKind {
 
 /// A classified lifecycle failure that keeps its source chain.
 ///
-/// Any `anyhow::Error` converts to [`LifecycleErrorKind::Terminal`], so `?`
-/// keeps the current error behaviour of ported hook bodies.
+/// An `anyhow::Error` converts with the kind [`lifecycle_error_kind`] gives
+/// it, and [`LifecycleErrorKind::Terminal`] when that finds none, so `?`
+/// applies the one classification rule in every hook body.
 pub struct LifecycleError {
     kind: LifecycleErrorKind,
     source: anyhow::Error,
@@ -173,16 +174,37 @@ impl std::error::Error for LifecycleError {
     }
 }
 
-/// Classifies an error chain, treating an unclassified error as terminal.
-/// An [`Interrupted`] operation is cancelled or, after its deadline,
-/// retryable.
+/// Classifies an error chain; `None` means unclassified, which callers treat
+/// as terminal.
+///
+/// The first explicit kind in the chain wins: a [`LifecycleError`]'s kind;
+/// an [`Interrupted`] operation, cancelled or, after its deadline, retryable;
+/// a worker that did not stop in time and is still owned
+/// ([`WorkerCleanupError::TimedOut`](crate::workers::WorkerCleanupError::TimedOut)),
+/// retryable; a typed [`SourceFailure`](crate::SourceFailure), terminal.
+/// Without one, a transport failure ([`crate::is_transport_failure`]) is
+/// retryable. Configuration and authentication failures have no explicit
+/// kind and are not transport failures, so they stay terminal.
 pub fn lifecycle_error_kind(error: &anyhow::Error) -> Option<LifecycleErrorKind> {
-    error.chain().take(64).find_map(|cause| {
-        cause
-            .downcast_ref::<LifecycleError>()
-            .map(LifecycleError::kind)
-            .or_else(|| cause.downcast_ref::<Interrupted>().map(|i| i.kind()))
-    })
+    error
+        .chain()
+        .take(64)
+        .find_map(|cause| {
+            if let Some(error) = cause.downcast_ref::<LifecycleError>() {
+                Some(error.kind())
+            } else if let Some(interrupted) = cause.downcast_ref::<Interrupted>() {
+                Some(interrupted.kind())
+            } else if let Some(crate::workers::WorkerCleanupError::TimedOut { .. }) =
+                cause.downcast_ref()
+            {
+                Some(LifecycleErrorKind::Retryable)
+            } else if cause.is::<crate::SourceFailure>() {
+                Some(LifecycleErrorKind::Terminal)
+            } else {
+                None
+            }
+        })
+        .or_else(|| crate::is_transport_failure(error).then_some(LifecycleErrorKind::Retryable))
 }
 
 /// Why an operation stopped before its work finished.
@@ -578,6 +600,77 @@ mod tests {
             LifecycleError::from(wrapped).kind(),
             LifecycleErrorKind::Retryable
         );
+    }
+
+    #[test]
+    fn a_worker_kept_past_its_stop_deadline_is_retryable() {
+        let error = anyhow::Error::new(crate::workers::WorkerCleanupError::TimedOut {
+            timeout: std::time::Duration::from_secs(1),
+        })
+        .context("stop");
+        assert_eq!(
+            LifecycleError::from(error).kind(),
+            LifecycleErrorKind::Retryable
+        );
+    }
+
+    #[test]
+    fn transport_failures_are_retryable_unless_classified() {
+        let refused = || {
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
+                .context("connect")
+        };
+        assert_eq!(
+            LifecycleError::from(refused()).kind(),
+            LifecycleErrorKind::Retryable
+        );
+        assert_eq!(
+            LifecycleError::terminal(refused()).kind(),
+            LifecycleErrorKind::Terminal
+        );
+        assert_eq!(
+            LifecycleError::from(anyhow::Error::new(LifecycleError::terminal(refused()))).kind(),
+            LifecycleErrorKind::Terminal
+        );
+    }
+
+    #[tokio::test]
+    async fn an_elapsed_timeout_is_a_retryable_transport_failure() {
+        let elapsed = tokio::time::timeout(std::time::Duration::ZERO, std::future::pending::<()>())
+            .await
+            .unwrap_err();
+        let error = anyhow::Error::new(elapsed).context("connection setup timed out");
+        assert_eq!(
+            LifecycleError::from(error).kind(),
+            LifecycleErrorKind::Retryable
+        );
+    }
+
+    #[test]
+    fn source_failures_are_terminal() {
+        let error = anyhow::Error::new(crate::SourceFailure::PositionUnavailable("slot".into()))
+            .context("start replication");
+        assert_eq!(
+            lifecycle_error_kind(&error),
+            Some(LifecycleErrorKind::Terminal)
+        );
+    }
+
+    #[test]
+    fn configuration_and_authentication_failures_are_terminal() {
+        for error in [
+            anyhow::anyhow!("invalid configuration: port must be positive"),
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                .context("login refused"),
+            anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::InvalidData))
+                .context("certificate refused"),
+        ] {
+            assert_eq!(lifecycle_error_kind(&error), None);
+            assert_eq!(
+                LifecycleError::from(error).kind(),
+                LifecycleErrorKind::Terminal
+            );
+        }
     }
 
     #[test]
