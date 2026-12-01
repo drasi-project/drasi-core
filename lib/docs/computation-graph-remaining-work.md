@@ -102,9 +102,13 @@ current Core. Each moves to the plugin model in its own repository; the
 thiserror 2 ([CW-126](#cw-126)). Drasi Server builds Core through path
 dependencies, so it has to regenerate its lock, and it should move from
 axum 0.7 and reqwest 0.12 to axum 0.8 and reqwest 0.13 so that its graph has
-one version of each. Server installs no crypto provider at run time, so the
-Host SDK registry's OCI client installs ring as the process default the first
-time it is created, unless Server installs one first.
+one version of each. The Host SDK no longer installs a process-wide rustls
+provider (R2C-18): Server must install one (ring) at startup, before it builds
+a registry client, and handle the `Result` the registry client constructors
+now return (`src/plugin_install.rs:97`, `src/plugin_operations.rs:289,300,501`).
+Core no longer uses `serde_yaml` (it uses `yaml_serde`) and uses utoipa 5;
+Server's own `serde_yaml` 0.9 and utoipa 4 can stay, because it enables no
+Core feature that pulls in utoipa.
 
 <a id="phase-2-configuration-keys"></a>
 
@@ -124,8 +128,20 @@ the new keys:
 - **`ClientTls` field names.** Client TLS is `tlsCaPem`,
   `tlsClientCertificatePem` and `tlsClientPrivateKeyPem` everywhere. The MySQL
   source and bootstrap provider's `tlsClientCertPem` and `tlsClientKeyPem`,
-  and SQL Server's `trustedCaPem`, are accepted only when a configuration is
-  parsed directly; a graph refuses them.
+  and SQL Server's `trustedCaPem`, are refused.
+- **`sslMode`.** The PostgreSQL and MySQL sources and providers take
+  `disable`, `prefer` or `require`, and `require` verifies the server
+  certificate. MySQL's `disabled`, `if_available`, `require_verify_ca` and
+  `require_verify_full` are refused; MySQL adds `tlsVerify` (`full`, `chain`,
+  `none`) to weaken verification explicitly. The stored-procedure sinks take
+  only `require` and `disable`.
+- **`key_columns`** is refused; tables use `keyColumns`. Server's
+  `tests/config_parsing_failure_test.rs:276` and `tests/init_output_test.rs:88`
+  use it.
+- **`queryMiddleware`** is no longer a Host recipe kind; `middleware` is.
+  Server's `README.md:653` and `tests/computation_config_test.rs:225` list it,
+  and `src/computation.rs:895` uses `MiddlewareRegistryResource`, now
+  `QueryMiddlewareResource`.
 
 <a id="phase-2-publishing"></a>
 
@@ -1214,6 +1230,11 @@ resources a replacement needs or act on stale state.
 
 **What remains:**
 
+- Known cases: the bridge source's workers (`sources/bridge/src/component.rs`)
+  and a SQL Server CDC task (`mssql-common/src/cdc/work.rs`) start with a bare
+  `tokio::spawn`; the core engine's optional `parallel_solver` feature spawns
+  tasks that nothing owns (the feature is kept by owner decision; own its
+  tasks or document why not).
 - Audit components and providers that create their own tasks, threads or
   connections. Take ownership before starting them and keep it until the work
   has really ended, including during failed startup and cancellation.
@@ -1535,12 +1556,11 @@ component's telemetry scope are tagged with that component
   without a component tag. **Unverified:** whether background tasks that
   plugins spawn keep the scope. Check the shipped plugins and either propagate
   the scope or document how plugin authors should.
-- Settle the profiling interfaces (`drasi-core/lib/src/profiling/`) and their
-  dependencies.
-- Correct the `diag!` doc comment
-  (`drasi-core/components/network-common/src/lib.rs:45-48`):
-  it says a dynamically loaded library has no logger, but the bridge now sets
-  one and its `max_level`.
+
+Done in the cleanup pass: the profiling interfaces are settled
+(`ProfilingMetadata` stays; the unused configuration family is deleted,
+`ae1c7696`); `diag!` is gone and plugins log through `log` (`469ac328`);
+component workers keep their component scope (`cd9e6bbb`).
 
 **Example:** a source spawns a reconnect task with `tokio::spawn` and
 no scope; its "connection refused" warning reaches the host log but not
@@ -1660,6 +1680,11 @@ first.
 - Clarify `BroadcastPipe`'s single-receiver, drop-oldest contract, or rename it,
   so it is not confused with QoS multicast.
 - Preserve typed error classification and causes.
+- Decide the platform-crate items that nothing in the repository uses but the
+  guides or READMEs advertise (for example `drasi_lib::workers`,
+  `RocksDbIndexProvider`/`GarnetIndexProvider`): keep them as API, or delete
+  them and fix the guides. The cleanup pass's Wave G kept them; the list is
+  in its report.
 
 **Example:**
 
@@ -2411,6 +2436,11 @@ make one attempt per call and rely on it.
 
 - The bridge sink retries with a fixed delay ([BS-01](#bs-01)).
 - The SQLite REST API sets its own `Retry-After` ([CW-127](#cw-127)).
+- PostgreSQL and MySQL treat a transport failure at Start as retryable through
+  the shared rule (R2C-01), but their own transient server codes (for example
+  PostgreSQL 57P03, MySQL 1040) stay terminal at Start; SQL Server's
+  classifier retries its codes. Give each database one hook for its server
+  codes.
 - A typed error taxonomy (transient, permanent, configuration, authentication)
   that maps onto `DeliveryFailure` for deliveries and onto `LifecycleError`
   kinds for activation failures, replacing message-text matching. For example,
@@ -5322,8 +5352,15 @@ one lock file, so Server's choices constrain Core's.
   prost (0.14), redis (0.27), uuid (1) and priority-queue (2). Core's own
   crates use thiserror 2. `statistical` is replaced by the same arithmetic in
   `drasi.stdevp` ([CW-135](#cw-135)).
-- **Counts.** `cargo tree -d --workspace` lists 35 crates at more than one
-  version (53 before); Cargo.lock has 763 packages (800 before).
+- **Cleanup pass, Wave G:** `lazy_static` and `once_cell` → std `LazyLock`;
+  the persisted hashers in `drasi_core::hashing` (output pinned by a test);
+  one `futures` crate; `serde_yaml` → `yaml_serde` (maintained by the YAML
+  organisation); notify 8; toml 1 (`plugins.lock` output pinned
+  byte-identical); utoipa 5 (core-types schema JSON unchanged); 7 unused
+  dependencies removed.
+- **Counts.** `cargo tree -d --workspace` lists 32 crates at more than one
+  version (53 before the work, 35 before Wave G); Cargo.lock has 746 packages
+  (800, then 763).
 - The code-name check allows the `rustls-native-certs` names (`9babb67e`).
 
 **What remains:**
@@ -5338,12 +5375,7 @@ one lock file, so Server's choices constrain Core's.
   `openssl` dependency is cfg-linux; check that before removing it. The
   exception ends when tiberius offers rustls with a chosen provider, or with a
   patched tiberius.
-- **toml 0.8 → 1** (the Host SDK): removes the toml_edit, toml_datetime and
-  winnow duplicates, but `to_string_pretty` may format `plugins.lock`
-  differently. Compare the output before moving.
-- **utoipa 4 → 5** (workspace): removes syn 1, but utoipa 5 emits OpenAPI 3.1
-  with different nullable and schema output. Server uses utoipa 4 but consumes
-  no `core-types` `openapi` schema.
+- **Newer majors:** utoipa 6 and notify 9 are out; Core is on 5 and 8.
 - **Duplicates that come from third-party crates**: rand 0.8, 0.9 and 0.10;
   sha2, digest, hmac and crypto-common 0.10 and 0.11; base64; getrandom;
   hashbrown; itertools; nom 7; rustc-hash 1; thiserror 1 (tiberius,
@@ -5351,10 +5383,7 @@ one lock file, so Server's choices constrain Core's.
   and others. Moving Core's own crates does not remove them; they go when
   those crates move. Consider setting `deny.toml`'s
   `multiple-versions = "allow"` to `warn` once the list is short.
-- **Not started:** `lazy_static` and `once_cell` → std `LazyLock`/`OnceLock`
-  (`core-types`, `core`); one fast hasher, one of `futures`/`futures-util` and
-  chrono only for time; `serde_yaml` 0.9 (deprecated; `lib`, `http-common`,
-  `host-sdk`); notify 6 → 8 (the Host SDK's `watcher` feature).
+- **Not started:** chrono only for time.
 - **bincode → rmp-serde** is **a persisted-format change**. bincode defines the
   index value encoding (`storage_models/stored_value.rs` in both index
   crates), the source-transaction frame overheads (`STORED_FRAME_OVERHEAD`,
@@ -5476,9 +5505,8 @@ documents:
 - **Renamed TLS keys.** The MySQL source and bootstrap provider's
   `tlsClientCertPem` and `tlsClientKeyPem` are now `tlsClientCertificatePem`
   and `tlsClientPrivateKeyPem`, and SQL Server's `trustedCaPem` is now
-  `tlsCaPem`. The old names are serde aliases, so they work only where a
-  configuration is parsed directly; a graph refuses them, because only the new
-  names are published.
+  `tlsCaPem`. The old names are refused (the cleanup pass removed their serde
+  aliases).
 - **TLS checks.** Every PEM value may be up to 256 KiB, and is parsed when the
   configuration is checked, so a malformed CA or an unpaired certificate and
   key is refused at create or update. PKCS#8, PKCS#1 and SEC1 keys are
@@ -5527,12 +5555,10 @@ ownership that a testcontainers start cannot observe.
    cancellation, because the Host enforces deadlines itself, and `lib` cannot
    use the plugin-side `OperationScope`. Give them one Host-side helper, or
    record the difference as deliberate.
-3. **Test fixtures not yet shared.** `mysql-common`'s own container tests
-   (`replication/connection/statement.rs`, `replication/connection/tests.rs`
-   and `replication/session/tests.rs`) still start `testcontainers-modules`'
-   `mysql:8.1`, and the PostgreSQL and MySQL stored-procedure sinks'
-   `tests/live.rs` have their own harnesses. Move them to
-   `shared_tests::databases`.
+3. **Test fixtures not yet shared.** The PostgreSQL and MySQL
+   stored-procedure sinks' `tests/live.rs` have their own harnesses. Move
+   them to `shared_tests::databases`. (`mysql-common`'s own container tests
+   moved in Wave 0, `7c1d0235`.)
 4. **Crate layout (decide).** The recommendations are:
    - make `mapping-common` render through `template-common`'s engine, so
      handlebars is used in one place (medium; a helper or typed-value rule can
@@ -5713,6 +5739,9 @@ lint enforces it.
 
 **What remains:**
 
+- The standalone `lib/examples/observability` workspace has a stale lock and
+  still uses snake_case PostgreSQL settings, including the refused
+  `key_columns` (`src/main.rs:125`).
 - The shared build folder `drasi-core/target-shared/` is not git-ignored
   (`.gitignore` ignores only `target/`), so `git status` lists it.
 - The developer guide's stockroom fragments warn about an unused
@@ -5750,6 +5779,18 @@ part of the routine checks.
 - Run `python3 lib/docs/developer-guide/check_book.py --test` and fix every
   example that no longer builds or behaves as described.
 - Fold in the guide parts of [CW-73](#cw-73) and [CW-133](#cw-133).
+- Known stale guide statements after the cleanup pass (the reports in the
+  coordinator's `docs/review-2/` folder list every line):
+  `DependencyStoppedError` (maintainers guide, developer guide: a start
+  against a stopped query is blocked and waits instead); "a plain
+  `anyhow::Error` becomes a terminal failure" (now the shared retry rule);
+  `spawn_owned_worker` (now crate-private; plugins use
+  `spawn_owned_component_worker` or `spawn_owned_scoped_worker`);
+  `ProfilingConfig`; `drasi_network_common::diag!` and
+  `drasi_network_common::update::BoundaryPlanner` in SOURCE-GUIDE.md;
+  links to `src/computation/v1/query_{recovery,delivery}.rs` (now
+  `query_fixture/`) and `src/queries/output_state.rs` (now
+  `src/query_results.rs`).
 - **Docs layout.** Move the repository-wide documents, this backlog among
   them, out of `lib/docs/` into `docs/` with topic names, without the
   `computation-graph-` prefix. Retire `componentgraph-vs-computationgraph.md`
@@ -5898,6 +5939,7 @@ developer book check runs in `test.yml`. The gaps are elsewhere.
 | Core | Container tests whose source text does not name their fixture. Discovery searches for `#[ignore` together with `testcontainers`, `shared_tests::databases`, `redis_helpers`, `k3s_helpers` or `"podman"`. The 243 ignore reasons use more than 12 phrasings, and 4 give none. Start every reason with a tag (`container:<image>`, `plugins:<build>`, `network:<service>`, `manual:<why>`), build the matrix from the tags, and add a test that every `#[ignore]` has a known tag. | `drasi-core/xtask/src/integration_matrix.rs:225-237`. Wave D's shared fixtures briefly dropped the PostgreSQL and MySQL live suites from discovery (fixed in `54a4c0ef`). |
 | Core | Generated files. `lib/docs/runtime-architecture.{md,html,json}` and `runtime-dependencies.csv` (13.4 MB) are committed but checked only by hand (`runtime-architecture -- --check`); `typespec/core-types.tsp` is maintained by hand beside the `openapi` schemas. Add the check to CI or generate the files there; generate the TypeSpec file from the schemas, or drop it. | Two gates in a row found the artifacts stale. |
 | Core | The standalone examples (`examples/`, after the cleanup pass gathers them into one folder) are not built by CI. | No workflow builds them. |
+| Core | `drasi-mysql-common`'s container tests (`#[ignore]` unit tests under `src/`). | The integration matrix scans only `tests/` targets (`xtask/src/integration_matrix.rs`). |
 | Learning | Deterministic tutorial tests: `tutorials/*/scripts/test_demo.py` (6 tutorials), `tutorials/sse-cli/tests/test_{build,cli}.py` and the SSE CLI's `cargo test`, and the shared `scripts/test_{local_build,graph_view,webhook_receiver}.py`. The repository has no pull-request workflow. | Its only workflow, `learning-drasi-server/.github/workflows/release-tutorials.yml:17-22`, is started by hand and packages the tutorials for a release. |
 | test-infra | Rust unit tests for `e2e-test-framework` and `data-tools/arn`. PR workflows only build images (`build.yml`) and run clippy/fmt (`lint.yml`). The recovery-comparison Python tests run only in the manual `e2e-building-comfort-completion.yml`. | `test-infra/.github/workflows/build.yml:17-31,85-87`, `lint.yml:17-28`, `e2e-building-comfort-completion.yml:3-4,55-59`. |
 
@@ -6000,6 +6042,7 @@ than on completion signals.
   |---|---|---|
   | `lost_admission_input_fails_strict_and_resets_under_auto_reset` (`drasi-core/lib-integration-tests/tests/computation_admission_retention.rs`) | `processed["query"]` was 4, expected 5 | Wait for the journal's processed position instead of asserting it as soon as the rows appear; the query acknowledges asynchronously. |
   | `subscribing_and_erasing_a_subscriber_leaves_others_untouched`, both flavours (`drasi-core/lib/src/computation/v1/graph/qos_subscription_tests.rs`) | `connect: OperationInProgress` | Retry on `OperationInProgress` as well as `StaleGeneration`, or wait for the erase to settle. |
+| `unsubscribing_releases_the_position_and_subscribing_again_starts_afresh_multi_thread` (same file; no retry yet) | failed twice at load about 16; 30 of 30 alone | Fix together with its sibling above. |
   | `ready_queries_and_timer_bursts_remain_responsive_current_thread` (`drasi-core/lib/tests/computation_query_responsiveness.rs`) | the 5 s `STOP_GUARD` elapsed | Measure starvation without the wall-clock bound, for example with logical time. |
   | The Garnet tests that start Redis containers (`drasi-core/components/indexes/garnet`) | concurrent Podman starts collided on a host port | The `redis-containers` group runs them one at a time and has not yet run in a full suite. Confirm it, or mark them `#[ignore]` for `test-integration.yml`, or share one container across processes, rather than start about 160 containers per run. |
 
@@ -6078,10 +6121,28 @@ source lifecycle tests about 744 s.
 
 **What remains, in order:**
 
-The cleanup pass's Wave 0 does the parts expected to save the most time, and
-measures each: items 1, 2 and 4 for the MySQL container suite, and merging
-DrasiLib's 84 test programs into a few. A change that saves little comes
-back here. The rest stays here, including:
+The cleanup pass's Wave 0 did items 1, 2 and 4 for the MySQL container
+suite (merging DrasiLib's 84 test programs follows):
+
+- **Plugin rebuilds (`278ca6a6`).** A plugin crate is also a `cdylib`, so
+  Cargo keeps one build of it per profile, and every selection that compiled
+  plugins in `dev` replaced the previous build. Each selection now has its own
+  profile (`test-plugins`, `test-host`, `test-host-otel`, `test-host-base`).
+  A second consecutive build went from 183–227 s (117 crates) to 25–37 s
+  (none); a warm `make test` from 595 s to 311 s. A cold build compiles 72%
+  more crate builds, so CI cache misses cost more CPU and CI's cached
+  `target` folder grows.
+- **MySQL suite (`06426afe`).** Container start-up was 63% of its time.
+  Tests that stay in their own database share one server per version and
+  GTID mode: 1,126 s → 879 s (84 → 56 server starts). Tests that purge logs,
+  pause the server, kill sessions, create users, crash or check teardown keep
+  their own server. Not shared yet: the subscriber tests, which would need
+  the database name passed through many helpers.
+- **Debug info (`41bd4ff0`).** Workspace crates keep only line tables: the
+  same rebuild time, 4% smaller test programs and 65% less incremental data.
+  The coordinator workspace's `.cargo/config.toml` already sets `debug = 0`.
+
+The rest stays here, including:
 
 - one `tests/system` crate for the cross-plugin tests (`mysql_components`,
   `mssql_components`, `sqlite_components`, `network_loopback`, `paired_crash`,
