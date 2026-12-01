@@ -15,8 +15,10 @@ use drasi_mssql_common::cdc::{
     memory::{lsn, MemoryDatabase},
     Cursor,
 };
+use drasi_plugin_sdk::lifecycle::CancellationToken;
 use drasi_plugin_sdk::lifecycle::{DisposeReason, OperationScope, StateIntent};
 use serde_json::json;
+use std::future::Future;
 
 const SOURCE_ID: &str = "585da1dd-2d7d-5cec-bcf7-e84ac13a88f8";
 const OWNER: &str = "18f30619-401b-516d-805d-3b849c066b31";

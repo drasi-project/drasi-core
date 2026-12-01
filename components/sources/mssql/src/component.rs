@@ -31,9 +31,9 @@ use drasi_mssql_common::{
     client::Authentication,
 };
 use drasi_plugin_sdk::lifecycle::{
-    ApplyContext, ApplyError, Assessment, CancellationToken, DisposeContext, InitializeContext,
-    LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
-    StopMode, UpdateBoundary,
+    ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
+    LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, StopMode,
+    UpdateBoundary,
 };
 use drasi_plugin_sdk::{
     ActivationCredentials, ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource,
@@ -41,7 +41,6 @@ use drasi_plugin_sdk::{
 };
 use std::{
     collections::VecDeque,
-    future::Future,
     sync::{atomic::Ordering, Arc, Mutex, RwLock, Weak},
     time::Duration,
 };
@@ -314,14 +313,10 @@ impl MsSqlSource {
         // A failed start keeps this guard: the host stops the component
         // before another start, as for any partial activation.
         self.cleanup_required = true;
-        let cancellation = ctx.cancellation().clone();
-        let deadline = ctx.deadline();
-        let opened = bounded(
-            &cancellation,
-            deadline,
-            self.open(settings.clone(), &authentication),
-        )
-        .await;
+        let opened = ctx
+            .scope()
+            .run(self.open(settings.clone(), &authentication))
+            .await;
         let mut worker = opened.map_err(lifecycle_error)?;
         *self
             .state
@@ -421,13 +416,15 @@ impl MsSqlSource {
         })?;
         let prefix = markers::marker_prefix(&self.graph, self.descriptor.id().as_str());
         let connector = (self.state.connectors)(&settings, &authentication);
-        let erased = bounded(ctx.cancellation(), ctx.deadline(), async {
-            let mut session = connector.connect().await?;
-            let erased = session.erase_markers(&barrier, &prefix).await?;
-            let _ = tokio::time::timeout(CLOSE_TIMEOUT, session.close()).await;
-            Ok(erased)
-        })
-        .await?;
+        let erased = ctx
+            .scope()
+            .run(async {
+                let mut session = connector.connect().await?;
+                let erased = session.erase_markers(&barrier, &prefix).await?;
+                let _ = tokio::time::timeout(CLOSE_TIMEOUT, session.close()).await;
+                anyhow::Ok(erased)
+            })
+            .await?;
         log::info!(
             "SQL Server source erased {erased} orphaned barrier marker(s) from {}",
             barrier.sql()
@@ -451,49 +448,10 @@ impl MsSqlSource {
     }
 }
 
-/// Runs `work` until it finishes, the token is cancelled or the deadline
-/// passes. Dropping `work` drops any connection it owns.
-async fn bounded<T>(
-    cancellation: &CancellationToken,
-    deadline: Option<Instant>,
-    work: impl Future<Output = Result<T>>,
-) -> Result<T> {
-    let deadline = async {
-        match deadline {
-            Some(deadline) => tokio::time::sleep_until(deadline).await,
-            None => std::future::pending().await,
-        }
-    };
-    tokio::select! {
-        biased;
-        _ = cancellation.cancelled() => Err(anyhow::Error::new(Cancelled)),
-        _ = deadline => Err(anyhow::Error::new(DeadlineExpired)),
-        result = work => result,
-    }
-}
-
-#[derive(Debug)]
-struct Cancelled;
-impl std::fmt::Display for Cancelled {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the SQL Server lifecycle operation was cancelled")
-    }
-}
-impl std::error::Error for Cancelled {}
-
-#[derive(Debug)]
-struct DeadlineExpired;
-impl std::fmt::Display for DeadlineExpired {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the SQL Server lifecycle deadline expired")
-    }
-}
-impl std::error::Error for DeadlineExpired {}
-
+/// Cancelled or past the deadline ([`drasi_contracts::lifecycle::Interrupted`])
+/// as classified; retryable when transient; otherwise terminal.
 fn lifecycle_error(error: anyhow::Error) -> LifecycleError {
-    if error.downcast_ref::<Cancelled>().is_some() {
-        LifecycleError::cancelled()
-    } else if error.downcast_ref::<DeadlineExpired>().is_some() || is_transient(&error) {
+    if is_transient(&error) {
         LifecycleError::retryable(error)
     } else {
         error.into()

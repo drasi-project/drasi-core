@@ -28,7 +28,8 @@ use drasi_contracts::{
 use drasi_core_types::models::SourceChange;
 use drasi_http_common::adaptive_batcher::{AdaptiveBatchConfig, ThroughputMonitor};
 use drasi_plugin_sdk::lifecycle::{
-    CancellationToken as LifecycleCancellation, LifecycleError, LifecycleResult, StopMode,
+    run_within, CancellationToken as LifecycleCancellation, LifecycleError, LifecycleResult,
+    StopMode,
 };
 use drasi_plugin_sdk::telemetry::{ExecutionContext, ExecutionScope};
 use drasi_plugin_sdk::{HostAdmission, Scope};
@@ -328,14 +329,11 @@ impl Ingress {
         let settled = async {
             drop(self.pause.admission.write().await);
         };
-        let outcome = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => Err(LifecycleError::cancelled()),
-            _ = sleep_until(deadline) => Err(LifecycleError::retryable(anyhow::anyhow!(
-                "in-flight admissions did not settle before the pause deadline"
-            ))),
-            _ = settled => Ok(()),
-        };
+        let outcome = run_within(Some(cancellation), deadline, async {
+            settled.await;
+            Ok::<_, LifecycleError>(())
+        })
+        .await;
         if outcome.is_err() {
             // An incomplete Pause leaves the source admitting, as before.
             self.pause.paused.send_replace(false);
@@ -495,13 +493,6 @@ impl Ingress {
         result
             .map(|()| accepted)
             .map_err(|error| AdmitFailure { accepted, error })
-    }
-}
-
-async fn sleep_until(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
-        None => std::future::pending().await,
     }
 }
 
@@ -781,13 +772,12 @@ impl SourceRuntime {
         let mut addresses = Vec::with_capacity(ports.len());
         for port in ports {
             let address = SocketAddr::new(ip, *port);
-            let listener = tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return Err(LifecycleError::cancelled()),
-                _ = sleep_until(deadline) => return Err(LifecycleError::retryable(anyhow::anyhow!("listener bind did not complete before the start deadline"))),
-                listener = TcpListener::bind(address) => listener
-                    .with_context(|| format!("bind source to {address}"))?,
-            };
+            let listener = run_within(Some(cancellation), deadline, async {
+                TcpListener::bind(address)
+                    .await
+                    .with_context(|| format!("bind source to {address}"))
+            })
+            .await?;
             let address = listener
                 .local_addr()
                 .context("read bound listener address")?;

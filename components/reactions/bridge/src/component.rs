@@ -157,11 +157,10 @@ impl PluginComponent for BridgeSink {
         }
         let tls = self.tls()?;
         let mut state = SenderState::new(self.config.contract(false), self.mapping()?)?;
-        let loaded = tokio::select! {
-            biased;
-            _ = ctx.cancellation().cancelled() => Err(LifecycleError::cancelled()),
-            loaded = state.load() => loaded.map_err(LifecycleError::from),
-        };
+        let loaded = ctx
+            .scope()
+            .run(async { state.load().await.map_err(LifecycleError::from) })
+            .await;
         if let Err(error) = loaded {
             state.shutdown().await?;
             return Err(error);

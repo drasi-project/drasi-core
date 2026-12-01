@@ -512,20 +512,7 @@ impl PostgresTransactionSource {
         );
         self.activate(ctx.take_credentials())?;
         self.cleanup_required = true;
-        let deadline = ctx.deadline();
-        let cancellation = ctx.cancellation().clone();
-        let opened = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => Err(anyhow::anyhow!("PostgreSQL start was cancelled")),
-            result = async {
-                match deadline {
-                    Some(deadline) => tokio::time::timeout_at(deadline, self.open())
-                        .await
-                        .map_err(|_| anyhow::anyhow!("PostgreSQL startup exceeded its deadline"))?,
-                    None => self.open().await,
-                }
-            } => result,
-        };
+        let opened = ctx.scope().run(self.open()).await;
         // A failed start keeps the cleanup guard: the host stops the
         // component before another start, as for any partial activation.
         let mut worker = opened?;

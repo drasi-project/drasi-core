@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::conformance::{MemoryCommand, MemoryConnector, MemorySession, Probe};
+use drasi_contracts::lifecycle::CancellationToken;
 use drasi_contracts::{
     lifecycle::{DisposeReason, OperationScope, StateIntent},
     ComponentId, DeliveryBatch, DeliveryScope, EnvelopeCodec, InputBinding, InputEnvelope,

@@ -315,8 +315,7 @@ impl PluginComponent for SqliteSource {
     /// deadline and cancellation. A failed or cancelled start signals every
     /// spawned worker to exit; a Stop then joins them.
     async fn start(&mut self, ctx: &mut LifecycleStartContext) -> LifecycleResult {
-        let cancellation = ctx.cancellation().clone();
-        if cancellation.is_cancelled() {
+        if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
         }
         if self.runtime.cleanup_required() {
@@ -326,22 +325,10 @@ impl PluginComponent for SqliteSource {
                 anyhow::anyhow!("SQLite source requires awaited cleanup before restart").into(),
             );
         }
-        let deadline = ctx.deadline();
-        let result = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => Err(LifecycleError::cancelled()),
-            result = async {
-                match deadline {
-                    Some(deadline) => tokio::time::timeout_at(deadline, self.start_activation())
-                        .await
-                        .map_err(|_| LifecycleError::retryable(anyhow::anyhow!(
-                            "SQLite startup exceeded its deadline"
-                        )))?
-                        .map_err(LifecycleError::from),
-                    None => self.start_activation().await.map_err(LifecycleError::from),
-                }
-            } => result,
-        };
+        let result = ctx
+            .scope()
+            .run(async { self.start_activation().await.map_err(LifecycleError::from) })
+            .await;
         match result {
             Ok(()) => {
                 let _ = self.control.ready();

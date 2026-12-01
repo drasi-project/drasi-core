@@ -148,11 +148,13 @@ impl PluginComponent for BridgeSource {
                 Listener::bind(&self.config.transport, true, tls.clone(), timeout).await?;
             drasi_bridge_common::Result::Ok((data, control))
         };
-        let (data, control) = tokio::select! {
-            biased;
-            _ = ctx.cancellation().cancelled() => return Err(LifecycleError::cancelled()),
-            bound = bind => bound.map_err(anyhow::Error::from)?,
-        };
+        let (data, control) = ctx
+            .scope()
+            .run(async {
+                bind.await
+                    .map_err(|error| LifecycleError::from(anyhow::Error::from(error)))
+            })
+            .await?;
         let (send, receive) = if self.config.profile == Profile::Volatile {
             let (send, receive) = mpsc::channel(self.config.limits.queue_capacity);
             (Some(send), Some(receive))
@@ -231,17 +233,18 @@ impl PluginComponent for BridgeSource {
                 }
             }
         };
-        let outcome = tokio::select! {
-            biased;
-            _ = ctx.cancellation().cancelled() => Err(LifecycleError::cancelled()),
-            settled = settled => if settled {
-                Ok(())
-            } else {
-                Err(LifecycleError::retryable(anyhow::anyhow!(
-                    "bridge admission in flight did not finish before the pause deadline"
-                )))
-            },
-        };
+        let outcome = ctx
+            .scope()
+            .run(async {
+                if settled.await {
+                    Ok(())
+                } else {
+                    Err(LifecycleError::retryable(anyhow::anyhow!(
+                        "bridge admission in flight did not finish before the pause deadline"
+                    )))
+                }
+            })
+            .await;
         if outcome.is_err() {
             runtime.receiver.resume();
         }
@@ -267,11 +270,7 @@ impl PluginComponent for BridgeSource {
         if let Some(remaining) = ctx.scope().remaining() {
             budget = budget.min(remaining);
         }
-        tokio::select! {
-            biased;
-            _ = ctx.cancellation().cancelled() => Err(LifecycleError::cancelled()),
-            joined = self.join(budget) => joined,
-        }
+        ctx.scope().run(self.join(budget)).await
     }
 
     /// The source owns no state: the admission journal belongs to the Host.

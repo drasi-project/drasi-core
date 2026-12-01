@@ -219,23 +219,12 @@ impl GrpcSink {
         endpoint: &Endpoint,
         ctx: &StartContext,
     ) -> LifecycleResult<tonic::transport::Channel> {
-        let deadline = ctx.deadline();
-        let expired = || async move {
-            match deadline {
-                Some(deadline) => tokio::time::sleep_until(deadline).await,
-                None => std::future::pending().await,
-            }
-        };
         let mut retry = Retry::new(self.live.retry);
         loop {
-            let attempt = tokio::select! {
-                biased;
-                _ = ctx.cancellation().cancelled() => return Err(LifecycleError::cancelled()),
-                _ = expired() => return Err(LifecycleError::retryable(anyhow::anyhow!(
-                    "the Start deadline passed before the gRPC receiver accepted a connection"
-                ))),
-                attempt = endpoint.connect() => attempt,
-            };
+            let attempt = ctx
+                .scope()
+                .run(async { Ok::<_, LifecycleError>(endpoint.connect().await) })
+                .await?;
             let error = match attempt {
                 Ok(channel) => return Ok(channel),
                 Err(error) => error,
@@ -255,14 +244,12 @@ impl GrpcSink {
                 retry.attempt(),
                 sanitize(&format!("{error:#}"))
             );
-            tokio::select! {
-                biased;
-                _ = ctx.cancellation().cancelled() => return Err(LifecycleError::cancelled()),
-                _ = expired() => return Err(LifecycleError::retryable(anyhow::anyhow!(
-                    "the Start deadline passed before the gRPC receiver accepted a connection"
-                ))),
-                _ = tokio::time::sleep(delay) => {}
-            }
+            ctx.scope()
+                .run(async {
+                    tokio::time::sleep(delay).await;
+                    Ok::<_, LifecycleError>(())
+                })
+                .await?;
         }
     }
 

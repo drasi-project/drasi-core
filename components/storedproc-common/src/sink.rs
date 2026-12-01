@@ -35,9 +35,9 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     lifecycle::{
-        nothing_to_do, ApplyContext, ApplyError, Assessment, CancellationToken, DisposeContext,
-        InitializeContext, LifecycleError, LifecycleResult, PauseContext, ResumeContext,
-        StartContext, StopContext, StopMode, UpdateBoundary,
+        nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
+        LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
+        StopMode, UpdateBoundary,
     },
     update_planning::BoundaryPlanner,
     ActivationCredentialContext, ActivationCredentials, ApplyUpdateRequest, Capabilities,
@@ -48,7 +48,7 @@ use drasi_reaction_common::OperationType;
 use drasi_template_common::{BoundCommand, Placeholder};
 use serde::Serialize;
 use serde_json::Value;
-use std::{fmt, future::Future, marker::PhantomData, time::Duration};
+use std::{fmt, marker::PhantomData, time::Duration};
 use tokio::time::Instant;
 
 /// The command a backend's session runs.
@@ -527,51 +527,17 @@ pub fn bounded(limit: Duration, deadline: Option<Instant>) -> Duration {
     }
 }
 
-/// A lifecycle operation was cancelled.
-#[derive(Debug, Clone, Copy, thiserror::Error)]
-#[error("the lifecycle operation was cancelled")]
-pub struct Cancelled;
-
-/// A lifecycle deadline expired: retryable.
-#[derive(Debug, Clone, Copy, thiserror::Error)]
-#[error("the lifecycle deadline expired")]
-pub struct DeadlineExpired;
-
-/// Runs `work` until it finishes, the token is cancelled or the deadline
-/// passes. Dropping `work` drops any connection it owns.
-async fn within<T>(
-    cancellation: &CancellationToken,
-    deadline: Option<Instant>,
-    work: impl Future<Output = Result<T>>,
-) -> Result<T> {
-    if cancellation.is_cancelled() {
-        return Err(Cancelled.into());
-    }
-    if deadline.is_some_and(|deadline| deadline <= Instant::now()) {
-        return Err(DeadlineExpired.into());
-    }
-    let deadline = async {
-        match deadline {
-            Some(deadline) => tokio::time::sleep_until(deadline).await,
-            None => std::future::pending().await,
-        }
-    };
-    tokio::select! {
-        biased;
-        _ = cancellation.cancelled() => Err(Cancelled.into()),
-        _ = deadline => Err(DeadlineExpired.into()),
-        result = work => result,
-    }
-}
-
 /// The lifecycle error for a failed step: cancelled; retryable when the
 /// deadline expired or the failure is transient; otherwise as the error
 /// declares (terminal by default).
 fn lifecycle<B: StoredProcBackend>(error: anyhow::Error) -> LifecycleError {
-    if error.chain().any(|cause| cause.is::<Cancelled>()) {
-        LifecycleError::cancelled()
-    } else if error.chain().any(|cause| cause.is::<DeadlineExpired>())
-        || B::retryable(&error)
+    if error
+        .chain()
+        .any(|cause| cause.is::<drasi_contracts::lifecycle::Interrupted>())
+    {
+        // Cancelled, or retryable after the deadline.
+        error.into()
+    } else if B::retryable(&error)
         || matches!(B::Session::classify(&error), ErrorClass::Transient { .. })
     {
         LifecycleError::retryable(error)
@@ -619,9 +585,8 @@ impl<B: StoredProcBackend> PluginComponent for StoredProcSink<B> {
                 B::NAME
             )));
         }
-        let cancellation = ctx.cancellation().clone();
-        let deadline = ctx.deadline();
-        let budget = bounded(self.settings().shutdown_timeout(), deadline);
+        let scope = ctx.scope().clone();
+        let budget = bounded(self.settings().shutdown_timeout(), scope.deadline());
         self.finish_cleanup(budget)
             .await
             .with_context(|| format!("{} requires completed cleanup before restart", B::NAME))
@@ -632,7 +597,8 @@ impl<B: StoredProcBackend> PluginComponent for StoredProcSink<B> {
         let mut delivery = self
             .delivery_for(&login)
             .map_err(LifecycleError::terminal)?;
-        within(&cancellation, deadline, delivery.prepare())
+        scope
+            .run(delivery.prepare())
             .await
             .with_context(|| format!("{} start", B::NAME))
             .map_err(lifecycle::<B>)?;
@@ -675,7 +641,9 @@ impl<B: StoredProcBackend> PluginComponent for StoredProcSink<B> {
         let budget = bounded(self.settings().shutdown_timeout(), ctx.deadline());
         self.release(true, budget).await.map_err(lifecycle::<B>)?;
         if ctx.erases_owned_state() {
-            let erased = within(ctx.cancellation(), ctx.deadline(), self.erase(budget))
+            let erased = ctx
+                .scope()
+                .run(self.erase(budget))
                 .await
                 .with_context(|| format!("erasing the {}'s cursor rows", B::NAME))
                 .map_err(lifecycle::<B>)?;

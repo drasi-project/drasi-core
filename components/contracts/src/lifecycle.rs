@@ -174,12 +174,81 @@ impl std::error::Error for LifecycleError {
 }
 
 /// Classifies an error chain, treating an unclassified error as terminal.
+/// An [`Interrupted`] operation is cancelled or, after its deadline,
+/// retryable.
 pub fn lifecycle_error_kind(error: &anyhow::Error) -> Option<LifecycleErrorKind> {
-    error
-        .chain()
-        .take(64)
-        .find_map(|cause| cause.downcast_ref::<LifecycleError>())
-        .map(LifecycleError::kind)
+    error.chain().take(64).find_map(|cause| {
+        cause
+            .downcast_ref::<LifecycleError>()
+            .map(LifecycleError::kind)
+            .or_else(|| cause.downcast_ref::<Interrupted>().map(|i| i.kind()))
+    })
+}
+
+/// Why an operation stopped before its work finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Interrupted {
+    /// The operation's cancellation was signalled.
+    #[error("the lifecycle operation was cancelled")]
+    Cancelled,
+    /// The operation's deadline passed.
+    #[error("the lifecycle deadline expired")]
+    DeadlineExpired,
+}
+
+impl Interrupted {
+    /// [`LifecycleErrorKind::Cancelled`], or [`LifecycleErrorKind::Retryable`]
+    /// after the deadline.
+    pub fn kind(self) -> LifecycleErrorKind {
+        match self {
+            Self::Cancelled => LifecycleErrorKind::Cancelled,
+            Self::DeadlineExpired => LifecycleErrorKind::Retryable,
+        }
+    }
+}
+
+impl From<Interrupted> for LifecycleError {
+    fn from(interrupted: Interrupted) -> Self {
+        Self::new(interrupted.kind(), interrupted)
+    }
+}
+
+/// Runs `work` until it completes, `cancellation` is signalled or
+/// `deadline` passes. Work never starts once cancelled or past the
+/// deadline; while it runs, cancellation is observed first and work that is
+/// ready when the deadline passes completes.
+/// An interrupted `work` is dropped, which releases what it owns, and the
+/// result is [`Interrupted`] converted into `E`. Prefer
+/// [`OperationScope::run`] inside a lifecycle hook.
+pub async fn run_within<T, E: From<Interrupted>>(
+    cancellation: Option<&CancellationToken>,
+    deadline: Option<tokio::time::Instant>,
+    work: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    if cancellation.is_some_and(CancellationToken::is_cancelled) {
+        return Err(Interrupted::Cancelled.into());
+    }
+    if deadline.is_some_and(|deadline| deadline <= tokio::time::Instant::now()) {
+        return Err(Interrupted::DeadlineExpired.into());
+    }
+    let cancelled = async {
+        match cancellation {
+            Some(cancellation) => cancellation.cancelled().await,
+            None => std::future::pending().await,
+        }
+    };
+    let expired = async {
+        match deadline {
+            Some(deadline) => tokio::time::sleep_until(deadline).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        biased;
+        _ = cancelled => Err(Interrupted::Cancelled.into()),
+        result = work => result,
+        _ = expired => Err(Interrupted::DeadlineExpired.into()),
+    }
 }
 
 /// A hook that has no work for this component.
@@ -252,6 +321,17 @@ impl OperationScope {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
+    }
+
+    /// Runs `work` until it completes, the scope is cancelled or its
+    /// deadline passes (see [`run_within`]). Cancellation fails with a
+    /// cancelled [`LifecycleError`] and an expired deadline with a retryable
+    /// one, through [`Interrupted`].
+    pub async fn run<T, E: From<Interrupted>>(
+        &self,
+        work: impl std::future::Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
+        run_within(Some(&self.cancellation), self.deadline, work).await
     }
 }
 
@@ -402,6 +482,73 @@ pub struct LifecycleCapabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scope(deadline: Option<tokio::time::Instant>) -> OperationScope {
+        OperationScope::new(
+            "operation",
+            "component",
+            1,
+            deadline,
+            CancellationToken::new(),
+        )
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn run_completes_or_stops_at_cancellation_or_the_deadline() {
+        // The copies disagreed: some refused at an expired deadline even
+        // when the work was ready, others let the work run past it, and the
+        // errors were plain text, lifecycle errors or private types.
+        let open = scope(None);
+        assert_eq!(
+            open.run(async { Ok::<_, LifecycleError>(7) })
+                .await
+                .unwrap(),
+            7
+        );
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+        let error = scope(Some(deadline))
+            .run(std::future::pending::<Result<(), LifecycleError>>())
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
+
+        let cancelled = scope(None);
+        cancelled.cancellation().cancel();
+        let polled = std::sync::atomic::AtomicBool::new(false);
+        let error = cancelled
+            .run(async {
+                polled.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok::<(), anyhow::Error>(())
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            !polled.load(std::sync::atomic::Ordering::SeqCst),
+            "work never starts"
+        );
+        assert_eq!(
+            lifecycle_error_kind(&error),
+            Some(LifecycleErrorKind::Cancelled)
+        );
+        assert_eq!(
+            LifecycleError::from(error.context("start")).kind(),
+            LifecycleErrorKind::Cancelled
+        );
+
+        let expired = scope(Some(tokio::time::Instant::now()));
+        let error = expired
+            .run(async { Ok::<(), anyhow::Error>(()) })
+            .await
+            .expect_err("work never starts past the deadline");
+        assert_eq!(
+            lifecycle_error_kind(&error),
+            Some(LifecycleErrorKind::Retryable)
+        );
+
+        let unbounded = run_within(None, None, async { Ok::<_, Interrupted>(1) }).await;
+        assert_eq!(unbounded, Ok(1));
+    }
 
     #[test]
     fn boundaries_map_to_stored_modes() {

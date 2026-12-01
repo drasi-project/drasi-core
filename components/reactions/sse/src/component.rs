@@ -382,13 +382,6 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
     }
 }
 
-async fn sleep_until(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
-        None => std::future::pending().await,
-    }
-}
-
 #[async_trait]
 impl PluginComponent for SseSink {
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -421,15 +414,14 @@ impl PluginComponent for SseSink {
             .map(|tls| tls.server_config(vec![b"h2".to_vec(), b"http/1.1".to_vec()]))
             .transpose()?;
         let address = SocketAddr::new(self.config.ip()?, self.config.port);
-        let listener = tokio::select! {
-            biased;
-            _ = ctx.cancellation().cancelled() => return Err(LifecycleError::cancelled()),
-            _ = sleep_until(ctx.deadline()) => return Err(LifecycleError::retryable(anyhow::anyhow!(
-                "SSE listener bind did not complete before the start deadline"
-            ))),
-            listener = TcpListener::bind(address) => listener
-                .with_context(|| format!("bind SSE listener to {address}"))?,
-        };
+        let listener = ctx
+            .scope()
+            .run(async {
+                TcpListener::bind(address)
+                    .await
+                    .with_context(|| format!("bind SSE listener to {address}"))
+            })
+            .await?;
         let address = listener
             .local_addr()
             .context("read bound SSE listener address")?;
@@ -498,14 +490,13 @@ impl PluginComponent for SseSink {
         let settled = async {
             drop(activation.reads.write().await);
         };
-        let outcome = tokio::select! {
-            biased;
-            _ = ctx.cancellation().cancelled() => Err(LifecycleError::cancelled()),
-            _ = sleep_until(ctx.deadline()) => Err(LifecycleError::retryable(anyhow::anyhow!(
-                "in-flight snapshot reads did not settle before the pause deadline"
-            ))),
-            _ = settled => Ok(()),
-        };
+        let outcome = ctx
+            .scope()
+            .run(async {
+                settled.await;
+                Ok::<_, LifecycleError>(())
+            })
+            .await;
         if outcome.is_err() {
             // An incomplete Pause leaves the sink serving, as before.
             activation.open();

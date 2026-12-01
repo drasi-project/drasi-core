@@ -31,7 +31,7 @@ use super::{
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
-    lifecycle::{CancellationToken, StopMode},
+    lifecycle::{run_within, CancellationToken, Interrupted, StopMode},
     pause::{PauseControl, PauseGate, PauseState},
     reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
     workers::{
@@ -812,31 +812,6 @@ async fn open_decoder_with(
     anyhow::bail!("MySQL did not provide its replication format during startup")
 }
 
-/// Races `future` against cancellation and an optional deadline.
-async fn bounded<T>(
-    what: &str,
-    cancellation: Option<&CancellationToken>,
-    deadline: Option<Instant>,
-    future: impl std::future::Future<Output = Result<T>>,
-) -> Result<T> {
-    let timed = async {
-        match deadline {
-            Some(deadline) => tokio::time::timeout_at(deadline, future)
-                .await
-                .map_err(|_| anyhow::anyhow!("MySQL {what} exceeded its deadline"))?,
-            None => future.await,
-        }
-    };
-    match cancellation {
-        Some(token) => tokio::select! {
-            biased;
-            _ = token.cancelled() => anyhow::bail!("MySQL {what} was cancelled"),
-            result = timed => result,
-        },
-        None => timed.await,
-    }
-}
-
 impl MySqlSource {
     pub fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -929,59 +904,61 @@ impl MySqlSource {
         self.cleanup_required = true;
         self.schema.clear()?;
         let io = self.config.timeout();
-        let opened = bounded(
-            "start",
-            activation.cancellation,
-            activation.deadline,
-            async {
-                // A source initialized from a published snapshot starts at a
-                // subscriber's handover, so it waits for the first completed
-                // snapshot; its progress then records one.
-                let published = self.published_snapshot;
-                let snapshot = match &self.progress {
-                    Some(progress) => {
-                        // Nobody may ever complete a snapshot when every
-                        // subscriber is stopped or failed: the start never
-                        // waits for that.
-                        let snapshot = progress
-                            .wait_for(|snapshot| {
-                                snapshot.ready
-                                    && (!published
-                                        || snapshot.bootstrap_complete
-                                        || snapshot.history_unheld)
-                            })
-                            .await?;
-                        anyhow::ensure!(
+        let opened = run_within(activation.cancellation, activation.deadline, async {
+            // A source initialized from a published snapshot starts at a
+            // subscriber's handover, so it waits for the first completed
+            // snapshot; its progress then records one.
+            let published = self.published_snapshot;
+            let snapshot = match &self.progress {
+                Some(progress) => {
+                    // Nobody may ever complete a snapshot when every
+                    // subscriber is stopped or failed: the start never
+                    // waits for that.
+                    let snapshot = progress
+                        .wait_for(|snapshot| {
                             snapshot.ready
-                                && snapshot.recovered
-                                && snapshot.admitting
-                                && snapshot.failure.is_none(),
-                            "MySQL replay requires ready, admitting and unfenced query progress"
-                        );
-                        Some(snapshot)
-                    }
-                    None => None,
-                };
-                if published && snapshot.as_ref().is_some_and(|s| !s.bootstrap_complete) {
-                    return Ok(None);
+                                && (!published
+                                    || snapshot.bootstrap_complete
+                                    || snapshot.history_unheld)
+                        })
+                        .await?;
+                    anyhow::ensure!(
+                        snapshot.ready
+                            && snapshot.recovered
+                            && snapshot.admitting
+                            && snapshot.failure.is_none(),
+                        "MySQL replay requires ready, admitting and unfenced query progress"
+                    );
+                    Some(snapshot)
                 }
-                match tokio::time::timeout(io, self.prepare(snapshot))
-                    .await
-                    .map_err(|_| anyhow::anyhow!("MySQL connection setup exceeded ioTimeoutMs"))?
-                {
-                    Ok(worker) => Ok(Some(worker)),
-                    Err(error) if self.parks_on(&error) => {
-                        log::warn!(
-                            "MySQL source {} cannot resume from its port view: {error:#}",
-                            self.descriptor.id()
-                        );
-                        Ok(None)
-                    }
-                    Err(error) => Err(error),
+                None => None,
+            };
+            if published && snapshot.as_ref().is_some_and(|s| !s.bootstrap_complete) {
+                return Ok(None);
+            }
+            match tokio::time::timeout(io, self.prepare(snapshot))
+                .await
+                .map_err(|_| anyhow::anyhow!("MySQL connection setup exceeded ioTimeoutMs"))?
+            {
+                Ok(worker) => Ok(Some(worker)),
+                Err(error) if self.parks_on(&error) => {
+                    log::warn!(
+                        "MySQL source {} cannot resume from its port view: {error:#}",
+                        self.descriptor.id()
+                    );
+                    Ok(None)
                 }
-            },
-        )
+                Err(error) => Err(error),
+            }
+        })
         .await;
+        let opened = opened.map_err(|error| {
+            if error.is::<Interrupted>() {
+                error.context("MySQL start")
+            } else {
+                error
+            }
+        });
         match opened? {
             Some(worker) => self.launch(worker).await?,
             None => {

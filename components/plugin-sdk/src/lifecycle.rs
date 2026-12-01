@@ -11,9 +11,9 @@
 use std::{collections::BTreeMap, future::Future};
 
 pub use drasi_contracts::lifecycle::{
-    nothing_to_do, unsupported, ApplyError, Assessment, CancellationToken, DisposeReason,
-    LifecycleError, LifecycleErrorKind, LifecycleResult, OperationScope, StateIntent, StopMode,
-    UpdateBoundary,
+    nothing_to_do, run_within, unsupported, ApplyError, Assessment, CancellationToken,
+    DisposeReason, Interrupted, LifecycleError, LifecycleErrorKind, LifecycleResult,
+    OperationScope, StateIntent, StopMode, UpdateBoundary,
 };
 pub use drasi_contracts::pause::{PauseControl, PauseGate, PauseState};
 use tokio::{sync::watch, task::JoinSet};
@@ -415,21 +415,18 @@ impl ActivationScope {
         if context.mode() == StopMode::Abort {
             self.workers.abort_all();
         }
-        let deadline = context.deadline();
         loop {
-            let joined = tokio::select! {
-                biased;
-                _ = context.cancellation().cancelled() => {
-                    return Err(LifecycleError::cancelled());
-                }
-                joined = self.workers.join_next() => joined,
-                _ = sleep_until(deadline) => {
-                    return Err(LifecycleError::retryable(anyhow::anyhow!(
+            let joined = context
+                .scope()
+                .run(async { Ok::<_, LifecycleError>(self.workers.join_next().await) })
+                .await
+                .map_err(|error| match error.kind() {
+                    LifecycleErrorKind::Retryable => LifecycleError::retryable(anyhow::anyhow!(
                         "{} activation worker(s) still running at the stop deadline",
                         self.workers.len()
-                    )));
-                }
-            };
+                    )),
+                    _ => error,
+                })?;
             let Some(result) = joined else { break };
             let error = match result {
                 Ok(Ok(())) => continue,
@@ -443,13 +440,6 @@ impl ActivationScope {
             Some(error) => Err(LifecycleError::terminal(error)),
             None => Ok(()),
         }
-    }
-}
-
-async fn sleep_until(deadline: Option<tokio::time::Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
-        None => std::future::pending().await,
     }
 }
 

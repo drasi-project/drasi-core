@@ -112,14 +112,11 @@ pub async fn connect(
         }
     };
     let bounded = tokio::time::timeout(limit, attempt);
-    let result = match cancellation {
-        Some(token) => tokio::select! {
-            biased;
-            _ = token.cancelled() => anyhow::bail!("MySQL connection cancelled"),
-            result = bounded => result,
-        },
-        None => bounded.await,
-    };
+    let result = drasi_contracts::lifecycle::run_within(cancellation, None, async {
+        anyhow::Ok(bounded.await)
+    })
+    .await
+    .context("MySQL connection")?;
     let error = match result.context("MySQL connection attempt timed out (connectTimeoutMs)") {
         Ok(Ok(live)) => return Ok(live),
         Ok(Err(error)) | Err(error) => error,
