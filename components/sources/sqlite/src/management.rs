@@ -25,7 +25,6 @@
 
 use crate::config::{Mode, SourceConfig};
 use anyhow::{Context, Result};
-use drasi_contracts::ComponentUpdateData;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::{ensure_same_component, BoundaryPlanner},
@@ -183,17 +182,10 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
     Ok(plan(&current, &proposed))
 }
 
-/// Whether `assessment` is a supported, data-preserving plan at `boundary`.
-pub(crate) fn supported_at(assessment: &Assessment, boundary: UpdateBoundary) -> bool {
-    matches!(
-        assessment,
-        Assessment::Supported { boundary: b, data: ComponentUpdateData::Preserve, .. } if *b == boundary
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::ComponentUpdateData;
     use drasi_plugin_sdk::testing::network::self_signed;
     use serde_json::{json, Value};
 

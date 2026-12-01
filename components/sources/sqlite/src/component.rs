@@ -479,7 +479,7 @@ impl PluginManagement for SqliteSource {
                 if self.runtime.cleanup_required() && !self.runtime.paused() {
                     return Err(refused("in-place updates require a completed pause"));
                 }
-                if !management::supported_at(&assessment, UpdateBoundary::Pause) {
+                if !assessment.preserves_at(UpdateBoundary::Pause) {
                     return Err(refused(
                         "only authToken and authTokenSecondary change in place",
                     ));
