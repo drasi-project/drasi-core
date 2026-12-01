@@ -17,20 +17,21 @@ name = "ahp-vscode-agents-example"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "DrasiLib example: dispatch and watch agent sessions on a VS Code agent host over AHP"
+description = "DrasiLib example: dispatch agent sessions from a Postgres table to a VS Code agent host over AHP, and watch them"
 
 # Keep this crate independent from the parent workspace
 [workspace]
 
 [dependencies]
 drasi-lib = { path = "../../../lib" }
-drasi-source-application = { path = "../../../components/sources/application" }
+drasi-source-postgres = { path = "../../../components/sources/postgres" }
 drasi-source-ahp = { path = "../../../components/sources/ahp" }
 drasi-reaction-ahp = { path = "../../../components/reactions/ahp" }
 drasi-reaction-log = { path = "../../../components/reactions/log" }
 
 tokio = { version = "1.6", features = ["full"] }
 anyhow = "1.0"
+chrono = "0.4"
 env_logger = "0.11"
 serde_json = "1.0"
 url = "2"

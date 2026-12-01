@@ -181,4 +181,4 @@ cargo test -p drasi-source-ahp
 
 See [`examples/lib/ahp-getting-started`](../../../examples/lib/ahp-getting-started)
 for a runnable demo, and [`examples/lib/ahp-vscode-agents`](../../../examples/lib/ahp-vscode-agents)
-for one against a VS Code agent host (`code agent host`).
+for one against VS Code's agent host.
