@@ -131,13 +131,6 @@ impl Float {
         }
     }
 
-    pub fn as_f32(&self) -> Option<f32> {
-        match self.value {
-            n if n.is_finite() => Some(n as f32),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub fn from_f64(f: f64) -> Option<Float> {
         if f.is_finite() {

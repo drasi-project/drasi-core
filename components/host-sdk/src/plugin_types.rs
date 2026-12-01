@@ -101,8 +101,6 @@ pub enum PluginEvent {
         version: String,
         kinds: Vec<PluginKindEntry>,
     },
-    /// A plugin failed to load.
-    LoadFailed { path: PathBuf, error: String },
 }
 
 /// Raw filesystem events emitted by the `PluginWatcher`.

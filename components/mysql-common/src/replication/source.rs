@@ -829,10 +829,6 @@ impl MySqlSource {
     pub fn config(&self) -> &MySqlConfig {
         &self.config
     }
-    /// Whether this object uses positional (`@N`) rows.
-    pub fn is_positional(&self) -> bool {
-        self.positional
-    }
     /// Reports readiness changes to `sink`.
     pub fn with_status(mut self, sink: StatusSink) -> Self {
         self.status = Some(sink);

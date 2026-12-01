@@ -113,10 +113,6 @@ pub fn is_loopback_host(host: &str) -> bool {
             .is_ok_and(|address| address.is_loopback())
 }
 
-/// The fields whose change moves the destination cursor. A sink's update
-/// planning refuses to change them in place.
-pub const CURSOR_IDENTITY: [&str; 4] = ["host", "port", "database", "progressTable"];
-
 /// The unsupported-update reason for a changed cursor-identity field.
 pub fn cursor_identity_changed(field: &str) -> String {
     format!(

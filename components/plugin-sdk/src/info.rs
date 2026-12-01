@@ -122,14 +122,6 @@ impl BuildInfo {
         self.git_commit = git_commit.into();
         self
     }
-    pub fn with_build_timestamp(mut self, build_timestamp: impl Into<String>) -> Self {
-        self.build_timestamp = build_timestamp.into();
-        self
-    }
-    pub fn with_core_version(mut self, core_version: impl Into<String>) -> Self {
-        self.core_version = Some(core_version.into());
-        self
-    }
 
     pub fn validate(&self) -> Result<()> {
         text(

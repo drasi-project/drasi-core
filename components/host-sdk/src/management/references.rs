@@ -39,12 +39,6 @@ impl ConfigurationReferences {
         }
     }
 
-    /// Resolve secret references through a separate secret-store resource.
-    pub fn with_secrets(mut self, secrets: ResourceId) -> Self {
-        self.secrets = secrets;
-        self
-    }
-
     /// Convert one configuration object.
     pub fn configuration(
         &self,

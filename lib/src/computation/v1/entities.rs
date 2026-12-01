@@ -32,7 +32,6 @@ pub enum GraphEntityId {
     Component(ComponentId),
     Instance(String),
     BootstrapProvider(ComponentId),
-    InstanceIdentityProvider,
     Resource(ResourceId),
     /// A particular plugin ID/version pair.
     Plugin(PluginIdentity),
@@ -64,7 +63,6 @@ impl GraphEntityId {
             Self::Component(id) => id.as_str().to_owned(),
             Self::Instance(id) => format!("v1:instance:{}", encode_entity_key(id)),
             Self::BootstrapProvider(owner) => format!("v1:bootstrap:{owner}"),
-            Self::InstanceIdentityProvider => "v1:instance-identity-provider".into(),
             Self::Resource(id) => format!("resource:{}", encode_entity_key(id.as_str())),
             Self::Plugin(identity) => format!(
                 "v1:plugin:{}:{}",

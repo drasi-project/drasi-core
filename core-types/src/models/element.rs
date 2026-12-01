@@ -169,10 +169,6 @@ impl Element {
         }
     }
 
-    pub fn merge_missing_properties(&mut self, other: &Element) {
-        self.merge_missing_properties_except(other, &BTreeSet::new());
-    }
-
     /// Keeps properties of `other` that this element omits, except explicitly removed names.
     pub fn merge_missing_properties_except(&mut self, other: &Element, removed: &BTreeSet<String>) {
         match (self, other) {

@@ -22,7 +22,6 @@ use crate::{
     computation::runtime::Runtime,
     config::{QueryConfig, QueryRuntime},
     observability::LogMessage,
-    queries::{LabelExtractor, QueryLabels},
 };
 
 // Keep the plugin-facing trait import path stable.
@@ -44,14 +43,6 @@ impl QueryManager {
     pub async fn add_query(&self, config: QueryConfig) -> Result<()> {
         self.runtime.add_query(config, true).await?;
         Ok(())
-    }
-
-    pub async fn add_query_without_save(&self, config: QueryConfig) -> Result<()> {
-        self.add_query(config).await
-    }
-
-    pub async fn provision_query(&self, config: QueryConfig) -> Result<()> {
-        self.runtime.declare_query(config).await
     }
 
     pub async fn start_query_by_id(&self, id: &ComponentId) -> Result<()> {
@@ -108,22 +99,6 @@ impl QueryManager {
         Ok(self.runtime.query_configuration(id).await?)
     }
 
-    pub async fn get_all_query_labels(
-        &self,
-    ) -> crate::error::Result<Vec<(ComponentId, QueryLabels)>> {
-        self.runtime
-            .query_configurations()
-            .await?
-            .into_iter()
-            .map(|config| {
-                Ok((
-                    config.id,
-                    LabelExtractor::extract_labels(&config.query, &config.query_language)?,
-                ))
-            })
-            .collect()
-    }
-
     pub async fn get_query_results_by_id(
         &self,
         id: &ComponentId,
@@ -133,10 +108,6 @@ impl QueryManager {
                 .await?
                 .to_vec(),
         )
-    }
-
-    pub async fn start_all(&self) -> Result<()> {
-        self.runtime.start_queries().await
     }
 
     pub async fn stop_all(&self) -> Result<()> {
@@ -192,11 +163,6 @@ impl QueryManager {
     ) -> crate::error::Result<Arc<dyn Query>> {
         let id = self.runtime.component_id_by_name(name, Some("query"))?;
         self.get_query_instance_by_id(&id).await
-    }
-
-    pub async fn get_query_by_name(&self, name: &ComponentName) -> Result<QueryRuntime> {
-        let id = self.runtime.component_id_by_name(name, Some("query"))?;
-        self.get_query_by_id(&id).await
     }
 
     pub async fn update_query_by_name(

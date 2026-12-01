@@ -126,11 +126,6 @@ impl QueryEvaluator {
         .await
     }
 
-    /// Pop and evaluate one future under the caller's processing transaction.
-    pub async fn evaluate_next_future(&self) -> Result<Option<Arc<ComputationFutureResult>>> {
-        self.evaluate_next_future_observed(None).await
-    }
-
     /// Observe evaluation only after a queued future was actually popped.
     pub async fn evaluate_next_future_observed(
         &self,

@@ -151,12 +151,6 @@ impl GraphChange {
         self.effective_from
     }
 
-    /// Complete properties for add/replace; the properties to set for a patch;
-    /// absent for a deletion.
-    pub fn after_properties(&self) -> Option<&BTreeMap<String, DataValue>> {
-        self.after.as_ref()
-    }
-
     pub fn removed_properties(&self) -> &BTreeSet<String> {
         &self.removed_properties
     }

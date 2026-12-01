@@ -179,10 +179,6 @@ impl ServiceBindings {
         self.source_progress = Some(progress);
         self
     }
-    pub fn with_admission(mut self, admission: crate::HostAdmission) -> Self {
-        self.admission = Some(admission);
-        self
-    }
     pub fn with_output_snapshots(mut self, snapshots: crate::HostOutputSnapshots) -> Self {
         self.output_snapshots = Some(snapshots);
         self

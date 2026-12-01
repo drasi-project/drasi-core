@@ -146,26 +146,6 @@ pub struct SourceEventParts {
 }
 
 impl SourceEventWrapper {
-    /// Reconstruct an event from serialized plugin FFI payload parts.
-    #[allow(clippy::too_many_arguments)]
-    pub fn from_ffi_parts(
-        source_id: ComponentId,
-        event: SourceEvent,
-        timestamp: chrono::DateTime<chrono::Utc>,
-        profiling: Option<ProfilingMetadata>,
-        sequence: u64,
-        source_position: Option<Bytes>,
-    ) -> Self {
-        Self {
-            source_id,
-            event,
-            timestamp,
-            profiling,
-            sequence,
-            source_position,
-        }
-    }
-
     /// Consume this event and return its components as a named struct.
     /// This enables zero-copy extraction when the event has sole ownership.
     pub fn into_parts(self) -> SourceEventParts {

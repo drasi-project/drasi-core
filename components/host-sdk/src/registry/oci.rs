@@ -203,16 +203,6 @@ impl OciRegistryClient {
         Ok(all_tags)
     }
 
-    /// Fetch the manifest and annotations for a specific tag.
-    pub async fn fetch_manifest_annotations(
-        &self,
-        reference: &str,
-    ) -> Result<std::collections::BTreeMap<String, String>> {
-        self.fetch_manifest_annotations_with_digest(reference)
-            .await
-            .map(|(annotations, _digest)| annotations)
-    }
-
     /// Fetch a manifest's annotations together with the digest of that same
     /// manifest, so a resolved digest is the one whose annotations were checked.
     pub(crate) async fn fetch_manifest_annotations_with_digest(
@@ -235,36 +225,6 @@ impl OciRegistryClient {
                 bail!("expected image manifest, got image index; specify a platform-specific tag")
             }
         }
-    }
-
-    /// Fetch the plugin metadata JSON from the metadata layer.
-    pub async fn fetch_metadata(&self, reference: &str) -> Result<PluginMetadataJson> {
-        let oci_ref: Reference = reference.parse().context("invalid OCI reference")?;
-
-        let image_data = self
-            .client
-            .pull(
-                &oci_ref,
-                &self.auth(),
-                vec![
-                    media_types::PLUGIN_METADATA,
-                    media_types::PLUGIN_BINARY,
-                    media_types::PLUGIN_CONFIG,
-                ],
-            )
-            .await
-            .context("failed to pull artifact")?;
-
-        // Find the metadata layer
-        for layer in &image_data.layers {
-            if layer.media_type == media_types::PLUGIN_METADATA {
-                let metadata: PluginMetadataJson = serde_json::from_slice(&layer.data)
-                    .context("failed to parse plugin metadata JSON")?;
-                return Ok(metadata);
-            }
-        }
-
-        bail!("no metadata layer found in artifact")
     }
 
     /// Download a plugin binary to a destination directory.
@@ -346,19 +306,6 @@ impl OciRegistryClient {
         }
 
         bail!("no binary layer found in artifact")
-    }
-
-    /// Get the manifest digest for a reference.
-    pub async fn get_digest(&self, reference: &str) -> Result<String> {
-        let oci_ref: Reference = reference.parse().context("invalid OCI reference")?;
-
-        let (_manifest, digest) = self
-            .client
-            .pull_manifest(&oci_ref, &self.auth())
-            .await
-            .context("failed to pull manifest")?;
-
-        Ok(digest)
     }
 
     /// Get a reference to the cosign verifier.

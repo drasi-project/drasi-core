@@ -26,10 +26,6 @@ pub enum EvaluationError {
     IndexError(IndexError),
     MiddlewareError(MiddlewareError),
     ParseError,
-    InvalidContext,
-    OutOfRange {
-        kind: OutOfRangeType,
-    },
     OverflowError,
     FunctionError(FunctionError),
     CorruptData,
@@ -70,7 +66,6 @@ pub enum FunctionEvaluationError {
     InvalidArgumentCount,
     IndexError(IndexError),
     OverflowError,
-    OutofRange,
     InvalidFormat { expected: String },
     CorruptData,
     InvalidType { expected: String },
@@ -94,7 +89,6 @@ impl PartialEq for FunctionEvaluationError {
             (FunctionEvaluationError::OverflowError, FunctionEvaluationError::OverflowError) => {
                 true
             }
-            (FunctionEvaluationError::OutofRange, FunctionEvaluationError::OutofRange) => true,
             (
                 FunctionEvaluationError::InvalidFormat { .. },
                 FunctionEvaluationError::InvalidFormat { .. },
@@ -116,7 +110,6 @@ impl fmt::Display for FunctionEvaluationError {
             FunctionEvaluationError::InvalidArgumentCount => write!(f, "Invalid argument count"),
             FunctionEvaluationError::IndexError(err) => write!(f, "Index error: {err}"),
             FunctionEvaluationError::OverflowError => write!(f, "Overflow error"),
-            FunctionEvaluationError::OutofRange => write!(f, "Out of range"),
             FunctionEvaluationError::InvalidFormat { expected } => {
                 write!(f, "Invalid format, expected: {expected}")
             }
@@ -133,13 +126,6 @@ impl fmt::Display for FunctionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Function: {}, Error: {}", self.function_name, self.error)
     }
-}
-
-#[derive(Debug)]
-pub enum OutOfRangeType {
-    IndexOutOfRange,
-    TemporalDurationOutOfRange,
-    TemporalInstantOutOfRange,
 }
 
 impl From<IndexError> for FunctionEvaluationError {

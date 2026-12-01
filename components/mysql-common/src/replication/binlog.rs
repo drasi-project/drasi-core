@@ -491,9 +491,6 @@ impl Binlog {
     pub fn ready(&self) -> bool {
         self.described
     }
-    pub fn has_replay_anchor(&self) -> bool {
-        self.anchor.is_some()
-    }
     pub fn deadline(&self) -> Option<Instant> {
         self.pending.as_ref().and_then(|pending| {
             pending

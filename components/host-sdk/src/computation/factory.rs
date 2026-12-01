@@ -899,20 +899,6 @@ impl PluginComponentFactory {
         )
     }
 
-    pub fn create_component_with_bootstrap(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        provider: Arc<super::PluginBootstrapResource>,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.construct(
-            self.request(id, configuration, Some(scope), Vec::new()),
-            Bindings::default(),
-        )?
-        .with_bootstrap(provider)
-    }
-
     /// Construct a component that binds its incoming edges, as the graph does
     /// from its declared topology. `inputs` are the actual producer outputs and
     /// streams feeding the component; a factory that does not bind inputs

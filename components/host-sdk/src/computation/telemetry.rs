@@ -507,7 +507,6 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                     QueryObservationKind::Bootstrap
                         | QueryObservationKind::FutureQueue
                         | QueryObservationKind::OutputReplay
-                        | QueryObservationKind::InputReplay
                 ) || (request.kind == QueryObservationKind::Evaluate && processing.is_none())
                 {
                     *processing = Some(context);

@@ -71,15 +71,6 @@ impl ComponentGraphView {
         Ok(self.runtime()?.component_events(id).await)
     }
 
-    pub async fn get_events_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> anyhow::Result<Vec<ComponentEvent>> {
-        let runtime = self.runtime()?;
-        let id = runtime.component_id_by_name(name, None)?;
-        Ok(runtime.component_events(&id).await)
-    }
-
     pub async fn get_all_events(&self) -> anyhow::Result<Vec<ComponentEvent>> {
         Ok(self.runtime()?.events(None).await)
     }
@@ -106,10 +97,6 @@ impl GraphSnapshot {
         self.nodes
             .iter()
             .find(|node| node.id.component_id().is_some() && node.name.as_ref() == Some(name))
-    }
-
-    pub fn contains_by_id(&self, id: &ComponentId) -> bool {
-        self.get_component_by_id(id).is_some()
     }
 
     pub fn contains_by_name(&self, name: &ComponentName) -> bool {

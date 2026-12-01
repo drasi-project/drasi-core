@@ -383,15 +383,6 @@ impl CdcSettings {
             password: self.password.clone().unwrap_or_default(),
         }
     }
-
-    /// The selection and key facts a committed cursor depends on, for
-    /// update planning: tables, keys, barrier and database.
-    pub fn bound_facts_equal(&self, other: &Self) -> bool {
-        self.database == other.database
-            && self.tables == other.tables
-            && self.table_keys == other.table_keys
-            && self.barrier_table == other.barrier_table
-    }
 }
 
 #[cfg(test)]

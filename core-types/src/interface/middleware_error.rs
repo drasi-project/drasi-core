@@ -9,9 +9,6 @@ pub enum MiddlewareError {
     #[error("Error processing source change: {0}")]
     SourceChangeError(String),
 
-    #[error("Unknown middleware {0}")]
-    UnknownKind(String),
-
     #[error("Error processing source change: {0}")]
     IndexError(IndexError),
 }

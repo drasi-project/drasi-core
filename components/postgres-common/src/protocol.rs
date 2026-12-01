@@ -23,27 +23,9 @@ pub enum FrontendMessage {
     StartupMessage(StartupMessage),
     PasswordMessage(String),
     Query(String),
-    Parse {
-        name: String,
-        query: String,
-        param_types: Vec<u32>,
-    },
-    Bind {
-        portal: String,
-        statement: String,
-        formats: Vec<i16>,
-        values: Vec<Option<Vec<u8>>>,
-        result_formats: Vec<i16>,
-    },
-    Execute {
-        portal: String,
-        max_rows: i32,
-    },
-    Sync,
     Terminate,
     CopyData(Vec<u8>),
     CopyDone,
-    CopyFail(String),
     // SASL authentication
     SASLInitialResponse {
         mechanism: String,
@@ -132,13 +114,6 @@ impl FrontendMessage {
                 buf.put_u32(4);
             }
 
-            FrontendMessage::CopyFail(msg) => {
-                buf.put_u8(b'f');
-                buf.put_u32((4 + msg.len() + 1) as u32);
-                buf.put_slice(msg.as_bytes());
-                buf.put_u8(0);
-            }
-
             FrontendMessage::SASLInitialResponse { mechanism, data } => {
                 buf.put_u8(b'p');
                 let mut msg_buf = BytesMut::new();
@@ -175,8 +150,6 @@ impl FrontendMessage {
                 buf.put_u32((4 + data.len()) as u32);
                 buf.put_slice(&data);
             }
-
-            _ => return Err(anyhow!("Unsupported message type for encoding")),
         }
 
         Ok(())
@@ -187,51 +160,30 @@ impl FrontendMessage {
 #[derive(Debug)]
 pub enum BackendMessage {
     Authentication(AuthenticationMessage),
-    BackendKeyData {
-        process_id: i32,
-        secret_key: i32,
-    },
+    BackendKeyData { process_id: i32, secret_key: i32 },
     BindComplete,
     CloseComplete,
     CommandComplete(String),
     CopyBothResponse,
     CopyData(Vec<u8>),
     CopyDone,
-    CopyInResponse,
-    CopyOutResponse,
     DataRow(Vec<Option<Vec<u8>>>),
     EmptyQueryResponse,
     ErrorResponse(ErrorResponse),
     NoData,
     NoticeResponse(NoticeResponse),
-    NotificationResponse,
-    ParameterDescription,
-    ParameterStatus {
-        name: String,
-        value: String,
-    },
+    ParameterStatus { name: String, value: String },
     ParseComplete,
     PortalSuspended,
     ReadyForQuery(TransactionStatus),
     RowDescription(Vec<FieldDescription>),
-    // Replication specific
-    PrimaryKeepaliveMessage {
-        wal_end: u64,
-        timestamp: i64,
-        reply: u8,
-    },
 }
 
 #[derive(Debug)]
 pub enum AuthenticationMessage {
     Ok,
-    KerberosV5,
     CleartextPassword,
     MD5Password([u8; 4]),
-    SCMCredential,
-    GSS,
-    GSSContinue(Vec<u8>),
-    SSPI,
     SASL(Vec<String>),
     SASLContinue(Vec<u8>),
     SASLFinal(Vec<u8>),

@@ -73,26 +73,6 @@ impl std::fmt::Display for CdcOperation {
 
 /// CDC column names (prefixed with __$)
 pub mod cdc_columns {
-    /// LSN of the change
-    pub const START_LSN: &str = "__$start_lsn";
-
-    /// End LSN (always NULL for captured changes)
-    pub const END_LSN: &str = "__$end_lsn";
-
-    /// Sequence value within transaction
-    pub const SEQVAL: &str = "__$seqval";
-
-    /// Operation type (1=delete, 2=insert, 3=update before, 4=update after)
-    pub const OPERATION: &str = "__$operation";
-
-    /// Bit mask showing which columns were updated
-    pub const UPDATE_MASK: &str = "__$update_mask";
-
-    /// Computed column (added by the source's CDC query) carrying the commit
-    /// time mapped from `__$start_lsn` via `sys.fn_cdc_map_lsn_to_time`. Not a
-    /// native CDC column; aliased with the `__$` prefix so it is treated as a
-    /// metadata column and excluded from element properties.
-    pub const COMMIT_TIME: &str = "__$commit_time";
 
     /// Check if a column name is a CDC metadata column
     pub fn is_metadata_column(name: &str) -> bool {

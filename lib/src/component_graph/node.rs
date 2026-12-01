@@ -15,7 +15,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::component_events::{ComponentStatus, ComponentType};
+use crate::component_events::ComponentStatus;
 use crate::{computation::v1::GraphEntityId, ComponentName};
 
 // ============================================================================
@@ -52,22 +52,7 @@ impl std::fmt::Display for ComponentKind {
     }
 }
 
-impl ComponentKind {
-    /// Convert to [`ComponentType`] for event emission.
-    ///
-    /// Returns `None` only for the Instance kind (the root node), which has no
-    /// corresponding event type. All other component kinds map to a `ComponentType`.
-    pub fn to_component_type(&self) -> Option<ComponentType> {
-        match self {
-            ComponentKind::Source => Some(ComponentType::Source),
-            ComponentKind::Query => Some(ComponentType::Query),
-            ComponentKind::Reaction => Some(ComponentType::Reaction),
-            ComponentKind::BootstrapProvider => Some(ComponentType::BootstrapProvider),
-            ComponentKind::IdentityProvider => Some(ComponentType::IdentityProvider),
-            ComponentKind::Instance => None,
-        }
-    }
-}
+impl ComponentKind {}
 
 /// Type of relationship between components (bidirectional pairs)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]

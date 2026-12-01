@@ -5,7 +5,7 @@
 
 use drasi_core_types::ComponentId;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::broadcast;
 
 /// Type of Drasi component
 ///
@@ -172,6 +172,3 @@ pub struct ComponentEvent {
 
 pub type ComponentEventBroadcastSender = broadcast::Sender<ComponentEvent>;
 pub type ComponentEventBroadcastReceiver = broadcast::Receiver<ComponentEvent>;
-/// MPSC event transport used by Host SDK callbacks.
-pub type ComponentEventSender = mpsc::Sender<ComponentEvent>;
-pub type ComponentEventReceiver = mpsc::Receiver<ComponentEvent>;

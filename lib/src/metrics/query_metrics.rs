@@ -138,11 +138,6 @@ impl QueryOutputMetrics {
         self.snapshot_fetch_count.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Load the latest outbox sequence (for checkpoint lag calculation).
-    pub fn load_outbox_latest_seq(&self) -> u64 {
-        self.outbox_latest_seq.load(Ordering::Relaxed)
-    }
-
     /// Take a point-in-time snapshot of all metrics.
     pub fn snapshot(&self) -> QueryOutputMetricsSnapshot {
         QueryOutputMetricsSnapshot {

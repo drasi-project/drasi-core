@@ -254,10 +254,6 @@ impl VariableValue {
         }
     }
 
-    pub fn is_local_time(&self) -> bool {
-        self.as_local_time().is_some()
-    }
-
     pub fn as_time(&self) -> Option<ZonedTime> {
         match self {
             VariableValue::ZonedTime(t) => Some(*t),
@@ -265,19 +261,11 @@ impl VariableValue {
         }
     }
 
-    pub fn is_time(&self) -> bool {
-        self.as_time().is_some()
-    }
-
     pub fn as_local_date_time(&self) -> Option<NaiveDateTime> {
         match *self {
             VariableValue::LocalDateTime(t) => Some(t),
             _ => None,
         }
-    }
-
-    pub fn is_local_date_time(&self) -> bool {
-        self.as_local_date_time().is_some()
     }
 
     pub fn as_zoned_date_time(&self) -> Option<ZonedDateTime> {
@@ -309,19 +297,11 @@ impl VariableValue {
         }
     }
 
-    pub fn is_zoned_date_time(&self) -> bool {
-        self.as_zoned_date_time().is_some()
-    }
-
     pub fn as_duration(&self) -> Option<Duration> {
         match self {
             VariableValue::Duration(d) => Some(d.clone()),
             _ => None,
         }
-    }
-
-    pub fn is_duration(&self) -> bool {
-        self.as_duration().is_some()
     }
 
     pub fn as_expression(&self) -> Option<AstExpression> {
@@ -331,19 +311,11 @@ impl VariableValue {
         }
     }
 
-    pub fn is_expression(&self) -> bool {
-        self.as_expression().is_some()
-    }
-
     pub fn as_list_range(&self) -> Option<ListRange> {
         match self {
             VariableValue::ListRange(r) => Some(r.clone()),
             _ => None,
         }
-    }
-
-    pub fn is_list_range(&self) -> bool {
-        self.as_list_range().is_some()
     }
 
     pub fn pointer(&self, pointer: &str) -> Option<&VariableValue> {

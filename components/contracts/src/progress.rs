@@ -22,15 +22,7 @@ pub enum SourceProgressKey {
     },
 }
 
-impl SourceProgressKey {
-    /// The producer whose positions a path entry keeps.
-    pub fn path_producer(&self) -> Option<&ComponentId> {
-        match self {
-            Self::Path { producer, .. } => Some(producer),
-            _ => None,
-        }
-    }
-}
+impl SourceProgressKey {}
 
 /// A read-only view of an owning query or durable middleware's committed input
 /// progress. Persistence comes from that component's actual checkpoint provider,

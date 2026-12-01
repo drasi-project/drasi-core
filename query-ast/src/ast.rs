@@ -62,22 +62,6 @@ pub struct SetClause {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum CreateClause {
-    CreateNode {
-        name: Option<Arc<str>>,
-        label: Arc<str>,
-        properties: Vec<(Arc<str>, Expression)>,
-    },
-    CreateEdge {
-        name: Option<Arc<str>>,
-        label: Arc<str>,
-        origin: Arc<str>,
-        target: Arc<str>,
-        properties: Vec<(Arc<str>, Expression)>,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub struct Annotation {
     pub name: Option<Arc<str>>,
 }

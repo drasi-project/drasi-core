@@ -275,19 +275,6 @@ impl SqliteSnapshot {
         Ok(())
     }
 
-    pub fn ensure_bindable(&self) -> Result<()> {
-        anyhow::ensure!(
-            !self
-                .shared
-                .binding
-                .lock()
-                .map_err(|_| anyhow::anyhow!("SQLite snapshot binding poisoned"))?
-                .active,
-            "SQLite snapshot still requires awaited cleanup before rebinding"
-        );
-        Ok(())
-    }
-
     /// Where a read goes: directly to the file under the gate while no live
     /// worker owns it, otherwise to the live worker. Waits, within the
     /// snapshot timeout, while another subscriber reads the file directly or

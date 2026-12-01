@@ -26,7 +26,6 @@ mod detail_metrics;
 mod event_history;
 mod handled_branch;
 mod log_runtime;
-mod logging;
 #[cfg(test)]
 mod metric_tests;
 mod operations;
@@ -43,7 +42,6 @@ pub use component_log::*;
 pub(crate) use detail_metrics::*;
 pub use event_history::*;
 pub use log_runtime::*;
-pub use logging::*;
 pub(crate) use operations::*;
 pub use plugin_spans::*;
 pub use query_transaction::QueryTransactionScope;

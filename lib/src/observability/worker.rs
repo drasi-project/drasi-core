@@ -52,12 +52,6 @@ impl WorkerTelemetry {
         work
     }
 
-    /// Preserve local work counters for enqueue/forwarding adapters without
-    /// presenting their successful acceptance as source-to-handled completion.
-    pub fn reaction_acceptance_work(&self) -> ReactionWork {
-        ReactionWork::new(self.owner.clone(), ObservedOperation::Reaction)
-    }
-
     /// Call after collecting a batch, immediately before its actual handling.
     pub fn reaction_batch_work(&self) -> ReactionWork {
         ReactionWork::new(self.owner.clone(), ObservedOperation::ReactionBatch)
@@ -66,20 +60,6 @@ impl WorkerTelemetry {
     /// Keep with the existing buffered items when one input spans several batches.
     pub fn reaction_input(&self, query: &str, rows: usize) -> ReactionInput {
         self.reaction_input_inner(query, rows, None)
-    }
-
-    /// Original per-envelope provenance must accompany split/batched rows.
-    pub fn reaction_input_context(
-        &self,
-        query: &str,
-        rows: usize,
-        context: &ExecutionContext,
-    ) -> ReactionInput {
-        let timing = context
-            .handled_output()
-            .filter(|output| output.query_id.as_ref() == query && output.required_rows == rows)
-            .and_then(|_| self.owner.handled_branch(context));
-        self.reaction_input_inner(query, rows, timing)
     }
 
     fn reaction_input_inner(
@@ -103,16 +83,6 @@ impl WorkerTelemetry {
 
     pub async fn scope<T>(&self, future: impl Future<Output = T>) -> T {
         self.owner.scope(self.scope.scope(future)).await
-    }
-
-    pub async fn scope_context<T>(
-        &self,
-        context: ExecutionContext,
-        future: impl Future<Output = T>,
-    ) -> T {
-        self.owner
-            .scope(self.scope.with_context(context).scope(future))
-            .await
     }
 
     pub fn reaction(
@@ -177,12 +147,6 @@ pub struct WorkerObservation(OperationObservation);
 impl WorkerObservation {
     pub async fn run<T, E>(self, future: impl Future<Output = Result<T, E>>) -> Result<T, E> {
         self.0.run(future).await
-    }
-
-    pub async fn run_infallible<T>(self, future: impl Future<Output = T>) -> T {
-        self.run(async { Ok::<_, std::convert::Infallible>(future.await) })
-            .await
-            .unwrap_or_else(|never| match never {})
     }
 }
 

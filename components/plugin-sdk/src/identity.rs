@@ -28,10 +28,8 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 /// Documented credential request properties. Other keys are passed through.
 pub mod property {
-    pub const HOSTNAME: &str = "hostname";
     pub const PORT: &str = "port";
     pub const SCOPE: &str = "scope";
-    pub const AUDIENCE: &str = "audience";
     pub const RESOURCE: &str = "resource";
     pub const USERNAME: &str = "username";
 }

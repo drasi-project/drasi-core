@@ -50,16 +50,6 @@ impl Display for ZonedTime {
 }
 
 impl ZonedTime {
-    #[inline]
-    pub fn is_zoned_time(&self) -> bool {
-        true
-    }
-
-    #[inline]
-    pub fn as_zoned_time(&self) -> Option<&ZonedTime> {
-        Some(self)
-    }
-
     pub fn new(time: NaiveTime, offset: FixedOffset) -> Self {
         ZonedTime { time, offset }
     }

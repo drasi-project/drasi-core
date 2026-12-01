@@ -307,7 +307,6 @@ impl RuntimeQueryObservation {
             QueryObservationKind::Bootstrap
                 | QueryObservationKind::FutureQueue
                 | QueryObservationKind::OutputReplay
-                | QueryObservationKind::InputReplay
         );
         let root = root_kind
             .then(|| {

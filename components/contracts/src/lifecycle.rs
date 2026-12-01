@@ -5,7 +5,7 @@
 //! trait and the plugin SDK. Each side defines its own hook contexts
 //! around the common [`OperationScope`].
 
-use std::{collections::BTreeSet, fmt, sync::Arc};
+use std::{fmt, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 pub use tokio_util::sync::CancellationToken;
@@ -481,24 +481,6 @@ impl ApplyError {
     pub fn damages_object(&self) -> bool {
         matches!(self, Self::Damaged(_))
     }
-}
-
-/// Declared once in metadata and checked against actual exports at load.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LifecycleCapabilities {
-    /// Supported update boundaries; a subset of Pause, Stop and Replace.
-    #[serde(default)]
-    pub update_boundaries: BTreeSet<UpdateBoundary>,
-    /// The component sends `Ready` after Start, Resume and restart.
-    #[serde(default)]
-    pub signals_readiness: bool,
-    /// Start receives resolved activation credentials.
-    #[serde(default)]
-    pub start_credentials: bool,
-    /// Instance management (assess and apply) is exported.
-    #[serde(default)]
-    pub management: bool,
 }
 
 #[cfg(test)]

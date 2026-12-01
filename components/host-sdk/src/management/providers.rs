@@ -57,10 +57,6 @@ impl ProviderSelector {
             configuration: BTreeMap::new(),
         }
     }
-    pub fn with_version(mut self, version: impl Into<String>) -> Self {
-        self.version = Some(version.into());
-        self
-    }
     pub fn with_literal(mut self, key: &str, value: impl Into<serde_json::Value>) -> Self {
         self.configuration
             .insert(Arc::from(key), ConfigurationValue::Literal(value.into()));

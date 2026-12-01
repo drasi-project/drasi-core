@@ -983,18 +983,6 @@ impl ComputationGraphBuilder {
         Ok(self)
     }
 
-    /// Retain construction until the declared dependencies are available.
-    pub fn construct_resource(
-        mut self,
-        id: ResourceId,
-        constructor: Arc<dyn ResourceConstructor>,
-    ) -> GraphResult<Self> {
-        if self.resource_constructors.insert(id, constructor).is_some() {
-            return Err(topology("duplicate resource constructor"));
-        }
-        Ok(self)
-    }
-
     /// Retain the dependency until the dependent resource has finished cleanup.
     pub fn resource_dependency(
         mut self,

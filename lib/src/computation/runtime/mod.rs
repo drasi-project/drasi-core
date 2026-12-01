@@ -543,12 +543,6 @@ impl Runtime {
         owner.wait_declared(&id).await?;
         self.component_handle(&id)
     }
-    pub(crate) async fn declare_query(
-        self: &Arc<Self>,
-        config: crate::config::QueryConfig,
-    ) -> anyhow::Result<()> {
-        self.add_query(config, false).await.map(|_| ())
-    }
 
     async fn retry_creation(
         &self,

@@ -277,7 +277,6 @@ pub enum RecoveryIncompatibility {
     UnhandledAcceptance,
     MissingPublication,
     MissingExternalEffectContract,
-    ReplayConsumerOutsidePath,
     ReplayConsumerWithoutAtomicProgress,
     MismatchedProgressResource,
     ContractChangedDuringActivation,

@@ -122,22 +122,12 @@ impl SourceManager {
         self.get_source_status_by_id(&id).await
     }
 
-    pub async fn get_source_by_name(&self, name: &ComponentName) -> Result<SourceRuntime> {
-        let id = self.runtime.component_id_by_name(name, Some("source"))?;
-        self.get_source_by_id(&id).await
-    }
-
     pub async fn get_source_schema_by_name(
         &self,
         name: &ComponentName,
     ) -> Result<Option<SourceSchema>> {
         let id = self.runtime.component_id_by_name(name, Some("source"))?;
         self.get_source_schema_by_id(&id).await
-    }
-
-    pub async fn teardown_source_by_name(&self, name: &ComponentName, cleanup: bool) -> Result<()> {
-        let id = self.runtime.component_id_by_name(name, Some("source"))?;
-        self.teardown_source_by_id(&id, cleanup).await
     }
 
     pub async fn get_source_events_by_name(
@@ -258,20 +248,6 @@ impl ReactionManager {
     ) -> Result<ComponentStatus> {
         let id = self.runtime.component_id_by_name(name, Some("reaction"))?;
         self.get_reaction_status_by_id(&id).await
-    }
-
-    pub async fn get_reaction_by_name(&self, name: &ComponentName) -> Result<ReactionRuntime> {
-        let id = self.runtime.component_id_by_name(name, Some("reaction"))?;
-        self.get_reaction_by_id(&id).await
-    }
-
-    pub async fn teardown_reaction_by_name(
-        &self,
-        name: &ComponentName,
-        cleanup: bool,
-    ) -> Result<()> {
-        let id = self.runtime.component_id_by_name(name, Some("reaction"))?;
-        self.teardown_reaction_by_id(&id, cleanup).await
     }
 
     pub async fn get_reaction_events_by_name(

@@ -302,17 +302,6 @@ impl PgSession {
         &self.client
     }
 
-    /// Applies an in-place change of the statement bounds to this session.
-    pub async fn set_command_timeout(
-        &mut self,
-        server: Duration,
-        client: Duration,
-    ) -> anyhow::Result<()> {
-        self.limit = client;
-        let statement = format!("SET statement_timeout = {}", server.as_millis());
-        timed(self.limit, self.client.batch_execute(&statement)).await
-    }
-
     fn statements(&self) -> anyhow::Result<&Statements> {
         self.statements
             .as_ref()

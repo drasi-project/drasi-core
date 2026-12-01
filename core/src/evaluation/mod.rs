@@ -26,6 +26,4 @@ pub use expressions::*;
 pub use instant_query_clock::InstantQueryClock;
 pub use parts::*;
 
-pub use drasi_core_types::evaluation::{
-    EvaluationError, FunctionError, FunctionEvaluationError, OutOfRangeType,
-};
+pub use drasi_core_types::evaluation::{EvaluationError, FunctionError, FunctionEvaluationError};

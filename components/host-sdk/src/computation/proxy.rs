@@ -1061,14 +1061,6 @@ impl PluginComponentProxy {
         self
     }
 
-    pub(super) fn with_bootstrap(
-        mut self,
-        resource: Arc<super::PluginBootstrapResource>,
-    ) -> anyhow::Result<Self> {
-        self.bind_bootstrap_provider(resource)?;
-        Ok(self)
-    }
-
     /// Bind an existing provider once, before activation. A progress-bound
     /// provider must retain this proxy's exact local processing-progress owner.
     pub fn bind_bootstrap_provider(

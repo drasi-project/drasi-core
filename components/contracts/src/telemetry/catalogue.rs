@@ -43,19 +43,6 @@ pub const RESERVED_LABELS: &[&str] = &[
     "error",
     "error_message",
 ];
-pub const COMPONENT_TRACE_FIELDS: &[&str] = &[
-    "instance_id",
-    "graph_id",
-    "component_id",
-    "component_kind",
-    "implementation",
-    "role",
-    "generation",
-    "plugin_kind",
-    "operation",
-    "outcome",
-    "error_kind",
-];
 
 #[derive(Debug)]
 pub struct SpanDefinition {
@@ -78,8 +65,8 @@ macro_rules! span {
     };
 }
 
-/// Shared identity/outcome fields are in `COMPONENT_TRACE_FIELDS`; `fields`
-/// lists only additional fields. Durations use local monotonic clocks.
+/// `fields` lists only the fields beyond the shared component identity and
+/// outcome fields. Durations use local monotonic clocks.
 pub const SPANS: &[SpanDefinition] = &[
     span!("source.publish", Basic, "graph source publication", "One available-envelope publication attempt, excluding idle next() waiting", ["output_port", "publication_mode", "change_count"]),
     span!("component.process", Basic, "actual service work owner or unclassified processing", "One bounded service work unit or unclassified transform, excluding idle waiting and subsequent forwarding", ["input_port", "input_count", "output_count"]),

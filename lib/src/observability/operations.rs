@@ -855,7 +855,7 @@ impl ComponentObservations {
             Kind::Bootstrap => self
                 .root(ObservedOperation::Bootstrap, parent, Default::default())
                 .map(Some),
-            Kind::FutureQueue | Kind::OutputReplay | Kind::InputReplay => self
+            Kind::FutureQueue | Kind::OutputReplay => self
                 .root(
                     ObservedOperation::Scheduled,
                     &ExecutionContext::default(),

@@ -625,14 +625,6 @@ impl WeakOutputPortReaders {
     pub fn provider_input(&self) -> Option<&PortId> {
         self.provider_input.as_ref()
     }
-    pub fn upgrade_query(
-        &self,
-    ) -> Result<Option<Arc<dyn crate::QueryViewProvider>>, OutputReadError> {
-        self.query
-            .as_ref()
-            .map(|provider| provider.upgrade().ok_or(OutputReadError::Retired))
-            .transpose()
-    }
     pub fn snapshot_is_provided(&self) -> bool {
         self.snapshot.is_some()
     }

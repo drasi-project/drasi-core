@@ -261,9 +261,7 @@ impl SnapshotStream {
 
     /// Create a `SnapshotStream` from a stream of bare row values.
     ///
-    /// Rows created this way have an unknown `row_signature` (stamped as `0`);
-    /// use [`from_keyed_stream`](Self::from_keyed_stream) when signatures are
-    /// available.
+    /// Rows created this way have an unknown `row_signature` (stamped as `0`).
     pub fn from_stream(
         stream: impl Stream<Item = serde_json::Value> + Send + 'static,
         as_of_sequence: u64,
@@ -272,23 +270,6 @@ impl SnapshotStream {
         use tokio_stream::StreamExt;
         Self {
             inner: Box::pin(stream.map(|v| (0u64, v))),
-            as_of_sequence,
-            config_hash,
-        }
-    }
-
-    /// Create a `SnapshotStream` from a stream of `(row_signature, value)` pairs.
-    ///
-    /// Prefer this over [`from_stream`](Self::from_stream) when row signatures are
-    /// available; signatures let downstream consumers deduplicate and match rows
-    /// by canonical identity (see `row_signature`).
-    pub fn from_keyed_stream(
-        stream: impl Stream<Item = (u64, serde_json::Value)> + Send + 'static,
-        as_of_sequence: u64,
-        config_hash: u64,
-    ) -> Self {
-        Self {
-            inner: Box::pin(stream),
             as_of_sequence,
             config_hash,
         }
@@ -308,29 +289,13 @@ impl SnapshotStream {
         use tokio_stream::StreamExt;
         self.inner.collect().await
     }
-
-    /// Collect up to `limit` `(row_signature, value)` pairs, then stop pulling.
-    ///
-    /// Bounds peak memory when draining a potentially large snapshot into a
-    /// capped consumer (e.g. a store with a per-query row limit).
-    pub async fn collect_keyed_vec_capped(self, limit: usize) -> Vec<(u64, serde_json::Value)> {
-        use tokio_stream::StreamExt;
-        self.inner.take(limit).collect().await
-    }
-
-    /// Pull the next `(row_signature, value)` pair from the stream.
-    pub async fn next_keyed(&mut self) -> Option<(u64, serde_json::Value)> {
-        use tokio_stream::StreamExt;
-        self.inner.next().await
-    }
 }
 
 /// Yields `serde_json::Value` rows, **dropping each row's `row_signature`**.
 ///
 /// This trait impl is retained for value-only consumers (e.g. bootstrap replay in
 /// other reactions). Identity-preserving consumers must instead use the keyed
-/// methods ([`next_keyed`](SnapshotStream::next_keyed) /
-/// [`collect_keyed_vec`](SnapshotStream::collect_keyed_vec)); routing snapshot rows
+/// method [`collect_keyed_vec`](SnapshotStream::collect_keyed_vec); routing snapshot rows
 /// through this lossy path is what previously caused the #605 deduplication bug.
 impl Stream for SnapshotStream {
     type Item = serde_json::Value;
@@ -358,17 +323,6 @@ pub struct OutboxStream {
 }
 
 impl OutboxStream {
-    /// Create an `OutboxStream` from an in-process `OutboxResponse`.
-    pub fn from_outbox(outbox: OutboxResponse) -> Self {
-        let latest_sequence = outbox.latest_sequence;
-        let config_hash = outbox.config_hash;
-        Self {
-            inner: Box::pin(tokio_stream::iter(outbox.results)),
-            latest_sequence,
-            config_hash,
-        }
-    }
-
     /// Create an `OutboxStream` from an arbitrary `Stream` implementation.
     pub fn from_stream(
         stream: impl Stream<Item = Arc<QueryResult>> + Send + 'static,

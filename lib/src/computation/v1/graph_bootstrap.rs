@@ -2478,11 +2478,6 @@ impl BootstrapRelay {
         *lock(&self.ports) = ports;
     }
 
-    /// Whether a provider is connected to the source's bootstrap input.
-    pub fn has_provider(&self) -> bool {
-        !lock(&self.ports).inputs().is_empty()
-    }
-
     /// Whether a provider is connected and at least one consumer bootstraps
     /// from the source's bootstrap output, so a first boundary will come.
     pub fn relays_sessions(&self) -> bool {

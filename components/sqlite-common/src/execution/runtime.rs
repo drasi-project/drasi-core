@@ -178,18 +178,6 @@ impl SqliteRuntime {
         }
     }
 
-    pub fn bind_commands(
-        &mut self,
-        commands: Arc<RwLock<Option<mpsc::Sender<Command>>>>,
-    ) -> Result<()> {
-        anyhow::ensure!(
-            !self.cleanup_required,
-            "SQLite client must be bound before source startup"
-        );
-        self.commands = commands;
-        Ok(())
-    }
-
     /// Whether a `Drain` stop lets an open transaction scope finish (within
     /// the stop deadline) instead of rolling it back. Off by default, which
     /// is the host-linked source's behaviour: Drain finishes in-flight HTTP
@@ -209,10 +197,6 @@ impl SqliteRuntime {
 
     pub fn source_schema_reader(&self) -> Arc<SqliteSchemaReader> {
         self.schema.clone()
-    }
-
-    pub async fn owns_database_worker(&self) -> bool {
-        self.worker.read().await.is_some()
     }
 
     /// Whether an activation (or its unfinished cleanup) is still owned.

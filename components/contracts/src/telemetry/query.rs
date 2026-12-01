@@ -27,7 +27,6 @@ pub enum QueryObservationKind {
     Bootstrap,
     FutureQueue,
     OutputReplay,
-    InputReplay,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -160,10 +160,6 @@ impl QueryBuilder {
         self
     }
 
-    pub fn get_joins(&self) -> &Vec<Arc<QueryJoin>> {
-        &self.joins
-    }
-
     pub async fn build(self) -> ContinuousQuery {
         self.try_build().await.unwrap()
     }

@@ -59,39 +59,13 @@ pub enum Profile {
     Positional,
 }
 
-impl Profile {
-    /// The profile a source with this configuration uses.
-    pub fn for_config(config: &MySqlConfig, positional: bool) -> Self {
-        if positional {
-            Self::Positional
-        } else if config.output == super::MySqlOutput::Transactions
-            || matches!(config.start, super::MySqlStartPosition::Snapshot { .. })
-        {
-            Self::Transactional
-        } else {
-            Self::Rows
-        }
-    }
-}
+impl Profile {}
 
 pub async fn inspect(
     connection: &mut Connection,
     config: &MySqlConfig,
 ) -> Result<(String, Tables)> {
     let found = inspect_profile(connection, config, Profile::Transactional).await?;
-    Ok((found.server, found.tables))
-}
-
-pub async fn inspect_rows(
-    connection: &mut Connection,
-    config: &MySqlConfig,
-) -> Result<(String, Tables)> {
-    let profile = if matches!(config.start, super::MySqlStartPosition::Snapshot { .. }) {
-        Profile::Transactional
-    } else {
-        Profile::Rows
-    };
-    let found = inspect_profile(connection, config, profile).await?;
     Ok((found.server, found.tables))
 }
 

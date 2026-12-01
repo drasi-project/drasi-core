@@ -151,13 +151,6 @@ impl Sessions {
         self.live.is_none() && self.retiring.is_empty()
     }
 
-    /// Moves the live session to the retiring set.
-    pub fn retire_live(&mut self) {
-        if let Some(live) = self.live.take() {
-            self.retire_session(live);
-        }
-    }
-
     /// Adds a session to the retiring set.
     pub fn retire_session(&mut self, live: Live) {
         self.server = Some(live.server);
@@ -202,19 +195,6 @@ impl Sessions {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) => Err(error.context("MySQL session cleanup is pending")),
             Err(_) => anyhow::bail!("MySQL session cleanup did not finish in time; retry"),
-        }
-    }
-
-    /// Closes an idle live session (no transaction is open) without KILL.
-    pub async fn close_idle(&mut self, timeout: Duration) {
-        if let Some(live) = self.live.take() {
-            if let Ok(Err(error)) | Err(error) =
-                tokio::time::timeout(timeout, live.connection.close())
-                    .await
-                    .map_err(anyhow::Error::from)
-            {
-                log::debug!("MySQL session close reported: {error:#}");
-            }
         }
     }
 
