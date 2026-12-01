@@ -48,8 +48,6 @@ futures-util = "0.3"
 mysql_common = { version = "0.37", features = ["binlog"] }
 shared-tests = { path = "../../../shared-tests" }
 tempfile = "3"
-testcontainers = "0.27"
-testcontainers-modules = { version = "0.15", features = ["mysql"] }
 tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "time", "macros", "process"] }
 
 [lints]

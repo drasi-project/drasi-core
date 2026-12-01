@@ -3,6 +3,10 @@
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+use shared_tests::{
+    databases::{accepts_connections, MySqlVersion, MYSQL_DATABASE, MYSQL_PASSWORD, MYSQL_READY},
+    fixture_attribution::{Attribution, Fixture},
+};
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -73,24 +77,47 @@ impl Database {
         extra_arguments: &[&str],
         records: Option<&Path>,
     ) -> Result<Self> {
-        let output = tokio::process::Command::new("podman")
-            .args([
-                "run",
-                "--detach",
-                "--publish",
-                "127.0.0.1::3306",
-                "--env",
-                "MYSQL_ROOT_PASSWORD=plugin-test",
-                "--env",
-                "MYSQL_DATABASE=test",
-                "--label",
-                "drasi.qualification=plugin-mysql-family",
-            ])
-            .args(if mysql57 {
-                &["--platform", "linux/amd64", "mysql:5.7.44"][..]
-            } else {
-                &["mysql:8.4"][..]
-            })
+        let version = if mysql57 {
+            MySqlVersion::V5_7
+        } else {
+            MySqlVersion::V8_4
+        };
+        let (name, tag) = version.image();
+        let image = format!("{name}:{tag}");
+        // The engine CLI keeps this fixture's ownership evidence (container,
+        // anonymous volumes) from creation to teardown, which the shared
+        // container request cannot observe.
+        let attribution = Attribution::from_env(Fixture::new(
+            "mysql",
+            image.clone(),
+            "components/host-sdk/tests/fixtures/mysql/database.rs",
+            1,
+        ))?;
+        let mut run = tokio::process::Command::new("podman");
+        run.args([
+            "run",
+            "--detach",
+            "--publish",
+            "127.0.0.1::3306",
+            "--env",
+            &format!("MYSQL_ROOT_PASSWORD={MYSQL_PASSWORD}"),
+            "--env",
+            &format!("MYSQL_DATABASE={MYSQL_DATABASE}"),
+            "--label",
+            "drasi.qualification=plugin-mysql-family",
+        ]);
+        if let Some(owner) = &attribution {
+            run.args(["--name", &owner.container_name(1)]);
+            for (label, value) in owner.labels(1) {
+                run.args(["--label", &format!("{label}={value}")]);
+            }
+            owner.record_intent(1)?;
+        }
+        if let Some(platform) = version.platform() {
+            run.args(["--platform", platform]);
+        }
+        let output = run
+            .arg(&image)
             .args([
                 "--log-bin=mysql-bin",
                 "--binlog-format=ROW",
@@ -124,6 +151,9 @@ impl Database {
             container.len() == 64 && container.bytes().all(|byte| byte.is_ascii_hexdigit()),
             "invalid owned container ID"
         );
+        if let Some(owner) = &attribution {
+            owner.record_started(1, &container)?;
+        }
         let mut database = Self {
             container,
             port: 0,
@@ -142,22 +172,18 @@ impl Database {
             .strip_prefix("127.0.0.1:")
             .context("loopback binding")?
             .parse()?;
+        // The shared readiness: the final server's ready line, then a TCP
+        // connection.
         let ready = tokio::time::timeout(Duration::from_secs(60), async {
             loop {
-                let ready = tokio::process::Command::new("podman")
-                    .args([
-                        "exec",
-                        &database.container,
-                        "mysqladmin",
-                        "ping",
-                        "-h",
-                        "127.0.0.1",
-                        "-uroot",
-                        "-pplugin-test",
-                    ])
+                let logs = tokio::process::Command::new("podman")
+                    .args(["logs", &database.container])
                     .output()
                     .await?;
-                if ready.status.success() {
+                if (String::from_utf8_lossy(&logs.stdout).contains(MYSQL_READY)
+                    || String::from_utf8_lossy(&logs.stderr).contains(MYSQL_READY))
+                    && accepts_connections(database.port).await
+                {
                     return Result::<()>::Ok(());
                 }
                 let state = tokio::process::Command::new("podman")
@@ -272,7 +298,7 @@ impl Database {
                 &self.container,
                 "mysql",
                 "-uroot",
-                "-pplugin-test",
+                &format!("-p{MYSQL_PASSWORD}"),
                 "--batch",
                 "--skip-column-names",
                 "test",
@@ -321,7 +347,7 @@ impl Database {
     /// coordinated bootstrap providers; untracked users remove it.
     pub(crate) fn source_settings(&self) -> Value {
         json!({
-            "host":"127.0.0.1","port":self.port,"database":"test","user":"root","password":"plugin-test",
+            "host":"127.0.0.1","port":self.port,"database":MYSQL_DATABASE,"user":"root","password":MYSQL_PASSWORD,
             "sslMode":"disabled","serverId":811,"heartbeatIntervalMs":100,
             "tables":["items"],"startFrom":"snapshot","snapshotLockTimeoutMs":5000,"retention":"server",
             "maxTransactionChanges":64,"maxTransactionBytes":1048576,"maxTransactionDurationMs":10000,
@@ -330,7 +356,7 @@ impl Database {
     }
     pub(crate) fn sink_settings(&self) -> Value {
         json!({
-            "host":"127.0.0.1","sslMode":"disable","port":self.port,"database":"test","user":"root","password":"plugin-test",
+            "host":"127.0.0.1","sslMode":"disable","port":self.port,"database":MYSQL_DATABASE,"user":"root","password":MYSQL_PASSWORD,
             "outputs":{"left":{"component":fixture_id("left"),"port":"out"},"right":{"component":fixture_id("right"),"port":"out"}},
             "defaultTemplate":{
                 "added":{"template":"CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{param after.value}})"},

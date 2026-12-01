@@ -10,7 +10,7 @@ use super::*;
 #[tokio::test(flavor = "current_thread")]
 async fn unconsumed_transaction_stays_journaled_and_replays_after_restart() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = free_port()?;
+    let port = free_port();
     let progress = progress();
     let mut query = query(directory.path(), progress.clone()).await?;
     query.start(&hooks::start_ctx()).await?;

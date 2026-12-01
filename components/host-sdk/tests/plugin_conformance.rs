@@ -15,6 +15,7 @@ use drasi_core::models::{
 use drasi_host_sdk::computation::conformance::LoadedTarget;
 use drasi_lib::computation::v1::{GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::lifecycle::UpdateBoundary;
+use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::testing::{
     Offer, SinkConformance, SinkProbe, SourceConformance, SourceProbe, STEP_TIMEOUT,
 };
@@ -58,13 +59,6 @@ fn library(package: &str) -> Result<PathBuf> {
         path.display()
     );
     Ok(path)
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .expect("free port")
 }
 
 fn http_source() -> Result<SourceConformance<'static, LoadedTarget>> {

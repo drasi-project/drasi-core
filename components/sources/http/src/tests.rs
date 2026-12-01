@@ -5,6 +5,7 @@ use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
+use drasi_plugin_sdk::testing::network::{free_port, self_signed};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::PluginSource;
 use serde_json::{json, Value};
@@ -12,13 +13,6 @@ use std::time::Duration;
 
 const ID: &str = "3f7c9a1e-2b4d-4e6f-8a9b-0c1d2e3f4a5b";
 const TOKEN: &str = "0123456789abcdef-token";
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .expect("free port")
-}
 
 fn base(port: u16) -> Value {
     json!({ "stream": "events", "port": port })
@@ -375,16 +369,16 @@ async fn connection_limit_closes_excess_connections() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn tls_and_mutual_tls_listeners() -> Result<()> {
-    let server = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    let server = self_signed(&["localhost"]);
     let port = free_port();
     let config = with(
         base(port),
-        json!({"tlsCertificatePem": server.cert.pem(), "tlsPrivateKeyPem": server.key_pair.serialize_pem()}),
+        json!({"tlsCertificatePem": server.certificate, "tlsPrivateKeyPem": server.private_key}),
     );
     let mut source = started(config).await?;
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let tls_client = drasi_http_common::client::builder_with(
-        drasi_http_common::client::rustls_config(Some(&server.cert.pem()), None)?,
+        drasi_http_common::client::rustls_config(Some(&server.certificate), None)?,
     )
     .resolve("localhost", address)
     .timeout(Duration::from_secs(5))
@@ -412,19 +406,19 @@ async fn tls_and_mutual_tls_listeners() -> Result<()> {
     source.stop(&contexts::stop(StopMode::Drain)).await?;
 
     // With a client CA, a client without a certificate cannot connect.
-    let client_ca = rcgen::generate_simple_self_signed(vec!["client-ca".into()])?;
+    let client_ca = self_signed(&["client-ca"]);
     let port = free_port();
     let config = with(
         base(port),
         json!({
-            "tlsCertificatePem": server.cert.pem(),
-            "tlsPrivateKeyPem": server.key_pair.serialize_pem(),
-            "tlsClientCaPem": client_ca.cert.pem(),
+            "tlsCertificatePem": server.certificate,
+            "tlsPrivateKeyPem": server.private_key,
+            "tlsClientCaPem": client_ca.certificate,
         }),
     );
     let mut source = started(config).await?;
     let anonymous = drasi_http_common::client::builder_with(
-        drasi_http_common::client::rustls_config(Some(&server.cert.pem()), None)?,
+        drasi_http_common::client::rustls_config(Some(&server.certificate), None)?,
     )
     .resolve(
         "localhost",

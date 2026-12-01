@@ -8,7 +8,7 @@ use drasi_reaction_sse::SSE_SINK;
 use std::collections::BTreeMap;
 
 async fn roundtrip(statically_linked: bool) -> Result<()> {
-    let port = free_port()?;
+    let port = free_port();
     let config = json!({
         "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},
         "host": "127.0.0.1", "port": port,
@@ -143,7 +143,7 @@ async fn sse_multi_thread() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Result<()> {
     for linked in [false, true] {
-        let port = free_port()?;
+        let port = free_port();
         let config = json!({
             "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}}, "host": "127.0.0.1", "port": port,
             "heartbeatIntervalMs": 20, "maxPaths": 2,
@@ -301,8 +301,8 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
             .desired_snapshot()
             .id
             .to_string();
-        let source_port = free_port()?;
-        let sse_port = free_port()?;
+        let source_port = free_port();
+        let sse_port = free_port();
         let source_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {
@@ -685,7 +685,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
             .id
             .to_string();
         let (facilities_port, rooms_port, ui_port, mirror_port) =
-            (free_port()?, free_port()?, free_port()?, free_port()?);
+            (free_port(), free_port(), free_port(), free_port());
         let source_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {

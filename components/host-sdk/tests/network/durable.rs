@@ -112,7 +112,7 @@ async fn network_commit_case(grpc: bool, before: bool, stop: CommitStop) -> Resu
         entered: Notify::new(),
         resume: Notify::new(),
     });
-    let port = free_port()?;
+    let port = free_port();
     // A graceful stop must outwait the held commit, so its admission deadline
     // is long; the other cases rely on a short one.
     let strong = stop == CommitStop::Graceful;
@@ -271,7 +271,7 @@ async fn network_commit_case(grpc: bool, before: bool, stop: CommitStop) -> Resu
     drop(channel);
     harness.shutdown().await?;
 
-    let port = free_port()?;
+    let port = free_port();
     let mut harness = Harness::new(directory.path(), port, grpc).await?;
     assert_eq!(
         harness.channel.progress().await?.accepted,
@@ -433,7 +433,7 @@ async fn graceful_stop_answers_in_flight_server_sequenced_commits() -> Result<()
             entered: Notify::new(),
             resume: Notify::new(),
         });
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::with_gate(
             directory.path(),
             port,
@@ -486,7 +486,7 @@ async fn graceful_stop_answers_in_flight_server_sequenced_commits() -> Result<()
         drop(channel);
         harness.shutdown().await?;
 
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, grpc).await?;
         let channel = harness.channel.clone();
         let seen = harness.seen.clone();
@@ -513,7 +513,7 @@ async fn graceful_stop_answers_in_flight_server_sequenced_commits() -> Result<()
 async fn full_journal_back_pressure_commits_whole_batches() -> Result<()> {
     for grpc in [false, true] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, grpc).await?;
         let channel = harness.channel.clone();
         let seen = harness.seen.clone();
@@ -603,7 +603,7 @@ async fn full_journal_back_pressure_commits_whole_batches() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn full_journal_deadline_refuses_standard_batches_with_retry_after() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = free_port()?;
+    let port = free_port();
     let gate = Arc::new(CommitGate {
         armed: std::sync::atomic::AtomicBool::new(false),
         before: true,
@@ -683,7 +683,7 @@ async fn full_journal_deadline_refuses_standard_batches_with_retry_after() -> Re
 async fn paused_durable_sources_answer_metadata_and_resume_the_sequence() -> Result<()> {
     for grpc in [false, true] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, grpc).await?;
         let channel = harness.channel.clone();
         harness
@@ -860,7 +860,7 @@ async fn durable_webhooks_resume_and_dedupe_explicit_session_retries() -> Result
     let directory = tempfile::tempdir()?;
     let mut saved = None;
     for reopened in [false, true] {
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::with_config(
             directory.path(),
             port,
@@ -925,7 +925,7 @@ async fn network_admission_crash_child() -> Result<()> {
     };
     let path = PathBuf::from(path);
     let grpc = std::env::var("DRASI_NETWORK_ADMISSION_GRPC")? == "1";
-    let port = free_port()?;
+    let port = free_port();
     let mut harness = Harness::new(&path, port, grpc).await?;
     harness.drive(false, |_| async {
         let saved;
@@ -973,7 +973,7 @@ async fn both_network_protocols_recover_after_process_exit_without_client_receip
         let saved: ProducerSession = serde_json::from_slice(&std::fs::read(
             directory.path().join("client-session.json"),
         )?)?;
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, grpc).await?;
         let channel = harness.channel.clone();
         let seen = harness.seen.clone();
@@ -1010,7 +1010,7 @@ async fn both_network_protocols_recover_after_process_exit_without_client_receip
 async fn late_network_subscribers_read_the_journal_and_replay_what_they_missed() -> Result<()> {
     for grpc in [false, true] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, grpc).await?;
         let channel = harness.channel.clone();
         let seen = harness.seen.clone();
@@ -1343,7 +1343,7 @@ impl Harness {
 async fn durable_source_rejects_configured_stream_mismatch_before_listening() -> Result<()> {
     for grpc in [false, true] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let mut harness =
             Harness::with_gate(directory.path(), port, grpc, None, "wrong-stream").await?;
         let run = harness.graph.run()?;
@@ -1425,7 +1425,7 @@ async fn standard_routes_commit_through_the_server_sequenced_producer() -> Resul
     for grpc in [false, true] {
         let directory = tempfile::tempdir()?;
         for reopened in [false, true] {
-            let port = free_port()?;
+            let port = free_port();
             let mut harness = Harness::new(directory.path(), port, grpc).await?;
             let channel = harness.channel.clone();
             let seen = harness.seen.clone();
@@ -1464,7 +1464,7 @@ async fn incoming_durable_network_context_survives_admission_callbacks() -> Resu
         ExecutionContext::from_w3c_headers(Some(parent.as_bytes()), Some(b"vendor=value"));
     for grpc in [false, true] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, grpc).await?;
         let contexts = harness.contexts.clone();
         let channel = harness.channel.clone();
@@ -1564,7 +1564,7 @@ async fn http_durable_receipts_partial_batch_reconstruction_and_retirement() -> 
     let mut saved_session = Value::Null;
     let mut saved_receipts = Value::Null;
     for reopened in [false, true] {
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, false).await?;
         let channel = harness.channel.clone();
         let seen = harness.seen.clone();
@@ -1706,7 +1706,7 @@ async fn grpc_durable_stream_reconstruction_receipts_and_retirement() -> Result<
     let directory = tempfile::tempdir()?;
     let mut saved = None;
     for reopened in [false, true] {
-        let port = free_port()?;
+        let port = free_port();
         let mut harness = Harness::new(directory.path(), port, true).await?;
         let channel = harness.channel.clone();
         let seen = harness.seen.clone();

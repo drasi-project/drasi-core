@@ -15,6 +15,7 @@ use anyhow::{Context, Result};
 use drasi_core::models::SourceChange;
 use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::testing::network::free_port;
 use drasi_source_otel::proto::collector::metrics::v1::{
     metrics_service_client::MetricsServiceClient, ExportMetricsServiceRequest,
 };
@@ -89,12 +90,6 @@ fn source(configuration: Value) -> Result<PluginComponentProxy> {
         configuration,
         Vec::new(),
     )
-}
-
-fn free_port() -> Result<u16> {
-    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port())
 }
 
 fn kv(key: &str, value: &str) -> KeyValue {
@@ -224,7 +219,7 @@ fn the_loaded_library_publishes_its_configuration() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()> {
-    let (grpc_port, http_port) = (free_port()?, free_port()?);
+    let (grpc_port, http_port) = (free_port(), free_port());
     let mut source = source(json!({
         "stream": "otel/out", "protocols": ["grpc", "http"],
         "grpcPort": grpc_port, "httpPort": http_port, "authToken": TOKEN,
@@ -498,7 +493,7 @@ mod durable {
         let directory = tempfile::tempdir()?;
         let seen = Arc::new(Mutex::new(Vec::new()));
         {
-            let port = free_port()?;
+            let port = free_port();
             let channel = channel(directory.path()).await?;
             let mut graph = graph(&channel, port, seen.clone())?;
             let run = graph.run()?;
@@ -535,7 +530,7 @@ mod durable {
             "the consumer was down"
         );
 
-        let port = free_port()?;
+        let port = free_port();
         let channel = channel(directory.path()).await?;
         let mut graph = graph(&channel, port, seen.clone())?;
         let run = graph.run()?;

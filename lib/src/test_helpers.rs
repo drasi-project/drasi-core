@@ -44,9 +44,22 @@ use tokio::sync::broadcast;
 
 use crate::channels::{ComponentEvent, ComponentStatus};
 pub(crate) mod creation;
+pub(crate) mod lifecycle_contexts;
 pub(crate) mod managers;
 pub(crate) mod replayable_source;
 mod runtime_behavior;
+
+/// Waits until `condition` holds, polling every 5 ms; panics naming `what`
+/// after 10 s.
+pub(crate) async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+}
 
 /// A RocksDB computation index provider at `path` with a bounded memory budget.
 pub(crate) fn rocks_provider(

@@ -11,23 +11,7 @@ use tracing::instrument::WithSubscriber;
 mod recording;
 use recording::RecordingMetrics;
 
-mod lifecycle_contexts {
-    use crate::computation::v1::{
-        CancellationToken, OperationScope, StartContext, StopContext, StopMode,
-    };
-
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
-    }
-
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-}
+use crate::test_helpers::lifecycle_contexts;
 
 fn owner(
     metrics: &RecordingMetrics,

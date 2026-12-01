@@ -453,19 +453,16 @@ impl ServerCertVerifier for ChainVerification {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_plugin_sdk::testing::network::{self_signed, TestCa, Usage};
 
-    fn certificate(names: Vec<String>) -> (String, String) {
-        let key = rcgen::KeyPair::generate().expect("key");
-        let certificate = rcgen::CertificateParams::new(names)
-            .expect("params")
-            .self_signed(&key)
-            .expect("certificate");
-        (certificate.pem(), key.serialize_pem())
+    fn certificate(name: &str) -> (String, String) {
+        let certified = self_signed(&[name]);
+        (certified.certificate, certified.private_key)
     }
 
     #[test]
     fn certificates_require_at_least_one() {
-        let (pem, _) = certificate(vec!["localhost".into()]);
+        let (pem, _) = certificate("localhost");
         assert_eq!(certificates(&pem).expect("certificate").len(), 1);
         let error = certificates("not a certificate").expect_err("no certificate");
         assert!(error.is::<rustls::pki_types::pem::Error>());
@@ -474,7 +471,7 @@ mod tests {
     /// One rule set for every component: size, NUL, parsing and pairing.
     #[test]
     fn client_tls_settings_validate_the_same_way_everywhere() {
-        let (ca, key) = certificate(vec!["localhost".into()]);
+        let (ca, key) = certificate("localhost");
         assert!(ClientTls::default().validate().is_ok());
         assert!(!ClientTls::default().is_configured());
         let full = ClientTls::new(Some(&ca), Some(&ca), Some(&key));
@@ -513,7 +510,7 @@ mod tests {
             let error = invalid.validate().expect_err("invalid settings");
             assert!(format!("{error:#}").contains(field), "{error:#}");
         }
-        let (_, other_key) = certificate(vec!["other".into()]);
+        let (_, other_key) = certificate("other");
         assert!(ClientTls::new(None, Some(&ca), Some(&other_key))
             .validate()
             .is_err());
@@ -547,7 +544,7 @@ mod tests {
 
     #[test]
     fn identity_requires_a_pkcs8_key() {
-        let (certificate_pem, key_pem) = certificate(vec!["client".into()]);
+        let (certificate_pem, key_pem) = certificate("client");
         let identity =
             ClientIdentity::from_pkcs8_pem(&certificate_pem, &key_pem).expect("identity");
         assert_eq!(identity.chain.len(), 1);
@@ -556,7 +553,7 @@ mod tests {
 
     #[test]
     fn configurations_use_the_ring_provider() {
-        let (ca, key) = certificate(vec!["localhost".into()]);
+        let (ca, key) = certificate("localhost");
         for verification in [
             ServerVerification::Skip,
             ServerVerification::Chain,
@@ -578,23 +575,16 @@ mod tests {
     /// host name, `Full` does not, and an unrelated CA fails both.
     #[tokio::test]
     async fn chain_verification_ignores_only_the_host_name() {
-        let ca_key = rcgen::KeyPair::generate().expect("CA key");
-        let mut ca = rcgen::CertificateParams::new(Vec::new()).expect("CA params");
-        ca.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        let ca = ca.self_signed(&ca_key).expect("CA");
-        let key = rcgen::KeyPair::generate().expect("key");
-        let server = rcgen::CertificateParams::new(vec!["localhost".into()])
-            .expect("params")
-            .signed_by(&key, &ca, &ca_key)
-            .expect("certificate");
-        let (unrelated, _) = certificate(vec!["localhost".into()]);
+        let ca = TestCa::new("client TLS fixture CA");
+        let server = ca.issue(&["localhost"], Usage::Server);
+        let (unrelated, _) = certificate("localhost");
         let server_config = rustls::ServerConfig::builder_with_provider(provider())
             .with_safe_default_protocol_versions()
             .expect("versions")
             .with_no_client_auth()
             .with_single_cert(
-                vec![server.der().clone()],
-                PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+                certificates(&server.certificate).expect("server certificate"),
+                PrivateKeyDer::from_pem_slice(server.private_key.as_bytes()).expect("server key"),
             )
             .expect("server configuration");
         let server_config = Arc::new(server_config);
@@ -611,7 +601,7 @@ mod tests {
                 result
             }
         };
-        let ca = ca.pem();
+        let ca = ca.certificate_pem();
         handshake(ServerVerification::Full, &ca, "localhost")
             .await
             .expect("full verification");

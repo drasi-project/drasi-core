@@ -182,6 +182,7 @@ impl TlsMaterial {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_plugin_sdk::testing::network::self_signed;
     use std::time::Duration;
 
     #[test]
@@ -216,17 +217,13 @@ mod tests {
         assert!(!limiter.check_at(client, start + Duration::from_millis(500)));
     }
 
-    fn certificate(name: &str) -> rcgen::CertifiedKey {
-        rcgen::generate_simple_self_signed(vec![name.to_owned()]).expect("certificate")
-    }
-
     #[test]
     fn valid_tls_material_builds_server_and_mutual_tls_configurations() {
-        let server = certificate("localhost");
-        let client_ca = certificate("client-ca");
+        let server = self_signed(&["localhost"]);
+        let client_ca = self_signed(&["client-ca"]);
         let material = TlsMaterial {
-            certificate_pem: server.cert.pem(),
-            private_key_pem: SecretString::new(server.key_pair.serialize_pem()),
+            certificate_pem: server.certificate,
+            private_key_pem: SecretString::new(server.private_key),
             client_ca_pem: None,
         };
         let config = material
@@ -234,12 +231,12 @@ mod tests {
             .expect("server TLS");
         assert_eq!(config.alpn_protocols, vec![b"h2".to_vec()]);
         let mutual = TlsMaterial {
-            client_ca_pem: Some(client_ca.cert.pem()),
+            client_ca_pem: Some(client_ca.certificate),
             ..material.clone()
         };
         mutual.validate().expect("mutual TLS");
         let mismatched = TlsMaterial {
-            private_key_pem: SecretString::new(client_ca.key_pair.serialize_pem()),
+            private_key_pem: SecretString::new(client_ca.private_key),
             ..material
         };
         assert!(mismatched.validate().is_err(), "key must match certificate");

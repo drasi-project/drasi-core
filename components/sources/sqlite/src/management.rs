@@ -194,6 +194,7 @@ pub(crate) fn supported_at(assessment: &Assessment, boundary: UpdateBoundary) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_plugin_sdk::testing::network::self_signed;
     use serde_json::{json, Value};
 
     const TOKEN: &str = "0123456789abcdef";
@@ -335,22 +336,22 @@ mod tests {
 
     #[test]
     fn tls_fields_restart() {
-        let first = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-        let second = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let first = self_signed(&["localhost"]);
+        let second = self_signed(&["localhost"]);
         let mut value = base(Mode::Changes);
-        value["tlsCertificatePem"] = json!(first.cert.pem());
-        value["tlsPrivateKeyPem"] = json!(first.key_pair.serialize_pem());
+        value["tlsCertificatePem"] = json!(first.certificate);
+        value["tlsPrivateKeyPem"] = json!(first.private_key);
         let current = SourceConfig::from_value(Mode::Changes, &value).unwrap();
         let mut rotated = value.clone();
-        rotated["tlsCertificatePem"] = json!(second.cert.pem());
-        rotated["tlsPrivateKeyPem"] = json!(second.key_pair.serialize_pem());
+        rotated["tlsCertificatePem"] = json!(second.certificate);
+        rotated["tlsPrivateKeyPem"] = json!(second.private_key);
         let proposed = SourceConfig::from_value(Mode::Changes, &rotated).unwrap();
         assert_eq!(
             boundary(&plan(&current, &proposed)),
             Some(UpdateBoundary::Stop)
         );
         let mut mutual = value.clone();
-        mutual["tlsClientCaPem"] = json!(second.cert.pem());
+        mutual["tlsClientCaPem"] = json!(second.certificate);
         let proposed = SourceConfig::from_value(Mode::Changes, &mutual).unwrap();
         assert_eq!(
             boundary(&plan(&current, &proposed)),

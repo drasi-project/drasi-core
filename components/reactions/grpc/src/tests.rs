@@ -11,6 +11,7 @@ use drasi_core_types::models::{
 use drasi_plugin_sdk::lifecycle::{
     CancellationToken, LifecycleErrorKind, OperationScope, StartContext, StopMode, UpdateBoundary,
 };
+use drasi_plugin_sdk::testing::network::{free_port, self_signed, TestCa, Usage};
 use drasi_plugin_sdk::testing::{
     contexts, create_sink, update_request, SinkConformance, SinkProbe,
 };
@@ -263,13 +264,6 @@ async fn started(configuration: Value) -> Result<Box<dyn PluginSink>> {
     Ok(sink)
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .expect("free port")
-}
-
 struct Probe(Arc<State>);
 
 #[async_trait]
@@ -361,16 +355,16 @@ async fn erase_is_idempotent() -> Result<()> {
 
 #[test]
 fn configuration_round_trips() -> Result<()> {
-    let server = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    let server = self_signed(&["localhost"]);
     conformance().configuration_round_trip(&[
         json!({}),
         base("grpc://127.0.0.1:50052"),
         with(
             base("grpcs://receiver.example:443"),
             json!({
-                "tlsCaPem": server.cert.pem(),
-                "tlsClientCertificatePem": server.cert.pem(),
-                "tlsClientPrivateKeyPem": server.key_pair.serialize_pem(),
+                "tlsCaPem": server.certificate,
+                "tlsClientCertificatePem": server.certificate,
+                "tlsClientPrivateKeyPem": server.private_key,
                 "tlsDomainName": "receiver.example",
                 "metadata": {"x-tenant": "a"},
                 "secretMetadata": {"authorization": "Bearer token"},
@@ -851,15 +845,16 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
     // A workspace build can enable both rustls providers, which leaves no
     // process default; a loaded plugin library is built with ring only.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let server = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
-    let identity = Identity::from_pem(server.cert.pem(), server.key_pair.serialize_pem());
+    let server = self_signed(&["localhost"]);
+    let identity = Identity::from_pem(&server.certificate, &server.private_key);
     let receiver = Receiver::start(
         "127.0.0.1:0",
         Some(ServerTlsConfig::new().identity(identity.clone())),
     )
     .await?;
     let port = receiver.address.port();
-    let tls = json!({"tlsCaPem": server.cert.pem(), "tlsDomainName": "localhost", "maxRetries": 0});
+    let tls =
+        json!({"tlsCaPem": server.certificate, "tlsDomainName": "localhost", "maxRetries": 0});
     let mut secure = started(with(
         base(&format!("grpcs://127.0.0.1:{port}")),
         tls.clone(),
@@ -886,20 +881,14 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
     assert_eq!(receiver.state.delivered.load(Ordering::SeqCst), 1);
 
     // Mutual TLS: the receiver requires a client certificate from its CA.
-    let ca_key = rcgen::KeyPair::generate()?;
-    let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new())?;
-    ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-    let ca = ca_params.self_signed(&ca_key)?;
-    let client_key = rcgen::KeyPair::generate()?;
-    let mut client_params = rcgen::CertificateParams::new(vec!["drasi-sink".to_owned()])?;
-    client_params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
-    let client = client_params.signed_by(&client_key, &ca, &ca_key)?;
+    let ca = TestCa::new("Drasi gRPC sink fixture CA");
+    let client = ca.issue(&["drasi-sink"], Usage::Client);
     let mutual = Receiver::start(
         "127.0.0.1:0",
         Some(
             ServerTlsConfig::new()
                 .identity(identity)
-                .client_ca_root(Certificate::from_pem(ca.pem())),
+                .client_ca_root(Certificate::from_pem(ca.certificate_pem())),
         ),
     )
     .await?;
@@ -912,8 +901,8 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
     let mut authenticated = started(with(
         with(base(&endpoint), tls),
         json!({
-            "tlsClientCertificatePem": client.pem(),
-            "tlsClientPrivateKeyPem": client_key.serialize_pem(),
+            "tlsClientCertificatePem": client.certificate,
+            "tlsClientPrivateKeyPem": client.private_key,
         }),
     ))
     .await?;

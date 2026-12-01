@@ -628,22 +628,14 @@ async fn plain_row_reconnect_keeps_queued_work_and_replays_from_the_actual_parti
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires a Docker-compatible PostgreSQL container runtime"]
 async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -> Result<()> {
-    let container = GenericImage::new("postgres", "16-alpine")
-        .with_exposed_port(ContainerPort::Tcp(5432))
-        .with_wait_for(WaitFor::log(
-            LogWaitStrategy::stdout_or_stderr("database system is ready to accept connections")
-                .with_times(2),
-        ))
-        .with_env_var("POSTGRES_PASSWORD", "postgres")
-        .start()
-        .await?;
+    let container = postgres().start(FIXTURE_SOURCE).await?;
     let mut config = tokio_postgres::Config::new();
     config
-        .host(container.get_host().await?.to_string())
-        .port(container.get_host_port_ipv4(5432).await?)
+        .host(container.container().get_host().await?.to_string())
+        .port(container.port())
         .dbname("postgres")
         .user("postgres")
-        .password("postgres");
+        .password(POSTGRES_PASSWORD);
     let (client, connection) = config.connect(NoTls).await?;
     let mut driver = Some(tokio::spawn(connection));
     client.batch_execute(
@@ -668,7 +660,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             })
             .context("standalone snapshot factory")?;
         let mut settings = json!({
-                "host":container.get_host().await?.to_string(),"port":container.get_host_port_ipv4(5432).await?,
+                "host":container.container().get_host().await?.to_string(),"port":container.port(),
                 "database":"postgres","user":"snapshot_reader","password":"snapshot",
                 "tables":["initial","keyless"],"maxTables":8,"maxProtocolBytes":65536,
                 "ioTimeoutMs":5000,"maxDurationMs":10000,"sslMode":"disable"
@@ -950,7 +942,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
         WorkerCompletion::Completed(result) => result?,
         other => anyhow::bail!("admin driver did not complete: {other:?}"),
     }
-    container.stop().await?;
+    container.container().stop().await?;
     Ok(())
 }
 

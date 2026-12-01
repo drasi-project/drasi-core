@@ -15,6 +15,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::Scope;
 use serde_json::{json, Value};
 use std::{
@@ -50,11 +51,6 @@ fn limits() -> SourceTransactionLimits {
         max_bytes: size(1 << 20),
         max_duration_ms: NonZeroU64::new(5000).expect("transaction deadline"),
     }
-}
-fn free_port() -> Result<u16> {
-    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port())
 }
 
 /// The statically linked standard SQLite source factory of `kind`.
@@ -256,7 +252,7 @@ async fn read(port: u16, statement: &str) -> Result<Vec<Value>> {
 #[tokio::test(flavor = "current_thread")]
 async fn journal_capacity_and_failed_commit_roll_back_both_sql_and_replay_records() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = free_port()?;
+    let port = free_port();
     let progress = progress();
     let mut query = query(directory.path(), progress.clone()).await?;
     query.start(&hooks::start_ctx()).await?;
@@ -294,7 +290,7 @@ async fn journal_capacity_and_failed_commit_roll_back_both_sql_and_replay_record
 async fn application_sql_cannot_shadow_or_attach_side_effects_to_the_replay_journal() -> Result<()>
 {
     let directory = tempfile::tempdir()?;
-    let port = free_port()?;
+    let port = free_port();
     let progress = progress();
     let mut query = query(directory.path(), progress.clone()).await?;
     query.start(&hooks::start_ctx()).await?;
@@ -389,7 +385,7 @@ async fn replay_requires_real_file_storage_and_never_adopts_existing_data() -> R
 async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Result<()> {
     for fault in ["binding", "keys", "missing", "external keys", "disable"] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let progress = progress();
         let mut query = query(directory.path(), progress.clone()).await?;
         query.start(&hooks::start_ctx()).await?;
@@ -468,7 +464,7 @@ async fn durable_start_refuses_rebinding_missing_history_and_key_changes() -> Re
 async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids() -> Result<()> {
     for selected in [json!(["items"]), json!([])] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let owner = progress();
         let mut consumer = query(directory.path(), owner.clone()).await?;
         consumer.start(&hooks::start_ctx()).await?;
@@ -539,7 +535,7 @@ async fn durable_journal_survives_additive_ddl_and_refuses_orphaning_element_ids
 #[tokio::test(flavor = "current_thread")]
 async fn query_deprovision_cannot_silently_resume_after_sqlite_history_retirement() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = free_port()?;
+    let port = free_port();
     let owner = progress();
     let mut consumer = query(directory.path(), owner.clone()).await?;
     consumer.start(&hooks::start_ctx()).await?;
@@ -585,7 +581,7 @@ async fn reduced_limits_and_corrupt_records_never_discard_or_publish_retained_tr
 ) -> Result<()> {
     for fault in ["count", "bytes", "payload", "identity"] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let owner = progress();
         let mut consumer = query(directory.path(), owner.clone()).await?;
         consumer.start(&hooks::start_ctx()).await?;
@@ -708,7 +704,7 @@ async fn sqlite_process_exit_child() -> Result<()> {
 async fn actual_process_exits_recover_sql_and_replay_at_each_commit_boundary() -> Result<()> {
     for mode in ["uncommitted", "committed", "consumed"] {
         let directory = tempfile::tempdir()?;
-        let port = free_port()?;
+        let port = free_port();
         let mut child = tokio::process::Command::new(std::env::current_exe()?)
             .args(["--exact", "sqlite_process_exit_child", "--nocapture"])
             .env(EXIT_MODE, mode)

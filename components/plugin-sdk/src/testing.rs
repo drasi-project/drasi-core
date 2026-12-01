@@ -241,6 +241,8 @@ impl SinkSubject for Linked<dyn PluginSink> {
     }
 }
 
+pub mod network;
+
 /// Lifecycle hook contexts with fresh operation identities.
 pub mod contexts {
     use super::*;

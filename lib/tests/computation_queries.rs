@@ -16,6 +16,7 @@
 
 #[path = "support/mod.rs"]
 mod fixture_support;
+use fixture_support::graph_run::{eventually, observe_stoppable as observe};
 use fixture_support::FixtureGraphBuilderExt as _;
 
 #[path = "query_support/mod.rs"]
@@ -200,39 +201,6 @@ fn room(name: &str, value: i64, time: u64) -> SourceChange {
             properties: ElementPropertyMap::from(serde_json::json!({"value":value})),
         },
     }
-}
-
-/// Wait until `condition` holds, polling the running graph's observations.
-async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
-    tokio::time::timeout(Duration::from_secs(15), async {
-        while !condition() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
-}
-
-/// Run `builder` until `observe` finishes, then cancel it. A run whose
-/// components were all stopped gracefully ends by itself.
-async fn observe<T>(
-    builder: ComputationGraphBuilder,
-    observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
-) -> T {
-    let mut graph = builder.build().expect("graph");
-    let run = graph.start().expect("scope");
-    let control = run.control();
-    let observation = observe(control.clone());
-    let (result, observed) = tokio::join!(run, async move {
-        let observed = observation.await;
-        control.cancel();
-        observed
-    });
-    assert!(
-        matches!(result, Ok(()) | Err(GraphError::Cancelled)),
-        "{result:?}"
-    );
-    observed
 }
 
 /// Chain a floor total's result nodes, without a format adapter, into a

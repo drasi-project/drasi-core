@@ -9,10 +9,10 @@ use crate::computation::v1::{
     PortId, RelationshipPolicy, SinkCompletion, SourceProgressKey, StreamId, SystemMetadata,
     Transformer,
 };
+use crate::test_helpers::eventually;
 use crate::test_helpers::replayable_source::{
     self, position, position_value, ReplayLog, ReplayableSource,
 };
-use std::time::Duration;
 
 const GRAPH: &str = "edge-delivery";
 
@@ -577,16 +577,6 @@ fn name(value: &str) -> crate::computation::v1::ComponentName {
 
 fn bounded() -> Box<crate::computation::v1::BoundedPipeConfig> {
     Box::new(crate::computation::v1::BoundedPipeConfig { capacity: 2 })
-}
-
-async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !condition() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
 }
 
 fn positions(range: std::ops::RangeInclusive<u64>) -> Vec<u64> {

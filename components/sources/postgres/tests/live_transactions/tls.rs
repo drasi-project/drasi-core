@@ -5,11 +5,7 @@ use crate::lifecycle_ctx;
 
 use super::direct::PostgresSnapshot;
 use super::*;
-use chrono::Datelike;
-use rcgen::{
-    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
-    KeyPair, KeyUsagePurpose,
-};
+use drasi_plugin_sdk::testing::network::{TestCa, Usage};
 
 /// A certificate, CA or handshake failure reported by the TLS layer.
 fn tls_failure(cause: &(dyn std::error::Error + 'static)) -> bool {
@@ -24,57 +20,41 @@ pub(super) struct Certificates {
 
 impl Certificates {
     pub(super) fn new(expired: bool) -> Result<Self> {
-        let today = chrono::Utc::now().date_naive();
-        let date = |day: chrono::NaiveDate| {
-            rcgen::date_time_ymd(day.year(), day.month() as u8, day.day() as u8)
-        };
-        let ca_key = KeyPair::generate()?;
-        let mut ca = CertificateParams::new(Vec::new())?;
-        ca.distinguished_name = DistinguishedName::new();
-        ca.distinguished_name
-            .push(DnType::CommonName, "Drasi PostgreSQL fixture CA");
-        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        ca.not_before = date(today - chrono::Duration::days(14));
-        ca.not_after = date(today + chrono::Duration::days(7));
-        let ca = ca.self_signed(&ca_key)?;
-        let key = KeyPair::generate()?;
-        let mut server = CertificateParams::new(vec!["localhost".into()])?;
-        server.distinguished_name = DistinguishedName::new();
-        server
-            .distinguished_name
-            .push(DnType::CommonName, "localhost");
-        server.not_before = date(today - chrono::Duration::days(7));
-        server.not_after = date(today + chrono::Duration::days(if expired { -1 } else { 7 }));
-        server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-        let server = server.signed_by(&key, &ca, &ca_key)?;
+        let ca = TestCa::valid_for_days("Drasi PostgreSQL fixture CA", -14, 7);
+        let server = ca.issue_valid_for_days(
+            &["localhost"],
+            Usage::Server,
+            -7,
+            if expired { -1 } else { 7 },
+        );
         Ok(Self {
-            ca: ca.pem(),
-            server: server.pem(),
-            key: key.serialize_pem(),
+            ca: ca.certificate_pem(),
+            server: server.certificate,
+            key: server.private_key,
         })
     }
 
     pub(super) async fn database(&self) -> Result<Database> {
-        let container = GenericImage::new("postgres", "16-alpine")
-            .with_exposed_port(ContainerPort::Tcp(5432))
-            .with_wait_for(WaitFor::log(
-                LogWaitStrategy::stdout_or_stderr("database system is ready to accept connections")
-                    .with_times(2),
-            ))
+        let (server, key) = (
+            self.server.clone().into_bytes(),
+            self.key.clone().into_bytes(),
+        );
+        let container = postgres()
             .with_entrypoint("/bin/sh")
-            .with_env_var("POSTGRES_PASSWORD", "postgres")
-            .with_copy_to("/tmp/plugin-server.crt", self.server.as_bytes().to_vec())
-            .with_copy_to("/tmp/plugin-server.key", self.key.as_bytes().to_vec())
-            .with_cmd([
-                "-c",
-                "chown postgres:postgres /tmp/plugin-server.key && \
-                 chmod 600 /tmp/plugin-server.key && \
-                 exec docker-entrypoint.sh postgres -c wal_level=logical \
-                 -c wal_sender_timeout=1500 -c ssl=on \
-                 -c ssl_cert_file=/tmp/plugin-server.crt -c ssl_key_file=/tmp/plugin-server.key",
-            ])
-            .start()
+            .with(|request| {
+                request
+                    .with_copy_to("/tmp/plugin-server.crt", server)
+                    .with_copy_to("/tmp/plugin-server.key", key)
+                    .with_cmd([
+                        "-c",
+                        "chown postgres:postgres /tmp/plugin-server.key && \
+                         chmod 600 /tmp/plugin-server.key && \
+                         exec docker-entrypoint.sh postgres -c wal_level=logical \
+                         -c wal_sender_timeout=1500 -c ssl=on \
+                         -c ssl_cert_file=/tmp/plugin-server.crt -c ssl_key_file=/tmp/plugin-server.key",
+                    ])
+            })
+            .start(FIXTURE_SOURCE)
             .await?;
         let mut database = Database::from_container(container).await?;
         database.config.host = "localhost".into();

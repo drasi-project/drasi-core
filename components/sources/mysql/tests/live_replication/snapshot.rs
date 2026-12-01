@@ -310,7 +310,7 @@ async fn snapshot_retains_cleanup_across_cancelled_and_timed_out_stop() -> Resul
             result = &mut start => anyhow::bail!("paused snapshot unexpectedly completed: {result:?}"),
             paused = async {
                 prepared.notified().await;
-                database._container.pause().await
+                database._container.container().pause().await
             } => paused?,
         }
     }
@@ -342,7 +342,7 @@ async fn snapshot_retains_cleanup_across_cancelled_and_timed_out_stop() -> Resul
         Result::<()>::Ok(())
     }
     .await;
-    database._container.unpause().await?;
+    database._container.container().unpause().await?;
     // The timed-out stop reported the unresponsive server; once it answers,
     // the retained cleanup retires the sessions and the next stop succeeds.
     let cleanup = bootstrap.stop().await;

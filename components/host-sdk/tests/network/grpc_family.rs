@@ -13,7 +13,7 @@ async fn incoming_grpc_trace_context_survives_unary_streaming_and_transport() ->
     use drasi_plugin_sdk::telemetry::ExecutionContext;
 
     for linked in [true, false] {
-        let port = free_port()?;
+        let port = free_port();
         let mut source = family_component(
             GRPC_SOURCE,
             NETWORK_SOURCE_ID,
@@ -223,7 +223,7 @@ fn input(
 #[tokio::test(flavor = "current_thread")]
 async fn grpc_stream_totals_preserve_the_consumer_contract_and_failed_prefix() -> Result<()> {
     for linked in [true, false] {
-        let port = free_port()?;
+        let port = free_port();
         let mut source = family_component(
             GRPC_SOURCE,
             NETWORK_SOURCE_ID,
@@ -567,7 +567,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
             .with_allow_external_component_ids(true)
             .build()
             .await?;
-        let port = free_port()?;
+        let port = free_port();
         let result = async {
             let source = family_component(
                 GRPC_SOURCE,

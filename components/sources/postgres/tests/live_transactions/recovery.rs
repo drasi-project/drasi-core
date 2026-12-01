@@ -335,7 +335,7 @@ async fn postgres_oversized_row_transaction_streams_and_resumes_mid_transaction(
 fn credentials() -> ActivationCredentials {
     ActivationCredentials::UsernamePassword {
         username: "postgres".into(),
-        password: "postgres".into(),
+        password: POSTGRES_PASSWORD.into(),
     }
 }
 

@@ -48,7 +48,7 @@ async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> 
             "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT);
              CREATE TABLE keyless(rowid TEXT,value TEXT);",
         )?;
-        let port = free_port()?;
+        let port = free_port();
         let mut source = create(kind, volatile(directory.path(), port)).await?;
         source.start(&hooks::start_ctx()).await?;
         let result = async {
@@ -204,7 +204,7 @@ async fn rest_honors_configured_keys_and_table_filters() -> Result<()> {
         "CREATE TABLE items(id INTEGER PRIMARY KEY,code TEXT,value TEXT);
          CREATE TABLE hidden(id INTEGER PRIMARY KEY);",
     )?;
-    let port = free_port()?;
+    let port = free_port();
     let mut settings = volatile(directory.path(), port);
     settings["tables"] = json!(["items"]);
     settings["tableKeys"] = json!([{"table": "items", "keyColumns": ["code"]}]);
@@ -283,7 +283,7 @@ async fn rest_honors_configured_keys_and_table_filters() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn rest_writes_feed_the_actual_persistent_query_and_hide_journals() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = free_port()?;
+    let port = free_port();
     let owner = progress();
     let mut consumer = query(directory.path(), owner.clone()).await?;
     consumer.start(&hooks::start_ctx()).await?;

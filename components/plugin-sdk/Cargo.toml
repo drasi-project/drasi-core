@@ -10,7 +10,7 @@ readme = "README.md"
 [features]
 default = []
 # Conformance helpers for native component tests; never enabled by plugin libraries.
-test-support = []
+test-support = ["dep:rcgen", "dep:time"]
 otel-context = ["drasi-contracts/otel-context"]
 # In-process index provider factories (static-only); links drasi-core.
 indexes = ["dep:drasi-core"]
@@ -36,6 +36,8 @@ log = { version = "0.4", features = ["std"] }
 uuid = { version = "1", features = ["v4"] }
 im = { workspace = true }
 drasi-core = { workspace = true, optional = true }
+rcgen = { version = "0.13", optional = true }
+time = { version = "0.3", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros"] }

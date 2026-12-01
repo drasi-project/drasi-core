@@ -103,25 +103,11 @@ async fn rows_preserve_logged_myisam_changes_multi_thread() -> Result<()> {
 }
 
 async fn myisam_rows() -> Result<()> {
-    let request = Mysql::default()
-        .with_env_var("MYSQL_DATABASE", "test")
-        .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-        .with_cmd([
-            "--log-bin=mysql-bin",
-            "--binlog-format=ROW",
-            "--binlog-row-image=FULL",
-            "--binlog-row-metadata=FULL",
-            "--server-id=1",
-        ]);
-    let container = start_mysql_fixture(
-        request,
-        "components/sources/mysql/tests/live_replication/rows.rs",
-    )
-    .await?;
-    let mut settings = config(
-        container.get_host_port_ipv4(3306).await?,
-        MySqlOutput::Changes,
-    );
+    let container = mysql(MySqlVersion::V8_4)
+        .with_args(binlog_args(&[]))
+        .start("components/sources/mysql/tests/live_replication/rows.rs")
+        .await?;
+    let mut settings = config(container.port(), MySqlOutput::Changes);
     settings.tables = vec!["items".into(), "tx".into()];
     let mut admin = connection::Connection::connect(
         &settings.connection,

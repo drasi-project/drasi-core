@@ -17,6 +17,7 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, OperationScope, PauseContext, ResumeContext, StartContext, StopContext,
     StopMode, UpdateBoundary,
 };
+use drasi_plugin_sdk::testing::network::{free_port, self_signed};
 use drasi_plugin_sdk::testing::{
     contexts, create_sink, update_request, SinkConformance, SinkProbe,
 };
@@ -33,13 +34,6 @@ const ID: &str = "268e23f4-4a61-59ee-8d8f-0ab7a4b9f5c1";
 const OUTPUT_COMPONENT_ID: &str = "76b8e87b-4275-567c-a37f-d48582112ba1";
 const TOKEN: &str = "0123456789abcdef-token";
 const WAIT: Duration = Duration::from_secs(5);
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .expect("free port")
-}
 
 fn q_outputs() -> Value {
     json!({"q": {"component": OUTPUT_COMPONENT_ID, "port": "out"}})
@@ -432,7 +426,7 @@ async fn erase_is_an_idempotent_no_op() -> Result<()> {
 
 #[test]
 fn configuration_round_trips() -> Result<()> {
-    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    let certificate = self_signed(&["localhost"]);
     conformance(&SseFactory).configuration_round_trip(&[
         base(9100),
         json!({}),
@@ -452,8 +446,8 @@ fn configuration_round_trips() -> Result<()> {
         with(
             base(9103),
             json!({
-                "tlsCertificatePem": certificate.cert.pem(),
-                "tlsPrivateKeyPem": certificate.key_pair.serialize_pem(),
+                "tlsCertificatePem": certificate.certificate,
+                "tlsPrivateKeyPem": certificate.private_key,
             }),
         ),
         with(
@@ -467,7 +461,7 @@ fn configuration_round_trips() -> Result<()> {
 fn assessment_matrix() -> Result<()> {
     use UpdateBoundary::*;
     let current = base(9000);
-    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    let certificate = self_signed(&["localhost"]);
     let change = |extra: Value| with(current.clone(), extra);
     conformance(&SseFactory).assess_matrix(
         &current,
@@ -498,8 +492,8 @@ fn assessment_matrix() -> Result<()> {
             (change(json!({"headerReadTimeoutMs": 3})), Some(Stop)),
             (
                 change(json!({
-                    "tlsCertificatePem": certificate.cert.pem(),
-                    "tlsPrivateKeyPem": certificate.key_pair.serialize_pem(),
+                    "tlsCertificatePem": certificate.certificate,
+                    "tlsPrivateKeyPem": certificate.private_key,
                 })),
                 Some(Stop),
             ),
@@ -1264,18 +1258,18 @@ fn query_tokens_are_found_and_decoded() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn tls_listener_serves_event_streams() -> Result<()> {
-    let server = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    let server = self_signed(&["localhost"]);
     let port = free_port();
     let mut sink = started(with(
         base(port),
         json!({
-            "tlsCertificatePem": server.cert.pem(),
-            "tlsPrivateKeyPem": server.key_pair.serialize_pem(),
+            "tlsCertificatePem": server.certificate,
+            "tlsPrivateKeyPem": server.private_key,
         }),
     ))
     .await?;
     let tls = drasi_http_common::client::builder_with(drasi_http_common::client::rustls_config(
-        Some(&server.cert.pem()),
+        Some(&server.certificate),
         None,
     )?)
     .resolve(

@@ -36,7 +36,6 @@ tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
 
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
-rcgen = "0.13"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
 drasi-http-common = { workspace = true, features = ["client"] }
 

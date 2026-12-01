@@ -14,6 +14,7 @@ use crate::computation::v1::{
     QosChannel, QosChannelDefinition, RelationshipPolicy, ResourceOwnership, ResourceSpecification,
     SinkCompletion, StreamId, SubscriptionStart,
 };
+use crate::test_helpers::eventually;
 use crate::test_helpers::replayable_source::{position_value, ReplayLog, ReplayableSource};
 use std::time::Duration;
 
@@ -144,16 +145,6 @@ impl EnvelopeSink for Collect {
             .push(position_value(at)?);
         Ok(())
     }
-}
-
-async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !condition() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
 }
 
 async fn started(control: &GraphControl) {

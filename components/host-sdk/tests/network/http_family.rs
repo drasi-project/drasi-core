@@ -61,7 +61,7 @@ async fn incoming_http_trace_context_survives_requests_batches_and_transport() -
     use drasi_plugin_sdk::telemetry::ExecutionContext;
 
     for linked in [true, false] {
-        let port = free_port()?;
+        let port = free_port();
         let mut source = family_component(
             HTTP_SOURCE,
             NETWORK_SOURCE_ID,
@@ -124,7 +124,7 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
     std::env::set_var("HTTP_FAMILY_HMAC_TEST", "plugin-http-test-only");
     std::env::set_var("HTTP_FAMILY_BEARER_TEST", "plugin-http-test-token");
     for linked in [true, false] {
-        let port = free_port()?;
+        let port = free_port();
         let config = json!({
             "stream":"hooks/out","host":"127.0.0.1","port":port,
             "ingressCapacity":4,"adaptive":{"minBatchSize":2,"maxBatchSize":2},
@@ -261,7 +261,7 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
 #[tokio::test(flavor = "current_thread")]
 async fn http_adaptive_prefetch_keeps_the_first_event_when_next_is_cancelled() -> Result<()> {
     for linked in [true, false] {
-        let port = free_port()?;
+        let port = free_port();
         let mut source = family_component(
             HTTP_SOURCE,
             NETWORK_SOURCE_ID,
@@ -524,7 +524,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             .with_allow_external_component_ids(true)
             .build()
             .await?;
-        let port = free_port()?;
+        let port = free_port();
         let result = async {
             let source = family_component(
                 HTTP_SOURCE,

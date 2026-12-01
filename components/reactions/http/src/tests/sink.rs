@@ -7,7 +7,9 @@ use async_trait::async_trait;
 use drasi_network_common::config::{SecretString, TlsMaterial};
 use drasi_plugin_sdk::lifecycle::{ApplyError, LifecycleErrorKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{
-    contexts, create_sink, update_request, SinkConformance, SinkProbe,
+    contexts, create_sink,
+    network::{CertifiedPem, TestCa, Usage},
+    update_request, SinkConformance, SinkProbe,
 };
 use drasi_plugin_sdk::{ApplyUpdateRequest, ConsumerMode, ExportedPlugin, Factory, PluginSink};
 use serde_json::{json, Value};
@@ -141,34 +143,13 @@ async fn pre_cancelled_start_leaves_the_sink_startable() -> Result<()> {
     Ok(())
 }
 
-fn ca() -> Result<(rcgen::Certificate, rcgen::KeyPair)> {
-    let key = rcgen::KeyPair::generate()?;
-    let mut params = rcgen::CertificateParams::new(Vec::<String>::new())?;
-    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-    params.key_usages = vec![
-        rcgen::KeyUsagePurpose::KeyCertSign,
-        rcgen::KeyUsagePurpose::DigitalSignature,
-        rcgen::KeyUsagePurpose::CrlSign,
-    ];
-    Ok((params.self_signed(&key)?, key))
-}
-
-fn issued(
-    ca: &(rcgen::Certificate, rcgen::KeyPair),
-    usage: rcgen::ExtendedKeyUsagePurpose,
-) -> Result<(String, String)> {
-    let key = rcgen::KeyPair::generate()?;
-    let mut params =
-        rcgen::CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()])?;
-    params.extended_key_usages = vec![usage];
-    let certificate = params.signed_by(&key, &ca.0, &ca.1)?;
-    Ok((certificate.pem(), key.serialize_pem()))
-}
-
 #[test]
 fn configuration_round_trips() -> Result<()> {
-    let ca = ca()?;
-    let (certificate, key) = issued(&ca, rcgen::ExtendedKeyUsagePurpose::ClientAuth)?;
+    let ca = TestCa::new("Drasi HTTP sink fixture CA");
+    let CertifiedPem {
+        certificate,
+        private_key: key,
+    } = ca.issue(&["localhost", "127.0.0.1"], Usage::Client);
     let url = "http://127.0.0.1:9/events";
     conformance().configuration_round_trip(&[
         json!({"url": url}),
@@ -181,7 +162,7 @@ fn configuration_round_trips() -> Result<()> {
         json!({"baseUrl": "http://127.0.0.1:9", "outputs": {"q": {"component": OUTPUT_ID, "port": "out"}},
             "outputTemplates": {"routes": {"q": {"added": {"method": "PUT", "url": "/rooms/{{identity.id}}",
                 "template": "{{json after}}", "headers": {"x-op": "{{operation}}"}}}}}}),
-        json!({"url": "https://127.0.0.1:9/events", "tlsCaPem": ca.0.pem(),
+        json!({"url": "https://127.0.0.1:9/events", "tlsCaPem": ca.certificate_pem(),
             "tlsClientCertificatePem": certificate, "tlsClientPrivateKeyPem": key,
             "connectTimeoutMs": 500, "poolIdleTimeoutMs": 1000, "poolMaxIdlePerHost": 0}),
     ])
@@ -189,7 +170,7 @@ fn configuration_round_trips() -> Result<()> {
 
 #[test]
 fn assessment_matrix() -> Result<()> {
-    let ca = ca()?;
+    let ca = TestCa::new("Drasi HTTP sink fixture CA");
     let current = json!({"url": "http://127.0.0.1:9/events"});
     let case = |extra: Value| with(current.clone(), extra);
     let adaptive = json!({"baseUrl": "http://127.0.0.1:9", "batchEndpoint": "/batch",
@@ -214,7 +195,7 @@ fn assessment_matrix() -> Result<()> {
             ),
             (json!({"url": "http://127.0.0.1:9/other"}), Some(UpdateBoundary::Stop)),
             (case(json!({"baseUrl": "http://127.0.0.1:9"})), Some(UpdateBoundary::Stop)),
-            (case(json!({"tlsCaPem": ca.0.pem()})), Some(UpdateBoundary::Stop)),
+            (case(json!({"tlsCaPem": ca.certificate_pem()})), Some(UpdateBoundary::Stop)),
             (case(json!({"connectTimeoutMs": 5})), Some(UpdateBoundary::Stop)),
             (case(json!({"poolMaxIdlePerHost": 1})), Some(UpdateBoundary::Stop)),
             (case(json!({"maxBatchBytes": 1024})), Some(UpdateBoundary::Pause)),
@@ -751,28 +732,28 @@ async fn a_dropped_in_flight_delivery_leaves_the_sink_usable() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn private_ca_and_client_certificate() -> Result<()> {
-    let ca = ca()?;
-    let (server_certificate, server_key) = issued(&ca, rcgen::ExtendedKeyUsagePurpose::ServerAuth)?;
-    let (client_certificate, client_key) = issued(&ca, rcgen::ExtendedKeyUsagePurpose::ClientAuth)?;
+    let ca = TestCa::new("Drasi HTTP sink fixture CA");
+    let server_pem = ca.issue(&["localhost", "127.0.0.1"], Usage::Server);
+    let client_pem = ca.issue(&["localhost", "127.0.0.1"], Usage::Client);
     let server = Server::start_with(
         Some(TlsMaterial {
-            certificate_pem: server_certificate,
-            private_key_pem: SecretString::new(server_key),
-            client_ca_pem: Some(ca.0.pem()),
+            certificate_pem: server_pem.certificate,
+            private_key_pem: SecretString::new(server_pem.private_key),
+            client_ca_pem: Some(ca.certificate_pem()),
         }),
         None,
     )
     .await?;
     let url = format!("https://127.0.0.1:{}/events", server.address.port());
-    let mutual = json!({"url": url, "maxRetries": 0, "tlsCaPem": ca.0.pem(),
-        "tlsClientCertificatePem": client_certificate, "tlsClientPrivateKeyPem": client_key});
+    let mutual = json!({"url": url, "maxRetries": 0, "tlsCaPem": ca.certificate_pem(),
+        "tlsClientCertificatePem": client_pem.certificate, "tlsClientPrivateKeyPem": client_pem.private_key});
     let mut sink = started(mutual.clone()).await?;
     sink.handle(input(1)?).await?;
     assert_eq!(server.state.requests().len(), 1);
     let mut untrusted = started(json!({"url": url, "maxRetries": 0})).await?;
     assert!(untrusted.handle(input(2)?).await.is_err(), "unknown CA");
     let mut anonymous =
-        started(json!({"url": url, "maxRetries": 0, "tlsCaPem": ca.0.pem()})).await?;
+        started(json!({"url": url, "maxRetries": 0, "tlsCaPem": ca.certificate_pem()})).await?;
     assert!(
         anonymous.handle(input(3)?).await.is_err(),
         "the server requires a client certificate"

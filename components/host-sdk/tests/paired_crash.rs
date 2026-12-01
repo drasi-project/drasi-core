@@ -58,12 +58,12 @@
 #[path = "fixtures/mysql/database.rs"]
 mod mysql;
 
+use shared_tests::databases::{postgres, DatabaseContainer, MYSQL_PASSWORD, POSTGRES_PASSWORD};
 use std::{
     collections::BTreeMap,
     io::Write,
     net::TcpListener as StdListener,
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
@@ -176,25 +176,18 @@ fn resource(name: &str) -> ResourceId {
 // Database fixtures
 // ---------------------------------------------------------------------------
 
-/// A Podman PostgreSQL server with logical replication, owned by this test.
+/// A PostgreSQL server with logical replication, owned by this test.
+/// Dropping it removes the container.
 struct Postgres {
     container: String,
     port: u16,
+    _server: DatabaseContainer,
 }
 
 impl Postgres {
     async fn start() -> Result<Self> {
-        let output = tokio::process::Command::new("podman")
-            .args([
-                "run",
-                "--detach",
-                "--publish",
-                "127.0.0.1::5432",
-                "--env",
-                "POSTGRES_PASSWORD=plugin-test",
-                "--label",
-                "drasi.qualification=plugin-paired-crash",
-                "postgres:16-alpine",
+        let server = postgres()
+            .with_args([
                 "-c",
                 "wal_level=logical",
                 "-c",
@@ -202,63 +195,13 @@ impl Postgres {
                 "-c",
                 "max_wal_senders=16",
             ])
-            .kill_on_drop(true)
-            .output()
+            .start("components/host-sdk/tests/paired_crash.rs")
             .await?;
-        anyhow::ensure!(
-            output.status.success(),
-            "Podman PostgreSQL startup: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let container = String::from_utf8(output.stdout)?.trim().to_owned();
-        anyhow::ensure!(
-            container.len() == 64 && container.bytes().all(|byte| byte.is_ascii_hexdigit()),
-            "invalid owned container ID"
-        );
-        let mut database = Self { container, port: 0 };
-        let output = tokio::process::Command::new("podman")
-            .args(["port", &database.container, "5432/tcp"])
-            .output()
-            .await?;
-        anyhow::ensure!(output.status.success(), "PostgreSQL port unavailable");
-        database.port = String::from_utf8(output.stdout)?
-            .trim()
-            .strip_prefix("127.0.0.1:")
-            .context("loopback binding")?
-            .parse()?;
-        // The image restarts the server once after initialization; wait for
-        // the final server through TCP.
-        tokio::time::timeout(DEADLINE, async {
-            loop {
-                if sql(Kind::Postgres, &database.container, "SELECT 1")
-                    .await
-                    .is_ok()
-                {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
+        Ok(Self {
+            container: server.id().to_owned(),
+            port: server.port(),
+            _server: server,
         })
-        .await
-        .context("PostgreSQL fixture readiness")?;
-        Ok(database)
-    }
-}
-
-impl Drop for Postgres {
-    fn drop(&mut self) {
-        // Remove only the container this fixture started.
-        match Command::new("podman")
-            .args(["rm", "--force", "--volumes", &self.container])
-            .output()
-        {
-            Ok(output) if output.status.success() => {}
-            Ok(output) => eprintln!(
-                "PostgreSQL fixture cleanup: {}",
-                String::from_utf8_lossy(&output.stderr)
-            ),
-            Err(error) => eprintln!("PostgreSQL fixture cleanup: {error}"),
-        }
     }
 }
 
@@ -315,7 +258,7 @@ async fn sql(kind: Kind, container: &str, statement: &str) -> Result<String> {
         Kind::MySql => command.args([
             "mysql",
             "-uroot",
-            "-pplugin-test",
+            &format!("-p{MYSQL_PASSWORD}"),
             "--batch",
             "--skip-column-names",
             "test",
@@ -1234,7 +1177,10 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
             ResourceHandle::new(
                 ResourceRole::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings(json!(
-                    "plugin-test"
+                    match case.kind {
+                        Kind::Postgres => POSTGRES_PASSWORD,
+                        _ => MYSQL_PASSWORD,
+                    }
                 ))))),
             ),
         )?;

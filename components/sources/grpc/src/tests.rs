@@ -5,6 +5,7 @@ use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
+use drasi_plugin_sdk::testing::network::{free_port, self_signed};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::PluginSource;
 use proto::source::{self, source_service_client::SourceServiceClient};
@@ -18,13 +19,6 @@ use tonic::{
 
 const ID: &str = "6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const TOKEN: &str = "0123456789abcdef-token";
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .expect("free port")
-}
 
 fn base(port: u16) -> Value {
     json!({ "stream": "events", "port": port })
@@ -384,15 +378,15 @@ async fn paused_health_is_degraded() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn tls_and_mutual_tls_listeners() -> Result<()> {
-    let server = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    let server = self_signed(&["localhost"]);
     let port = free_port();
     let config = with(
         base(port),
-        json!({"tlsCertificatePem": server.cert.pem(), "tlsPrivateKeyPem": server.key_pair.serialize_pem()}),
+        json!({"tlsCertificatePem": server.certificate, "tlsPrivateKeyPem": server.private_key}),
     );
     let mut source = started(config).await?;
     let tls = ClientTlsConfig::new()
-        .ca_certificate(Certificate::from_pem(server.cert.pem()))
+        .ca_certificate(Certificate::from_pem(&server.certificate))
         .domain_name("localhost");
     let secure = Channel::from_shared(format!("https://127.0.0.1:{port}"))?
         .tls_config(tls.clone())?
@@ -415,14 +409,14 @@ async fn tls_and_mutual_tls_listeners() -> Result<()> {
     );
     source.stop(&contexts::stop(StopMode::Drain)).await?;
 
-    let client_ca = rcgen::generate_simple_self_signed(vec!["client-ca".into()])?;
+    let client_ca = self_signed(&["client-ca"]);
     let port = free_port();
     let config = with(
         base(port),
         json!({
-            "tlsCertificatePem": server.cert.pem(),
-            "tlsPrivateKeyPem": server.key_pair.serialize_pem(),
-            "tlsClientCaPem": client_ca.cert.pem(),
+            "tlsCertificatePem": server.certificate,
+            "tlsPrivateKeyPem": server.private_key,
+            "tlsClientCaPem": client_ca.certificate,
         }),
     );
     let mut source = started(config).await?;

@@ -15,6 +15,7 @@ use drasi_index_rocksdb::{
 };
 use drasi_lib::{computation::v1::*, DrasiLib};
 use serde_json::{json, Value};
+use shared_tests::databases::{postgres, DatabaseContainer, ImageExt, Mount, POSTGRES_PASSWORD};
 use std::{
     collections::BTreeMap,
     io::Write,
@@ -62,77 +63,30 @@ fn endpoint(value: &str, port: &str) -> Endpoint {
 struct Database {
     container: String,
     port: u16,
+    server: Option<DatabaseContainer>,
 }
 impl Database {
-    fn new() -> Result<Self> {
-        let output = Command::new("podman")
-            .args([
-                "run",
-                "--detach",
-                "--publish",
-                "127.0.0.1::5432",
-                "--tmpfs",
-                "/var/lib/postgresql/data:rw",
-                "--env",
-                "POSTGRES_PASSWORD=isolated-composition-test",
-                "--label",
-                "drasi.qualification=postgres-http-composition",
-                "--name",
-                &format!("s6pg-http-{}", uuid::Uuid::new_v4().simple()),
-                "postgres:16-alpine",
-                "-c",
-                "wal_level=logical",
-                "-c",
-                "max_replication_slots=16",
-                "-c",
-                "max_wal_senders=16",
-            ])
-            .output()?;
-        anyhow::ensure!(
-            output.status.success(),
-            "Podman startup: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let container = String::from_utf8(output.stdout)?.trim().to_owned();
-        anyhow::ensure!(
-            container.len() == 64 && container.bytes().all(|b| b.is_ascii_hexdigit()),
-            "invalid owned container ID"
-        );
-        let mut database = Self { container, port: 0 };
-        let output = Command::new("podman")
-            .args(["port", &database.container, "5432/tcp"])
-            .output()?;
-        anyhow::ensure!(output.status.success(), "Podman port lookup failed");
-        let address = String::from_utf8(output.stdout)?;
-        database.port = address
-            .trim()
-            .strip_prefix("127.0.0.1:")
-            .context("loopback port")?
-            .parse()?;
-        Ok(database)
-    }
-    async fn wait_ready(&self) -> Result<()> {
-        tokio::time::timeout(TIMEOUT, async {
-            while !Command::new("podman")
-                .args([
-                    "exec",
-                    &self.container,
-                    "pg_isready",
-                    "-h",
-                    "127.0.0.1",
-                    "-U",
-                    "postgres",
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()?
-                .success()
-            {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            Result::<()>::Ok(())
+    async fn new() -> Result<Self> {
+        let server = postgres()
+            .with(|request| {
+                request
+                    .with_mount(Mount::tmpfs_mount("/var/lib/postgresql/data"))
+                    .with_cmd([
+                        "-c",
+                        "wal_level=logical",
+                        "-c",
+                        "max_replication_slots=16",
+                        "-c",
+                        "max_wal_senders=16",
+                    ])
+            })
+            .start("components/host-sdk/tests/postgres_http_bootstrap.rs")
+            .await?;
+        Ok(Self {
+            container: server.id().to_owned(),
+            port: server.port(),
+            server: Some(server),
         })
-        .await?
     }
 
     fn sql(&self, sql: &str) -> Result<String> {
@@ -173,7 +127,7 @@ impl Database {
     fn settings(&self) -> Value {
         json!({
             "host":"127.0.0.1","port":self.port,"database":"postgres",
-            "user":"postgres","password":"isolated-composition-test","sslMode":"disable",
+            "user":"postgres","password":POSTGRES_PASSWORD,"sslMode":"disable",
             "tables":["stocks"],"slotOwnership":"external","slotName":"composition",
             "publication":"composition",
             "tableKeys":[{"table":"stocks","keyColumns":["id"]}],
@@ -200,26 +154,11 @@ impl Database {
         }
         settings
     }
-    fn remove(&mut self) -> Result<()> {
-        if self.container.is_empty() {
-            return Ok(());
-        }
-        let output = Command::new("podman")
-            .args(["rm", "--force", &self.container])
-            .output()?;
-        anyhow::ensure!(
-            output.status.success(),
-            "owned database cleanup: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    async fn remove(&mut self) -> Result<()> {
         self.container.clear();
-        Ok(())
-    }
-}
-impl Drop for Database {
-    fn drop(&mut self) {
-        if let Err(error) = self.remove() {
-            eprintln!("owned PostgreSQL cleanup failed: {error:#}");
+        match self.server.take() {
+            Some(server) => server.remove().await,
+            None => Ok(()),
         }
     }
 }
@@ -305,8 +244,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         Ok(rows)
     }
 
-    let mut database = Database::new()?;
-    database.wait_ready().await?;
+    let mut database = Database::new().await?;
     let password = uuid::Uuid::new_v4().simple().to_string();
     database.sql(&format!(
         "CREATE TABLE stocks(id integer PRIMARY KEY, value integer NOT NULL);
@@ -444,7 +382,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
         observed??;
         stopped?;
     }
-    database.remove()
+    database.remove().await
 }
 
 fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
@@ -652,8 +590,7 @@ async fn wait_rows(core: &DrasiLib, label: &str, expected: Value) -> Result<()> 
 /// snapshots again, without restarting the walsender or touching the
 /// sibling.
 async fn composition(dynamic: bool) -> Result<()> {
-    let mut database = Database::new()?;
-    database.wait_ready().await?;
+    let mut database = Database::new().await?;
     database.sql(
         "CREATE TABLE stocks(id INTEGER PRIMARY KEY, symbol TEXT, name TEXT);
          INSERT INTO stocks VALUES (1, 'AAPL', 'before');
@@ -923,7 +860,7 @@ async fn composition(dynamic: bool) -> Result<()> {
     let http_cleanup = tokio::time::timeout(TIMEOUT, http)
         .await
         .context("HTTP fixture cleanup")??;
-    let database_cleanup = database.remove();
+    let database_cleanup = database.remove().await;
     let failures: Vec<_> = [result, http_cleanup.map_err(Into::into), database_cleanup]
         .into_iter()
         .filter_map(Result::err)

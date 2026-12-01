@@ -53,7 +53,7 @@ tokio = { version = "1", features = ["net", "sync", "time", "rt", "macros"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 
 [dev-dependencies]
-rcgen = "0.13"
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 tokio = { version = "1", features = ["test-util", "macros", "rt", "io-util"] }
 
 [lints]

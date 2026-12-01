@@ -7,6 +7,7 @@ use crate::computation::v1::{
     EnvelopeSink, GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
     InputPositionComparator, PipeRequirements, PortDescriptor, PortDirection, SinkCompletion,
 };
+use crate::test_helpers::eventually;
 use crate::test_helpers::replayable_source::{
     position, position_value, ReplayLog, ReplayableSource,
 };
@@ -747,16 +748,6 @@ fn name(value: &str) -> crate::computation::v1::ComponentName {
 
 fn bounded() -> Box<crate::computation::v1::BoundedPipeConfig> {
     Box::new(crate::computation::v1::BoundedPipeConfig { capacity: 2 })
-}
-
-async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !condition() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
 }
 
 async fn stop(control: &GraphControl, component: u128) {

@@ -42,7 +42,6 @@ tokio-util = { version = "0.7", features = ["rt"], optional = true }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 drasi-network-common = { workspace = true, features = ["http-sink", "listener"] }
 drasi-core-types = { workspace = true }
-rcgen = "0.13"
 tokio = { version = "1", features = ["net", "sync", "time", "rt", "rt-multi-thread", "macros"] }
 
 [lints]

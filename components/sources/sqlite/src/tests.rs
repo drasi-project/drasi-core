@@ -6,6 +6,7 @@ use drasi_contracts::{
     lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
     ComponentId, PortDirection, StreamId,
 };
+use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, DisposeReason, InitializeContext, PauseContext, ResumeContext,
@@ -30,13 +31,6 @@ async fn step<T>(name: &str, future: impl std::future::Future<Output = T>) -> T 
     tokio::time::timeout(STEP, future)
         .await
         .unwrap_or_else(|_| panic!("step `{name}` timed out"))
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .expect("free port")
 }
 
 fn database(path: &Path) {

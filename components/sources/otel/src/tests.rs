@@ -18,6 +18,7 @@ use async_trait::async_trait;
 use drasi_contracts::{ComponentId, GraphChangeCodec};
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
+use drasi_plugin_sdk::testing::network::{free_port, self_signed, CertifiedPem};
 use drasi_plugin_sdk::testing::{contexts, create_source, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::PluginSource;
 use prost::Message;
@@ -28,13 +29,6 @@ use tonic::{metadata::MetadataValue, transport::Channel, Code};
 
 const ID: &str = "6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const TOKEN: &str = "0123456789abcdef-token";
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|address| address.port())
-        .expect("free port")
-}
 
 fn grpc_config(port: u16) -> Value {
     json!({"stream": "otel", "grpcPort": port, "metricAllowlist": ["latency"]})
@@ -812,14 +806,12 @@ fn unauthenticated_non_loopback_listeners_are_refused_at_construction() -> Resul
     Ok(())
 }
 
-fn certificate() -> Result<(String, String)> {
-    let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
-    Ok((certificate.cert.pem(), certificate.key_pair.serialize_pem()))
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn tls_listeners_serve_grpc_and_http() -> Result<()> {
-    let (certificate_pem, key_pem) = certificate()?;
+    let CertifiedPem {
+        certificate: certificate_pem,
+        private_key: key_pem,
+    } = self_signed(&["localhost"]);
     let (grpc_port, http_port) = (free_port(), free_port());
     let mut source = started(json!({
         "stream": "otel", "protocols": ["grpc", "http"], "grpcPort": grpc_port, "httpPort": http_port,

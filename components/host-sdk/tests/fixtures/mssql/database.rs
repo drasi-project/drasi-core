@@ -3,6 +3,7 @@
 
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
+use shared_tests::databases::{mssql, DatabaseContainer};
 use std::{
     io::Write,
     process::{Child, Command, Stdio},
@@ -32,6 +33,8 @@ pub struct Database {
     pub schema: String,
     token: String,
     owns_schema: bool,
+    /// The owned local container (`DRASI_MSSQL_TEST_MODE=podman`).
+    server: Option<DatabaseContainer>,
 }
 
 fn required(name: &str) -> Result<String> {
@@ -231,6 +234,7 @@ impl Database {
                     schema: format!("{prefix}_{token}"),
                     token: token.clone(),
                     owns_schema: false,
+                    server: None,
                 };
                 ensure!(
                     database.endpoint.port > 0,
@@ -261,40 +265,10 @@ impl Database {
                     !password.chars().any(char::is_control),
                     "local fixture password must not contain control characters"
                 );
-                let image = std::env::var("DRASI_MSSQL_TEST_IMAGE").unwrap_or_else(|_| {
-                    "mcr.microsoft.com/mssql/server:2022-CU22-ubuntu-22.04".into()
-                });
-                let output = Command::new("podman")
-                    .args([
-                        "run",
-                        "--detach",
-                        "--platform",
-                        "linux/amd64",
-                        "--publish",
-                        "127.0.0.1::1433",
-                        "--label",
-                        "drasi.qualification=plugin-mssql",
-                        "--env",
-                        "ACCEPT_EULA=Y",
-                        "--env",
-                        "MSSQL_SA_PASSWORD",
-                        "--env",
-                        "MSSQL_PID=Developer",
-                        "--env",
-                        "MSSQL_AGENT_ENABLED=true",
-                        &image,
-                    ])
-                    .env("MSSQL_SA_PASSWORD", &password)
-                    .output()?;
-                ensure!(
-                    output.status.success(),
-                    "owned Podman SQL Server start failed"
-                );
-                let container = String::from_utf8(output.stdout)?.trim().to_owned();
-                ensure!(
-                    container.len() == 64 && container.bytes().all(|b| b.is_ascii_hexdigit()),
-                    "invalid owned container"
-                );
+                let server = mssql(&password)
+                    .start("components/host-sdk/tests/fixtures/mssql/database.rs")
+                    .await?;
+                let container = server.id().to_owned();
                 let mut database = Self {
                     endpoint: Endpoint {
                         container: Some(container.clone()),
@@ -319,16 +293,10 @@ impl Database {
                     schema: format!("drasi_test_{token}"),
                     token: token.clone(),
                     owns_schema: false,
+                    server: None,
                 };
-                let port = Command::new("podman")
-                    .args(["port", &container, "1433/tcp"])
-                    .output()?;
-                ensure!(port.status.success(), "owned SQL Server port lookup failed");
-                database.endpoint.port = String::from_utf8(port.stdout)?
-                    .trim()
-                    .strip_prefix("127.0.0.1:")
-                    .context("loopback port")?
-                    .parse()?;
+                database.endpoint.port = server.port();
+                database.server = Some(server);
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
                 loop {
                     let output = Command::new("podman")
@@ -506,17 +474,11 @@ impl Database {
         settings
     }
     pub fn remove(&mut self) -> Result<()> {
-        if let Some(container) = self.endpoint.container.as_ref() {
+        if self.endpoint.container.take().is_some() {
             // Final fixture disposal only. Component/graph restarts keep the
-            // container and its data; named volumes and bind mounts are not pruned.
-            let output = Command::new("podman")
-                .args(["rm", "--force", "--volumes", container])
-                .output()?;
-            ensure!(
-                output.status.success(),
-                "owned SQL Server container cleanup failed"
-            );
-            self.endpoint.container = None;
+            // container and its data; dropping it removes the container and
+            // its anonymous volumes.
+            self.server.take();
             self.owns_schema = false;
             return Ok(());
         }

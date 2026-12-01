@@ -19,14 +19,12 @@ use drasi_mysql_common::replication::{
     binlog, catalog, connection, file_number, MySqlConfig, MySqlConnectionConfig, MySqlOutput,
     MySqlRetention, MySqlServerError, MySqlStartPosition, MySqlTlsMode,
 };
-use shared_tests::fixture_attribution::{Attribution, Fixture};
+use shared_tests::databases::{mysql, DatabaseContainer, MySqlVersion, MYSQL_PASSWORD};
 use std::{
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     time::Duration,
 };
 use support::{lifecycle_ctx, MySqlSnapshot, MySqlSource};
-use testcontainers::{runners::AsyncRunner, ContainerRequest, ImageExt};
-use testcontainers_modules::mysql::Mysql;
 #[path = "live_replication/binding.rs"]
 mod binding;
 #[path = "live_replication/catch_up.rs"]
@@ -45,27 +43,19 @@ mod support;
 /// The fixture source recorded in container attribution.
 const FIXTURE_SOURCE: &str = "components/sources/mysql/tests/live_replication.rs";
 
-async fn start_mysql_fixture(
-    mut request: ContainerRequest<Mysql>,
-    fixture_source: &'static str,
-) -> Result<testcontainers::ContainerAsync<Mysql>> {
-    let attribution = Attribution::from_env(Fixture::new(
-        "mysql",
-        request.descriptor(),
-        fixture_source,
-        1,
-    ))?;
-    if let Some(owner) = &attribution {
-        request = request
-            .with_container_name(owner.container_name(1))
-            .with_labels(owner.labels(1));
-        owner.record_intent(1)?;
-    }
-    let container = request.start().await?;
-    if let Some(owner) = &attribution {
-        owner.record_started(1, container.id())?;
-    }
-    Ok(container)
+/// The server arguments of every fixture: a row-based binary log with full
+/// images and metadata. `extra` adds suite-specific arguments.
+fn binlog_args(extra: &[&'static str]) -> Vec<&'static str> {
+    [
+        "--log-bin=mysql-bin",
+        "--binlog-format=ROW",
+        "--binlog-row-image=FULL",
+        "--binlog-row-metadata=FULL",
+        "--server-id=1",
+    ]
+    .into_iter()
+    .chain(extra.iter().copied())
+    .collect()
 }
 
 fn config(port: u16, output: MySqlOutput) -> MySqlConfig {
@@ -75,7 +65,7 @@ fn config(port: u16, output: MySqlOutput) -> MySqlConfig {
             port,
             database: "test".into(),
             user: "root".into(),
-            password: "root".into(),
+            password: MYSQL_PASSWORD.into(),
             ssl_mode: MySqlTlsMode::Disabled,
             tls_ca_pem: None,
             tls_client_cert_pem: None,
@@ -103,7 +93,7 @@ fn config(port: u16, output: MySqlOutput) -> MySqlConfig {
 fn settings_reject_unsafe_replay_and_redact_passwords() -> Result<()> {
     let mut config = config(3306, MySqlOutput::Changes);
     config.validate()?;
-    assert!(!format!("{:?}", config.connection).contains("password: \"root\""));
+    assert!(!format!("{:?}", config.connection).contains(&format!("password: {MYSQL_PASSWORD:?}")));
     config.replay = Some(MySqlRetention::Server);
     assert!(config.validate().is_err());
     config.output = MySqlOutput::Transactions;
@@ -137,18 +127,11 @@ fn settings_reject_unsafe_replay_and_redact_passwords() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Docker"]
 async fn owned_source_emits_complete_transactions_and_fast_changes() -> Result<()> {
-    let request = Mysql::default()
-        .with_env_var("MYSQL_DATABASE", "test")
-        .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-        .with_cmd(vec![
-            "--log-bin=mysql-bin",
-            "--binlog-format=ROW",
-            "--binlog-row-image=FULL",
-            "--binlog-row-metadata=FULL",
-            "--server-id=1",
-        ]);
-    let container = start_mysql_fixture(request, FIXTURE_SOURCE).await?;
-    let port = container.get_host_port_ipv4(3306).await?;
+    let container = mysql(MySqlVersion::V8_4)
+        .with_args(binlog_args(&[]))
+        .start(FIXTURE_SOURCE)
+        .await?;
+    let port = container.port();
     let settings = config(port, MySqlOutput::Transactions);
     let mut admin = connection::Connection::connect(
         &settings.connection,
@@ -434,7 +417,7 @@ async fn retention_and_schema_failures_do_not_modify_server_settings_or_checkpoi
 }
 
 struct Database {
-    _container: testcontainers::ContainerAsync<Mysql>,
+    _container: DatabaseContainer,
     admin: connection::Connection,
     settings: MySqlConfig,
 }
@@ -645,33 +628,11 @@ async fn cancelled_start_closes_owned_handshake_and_requires_cleanup_before_retr
 
 impl Database {
     async fn new(retention: MySqlRetention) -> Result<Self> {
-        let request = Mysql::default()
-            .with_env_var("MYSQL_DATABASE", "test")
-            .with_env_var("MYSQL_ROOT_PASSWORD", "root")
-            .with_cmd(vec![
-                "--log-bin=mysql-bin",
-                "--binlog-format=ROW",
-                "--binlog-row-image=FULL",
-                "--binlog-row-metadata=FULL",
-                "--server-id=1",
-                "--binlog-expire-logs-seconds=0",
-            ]);
-        let container = start_mysql_fixture(request, FIXTURE_SOURCE).await?;
-        let port = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if let Some(port) = container.ports().await?.map_to_host_port_ipv4(3306) {
-                    return Result::<u16>::Ok(port);
-                }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .with_context(|| {
-            format!(
-                "MySQL fixture {} did not publish its IPv4 port",
-                container.id()
-            )
-        })??;
+        let container = mysql(MySqlVersion::V8_4)
+            .with_args(binlog_args(&["--binlog-expire-logs-seconds=0"]))
+            .start(FIXTURE_SOURCE)
+            .await?;
+        let port = container.port();
         let mut settings = config(port, MySqlOutput::Transactions);
         let mut admin = connection::Connection::connect(
             &settings.connection,

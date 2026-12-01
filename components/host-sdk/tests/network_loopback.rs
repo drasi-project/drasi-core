@@ -23,6 +23,7 @@ use drasi_core::{
 use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::computation::v1::*;
 use drasi_network_common::proto::{reaction, source};
+use drasi_plugin_sdk::testing::network::free_port;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -248,11 +249,6 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
     }
     Ok(())
 }
-fn free_port() -> Result<u16> {
-    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port())
-}
 fn stream(name: &str) -> StreamId {
     StreamId::try_new(name).expect("stream")
 }
@@ -324,7 +320,7 @@ async fn next(source: &mut PluginComponentProxy) -> Result<ChangeEnvelope> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Result<()> {
-    let port = free_port()?;
+    let port = free_port();
     let config = json!({"stream":"facilities-db/out","host":"127.0.0.1","port":port,
         "ingressCapacity":1,"timeoutMs":500,"maxMessageBytes":4096,"maxBatchEvents":4});
     let mut source = component(HTTP_SOURCE, NETWORK_SOURCE_ID, config)?;
@@ -500,7 +496,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
 
 #[tokio::test(flavor = "current_thread")]
 async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_streams() -> Result<()> {
-    let port = free_port()?;
+    let port = free_port();
     let mut source = component(
         GRPC_SOURCE,
         NETWORK_SOURCE_ID,
@@ -1174,7 +1170,7 @@ async fn grpc_sink_delivers_item_metadata_headers_retries_and_never_early_succes
         GRPC_SINK,
         "00000000-0000-0000-0000-000000000606",
         json!({
-            "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://127.0.0.1:{}", free_port()?),
+            "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://127.0.0.1:{}", free_port()),
             "requireConnectedAtStart":true,"maxRetries":0,"connectTimeoutMs":50,"timeoutMs":50
         }),
     )?;
@@ -1196,7 +1192,7 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
         } else {
             http_receiver().await?
         };
-        let port = free_port()?;
+        let port = free_port();
         let source_plugin = plugin(if grpc { GRPC_SOURCE } else { HTTP_SOURCE })?;
         let sink_plugin = plugin(if grpc { GRPC_SINK } else { HTTP_SINK })?;
         let source_factory = source_plugin

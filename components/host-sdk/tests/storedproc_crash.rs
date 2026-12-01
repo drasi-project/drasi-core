@@ -36,10 +36,10 @@ mod mysql;
 #[path = "fixtures/sink_inputs.rs"]
 mod sink_inputs;
 
+use shared_tests::databases::{postgres, DatabaseContainer, MYSQL_PASSWORD, POSTGRES_PASSWORD};
 use std::{
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    process::Command,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -414,78 +414,24 @@ async fn storedproc_crash_child() -> Result<()> {
     }
 }
 
-/// A Podman PostgreSQL fixture owned by this test.
+/// A PostgreSQL fixture owned by this test. Dropping it removes the
+/// container.
 struct Postgres {
     container: String,
     port: u16,
+    _server: DatabaseContainer,
 }
 
 impl Postgres {
     async fn start() -> Result<Self> {
-        let output = tokio::process::Command::new("podman")
-            .args([
-                "run",
-                "--detach",
-                "--publish",
-                "127.0.0.1::5432",
-                "--env",
-                "POSTGRES_PASSWORD=plugin-test",
-                "--label",
-                "drasi.qualification=plugin-storedproc-crash",
-                "postgres:16-alpine",
-            ])
-            .kill_on_drop(true)
-            .output()
+        let server = postgres()
+            .start("components/host-sdk/tests/storedproc_crash.rs")
             .await?;
-        anyhow::ensure!(
-            output.status.success(),
-            "Podman PostgreSQL startup: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let container = String::from_utf8(output.stdout)?.trim().to_owned();
-        anyhow::ensure!(
-            container.len() == 64 && container.bytes().all(|byte| byte.is_ascii_hexdigit()),
-            "invalid owned container ID"
-        );
-        let mut database = Self { container, port: 0 };
-        let output = tokio::process::Command::new("podman")
-            .args(["port", &database.container, "5432/tcp"])
-            .output()
-            .await?;
-        anyhow::ensure!(
-            output.status.success(),
-            "PostgreSQL fixture port unavailable"
-        );
-        database.port = String::from_utf8(output.stdout)?
-            .trim()
-            .strip_prefix("127.0.0.1:")
-            .context("loopback binding")?
-            .parse()?;
-        // The image restarts the server once after initialization; wait for
-        // the final server through the published TCP port.
-        tokio::time::timeout(Duration::from_secs(60), async {
-            loop {
-                let ready = tokio::process::Command::new("podman")
-                    .args([
-                        "exec",
-                        &database.container,
-                        "pg_isready",
-                        "-h",
-                        "127.0.0.1",
-                        "-U",
-                        "postgres",
-                    ])
-                    .output()
-                    .await?;
-                if ready.status.success() && database.sql("SELECT 1").await.is_ok() {
-                    return Result::<()>::Ok(());
-                }
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
+        Ok(Self {
+            container: server.id().to_owned(),
+            port: server.port(),
+            _server: server,
         })
-        .await
-        .context("PostgreSQL fixture readiness")??;
-        Ok(database)
     }
 
     async fn sql(&self, sql: &str) -> Result<String> {
@@ -515,23 +461,6 @@ impl Postgres {
             String::from_utf8_lossy(&output.stderr)
         );
         Ok(String::from_utf8(output.stdout)?.trim().to_owned())
-    }
-}
-
-impl Drop for Postgres {
-    fn drop(&mut self) {
-        // Remove only the container this fixture started.
-        match Command::new("podman")
-            .args(["rm", "--force", "--volumes", &self.container])
-            .output()
-        {
-            Ok(output) if output.status.success() => {}
-            Ok(output) => log::error!(
-                "PostgreSQL fixture cleanup: {}",
-                String::from_utf8_lossy(&output.stderr)
-            ),
-            Err(error) => log::error!("PostgreSQL fixture cleanup: {error}"),
-        }
     }
 }
 
@@ -610,11 +539,11 @@ impl Destination {
         let mut configuration = match self {
             Self::MySql(database) => json!({
                 "host": "127.0.0.1", "sslMode": "disable", "port": database.port,
-                "database": "test", "user": "root", "password": "plugin-test",
+                "database": "test", "user": "root", "password": MYSQL_PASSWORD,
             }),
             Self::Postgres(database) => json!({
                 "host": "127.0.0.1", "sslMode": "disable", "port": database.port,
-                "database": "postgres", "user": "postgres", "password": "plugin-test",
+                "database": "postgres", "user": "postgres", "password": POSTGRES_PASSWORD,
             }),
         };
         configuration["outputs"] = json!({case_alias: {"component": producer, "port": "out"}});

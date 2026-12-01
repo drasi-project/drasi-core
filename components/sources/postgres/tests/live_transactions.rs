@@ -24,6 +24,9 @@ use drasi_lib::{
     workers::{join_owned_worker, spawn_owned_worker, WorkerCompletion},
 };
 use drasi_source_postgres::{PostgresTransactionConfig, SslMode};
+use shared_tests::databases::{
+    postgres, ContainerPort, DatabaseContainer, ImageExt, POSTGRES_PASSWORD,
+};
 use std::{
     collections::BTreeMap,
     num::{NonZeroU64, NonZeroUsize},
@@ -31,13 +34,11 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use testcontainers::{
-    core::{wait::LogWaitStrategy, ContainerPort, WaitFor},
-    runners::AsyncRunner,
-    ContainerAsync, GenericImage, ImageExt,
-};
 use tokio::sync::RwLock;
 use tokio_postgres::{Client, NoTls};
+
+/// The fixture source recorded in container attribution.
+const FIXTURE_SOURCE: &str = "components/sources/postgres/tests/live_transactions.rs";
 
 #[path = "live_transactions/direct.rs"]
 mod direct;
@@ -61,7 +62,7 @@ mod tls;
 struct Database {
     /// The container this test owns; `None` when attached to another
     /// process's database.
-    container: Option<ContainerAsync<GenericImage>>,
+    container: Option<DatabaseContainer>,
     client: Option<Client>,
     driver: RwLock<Option<tokio::task::JoinHandle<std::result::Result<(), tokio_postgres::Error>>>>,
     config: PostgresTransactionConfig,
@@ -69,16 +70,9 @@ struct Database {
 
 impl Database {
     async fn new() -> Result<Self> {
-        let container = GenericImage::new("postgres", "16-alpine")
-            .with_exposed_port(ContainerPort::Tcp(5432))
-            .with_wait_for(WaitFor::log(
-                LogWaitStrategy::stdout_or_stderr("database system is ready to accept connections")
-                    .with_times(2),
-            ))
-            .with_env_var("POSTGRES_PASSWORD", "postgres")
-            .with_cmd(["-c", "wal_level=logical", "-c", "wal_sender_timeout=1500"])
-            .with_container_name(format!("s6pg-live-{}", uuid::Uuid::new_v4().simple()))
-            .start()
+        let container = postgres()
+            .with_args(["-c", "wal_level=logical", "-c", "wal_sender_timeout=1500"])
+            .start(FIXTURE_SOURCE)
             .await?;
         Self::from_container(container).await
     }
@@ -89,25 +83,22 @@ impl Database {
         let port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
-        let container = GenericImage::new("postgres", "16-alpine")
-            .with_wait_for(WaitFor::log(
-                LogWaitStrategy::stdout_or_stderr("database system is ready to accept connections")
-                    .with_times(2),
-            ))
-            .with_mapped_port(port, ContainerPort::Tcp(5432))
-            .with_env_var("POSTGRES_PASSWORD", "postgres")
-            .with_cmd([
-                "-c",
-                "wal_level=logical",
-                "-c",
-                "wal_sender_timeout=1500",
-                "-c",
-                "fsync=on",
-                "-c",
-                "synchronous_commit=on",
-            ])
-            .with_container_name(format!("s8pg-crash-{}", uuid::Uuid::new_v4().simple()))
-            .start()
+        let container = postgres()
+            .with(move |request| {
+                request
+                    .with_mapped_port(port, ContainerPort::Tcp(5432))
+                    .with_cmd([
+                        "-c",
+                        "wal_level=logical",
+                        "-c",
+                        "wal_sender_timeout=1500",
+                        "-c",
+                        "fsync=on",
+                        "-c",
+                        "synchronous_commit=on",
+                    ])
+            })
+            .start(FIXTURE_SOURCE)
             .await?;
         Self::from_container(container).await
     }
@@ -118,7 +109,8 @@ impl Database {
         let container = self
             .container
             .as_ref()
-            .context("the test's own container")?;
+            .context("the test's own container")?
+            .container();
         self.client.take();
         container.stop_with_timeout(Some(0)).await?;
         if let Some(driver) = self.driver.get_mut().take() {
@@ -131,7 +123,7 @@ impl Database {
             .host(&self.config.host)
             .port(self.config.port)
             .user("postgres")
-            .password("postgres")
+            .password(POSTGRES_PASSWORD)
             .dbname("postgres");
         let (client, connection) = tokio::time::timeout(Duration::from_secs(60), async {
             loop {
@@ -168,15 +160,15 @@ impl Database {
         })
     }
 
-    async fn from_container(container: ContainerAsync<GenericImage>) -> Result<Self> {
-        let host = container.get_host().await?.to_string();
-        let port = container.get_host_port_ipv4(5432).await?;
+    async fn from_container(container: DatabaseContainer) -> Result<Self> {
+        let host = container.container().get_host().await?.to_string();
+        let port = container.port();
         let mut settings = tokio_postgres::Config::new();
         settings
             .host(&host)
             .port(port)
             .user("postgres")
-            .password("postgres")
+            .password(POSTGRES_PASSWORD)
             .dbname("postgres");
         let (client, connection) = settings.connect(NoTls).await?;
         let driver = RwLock::new(None);
@@ -196,7 +188,7 @@ impl Database {
         let mut config =
             PostgresTransactionConfig::new(host, port, "postgres", "postgres", "live_publication")
                 .with_external_slot("live_slot");
-        config.password = "postgres".into();
+        config.password = POSTGRES_PASSWORD.into();
         config.tables = vec!["person".into()];
         config.ssl_mode = SslMode::Prefer;
         config.start_lsn = Some(row.get(0));
@@ -246,7 +238,7 @@ impl Database {
             other => anyhow::bail!("database driver was not joined: {other:?}"),
         }
         if let Some(container) = &self.container {
-            container.stop().await?;
+            container.container().stop().await?;
         }
         Ok(())
     }

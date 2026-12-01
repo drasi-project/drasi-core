@@ -19,6 +19,7 @@ use drasi_core::models::{
 };
 use drasi_host_sdk::computation::{OutputSelector, PluginLibrary, PluginOutputSnapshotsResource};
 use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_plugin_sdk::testing::network::free_port;
 use serde_json::{json, Value};
 use std::{
     sync::{
@@ -67,12 +68,6 @@ fn component_id(name: &str) -> ComponentId {
 
 fn port_id(name: &str) -> PortId {
     PortId::try_new(name).expect("port")
-}
-
-fn free_port() -> Result<u16> {
-    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port())
 }
 
 /// One output port's own state: rows, position, readiness and a gate.
@@ -507,7 +502,7 @@ fn by_id(changes: &Value) -> Result<Vec<(String, Value)>> {
 async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> Result<()> {
     let world = world("generic-snapshots").await?;
     let result = async {
-        let sse_port = free_port()?;
+        let sse_port = free_port();
         let mut sink = start_sink(
             &world.core,
             sse_port,
@@ -629,7 +624,7 @@ async fn snapshot_readers_are_bounded_and_a_sink_without_the_capability_answers_
 {
     let world = world("bounded-snapshots").await?;
     let result = async {
-        let sse_port = free_port()?;
+        let sse_port = free_port();
         let mut sink = start_sink(&world.core, sse_port, 1, &[("multi", Some("out"))]).await?;
         let client = drasi_http_common::client::builder()?.build()?;
         world.main.blocked.store(true, Ordering::Release);
@@ -647,7 +642,7 @@ async fn snapshot_readers_are_bounded_and_a_sink_without_the_capability_answers_
         sink.stop(&crate::hooks::stop_ctx()).await?;
 
         // Without the capability bound there is no snapshot, and no empty one.
-        let bare_port = free_port()?;
+        let bare_port = free_port();
         let plugin = PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?;
         let mut unbound = sink_inputs::create(
             &plugin.factories()[0],

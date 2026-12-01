@@ -19,6 +19,7 @@ use drasi_contracts::exchange::ResultDiff;
 use drasi_host_sdk::computation::PluginBootstrapNodeFactory;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use shared_tests::databases::MYSQL_PASSWORD;
 use std::{collections::BTreeMap, io::Write};
 
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -83,13 +84,14 @@ impl Layout {
 }
 
 async fn sql(container: &str, statement: &str) -> Result<String> {
+    let password = format!("-p{MYSQL_PASSWORD}");
     let output = tokio::process::Command::new("podman")
         .args([
             "exec",
             container,
             "mysql",
             "-uroot",
-            "-pplugin-test",
+            &password,
             "--batch",
             "--skip-column-names",
             "test",
@@ -403,7 +405,7 @@ async fn expect_suffix(layout: &Layout, label: &str, work: &Workload, end: usize
 /// and the catch-up through the configured-key path.
 fn source_settings(port: u16) -> Value {
     json!({
-        "host":"127.0.0.1","port":port,"database":"test","user":"root","password":"plugin-test",
+        "host":"127.0.0.1","port":port,"database":"test","user":"root","password":MYSQL_PASSWORD,
         "sslMode":"disabled","serverId":813,"heartbeatIntervalMs":100,
         "tables":["items"],"tableKeys":[{"table":"items","keyColumns":["id"]}],
         "startFrom":"snapshot","snapshotLockTimeoutMs":5000,
