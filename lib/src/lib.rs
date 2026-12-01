@@ -170,8 +170,8 @@ pub mod schema;
 /// Query storage: index providers and storage selection.
 pub mod indexes;
 
-/// Optional processing-time metadata and profiling interfaces.
-pub mod profiling;
+/// Processing-time metadata carried with envelopes.
+pub use drasi_core_types::profiling;
 
 /// Query output and progress metric snapshots.
 pub mod metrics;

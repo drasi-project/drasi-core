@@ -1522,7 +1522,6 @@ dependencies = [
  "itoa",
  "log",
  "ordered-float",
- "rand 0.8.8",
  "rmp-serde",
  "serde",
  "serde_json",
