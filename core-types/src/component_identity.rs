@@ -225,37 +225,39 @@ impl<'de> Deserialize<'de> for StreamId {
 }
 
 #[cfg(feature = "openapi")]
-impl<'schema> utoipa::ToSchema<'schema> for ComponentId {
-    fn schema() -> (
-        &'schema str,
-        utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>,
-    ) {
-        use utoipa::openapi::schema::{ObjectBuilder, SchemaFormat, SchemaType};
-        (
-            "ComponentId",
-            ObjectBuilder::new()
-                .schema_type(SchemaType::String)
-                .format(Some(SchemaFormat::Custom("uuid".into())))
-                .into(),
-        )
+impl utoipa::PartialSchema for ComponentId {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, SchemaFormat, Type};
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .format(Some(SchemaFormat::Custom("uuid".into())))
+            .into()
     }
 }
 
 #[cfg(feature = "openapi")]
-impl<'schema> utoipa::ToSchema<'schema> for ComponentName {
-    fn schema() -> (
-        &'schema str,
-        utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>,
-    ) {
-        use utoipa::openapi::schema::{ObjectBuilder, SchemaType};
-        (
-            "ComponentName",
-            ObjectBuilder::new()
-                .schema_type(SchemaType::String)
-                .min_length(Some(1))
-                .pattern(Some(Self::JSON_SCHEMA_PATTERN))
-                .into(),
-        )
+impl utoipa::ToSchema for ComponentId {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "ComponentId".into()
+    }
+}
+
+#[cfg(feature = "openapi")]
+impl utoipa::PartialSchema for ComponentName {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{ObjectBuilder, Type};
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .min_length(Some(1))
+            .pattern(Some(Self::JSON_SCHEMA_PATTERN))
+            .into()
+    }
+}
+
+#[cfg(feature = "openapi")]
+impl utoipa::ToSchema for ComponentName {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "ComponentName".into()
     }
 }
 
@@ -348,12 +350,14 @@ mod tests {
     #[cfg(feature = "openapi")]
     #[test]
     fn identity_schemas_preserve_distinct_constraints() {
-        use utoipa::ToSchema;
+        use utoipa::{PartialSchema, ToSchema};
 
-        let id = serde_json::to_value(ComponentId::schema().1).unwrap();
+        assert_eq!(ComponentId::name(), "ComponentId");
+        assert_eq!(ComponentName::name(), "ComponentName");
+        let id = serde_json::to_value(ComponentId::schema()).unwrap();
         assert_eq!(id["type"], "string");
         assert_eq!(id["format"], "uuid");
-        let name = serde_json::to_value(ComponentName::schema().1).unwrap();
+        let name = serde_json::to_value(ComponentName::schema()).unwrap();
         assert_eq!(name["type"], "string");
         assert_eq!(name["minLength"], 1);
         assert_eq!(name["pattern"], ComponentName::JSON_SCHEMA_PATTERN);
