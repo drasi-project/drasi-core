@@ -202,43 +202,41 @@ fn create_element_from_http(
     }
 }
 
-/// Convert JSON value to ElementValue
+/// Convert an external JSON value with the shared converter
+/// (`ElementValue::from_external_json`): large unsigned integers stay exact.
 fn convert_json_to_element_value(
     value: &serde_json::Value,
 ) -> Result<drasi_core_types::models::ElementValue> {
-    use drasi_core_types::models::ElementValue;
-    use ordered_float::OrderedFloat;
-
-    match value {
-        serde_json::Value::Null => Ok(ElementValue::Null),
-        serde_json::Value::Bool(b) => Ok(ElementValue::Bool(*b)),
-        serde_json::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Ok(ElementValue::Integer(i))
-            } else if let Some(f) = n.as_f64() {
-                Ok(ElementValue::Float(OrderedFloat(f)))
-            } else {
-                Err(anyhow::anyhow!("Invalid number value"))
-            }
-        }
-        serde_json::Value::String(s) => Ok(ElementValue::String(Arc::from(s.as_str()))),
-        serde_json::Value::Array(arr) => {
-            let elements: Result<Vec<_>> = arr.iter().map(convert_json_to_element_value).collect();
-            Ok(ElementValue::List(elements?))
-        }
-        serde_json::Value::Object(obj) => {
-            let mut map = drasi_core_types::models::ElementPropertyMap::new();
-            for (key, val) in obj {
-                map.insert(key, convert_json_to_element_value(val)?);
-            }
-            Ok(ElementValue::Object(map))
-        }
-    }
+    drasi_core_types::models::ElementValue::from_external_json(value)
+        .map_err(|_| anyhow::anyhow!("Invalid number value"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_unsigned_properties_stay_exact() {
+        let change: HttpSourceChange = serde_json::from_value(serde_json::json!({
+            "operation": "insert",
+            "element": {
+                "type": "node", "id": "n", "labels": ["L"],
+                "properties": {"big": u64::MAX, "nested": [u64::MAX]}
+            }
+        }))
+        .unwrap();
+        let drasi_core_types::models::SourceChange::Insert { element } =
+            convert_http_to_source_change(&change, "source").unwrap()
+        else {
+            panic!("insert");
+        };
+        let big = drasi_core_types::models::ElementValue::from(&serde_json::json!(u64::MAX));
+        assert_eq!(element.get_properties().get("big"), Some(&big));
+        assert_eq!(
+            element.get_properties().get("nested"),
+            Some(&drasi_core_types::models::ElementValue::List(vec![big]))
+        );
+    }
 
     #[test]
     fn test_node_insert_deserialization() {

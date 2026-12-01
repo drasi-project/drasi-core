@@ -297,22 +297,59 @@ impl From<&ElementValue> for serde_json::Value {
     }
 }
 
+/// A JSON number without loss: a signed 64-bit integer is `Integer`, a
+/// larger unsigned one an unsigned typed value (never a rounded float), any
+/// other number `Float`. `None` only for a number none of them can hold.
+fn json_number(number: &serde_json::Number) -> Option<ElementValue> {
+    if let Some(i) = number.as_i64() {
+        Some(ElementValue::Integer(i))
+    } else if let Some(i) = number.as_u64() {
+        Some(ElementValue::Typed(Box::new(TypedElementValue(
+            DataValue::Unsigned(i),
+        ))))
+    } else {
+        number
+            .as_f64()
+            .map(|f| ElementValue::Float(OrderedFloat(f)))
+    }
+}
+
+impl ElementValue {
+    /// Converts a JSON payload received from outside Drasi (an HTTP body, a
+    /// webhook, a bootstrap response, a mapped value). Numbers convert
+    /// exactly as in `From<&serde_json::Value>` (an unsigned integer above
+    /// `i64::MAX` stays exact), but an object is always an object: Drasi's
+    /// internal date-time envelope is never decoded from external data.
+    /// Fails only for a number no element value can hold.
+    pub fn from_external_json(value: &serde_json::Value) -> Result<Self, super::ConversionError> {
+        Ok(match value {
+            serde_json::Value::Null => ElementValue::Null,
+            serde_json::Value::Bool(b) => ElementValue::Bool(*b),
+            serde_json::Value::Number(n) => json_number(n).ok_or(super::ConversionError {})?,
+            serde_json::Value::String(s) => ElementValue::String(Arc::from(s.as_str())),
+            serde_json::Value::Array(items) => ElementValue::List(
+                items
+                    .iter()
+                    .map(Self::from_external_json)
+                    .collect::<Result<_, _>>()?,
+            ),
+            serde_json::Value::Object(object) => {
+                let mut values = BTreeMap::new();
+                for (key, value) in object {
+                    values.insert(Arc::from(key.as_str()), Self::from_external_json(value)?);
+                }
+                ElementValue::Object(ElementPropertyMap { values })
+            }
+        })
+    }
+}
+
 impl From<&serde_json::Value> for ElementValue {
     fn from(value: &serde_json::Value) -> Self {
         match value {
             serde_json::Value::Null => ElementValue::Null,
             serde_json::Value::Bool(b) => ElementValue::Bool(*b),
-            serde_json::Value::Number(n) => {
-                if let Some(i) = n.as_i64() {
-                    ElementValue::Integer(i)
-                } else if let Some(i) = n.as_u64() {
-                    ElementValue::Typed(Box::new(TypedElementValue(DataValue::Unsigned(i))))
-                } else if let Some(f) = n.as_f64() {
-                    ElementValue::Float(OrderedFloat(f))
-                } else {
-                    ElementValue::Null
-                }
-            }
+            serde_json::Value::Number(n) => json_number(n).unwrap_or(ElementValue::Null),
             serde_json::Value::String(s) => ElementValue::String(Arc::from(s.as_str())),
             serde_json::Value::Array(a) => ElementValue::List(a.iter().map(|x| x.into()).collect()),
             serde_json::Value::Object(o) => {
@@ -516,6 +553,50 @@ mod tests {
         VariableValue,
     };
     use chrono::{NaiveDate, TimeZone, Utc};
+
+    #[test]
+    fn external_json_keeps_large_integers_exact_and_never_decodes_envelopes() {
+        let big = u64::MAX;
+        let payload = serde_json::json!({
+            "big": big, "max": i64::MAX, "min": i64::MIN, "ratio": 0.5,
+            "nested": [big, {"at": 1}],
+            "envelope": {
+                "__drasi_v1_envelope__": "drasi.element_value.datetime",
+                "__drasi_v1_type__": "drasi.LocalDateTime",
+                "value": "2026-01-02 03:04:05"
+            }
+        });
+        let unsigned = ElementValue::Typed(Box::new(TypedElementValue(DataValue::Unsigned(big))));
+        let ElementValue::Object(external) = ElementValue::from_external_json(&payload).unwrap()
+        else {
+            panic!("object");
+        };
+        // Before CW-127 the HTTP and mapping converters rounded this to a float.
+        assert_eq!(external.get("big"), Some(&unsigned));
+        assert_eq!(external.get("max"), Some(&ElementValue::Integer(i64::MAX)));
+        assert_eq!(external.get("min"), Some(&ElementValue::Integer(i64::MIN)));
+        assert_eq!(
+            external.get("ratio"),
+            Some(&ElementValue::Float(OrderedFloat(0.5)))
+        );
+        assert!(matches!(
+            external.get("nested"),
+            Some(ElementValue::List(items)) if items[0] == unsigned
+        ));
+        assert!(matches!(
+            external.get("envelope"),
+            Some(ElementValue::Object(_))
+        ));
+        // The internal conversion keeps the same numbers and decodes envelopes.
+        let ElementValue::Object(internal) = ElementValue::from(&payload) else {
+            panic!("object");
+        };
+        assert_eq!(internal.get("big"), Some(&unsigned));
+        assert!(matches!(
+            internal.get("envelope"),
+            Some(ElementValue::LocalDateTime(_))
+        ));
+    }
 
     #[test]
     fn property_mapping_can_borrow_values_and_local_context() {

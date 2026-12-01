@@ -21,7 +21,6 @@ use anyhow::{anyhow, Context, Result};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
 };
-use ordered_float::OrderedFloat;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -134,7 +133,7 @@ fn map_single_item(
         let rendered = engine
             .render_properties(props, context)
             .context("Failed to render properties")?;
-        json_map_to_element_properties(&rendered)
+        json_map_to_element_properties(&rendered)?
     } else {
         ElementPropertyMap::new()
     };
@@ -190,45 +189,18 @@ fn map_single_item(
     })
 }
 
-/// Convert a HashMap<String, JsonValue> to ElementPropertyMap.
-fn json_map_to_element_properties(map: &HashMap<String, JsonValue>) -> ElementPropertyMap {
+/// Convert a HashMap<String, JsonValue> to ElementPropertyMap with the
+/// shared converter (`ElementValue::from_external_json`): large unsigned
+/// integers stay exact, and a value it cannot convert is an error rather than
+/// a silently dropped property.
+fn json_map_to_element_properties(map: &HashMap<String, JsonValue>) -> Result<ElementPropertyMap> {
     let mut props = ElementPropertyMap::new();
     for (key, value) in map {
-        if let Some(elem_value) = json_value_to_element_value(value) {
-            props.insert(key.as_str(), elem_value);
-        }
+        let value = ElementValue::from_external_json(value)
+            .map_err(|_| anyhow!("property '{key}' is not a representable value"))?;
+        props.insert(key.as_str(), value);
     }
-    props
-}
-
-/// Convert a serde_json::Value to an ElementValue.
-fn json_value_to_element_value(value: &JsonValue) -> Option<ElementValue> {
-    match value {
-        JsonValue::Null => Some(ElementValue::Null),
-        JsonValue::Bool(b) => Some(ElementValue::Bool(*b)),
-        JsonValue::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Some(ElementValue::Integer(i))
-            } else {
-                n.as_f64().map(|f| ElementValue::Float(OrderedFloat(f)))
-            }
-        }
-        JsonValue::String(s) => Some(ElementValue::String(s.clone().into())),
-        JsonValue::Array(arr) => {
-            let elements: Vec<ElementValue> =
-                arr.iter().filter_map(json_value_to_element_value).collect();
-            Some(ElementValue::List(elements))
-        }
-        JsonValue::Object(map) => {
-            let mut props = ElementPropertyMap::new();
-            for (key, v) in map {
-                if let Some(ev) = json_value_to_element_value(v) {
-                    props.insert(key.as_str(), ev);
-                }
-            }
-            Some(ElementValue::Object(props))
-        }
-    }
+    Ok(props)
 }
 
 #[cfg(test)]
@@ -298,6 +270,36 @@ mod tests {
             },
             _ => panic!("Expected Upsert"),
         }
+    }
+
+    #[test]
+    fn mapped_properties_keep_large_unsigned_integers_exact() {
+        let items = vec![json!({"id": "1", "big": u64::MAX})];
+        let mappings = vec![ElementMappingConfig {
+            element_type: ElementType::Node,
+            operation: Default::default(),
+            template: super::super::config::ElementTemplate {
+                id: "{{item.id}}".to_string(),
+                labels: vec!["Counter".to_string()],
+                properties: Some(json!({"big": "{{item.big}}"})),
+                from: None,
+                to: None,
+            },
+        }];
+        let results = map_items_to_elements(
+            &items,
+            &mappings,
+            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000001d")
+                .expect("fixture UUID"),
+            &TemplateEngine::new(),
+        );
+        let Ok(MappedChange::Upsert { element, .. }) = &results[0] else {
+            panic!("upsert");
+        };
+        assert_eq!(
+            element.get_properties().get("big"),
+            Some(&ElementValue::from(&json!(u64::MAX)))
+        );
     }
 
     #[test]

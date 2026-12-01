@@ -333,33 +333,11 @@ impl Default for SourceMappingEngine {
     }
 }
 
-/// Convert JSON value to ElementValue
+/// Convert an external JSON value to an `ElementValue` with the shared
+/// converter ([`ElementValue::from_external_json`]): large unsigned integers
+/// stay exact and Drasi's internal envelopes are never decoded.
 pub fn json_to_element_value(value: &JsonValue) -> Result<ElementValue> {
-    match value {
-        JsonValue::Null => Ok(ElementValue::Null),
-        JsonValue::Bool(b) => Ok(ElementValue::Bool(*b)),
-        JsonValue::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Ok(ElementValue::Integer(i))
-            } else if let Some(f) = n.as_f64() {
-                Ok(ElementValue::Float(OrderedFloat(f)))
-            } else {
-                Err(anyhow!("Invalid number value"))
-            }
-        }
-        JsonValue::String(s) => Ok(ElementValue::String(Arc::from(s.as_str()))),
-        JsonValue::Array(arr) => {
-            let items: Result<Vec<_>> = arr.iter().map(json_to_element_value).collect();
-            Ok(ElementValue::List(items?))
-        }
-        JsonValue::Object(obj) => {
-            let mut map = ElementPropertyMap::new();
-            for (k, v) in obj {
-                map.insert(k, json_to_element_value(v)?);
-            }
-            Ok(ElementValue::Object(map))
-        }
-    }
+    ElementValue::from_external_json(value).map_err(|_| anyhow!("Invalid number value"))
 }
 
 /// Register custom Handlebars helpers
@@ -631,6 +609,23 @@ mod tests {
             "offset": 42,
             "source_id": "test-source"
         })
+    }
+
+    #[test]
+    fn json_to_element_value_keeps_large_unsigned_integers_exact() {
+        let big = serde_json::json!(u64::MAX);
+        let converted =
+            json_to_element_value(&serde_json::json!({"big": big, "small": -1})).expect("converts");
+        let ElementValue::Object(properties) = converted else {
+            panic!("object");
+        };
+        // It used to become the float 1.8446744073709552e19.
+        assert_eq!(properties.get("big"), Some(&ElementValue::from(&big)));
+        assert!(!matches!(
+            properties.get("big"),
+            Some(ElementValue::Float(_))
+        ));
+        assert_eq!(properties.get("small"), Some(&ElementValue::Integer(-1)));
     }
 
     #[test]
