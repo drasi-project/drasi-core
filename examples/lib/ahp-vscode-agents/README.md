@@ -20,12 +20,16 @@ console ◀── agent-sessions / waiting-on-me / big-changes / unread-results 
 ## Run it
 
 You need Docker, and VS Code (1.146 or later) open and signed in to GitHub Copilot.
+One command starts a fresh Postgres with the `tasks` table, runs the demo, and
+removes Postgres again when you press Ctrl+C:
 
 ```bash
 cd examples/lib/ahp-vscode-agents
-docker compose up -d --wait   # Postgres with the tasks table (init.sql)
-cargo run
+./demo.sh        # PowerShell: ./demo.ps1
 ```
+
+Or step by step: `docker compose up -d --wait`, `cargo run`, and finally
+`docker compose down`.
 
 Wait for `Press Ctrl+C to stop`, then open `psql` in a second terminal:
 
@@ -116,8 +120,8 @@ approve them in the Agents window:
 ```
 
 Run the SQL while the demo is running: tasks that are already ready when it
-starts are not dispatched again. To start over, run `docker compose down`
-followed by `docker compose up -d --wait`.
+starts are not dispatched again. To start over, restart `./demo.sh` (or run
+`docker compose down` followed by `docker compose up -d --wait`).
 
 ## Options
 
