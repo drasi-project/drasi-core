@@ -182,22 +182,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "assert-json-diff"
-version = "2.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47e4f2b81832e72834d7518d8487a0396a28cc408186a2e8854c0f98011faf12"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "assert_matches"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b34d609dfbaf33d6889b2b7106d3ca345eacad44200913df5ba02bfd31d2ba9"
-
-[[package]]
 name = "astral-tokio-tar"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1073,15 +1057,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossbeam-queue"
-version = "0.3.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae"
-dependencies = [
- "crossbeam-utils",
-]
-
-[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1245,36 +1220,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
-name = "dateparser"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2ef451feee09ae5ecd8a02e738bd9adee9266b8fa9b44e22d3ce968d8694238"
-dependencies = [
- "anyhow",
- "chrono",
- "lazy_static",
- "regex",
-]
-
-[[package]]
-name = "deadpool"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0be2b1d1d6ec8d846f05e137292d0b89133caf95ef33695424c09568bdd39b1b"
-dependencies = [
- "deadpool-runtime",
- "lazy_static",
- "num_cpus",
- "tokio",
-]
-
-[[package]]
-name = "deadpool-runtime"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "092966b41edc516079bdf31ec78a2e0588d1d0c08f78b91d8307215928642b2b"
-
-[[package]]
 name = "defmt"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1382,12 +1327,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "diff"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8"
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1445,7 +1384,6 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
- "axum 0.7.9",
  "chrono",
  "drasi-contracts",
  "drasi-core-types",
@@ -1464,15 +1402,10 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
- "chrono",
  "drasi-contracts",
- "drasi-core-types",
  "drasi-mssql-common",
  "drasi-plugin-sdk",
- "futures-util",
- "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -1486,11 +1419,7 @@ dependencies = [
  "drasi-core-types",
  "drasi-mysql-common",
  "drasi-plugin-sdk",
- "futures-util",
- "log",
- "serde",
  "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -1499,7 +1428,6 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
- "bytes",
  "drasi-contracts",
  "drasi-core-types",
  "drasi-plugin-sdk",
@@ -1598,8 +1526,8 @@ dependencies = [
  "jsonschema",
  "log",
  "metrics",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "ordered-float",
  "pin-project-lite",
  "rmp-serde",
@@ -1627,7 +1555,6 @@ dependencies = [
  "bytes",
  "chrono",
  "chrono-tz",
- "dateparser",
  "drasi-core-types",
  "drasi-query-ast",
  "drasi-query-cypher",
@@ -1635,24 +1562,18 @@ dependencies = [
  "futures",
  "hashers",
  "iso8601-duration",
- "itoa",
- "lazy_static",
  "log",
- "mockall 0.13.1",
+ "mockall",
  "once_cell",
- "opentelemetry 0.20.0",
  "ordered-float",
  "priority-queue",
  "rand 0.8.8",
  "regex",
  "rmp-serde",
  "round",
- "serde",
  "serde_json",
  "statistical",
  "thiserror 1.0.69",
- "time",
- "time-macros",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -1711,14 +1632,10 @@ dependencies = [
  "drasi-core-types",
  "drasi-reaction-common",
  "handlebars 5.1.2",
- "log",
  "prost 0.14.4",
  "prost-types",
- "rand 0.8.8",
  "serde",
  "serde_json",
- "serde_yaml",
- "tokio",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
@@ -1776,14 +1693,13 @@ dependencies = [
  "notify",
  "notify-debouncer-mini",
  "oci-client",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "ordered-float",
  "p256",
  "p384",
  "pem",
  "prost 0.14.4",
- "prost-types",
  "reqwest 0.12.28",
  "rusqlite",
  "semver",
@@ -1814,7 +1730,6 @@ dependencies = [
  "axum 0.7.9",
  "base64 0.22.1",
  "chrono",
- "drasi-contracts",
  "drasi-core-types",
  "drasi-mapping-common",
  "drasi-reaction-common",
@@ -1837,7 +1752,6 @@ dependencies = [
  "tower-http 0.5.2",
  "url",
  "utoipa",
- "wiremock",
 ]
 
 [[package]]
@@ -1867,18 +1781,14 @@ dependencies = [
  "drasi-core",
  "drasi-plugin-sdk",
  "drasi-query-ast",
- "fnv",
  "futures",
- "hashers",
  "log",
  "ordered-float",
  "prost 0.12.6",
  "redis 0.25.5",
  "serde",
  "serde_json",
- "serial_test",
  "shared-tests",
- "siphasher 0.3.11",
  "tokio",
  "tracing",
  "uuid 0.8.2",
@@ -1889,7 +1799,6 @@ name = "drasi-index-rocksdb"
 version = "0.6.4"
 dependencies = [
  "anyhow",
- "async-stream",
  "async-trait",
  "bincode",
  "bit-set",
@@ -1902,9 +1811,7 @@ dependencies = [
  "drasi-query-ast",
  "drasi-query-cypher",
  "fastmurmur3",
- "fnv",
  "futures",
- "hashers",
  "log",
  "ordered-float",
  "prost 0.12.6",
@@ -1950,7 +1857,6 @@ name = "drasi-lib"
 version = "0.9.3"
 dependencies = [
  "anyhow",
- "assert_matches",
  "async-trait",
  "bincode",
  "bytes",
@@ -1972,25 +1878,19 @@ dependencies = [
  "imbl",
  "log",
  "metrics",
- "mockall 0.12.1",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "ordered-float",
- "pretty_assertions",
  "rmp-serde",
  "rstest",
  "serde",
- "serde_bytes",
  "serde_json",
  "serde_yaml",
- "serial_test",
  "sha2 0.10.9",
  "tempfile",
- "test-case",
  "thiserror 2.0.20",
  "tokio",
  "tokio-stream",
- "tokio-test",
  "tracing",
  "tracing-log",
  "tracing-opentelemetry",
@@ -2007,7 +1907,6 @@ dependencies = [
  "drasi-core-types",
  "handlebars 6.4.4",
  "ordered-float",
- "regex",
  "serde",
  "serde_json",
 ]
@@ -2088,9 +1987,7 @@ dependencies = [
  "drasi-template-common",
  "encoding_rs",
  "futures-util",
- "handlebars 5.1.2",
  "log",
- "mysql_async",
  "mysql_common",
  "native-tls",
  "openssl",
@@ -2161,9 +2058,8 @@ dependencies = [
  "imbl",
  "log",
  "metrics",
- "opentelemetry 0.33.1",
- "opentelemetry_sdk 0.33.1",
- "rmp-serde",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -2188,12 +2084,9 @@ dependencies = [
  "drasi-contracts",
  "drasi-core-types",
  "drasi-plugin-sdk",
- "drasi-reaction-common",
  "drasi-storedproc-common",
- "handlebars 5.1.2",
  "hmac 0.12.1",
  "log",
- "md5",
  "native-tls",
  "openssl",
  "ordered-float",
@@ -2215,8 +2108,6 @@ dependencies = [
 name = "drasi-query-ast"
 version = "0.3.5"
 dependencies = [
- "serde",
- "serde_json",
  "thiserror 1.0.69",
 ]
 
@@ -2240,9 +2131,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
- "thiserror 2.0.20",
  "tokio",
- "uuid 1.29.0",
 ]
 
 [[package]]
@@ -2251,8 +2140,6 @@ version = "0.3.6"
 dependencies = [
  "drasi-query-ast",
  "peg",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -2261,8 +2148,6 @@ version = "0.3.6"
 dependencies = [
  "drasi-query-ast",
  "peg",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -2296,10 +2181,7 @@ dependencies = [
 name = "drasi-reaction-common"
 version = "0.11.3"
 dependencies = [
- "anyhow",
- "chrono",
  "drasi-contracts",
- "handlebars 5.1.2",
  "serde",
  "serde_json",
 ]
@@ -2343,7 +2225,6 @@ dependencies = [
  "drasi-network-common",
  "drasi-plugin-sdk",
  "drasi-template-common",
- "futures-util",
  "rcgen",
  "reqwest 0.12.28",
  "serde",
@@ -2382,7 +2263,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -2437,14 +2317,11 @@ dependencies = [
  "anyhow",
  "async-trait",
  "drasi-contracts",
- "drasi-core-types",
  "drasi-mysql-common",
  "drasi-plugin-sdk",
  "drasi-reaction-common",
  "drasi-storedproc-common",
- "log",
  "mysql_common",
- "serde",
  "serde_json",
  "testcontainers",
  "tokio",
@@ -2589,7 +2466,6 @@ dependencies = [
  "drasi-mssql-common",
  "drasi-plugin-sdk",
  "log",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -2614,7 +2490,6 @@ dependencies = [
  "futures-util",
  "log",
  "mysql_common",
- "serde",
  "serde_json",
  "shared-tests",
  "tempfile",
@@ -2791,7 +2666,6 @@ dependencies = [
  "drasi-core-types",
  "drasi-middleware-common",
  "drasi-plugin-sdk",
- "imbl",
  "serde",
  "serde_json",
  "tokio",
@@ -2841,7 +2715,6 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "drasi-query-common",
- "imbl",
  "log",
  "ordered-float",
  "serde",
@@ -2965,19 +2838,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "env_logger"
-version = "0.10.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cd405aab171cb85d6735e5c8d9db038c17d3ca007a4d2c25f337935c3d90580"
-dependencies = [
- "humantime",
- "is-terminal",
- "log",
- "regex",
- "termcolor",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3007,19 +2867,10 @@ dependencies = [
 name = "examples"
 version = "0.0.0"
 dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
  "drasi-core",
  "drasi-functions-cypher",
- "drasi-middleware",
- "drasi-query-ast",
  "drasi-query-cypher",
- "env_logger",
- "futures",
- "log",
  "rand 0.8.8",
- "serde",
  "serde_json",
  "sysinfo",
  "tokio",
@@ -3559,11 +3410,6 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
-dependencies = [
- "allocator-api2",
- "equivalent",
- "foldhash 0.2.0",
-]
 
 [[package]]
 name = "hashers"
@@ -3598,12 +3444,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hermit-abi"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc0fef456e4baa96da950455cd02c081ca953b141298e41db3fc7e36b1da849c"
 
 [[package]]
 name = "hex"
@@ -3691,12 +3531,6 @@ name = "httpdate"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
-
-[[package]]
-name = "humantime"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
 
 [[package]]
 name = "hybrid-array"
@@ -4087,17 +3921,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 
 [[package]]
-name = "is-terminal"
-version = "0.4.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
-dependencies = [
- "hermit-abi",
- "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4374,15 +4197,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keyed_priority_queue"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ee7893dab2e44ae5f9d0173f26ff4aa327c10b01b06a72b52dd9405b628640d"
-dependencies = [
- "indexmap 2.14.2",
-]
-
-[[package]]
 name = "konst"
 version = "0.2.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4454,7 +4268,6 @@ dependencies = [
  "drasi-transformer-query",
  "futures",
  "reqwest 0.12.28",
- "rmp-serde",
  "rusqlite",
  "serde",
  "serde_json",
@@ -4561,15 +4374,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
-name = "lru"
-version = "0.18.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff9840bcc50b71349309900da0ce7279aa336ae71d73250b07998932c7d97c25"
-dependencies = [
- "hashbrown 0.17.1",
-]
-
-[[package]]
 name = "lru-slab"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4650,12 +4454,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "md5"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "490cc448043f947bae3cbee9c203358d62dbee0db12107a74be5c30ccfd09771"
-
-[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4729,21 +4527,6 @@ dependencies = [
 
 [[package]]
 name = "mockall"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43766c2b5203b10de348ffe19f7e54564b64f3d6018ff7648d1e2d6d3a0f0a48"
-dependencies = [
- "cfg-if",
- "downcast",
- "fragile",
- "lazy_static",
- "mockall_derive 0.12.1",
- "predicates",
- "predicates-tree",
-]
-
-[[package]]
-name = "mockall"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39a6bfcc6c8c7eed5ee98b9c3e33adc726054389233e201c95dab2d41a3839d2"
@@ -4751,21 +4534,9 @@ dependencies = [
  "cfg-if",
  "downcast",
  "fragile",
- "mockall_derive 0.13.1",
+ "mockall_derive",
  "predicates",
  "predicates-tree",
-]
-
-[[package]]
-name = "mockall_derive"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af7cbce79ec385a1d4f54baa90a76401eb15d9cab93685f62e7e9f942aa00ae2"
-dependencies = [
- "cfg-if",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -4838,37 +4609,6 @@ dependencies = [
  "syn 2.0.119",
  "termcolor",
  "thiserror 2.0.20",
-]
-
-[[package]]
-name = "mysql_async"
-version = "0.37.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40d11da0e2d9fad4640c9f9198ee431c6d68444568f83ef1f10f3367270071e4"
-dependencies = [
- "arc-swap",
- "bytes",
- "crossbeam-queue",
- "crossbeam-utils",
- "flate2",
- "futures-core",
- "futures-sink",
- "futures-util",
- "keyed_priority_queue",
- "lru",
- "mysql_common",
- "percent-encoding",
- "rand 0.10.2",
- "rustls",
- "serde",
- "socket2 0.6.5",
- "thiserror 2.0.20",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "twox-hash",
- "url",
- "webpki-roots",
 ]
 
 [[package]]
@@ -5173,16 +4913,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "num_cpus"
-version = "1.17.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b"
-dependencies = [
- "hermit-abi",
- "libc",
-]
-
-[[package]]
 name = "objc2-core-foundation"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5213,7 +4943,7 @@ dependencies = [
  "http-auth",
  "jsonwebtoken",
  "lazy_static",
- "oci-spec 0.9.0",
+ "oci-spec",
  "olpc-cjson",
  "regex",
  "reqwest 0.13.5",
@@ -5224,23 +4954,6 @@ dependencies = [
  "tokio",
  "tracing",
  "unicase",
-]
-
-[[package]]
-name = "oci-spec"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc3da52b83ce3258fbf29f66ac784b279453c2ac3c22c5805371b921ede0d308"
-dependencies = [
- "const_format",
- "derive_builder",
- "getset",
- "regex",
- "serde",
- "serde_json",
- "strum",
- "strum_macros",
- "thiserror 2.0.20",
 ]
 
 [[package]]
@@ -5353,16 +5066,6 @@ dependencies = [
 
 [[package]]
 name = "opentelemetry"
-version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9591d937bc0e6d2feb6f71a559540ab300ea49955229c347a517a28d27784c54"
-dependencies = [
- "opentelemetry_api",
- "opentelemetry_sdk 0.20.0",
-]
-
-[[package]]
-name = "opentelemetry"
 version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c1f1a6ac9c875a4941e4c7c085b61e8f4daa326de03b4701768c3491a6ad9ee"
@@ -5375,41 +5078,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "opentelemetry_api"
-version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8a81f725323db1b1206ca3da8bb19874bbd3f57c3bcd59471bfb04525b265b9b"
-dependencies = [
- "futures-channel",
- "futures-util",
- "indexmap 1.9.3",
- "js-sys",
- "once_cell",
- "pin-project-lite",
- "thiserror 1.0.69",
- "urlencoding",
-]
-
-[[package]]
-name = "opentelemetry_sdk"
-version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa8e705a0612d48139799fcbaba0d4a90f06277153e43dd2bdc16c6f0edd8026"
-dependencies = [
- "async-trait",
- "crossbeam-channel",
- "futures-channel",
- "futures-executor",
- "futures-util",
- "once_cell",
- "opentelemetry_api",
- "ordered-float",
- "percent-encoding",
- "rand 0.8.8",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "opentelemetry_sdk"
 version = "0.33.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5418,7 +5086,7 @@ dependencies = [
  "futures-channel",
  "futures-executor",
  "futures-util",
- "opentelemetry 0.33.1",
+ "opentelemetry",
  "percent-encoding",
  "portable-atomic",
  "rand 0.9.5",
@@ -5661,7 +5329,7 @@ version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
 dependencies = [
- "siphasher 1.0.3",
+ "siphasher",
 ]
 
 [[package]]
@@ -5670,7 +5338,7 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
 dependencies = [
- "siphasher 1.0.3",
+ "siphasher",
 ]
 
 [[package]]
@@ -5861,16 +5529,6 @@ name = "pretty-hex"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9a65843dfefbafd3c879c683306959a6de478443ffe9c9adf02f5976432402d7"
-
-[[package]]
-name = "pretty_assertions"
-version = "1.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ae130e2f271fbc2ac3a40fb1d07180839cdbbe443c7a27e1e3c13c5cac0116d"
-dependencies = [
- "diff",
- "yansi",
-]
 
 [[package]]
 name = "prettyplease"
@@ -6141,16 +5799,12 @@ dependencies = [
  "drasi-functions-cypher",
  "drasi-index-garnet",
  "drasi-index-rocksdb",
- "drasi-query-ast",
  "drasi-query-cypher",
  "generational-arena",
  "rand 0.8.8",
  "rand_pcg 0.3.1",
  "redis 0.25.5",
- "serde",
- "serde_json",
  "tokio",
- "uuid 0.8.2",
 ]
 
 [[package]]
@@ -7393,16 +7047,10 @@ dependencies = [
  "drasi-core-types",
  "drasi-functions-cypher",
  "drasi-middleware",
- "drasi-query-ast",
  "drasi-query-cypher",
- "env_logger",
- "futures",
  "log",
- "ordered-float",
  "redis 0.27.6",
- "serde",
  "serde_json",
- "serial_test",
  "sha2 0.10.9",
  "testcontainers",
  "testcontainers-modules",
@@ -7483,12 +7131,6 @@ name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
-
-[[package]]
-name = "siphasher"
-version = "0.3.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38b58827f4464d87d377d175e90bf58eb00fd8716ff0a62f80356b5e61555d0d"
 
 [[package]]
 name = "siphasher"
@@ -7787,39 +7429,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
 
 [[package]]
-name = "test-case"
-version = "3.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb2550dd13afcd286853192af8601920d959b14c401fcece38071d53bf0768a8"
-dependencies = [
- "test-case-macros",
-]
-
-[[package]]
-name = "test-case-core"
-version = "3.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adcb7fd841cd518e279be3d5a3eb0636409487998a4aff22f3de87b81e88384f"
-dependencies = [
- "cfg-if",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "test-case-macros"
-version = "3.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c89e72a01ed4c579669add59014b9a524d609c0c88c6a585ce37485879f6ffb"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "test-case-core",
-]
-
-[[package]]
 name = "testcontainers"
 version = "0.27.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8095,17 +7704,6 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
-]
-
-[[package]]
-name = "tokio-test"
-version = "0.4.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f6d24790a10a7af737693a3e8f1d03faef7e6ca0cc99aae5066f533766de545"
-dependencies = [
- "futures-core",
- "tokio",
- "tokio-stream",
 ]
 
 [[package]]
@@ -8398,7 +7996,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0a904802a1b902f43638b677ff2a650847e3b4404101b6c586d648e8c1e3e8fe"
 dependencies = [
  "js-sys",
- "opentelemetry 0.33.1",
+ "opentelemetry",
  "tracing",
  "tracing-core",
  "tracing-subscriber",
@@ -8428,12 +8026,6 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
-
-[[package]]
-name = "twox-hash"
-version = "2.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5283634e518fe9e82c7b20520bb4bc209009fd16c82077c802f8111ecbb0117a"
 
 [[package]]
 name = "typenum"
@@ -9183,29 +8775,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wiremock"
-version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08db1edfb05d9b3c1542e521aea074442088292f00b5f28e435c714a98f85031"
-dependencies = [
- "assert-json-diff",
- "base64 0.22.1",
- "deadpool",
- "futures",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "log",
- "once_cell",
- "regex",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
 name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9272,7 +8841,6 @@ dependencies = [
  "bytes",
  "drasi-plugin-abi",
  "oci-client",
- "oci-spec 0.8.4",
  "proc-macro2",
  "quote",
  "semver",
@@ -9281,12 +8849,6 @@ dependencies = [
  "syn 2.0.119",
  "tokio",
 ]
-
-[[package]]
-name = "yansi"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfe53a6657fd280eaa890a3bc59152892ffa3e30101319d168b781ed6529b049"
 
 [[package]]
 name = "yasna"

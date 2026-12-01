@@ -185,8 +185,7 @@ drasi-mapping-common = { version = "0.1.7", path = "components/mapping-common" }
 
 [workspace.lints.rust]
 warnings = "deny"
-# Library and shared native/query contracts opt in to deny(unused) at their crate roots.
-unused = "allow"
+unused = "warn"
 
 [workspace.lints.clippy]
 print_stdout = "warn"
