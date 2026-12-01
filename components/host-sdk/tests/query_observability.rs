@@ -18,6 +18,7 @@ use recording::RecordingMetrics;
 
 const QUERY_ID: &str = "c097b478-f23e-4b9d-9ec8-717b8daa1011";
 
+/// The query plugin library that `make build-test-plugins` staged.
 fn library() -> PathBuf {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -30,11 +31,14 @@ fn library() -> PathBuf {
             }
         })
         .unwrap_or_else(|| workspace.join("target"));
-    target.join("debug").join(format!(
-        "{}drasi_transformer_query{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX,
-    ))
+    std::env::var_os("DRASI_PLUGIN_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| target.join("debug/plugins"))
+        .join(format!(
+            "{}drasi_transformer_query{}",
+            std::env::consts::DLL_PREFIX,
+            std::env::consts::DLL_SUFFIX,
+        ))
 }
 
 fn plugin() -> Result<Arc<PluginLibrary>> {
