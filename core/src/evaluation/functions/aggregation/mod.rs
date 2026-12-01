@@ -15,20 +15,20 @@
 mod avg;
 mod collect;
 mod count;
+mod extremum;
+#[cfg(test)]
+mod extremum_tests;
 mod last;
 pub mod lazy_sorted_set;
 mod linear_gradient;
-mod max;
-mod min;
 mod sum;
 
 pub use avg::Avg;
 pub use collect::Collect;
 pub use count::Count;
+pub use extremum::{Max, Min};
 pub use last::AggregatingLast;
 pub use linear_gradient::LinearGradient;
-pub use max::Max;
-pub use min::Min;
 pub use sum::Sum;
 
 use std::sync::Arc;
