@@ -221,7 +221,6 @@ async fn postgres_tls_rejects_untrusted_wrong_host_and_invalid_ca_without_progre
             ("localhost", None),
             ("localhost", Some(unrelated.ca.clone())),
             ("127.0.0.1", Some(certificates.ca.clone())),
-            ("localhost", Some("not a certificate".into())),
         ] {
             let mut config = database.config.clone();
             config.ssl_mode = mode;
@@ -239,7 +238,14 @@ async fn postgres_tls_rejects_untrusted_wrong_host_and_invalid_ca_without_progre
             retired(&database).await?;
         }
     }
-    for ca in [String::new(), "x".repeat(65537), "\0".into()] {
+    // The shared client TLS rules refuse these before any connection: an
+    // invalid CA, an empty or oversized value and NUL.
+    for ca in [
+        "not a certificate".into(),
+        String::new(),
+        "x".repeat(256 * 1024 + 1),
+        "\0".into(),
+    ] {
         let mut config = database.config.clone();
         config.tls_ca_pem = Some(ca);
         assert!(source(config, owner.clone()).is_err());
