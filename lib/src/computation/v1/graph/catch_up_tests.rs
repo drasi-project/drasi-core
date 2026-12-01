@@ -987,6 +987,7 @@ async fn two_returning_subscribers_pin_the_oldest_position() {
                 && sibling.count() == 3
         })
         .await;
+        eventually("the view to confirm 3", || view_at(&source.view) == Some(3)).await;
         stop(&control, DURABLE).await;
         log.append(2);
         eventually("the second subscriber", || {
