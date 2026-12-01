@@ -65,8 +65,7 @@ pub struct PluginWatcher {
     event_tx: broadcast::Sender<PluginFileEvent>,
     shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
     #[cfg(feature = "watcher")]
-    #[allow(dead_code)]
-    notify_watcher: Option<notify_debouncer_mini::Debouncer<notify::RecommendedWatcher>>,
+    _notify_watcher: Option<notify_debouncer_mini::Debouncer<notify::RecommendedWatcher>>,
 }
 
 impl PluginWatcher {
@@ -78,7 +77,7 @@ impl PluginWatcher {
             event_tx,
             shutdown_tx: None,
             #[cfg(feature = "watcher")]
-            notify_watcher: None,
+            _notify_watcher: None,
         }
     }
 
@@ -194,7 +193,7 @@ impl PluginWatcher {
         });
 
         // Keep the debouncer alive
-        self.notify_watcher = Some(debouncer);
+        self._notify_watcher = Some(debouncer);
 
         Ok(())
     }
@@ -299,7 +298,7 @@ impl PluginWatcher {
         }
         #[cfg(feature = "watcher")]
         {
-            self.notify_watcher = None;
+            self._notify_watcher = None;
         }
     }
 }

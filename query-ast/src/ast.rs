@@ -83,12 +83,10 @@ pub struct Annotation {
 }
 
 impl Annotation {
-    #[allow(dead_code)]
     pub fn new(name: Arc<str>) -> Self {
         Self { name: Some(name) }
     }
 
-    #[allow(dead_code)]
     pub fn empty() -> Self {
         Self { name: None }
     }
@@ -102,7 +100,6 @@ pub struct NodeMatch {
 }
 
 impl NodeMatch {
-    #[allow(dead_code)]
     pub fn new(
         annotation: Annotation,
         labels: Vec<Arc<str>>,
@@ -115,7 +112,6 @@ impl NodeMatch {
         }
     }
 
-    #[allow(dead_code)]
     pub fn empty() -> Self {
         Self {
             annotation: Annotation::empty(),

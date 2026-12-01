@@ -1781,7 +1781,6 @@ async fn publish_directory_entry(
 // ---------- Platform Mapping ----------
 
 /// Map a Rust target triple to an OCI platform (os, architecture).
-#[allow(dead_code)]
 fn triple_to_platform(triple: &str) -> Option<(String, String)> {
     let arch = if triple.contains("x86_64") {
         "amd64"

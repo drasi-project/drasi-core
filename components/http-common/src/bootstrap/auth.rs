@@ -81,9 +81,6 @@ struct OAuth2TokenResponse {
     access_token: String,
     #[serde(default)]
     expires_in: Option<u64>,
-    #[allow(dead_code)]
-    #[serde(default)]
-    token_type: Option<String>,
 }
 
 impl OAuth2TokenProvider {

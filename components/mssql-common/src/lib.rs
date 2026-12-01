@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![allow(unexpected_cfgs)]
-
 //! Shared SQL Server connection, mapping and command helpers.
 //!
 //! This crate contains the client connection, change-data-capture engine and

@@ -15,9 +15,8 @@
 use crate::evaluation::functions::FunctionRegistry;
 use crate::in_memory_index::in_memory_result_index::InMemoryResultIndex;
 use async_trait::async_trait;
-use once_cell::sync::Lazy;
 use std::fmt::Formatter;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use crate::evaluation::functions::LazyScalarFunction;
 use crate::evaluation::variable_value::VariableValue;
@@ -27,7 +26,7 @@ use crate::evaluation::{
 use drasi_query_ast::ast::{self, Expression};
 
 pub struct Reduce {
-    evaluator: Lazy<ExpressionEvaluator>,
+    evaluator: LazyLock<ExpressionEvaluator>,
 }
 
 impl Default for Reduce {
@@ -39,7 +38,7 @@ impl Default for Reduce {
 impl Reduce {
     pub fn new() -> Self {
         Reduce {
-            evaluator: Lazy::new(|| {
+            evaluator: LazyLock::new(|| {
                 let function_registry = Arc::new(FunctionRegistry::new());
                 let ari = Arc::new(InMemoryResultIndex::new());
                 ExpressionEvaluator::new(function_registry, ari)

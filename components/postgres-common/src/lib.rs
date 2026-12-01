@@ -20,8 +20,6 @@
 //! The `replication` feature also shares protocol/transaction assembly, while
 //! `storedproc` shares typed parameter binding and destination delivery.
 
-#![allow(unexpected_cfgs)]
-
 pub mod decode;
 pub mod oid;
 pub mod value;

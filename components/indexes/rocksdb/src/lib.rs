@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![allow(unexpected_cfgs)]
-
 //! RocksDB Index Backend for Drasi
 //!
 //! This crate provides a persistent storage backend for Drasi queries using RocksDB.

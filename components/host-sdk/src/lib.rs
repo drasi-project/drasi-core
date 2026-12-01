@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#![allow(unexpected_cfgs)]
-
 //! Host-side SDK for loading and interacting with Drasi cdylib plugins.
 //!
 //! This crate provides:

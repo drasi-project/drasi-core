@@ -52,3 +52,8 @@ tonic-prost-build = "0.14"
 
 [lints]
 workspace = true
+
+# The generated gRPC code (`tonic::include_proto!`) refers to `tonic_prost`,
+# which cargo-machete cannot see.
+[package.metadata.cargo-machete]
+ignored = ["tonic-prost"]

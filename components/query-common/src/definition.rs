@@ -81,7 +81,7 @@ impl ContinuousQueryDefinition {
 
     pub fn configuration_hash(&self, execution: &QueryExecutionSettings) -> anyhow::Result<u64> {
         use std::hash::Hasher;
-        let mut hasher = fnv::FnvHasher::default();
+        let mut hasher = drasi_core::hashing::FnvHasher::default();
         hasher.write(&self.configuration_bytes(execution)?);
         Ok(hasher.finish())
     }

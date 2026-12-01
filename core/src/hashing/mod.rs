@@ -1,11 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Stable persisted hashing shared by query evaluation and index backends.
+//! Stable persisted hashing shared by query evaluation, query hosting and
+//! index backends.
 //!
 //! The SpookyHash implementation is imported from `hashers` 1.0.1 under its
 //! MIT license (`LICENSE-MIT`). Its diagnostic stdout writes are removed;
-//! the hashing operations, field order and seeds are preserved.
+//! the hashing operations, field order and seeds are preserved. FxHash and
+//! FNV-1a produce the same output as the `hashers`/`fxhash` and `fnv` crates
+//! they replace.
 
 macro_rules! load_int_le {
     ($buf:expr, $i:expr, $int_ty:ident) => {{
@@ -35,7 +38,11 @@ macro_rules! hasher_to_fcn {
     };
 }
 
+mod fnv;
+mod fx;
 mod spooky;
+pub use fnv::FnvHasher;
+pub use fx::FxHasher;
 pub use spooky::SpookyHasher;
 
 #[cfg(test)]
@@ -84,6 +91,45 @@ mod tests {
         row.hash(&mut original);
         row.hash(&mut quiet);
         assert_eq!(quiet.finish128(), original.finish128());
+    }
+
+    #[test]
+    fn fx_and_fnv_match_the_crates_they_replace() {
+        let bytes: Vec<u8> = (0..300u32).map(|index| (index * 31 + 17) as u8).collect();
+        for length in [0, 1, 3, 4, 5, 7, 8, 9, 12, 15, 16, 17, 64, 299] {
+            for offset in [0, 1] {
+                let input = &bytes[offset..offset + length];
+                let mut fx = super::FxHasher::default();
+                let mut original_fx = hashers::fx_hash::FxHasher::default();
+                fx.write(input);
+                original_fx.write(input);
+                assert_eq!(fx.finish(), original_fx.finish(), "fx length={length}");
+
+                let mut fnv = super::FnvHasher::default();
+                let mut original_fnv = hashers::fnv::FNV1aHasher64::default();
+                fnv.write(input);
+                original_fnv.write(input);
+                assert_eq!(fnv.finish(), original_fnv.finish(), "fnv length={length}");
+            }
+        }
+        let row = (
+            7usize,
+            3u8,
+            300u16,
+            70_000u32,
+            u64::MAX,
+            "grouping",
+            (-1.5f64).to_bits(),
+        );
+        let mut fx = super::FxHasher::default();
+        let mut original_fx = hashers::fx_hash::FxHasher::default();
+        row.hash(&mut fx);
+        row.hash(&mut original_fx);
+        assert_eq!(fx.finish(), original_fx.finish());
+
+        let mut fnv = super::FnvHasher::default();
+        fnv.write(b"a");
+        assert_eq!(fnv.finish(), 0xaf63_dc4c_8601_ec8c);
     }
 
     #[test]

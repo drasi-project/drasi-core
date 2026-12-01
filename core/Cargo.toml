@@ -24,7 +24,6 @@ drasi-core-types = { workspace = true }
 async-trait = "0.1.68"
 bytes = "1"
 drasi-query-ast.workspace = true
-hashers = "1.0.1"
 ordered-float = { version = "3.7.0", features = ["serde"] }
 serde_json = "1"
 rand = { version = "0.8.5", features = ["small_rng"] }
@@ -43,9 +42,10 @@ round = "0.1.2"
 priority-queue = "2"
 thiserror = "2"
 uuid = { version = "1.19.0", features = ["v4"] }
-once_cell = "1.19.0"
 
 [dev-dependencies]
+# Reference implementations for the persisted hashers in `hashing`.
+hashers = "1.0.1"
 approx = "0.5.1"
 drasi-query-cypher.workspace = true
 drasi-query-gql.workspace = true

@@ -460,12 +460,6 @@ impl SessionInner {
     pub(crate) fn is_some(&self) -> bool {
         self.buffer.is_some()
     }
-
-    /// Whether no session is active (buffer absent).
-    #[allow(dead_code)]
-    pub(crate) fn is_none(&self) -> bool {
-        self.buffer.is_none()
-    }
 }
 
 /// Shared session state for Garnet session-scoped transactions.
@@ -1115,7 +1109,7 @@ mod tests {
         let state = GarnetSessionState::new(connection);
         state.begin().expect("begin");
         state.rollback().expect("rollback");
-        assert!(state.lock().expect("lock").is_none());
+        assert!(!state.lock().expect("lock").is_some());
         redis.cleanup().await;
     }
 
@@ -1323,7 +1317,7 @@ mod tests {
         state.rollback().expect("inner rollback"); // depth→0, buffer dropped
 
         // Buffer should be None
-        assert!(state.lock().expect("lock").is_none());
+        assert!(!state.lock().expect("lock").is_some());
         // Commit at depth 0 should error
         assert!(state.commit().await.is_err());
         // Rollback at depth 0 should be a no-op

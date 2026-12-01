@@ -24,3 +24,8 @@ quote = "1"
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 drasi-plugin-abi = { path = "../components/plugin-abi" }
 semver = "1"
+
+# Not called directly: selects reqwest's `rustls-no-provider` backend for the
+# client oci-client builds internally (its own reqwest has no TLS backend).
+[package.metadata.cargo-machete]
+ignored = ["reqwest"]

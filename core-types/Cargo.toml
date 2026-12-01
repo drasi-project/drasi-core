@@ -19,7 +19,6 @@ chrono-tz = { version = "0.10", features = ["serde"] }
 drasi-query-ast = { workspace = true }
 futures-core = "0.3"
 itoa = "1"
-lazy_static = "1"
 log = "0.4"
 ordered-float = { version = "3", features = ["serde"] }
 rand = "0.8"

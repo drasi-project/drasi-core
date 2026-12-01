@@ -30,12 +30,6 @@ use super::types::{
     ColumnInfo, PostgresValue, RelationInfo, ReplicaIdentity, TransactionInfo, WalMessage,
 };
 
-// Re-export for callers/tests that previously imported from this module.
-pub use crate::decode_column_value_text;
-
-#[allow(dead_code)]
-const PGOUTPUT_VERSION: u32 = 1;
-
 pub struct PgOutputDecoder {
     relations: HashMap<u32, RelationInfo>,
     current_transaction: Option<TransactionInfo>,
@@ -986,6 +980,7 @@ fn decode_numeric(data: &[u8]) -> Result<Decimal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode_column_value_text;
     use chrono::NaiveDate;
     use drasi_core_types::models::ElementValue;
     use std::sync::Arc;

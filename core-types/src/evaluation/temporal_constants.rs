@@ -12,25 +12,27 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use lazy_static::lazy_static;
+use std::sync::LazyLock;
 
-lazy_static! {
-    pub static ref EPOCH_NAIVE_DATE: NaiveDate = match NaiveDate::from_ymd_opt(1970, 1, 1) {
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+
+pub static EPOCH_NAIVE_DATE: LazyLock<NaiveDate> =
+    LazyLock::new(|| match NaiveDate::from_ymd_opt(1970, 1, 1) {
         Some(date) => date,
         None => unreachable!(),
-    };
-    pub static ref MIDNIGHT_NAIVE_TIME: NaiveTime = match NaiveTime::from_hms_opt(0, 0, 0) {
+    });
+pub static MIDNIGHT_NAIVE_TIME: LazyLock<NaiveTime> =
+    LazyLock::new(|| match NaiveTime::from_hms_opt(0, 0, 0) {
         Some(time) => time,
         None => unreachable!(),
-    };
-    pub static ref EPOCH_MIDNIGHT_NAIVE_DATETIME: NaiveDateTime =
-        NaiveDateTime::new(*EPOCH_NAIVE_DATE, *MIDNIGHT_NAIVE_TIME);
-    pub static ref UTC_FIXED_OFFSET: chrono::FixedOffset = match chrono::FixedOffset::east_opt(0) {
+    });
+pub static EPOCH_MIDNIGHT_NAIVE_DATETIME: LazyLock<NaiveDateTime> =
+    LazyLock::new(|| NaiveDateTime::new(*EPOCH_NAIVE_DATE, *MIDNIGHT_NAIVE_TIME));
+pub static UTC_FIXED_OFFSET: LazyLock<chrono::FixedOffset> =
+    LazyLock::new(|| match chrono::FixedOffset::east_opt(0) {
         Some(offset) => offset,
         None => unreachable!(),
-    };
-}
+    });
 
 pub const INVALID_LOCAL_DATETIME_FORMAT_ERROR: &str = "A valid string representation of a local datetime or a map of local datetime components.\n\
                                 Examples include: localdatetime('2015-07-21T21:40:32.142'), localdatetime('2015202T21'), localdatetime({year: 1984, week: 10, dayOfWeek: 3,hour: 12, minute: 31, second: 14, millisecond: 645})";

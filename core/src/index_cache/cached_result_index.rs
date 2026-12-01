@@ -18,8 +18,8 @@ use std::{
 };
 
 use async_trait::async_trait;
-use hashers::builtin::DefaultHasher;
 use ordered_float::OrderedFloat;
+use std::hash::DefaultHasher;
 use tokio::sync::RwLock;
 
 use super::lru::SafeLru;
