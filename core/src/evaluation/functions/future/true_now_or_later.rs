@@ -44,10 +44,7 @@ impl ScalarFunction for TrueNowOrLater {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let anchor_ref = match context.get_anchor_element() {
@@ -60,12 +57,7 @@ impl ScalarFunction for TrueNowOrLater {
         let condition = match &args[0] {
             VariableValue::Bool(b) => b,
             VariableValue::Null => return Ok(VariableValue::Null),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
         if *condition {
@@ -78,22 +70,11 @@ impl ScalarFunction for TrueNowOrLater {
             }
             VariableValue::LocalDateTime(d) => d.and_utc().timestamp_millis() as u64,
             VariableValue::ZonedDateTime(d) => d.datetime().timestamp_millis() as u64,
-            VariableValue::Integer(n) => match n.as_u64() {
-                Some(u) => u,
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
-            },
+            VariableValue::Integer(n) => n
+                .as_u64()
+                .ok_or_else(|| FunctionError::overflow(&expression.name))?,
             VariableValue::Null => return Ok(VariableValue::Null),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
         let group_signature = context.get_input_grouping_hash();
@@ -117,10 +98,10 @@ impl ScalarFunction for TrueNowOrLater {
             {
                 Ok(_) => (),
                 Err(e) => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::IndexError(e),
-                    })
+                    return Err(FunctionError::new(
+                        &expression.name,
+                        FunctionEvaluationError::IndexError(e),
+                    ))
                 }
             }
         }

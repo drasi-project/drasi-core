@@ -63,20 +63,12 @@ impl ScalarFunction for GetVersionByTimestamp {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let metadata = match &args[0] {
             VariableValue::Element(e) => e.get_metadata(),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
         let timestamp = match &args[1] {
@@ -85,21 +77,10 @@ impl ScalarFunction for GetVersionByTimestamp {
             }
             VariableValue::LocalDateTime(d) => d.and_utc().timestamp_millis() as u64,
             VariableValue::ZonedDateTime(d) => d.datetime().timestamp_millis() as u64,
-            VariableValue::Integer(n) => match n.as_u64() {
-                Some(u) => u,
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
-            },
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
-            }
+            VariableValue::Integer(n) => n
+                .as_u64()
+                .ok_or_else(|| FunctionError::overflow(&expression.name))?,
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
         let element = match self
@@ -109,10 +90,10 @@ impl ScalarFunction for GetVersionByTimestamp {
         {
             Ok(e) => e,
             Err(e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::IndexError(e),
-                })
+                return Err(FunctionError::new(
+                    &expression.name,
+                    FunctionEvaluationError::IndexError(e),
+                ))
             }
         };
 
@@ -136,19 +117,11 @@ impl ScalarFunction for GetVersionsByTimeRange {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() < 3 || args.len() > 4 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         let metadata = match &args[0] {
             VariableValue::Element(e) => e.get_metadata(),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
         let from = match &args[1] {
@@ -157,21 +130,10 @@ impl ScalarFunction for GetVersionsByTimeRange {
             }
             VariableValue::LocalDateTime(d) => d.and_utc().timestamp_millis() as u64,
             VariableValue::ZonedDateTime(d) => d.datetime().timestamp_millis() as u64,
-            VariableValue::Integer(n) => match n.as_u64() {
-                Some(u) => u,
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
-            },
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
-            }
+            VariableValue::Integer(n) => n
+                .as_u64()
+                .ok_or_else(|| FunctionError::overflow(&expression.name))?,
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
         let to = match &args[2] {
@@ -180,32 +142,16 @@ impl ScalarFunction for GetVersionsByTimeRange {
             }
             VariableValue::LocalDateTime(d) => d.and_utc().timestamp_millis() as u64,
             VariableValue::ZonedDateTime(d) => d.datetime().timestamp_millis() as u64,
-            VariableValue::Integer(n) => match n.as_u64() {
-                Some(u) => u,
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
-            },
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(2),
-                })
-            }
+            VariableValue::Integer(n) => n
+                .as_u64()
+                .ok_or_else(|| FunctionError::overflow(&expression.name))?,
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 2)),
         };
 
         let retrieve_initial_value = match args.get(3) {
             Some(VariableValue::Bool(b)) => *b,
             None => false,
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(3),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 3)),
         };
 
         let range = match retrieve_initial_value {
@@ -226,10 +172,10 @@ impl ScalarFunction for GetVersionsByTimeRange {
         {
             Ok(s) => s,
             Err(e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::IndexError(e),
-                })
+                return Err(FunctionError::new(
+                    &expression.name,
+                    FunctionEvaluationError::IndexError(e),
+                ))
             }
         };
 
@@ -252,10 +198,10 @@ impl ScalarFunction for GetVersionsByTimeRange {
                     }
                 }
                 Err(e) => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::IndexError(e),
-                    })
+                    return Err(FunctionError::new(
+                        &expression.name,
+                        FunctionEvaluationError::IndexError(e),
+                    ))
                 }
             }
         }

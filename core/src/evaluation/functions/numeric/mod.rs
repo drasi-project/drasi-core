@@ -13,8 +13,6 @@
 // limitations under the License.
 
 mod abs;
-mod ceil;
-mod floor;
 mod numeric_round;
 mod random;
 mod sign;
@@ -23,8 +21,19 @@ mod sign;
 mod tests;
 
 pub use abs::Abs;
-pub use ceil::Ceil;
-pub use floor::Floor;
 pub use numeric_round::Round;
 pub use random::Rand;
 pub use sign::Sign;
+
+use super::unary_float::unary_float_function;
+
+unary_float_function!(
+    /// `ceil(x)`: the smallest integral float not less than `x`.
+    Ceil,
+    f64::ceil
+);
+unary_float_function!(
+    /// `floor(x)`: the largest integral float not greater than `x`.
+    Floor,
+    f64::floor
+);

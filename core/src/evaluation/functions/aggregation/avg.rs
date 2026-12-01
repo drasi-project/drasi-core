@@ -14,10 +14,7 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use crate::{
-    evaluation::{FunctionError, FunctionEvaluationError},
-    interface::LazySortedSetStore,
-};
+use crate::{evaluation::FunctionError, interface::LazySortedSetStore};
 
 use async_trait::async_trait;
 
@@ -57,34 +54,18 @@ impl AggregatingFunction for Avg {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Avg".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Avg"));
         }
 
         let (sum, count) = match accumulator {
             Accumulator::Value(ValueAccumulator::Avg { sum, count }) => (sum, count),
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Avg".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Avg")),
         };
 
         match &args[0] {
             VariableValue::Float(n) => {
                 *count += 1;
-                *sum += match n.as_f64() {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Avg".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
+                *sum += n.as_f64().ok_or_else(|| FunctionError::overflow("Avg"))?;
                 let avg = *sum / *count as f64;
 
                 Ok(VariableValue::Float(
@@ -93,15 +74,7 @@ impl AggregatingFunction for Avg {
             }
             VariableValue::Integer(n) => {
                 *count += 1;
-                *sum += match n.as_i64() {
-                    Some(n) => n as f64,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Avg".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
+                *sum += n.as_i64().ok_or_else(|| FunctionError::overflow("Avg"))? as f64;
                 let avg = *sum / *count as f64;
 
                 Ok(VariableValue::Float(
@@ -127,10 +100,7 @@ impl AggregatingFunction for Avg {
                     Float::from_f64(avg).unwrap_or_default(),
                 ))
             }
-            _ => Err(FunctionError {
-                function_name: "Avg".to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument("Avg", 0)),
         }
     }
 
@@ -141,33 +111,17 @@ impl AggregatingFunction for Avg {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Avg".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Avg"));
         }
         let (sum, count) = match accumulator {
             Accumulator::Value(ValueAccumulator::Avg { sum, count }) => (sum, count),
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Avg".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Avg")),
         };
 
         match &args[0] {
             VariableValue::Float(n) => {
                 *count -= 1;
-                *sum -= match n.as_f64() {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Avg".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
+                *sum -= n.as_f64().ok_or_else(|| FunctionError::overflow("Avg"))?;
 
                 if *count == 0 {
                     return Ok(VariableValue::Float(
@@ -183,15 +137,7 @@ impl AggregatingFunction for Avg {
             }
             VariableValue::Integer(n) => {
                 *count -= 1;
-                *sum -= match n.as_i64() {
-                    Some(n) => n as f64,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Avg".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
+                *sum -= n.as_i64().ok_or_else(|| FunctionError::overflow("Avg"))? as f64;
 
                 if *count == 0 {
                     return Ok(VariableValue::Float(
@@ -229,10 +175,7 @@ impl AggregatingFunction for Avg {
                     Float::from_f64(avg).unwrap_or_default(),
                 ))
             }
-            _ => Err(FunctionError {
-                function_name: "Avg".to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument("Avg", 0)),
         }
     }
 
@@ -243,19 +186,11 @@ impl AggregatingFunction for Avg {
         accumulator: &Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Avg".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Avg"));
         }
         let (sum, count) = match accumulator {
             Accumulator::Value(ValueAccumulator::Avg { sum, count }) => (sum, count),
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Avg".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Avg")),
         };
 
         if *count == 0 {
@@ -278,10 +213,7 @@ impl AggregatingFunction for Avg {
                 0,
                 0,
             ))),
-            _ => Err(FunctionError {
-                function_name: "Avg".to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument("Avg", 0)),
         }
     }
 }

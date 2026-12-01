@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct Timestamp {}
@@ -31,19 +31,13 @@ impl ScalarFunction for Timestamp {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if !args.is_empty() {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         let now = std::time::SystemTime::now();
         let since_epoch = match now.duration_since(std::time::UNIX_EPOCH) {
             Ok(d) => {
                 if d.as_millis() > i64::MAX as u128 {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    });
+                    return Err(FunctionError::overflow(&expression.name));
                 } else {
                     d.as_millis() as i64
                 }

@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct Range {}
@@ -31,46 +31,27 @@ impl ScalarFunction for Range {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() < 2 || args.len() > 3 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match args.len() {
             2 => match (&args[0], &args[1]) {
                 (VariableValue::Integer(start), VariableValue::Integer(end)) => {
                     let mut range = Vec::new();
-                    let start = match start.as_i64() {
-                        Some(i) => i,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            })
-                        }
-                    };
-                    let end = match end.as_i64() {
-                        Some(i) => i,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            })
-                        }
-                    };
+                    let start = start
+                        .as_i64()
+                        .ok_or_else(|| FunctionError::overflow(&expression.name))?;
+                    let end = end
+                        .as_i64()
+                        .ok_or_else(|| FunctionError::overflow(&expression.name))?;
                     for i in start..end + 1 {
                         range.push(VariableValue::Integer(i.into()));
                     }
                     Ok(VariableValue::List(range))
                 }
-                (VariableValue::Integer(_), _) => Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                }),
-                _ => Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                }),
+                (VariableValue::Integer(_), _) => {
+                    Err(FunctionError::invalid_argument(&expression.name, 1))
+                }
+                _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
             },
             3 => match (&args[0], &args[1], &args[2]) {
                 (
@@ -79,54 +60,30 @@ impl ScalarFunction for Range {
                     VariableValue::Integer(step),
                 ) => {
                     let mut range = Vec::new();
-                    let start = match start.as_i64() {
-                        Some(i) => i,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            })
-                        }
-                    };
-                    let end = match end.as_i64() {
-                        Some(i) => i,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            })
-                        }
-                    };
-                    let step = match step.as_i64() {
-                        Some(i) => i,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            })
-                        }
-                    };
+                    let start = start
+                        .as_i64()
+                        .ok_or_else(|| FunctionError::overflow(&expression.name))?;
+                    let end = end
+                        .as_i64()
+                        .ok_or_else(|| FunctionError::overflow(&expression.name))?;
+                    let step = step
+                        .as_i64()
+                        .ok_or_else(|| FunctionError::overflow(&expression.name))?;
                     for i in (start..end + 1).step_by(step as usize) {
                         range.push(VariableValue::Integer(i.into()));
                     }
                     Ok(VariableValue::List(range))
                 }
-                (VariableValue::Integer(_), VariableValue::Integer(_), _) => Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(2),
-                }),
-                (_, VariableValue::Integer(_), VariableValue::Integer(_)) => Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                }),
-                (VariableValue::Integer(_), _, VariableValue::Integer(_)) => Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                }),
-                _ => Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                }),
+                (VariableValue::Integer(_), VariableValue::Integer(_), _) => {
+                    Err(FunctionError::invalid_argument(&expression.name, 2))
+                }
+                (_, VariableValue::Integer(_), VariableValue::Integer(_)) => {
+                    Err(FunctionError::invalid_argument(&expression.name, 0))
+                }
+                (VariableValue::Integer(_), _, VariableValue::Integer(_)) => {
+                    Err(FunctionError::invalid_argument(&expression.name, 1))
+                }
+                _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
             },
             _ => unreachable!(),
         }

@@ -61,20 +61,12 @@ impl LazyScalarFunction for SlidingWindow {
         let result_owner = ResultOwner::Function(expression.position_in_query);
 
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let expression_evaluator = match self.expression_evaluator.upgrade() {
             Some(evaluator) => evaluator,
-            None => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            None => return Err(FunctionError::corrupt_data(&expression.name)),
         };
 
         let window_arg = match expression_evaluator
@@ -83,10 +75,10 @@ impl LazyScalarFunction for SlidingWindow {
         {
             Ok(value) => value,
             Err(e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::EvaluationError(Box::new(e)),
-                })
+                return Err(FunctionError::new(
+                    &expression.name,
+                    FunctionEvaluationError::EvaluationError(Box::new(e)),
+                ))
             }
         };
 
@@ -96,20 +88,10 @@ impl LazyScalarFunction for SlidingWindow {
             VariableValue::Duration(d) => *d.duration(),
             VariableValue::Integer(n) => match n.as_i64() {
                 Some(ms) => Duration::milliseconds(ms),
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
+                None => return Err(FunctionError::overflow(&expression.name)),
             },
             VariableValue::Null => return Ok(VariableValue::Null),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
         let input_signature = context.get_input_grouping_hash();
@@ -134,10 +116,10 @@ impl LazyScalarFunction for SlidingWindow {
                         {
                             Ok(()) => (),
                             Err(e) => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::IndexError(e),
-                                })
+                                return Err(FunctionError::new(
+                                    &expression.name,
+                                    FunctionEvaluationError::IndexError(e),
+                                ))
                             }
                         };
 
@@ -148,10 +130,10 @@ impl LazyScalarFunction for SlidingWindow {
                             .await
                         {
                             Ok(value) => Ok(value),
-                            Err(e) => Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::EvaluationError(Box::new(e)),
-                            }),
+                            Err(e) => Err(FunctionError::new(
+                                &expression.name,
+                                FunctionEvaluationError::EvaluationError(Box::new(e)),
+                            )),
                         };
                     }
                     let anchor_ref = anchor_element.get_reference().clone();
@@ -169,10 +151,10 @@ impl LazyScalarFunction for SlidingWindow {
                     {
                         Ok(_) => (),
                         Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::IndexError(e),
-                            })
+                            return Err(FunctionError::new(
+                                &expression.name,
+                                FunctionEvaluationError::IndexError(e),
+                            ))
                         }
                     };
                 }
@@ -182,10 +164,10 @@ impl LazyScalarFunction for SlidingWindow {
                             match self.result_index.set(result_key, result_owner, None).await {
                                 Ok(()) => (),
                                 Err(e) => {
-                                    return Err(FunctionError {
-                                        function_name: expression.name.to_string(),
-                                        error: FunctionEvaluationError::IndexError(e),
-                                    })
+                                    return Err(FunctionError::new(
+                                        &expression.name,
+                                        FunctionEvaluationError::IndexError(e),
+                                    ))
                                 }
                             };
 
@@ -196,10 +178,10 @@ impl LazyScalarFunction for SlidingWindow {
                                 .await
                             {
                                 Ok(value) => Ok(value),
-                                Err(e) => Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::EvaluationError(Box::new(e)),
-                                }),
+                                Err(e) => Err(FunctionError::new(
+                                    &expression.name,
+                                    FunctionEvaluationError::EvaluationError(Box::new(e)),
+                                )),
                             };
                         }
                         _ => {}
@@ -214,10 +196,10 @@ impl LazyScalarFunction for SlidingWindow {
             .await
         {
             Ok(value) => Ok(value),
-            Err(e) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::EvaluationError(Box::new(e)),
-            }),
+            Err(e) => Err(FunctionError::new(
+                &expression.name,
+                FunctionEvaluationError::EvaluationError(Box::new(e)),
+            )),
         }
     }
 }

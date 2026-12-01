@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug, PartialEq)]
 pub struct ToUpper {}
@@ -31,18 +31,12 @@ impl ScalarFunction for ToUpper {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::String(s) => Ok(VariableValue::String(s.to_uppercase())),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -59,18 +53,12 @@ impl ScalarFunction for ToLower {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::String(s) => Ok(VariableValue::String(s.to_lowercase())),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -87,18 +75,12 @@ impl ScalarFunction for Trim {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::String(s) => Ok(VariableValue::String(s.trim().to_string())),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -115,18 +97,12 @@ impl ScalarFunction for LTrim {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::String(s) => Ok(VariableValue::String(s.trim_start().to_string())),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -143,18 +119,12 @@ impl ScalarFunction for RTrim {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::String(s) => Ok(VariableValue::String(s.trim_end().to_string())),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -171,10 +141,7 @@ impl ScalarFunction for Reverse {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::String(s) => Ok(VariableValue::String(s.chars().rev().collect())),
@@ -184,10 +151,7 @@ impl ScalarFunction for Reverse {
                 Ok(VariableValue::List(l))
             }
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -204,10 +168,7 @@ impl ScalarFunction for Left {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1]) {
             (VariableValue::Null, VariableValue::Integer(_length)) => Ok(VariableValue::Null),
@@ -216,19 +177,11 @@ impl ScalarFunction for Left {
                 let len = match length.as_i64() {
                     Some(l) => {
                         if l <= 0 {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            });
+                            return Err(FunctionError::overflow(&expression.name));
                         }
                         l as usize
                     }
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        })
-                    }
+                    None => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
                 if len > original.len() {
                     return Ok(VariableValue::String(original.to_string()));
@@ -237,15 +190,9 @@ impl ScalarFunction for Left {
                 Ok(VariableValue::String(result))
             }
             (VariableValue::String(_original), _) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
+                return Err(FunctionError::invalid_argument(&expression.name, 1))
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -262,10 +209,7 @@ impl ScalarFunction for Right {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1]) {
             (VariableValue::Null, VariableValue::Integer(_length)) => Ok(VariableValue::Null),
@@ -274,19 +218,11 @@ impl ScalarFunction for Right {
                 let len = match length.as_i64() {
                     Some(l) => {
                         if l <= 0 {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            });
+                            return Err(FunctionError::overflow(&expression.name));
                         }
                         l as usize
                     }
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        })
-                    }
+                    None => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
                 if len > original.len() {
                     return Ok(VariableValue::String(original.to_string()));
@@ -296,15 +232,9 @@ impl ScalarFunction for Right {
                 Ok(VariableValue::String(result))
             }
             (VariableValue::String(_), _) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
+                return Err(FunctionError::invalid_argument(&expression.name, 1))
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -321,10 +251,7 @@ impl ScalarFunction for Replace {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 3 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1], &args[2]) {
             (
@@ -342,18 +269,13 @@ impl ScalarFunction for Replace {
             (VariableValue::Null, _, _) => Ok(VariableValue::Null),
             (_, VariableValue::Null, _) => Ok(VariableValue::Null),
             (_, _, VariableValue::Null) => Ok(VariableValue::Null),
-            (VariableValue::String(_), VariableValue::String(_), _) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(2),
-            }),
-            (_, VariableValue::String(_), _) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            (VariableValue::String(_), VariableValue::String(_), _) => {
+                Err(FunctionError::invalid_argument(&expression.name, 2))
+            }
+            (_, VariableValue::String(_), _) => {
+                Err(FunctionError::invalid_argument(&expression.name, 0))
+            }
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -370,20 +292,14 @@ impl ScalarFunction for Split {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1]) {
             (VariableValue::Null, _) => Ok(VariableValue::Null),
             (_, VariableValue::Null) => Ok(VariableValue::Null),
             (VariableValue::String(original), VariableValue::String(separator)) => {
                 if separator.is_empty() {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(1),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 1));
                 }
                 let result = original
                     .split(separator)
@@ -400,12 +316,7 @@ impl ScalarFunction for Split {
                 for delimiter in delimiters {
                     match delimiter {
                         VariableValue::String(s) => delimiters_vector.push(s),
-                        _ => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(1),
-                            })
-                        }
+                        _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                     }
                 }
                 for c in original.chars() {
@@ -423,10 +334,7 @@ impl ScalarFunction for Split {
                 }
                 return Ok(VariableValue::List(result));
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -443,55 +351,37 @@ impl ScalarFunction for Substring {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() < 2 || args.len() > 3 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1], &args.get(2)) {
             (VariableValue::Null, _, _) => Ok(VariableValue::Null),
-            (_, VariableValue::Null, _) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(1),
-            }),
-            (_, _, Some(VariableValue::Null)) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(2),
-            }),
+            (_, VariableValue::Null, _) => {
+                Err(FunctionError::invalid_argument(&expression.name, 1))
+            }
+            (_, _, Some(VariableValue::Null)) => {
+                Err(FunctionError::invalid_argument(&expression.name, 2))
+            }
             (VariableValue::String(original), VariableValue::Integer(start), None) => {
                 // Handle case with two arguments
                 let start_index = match start.as_i64() {
                     Some(s) => {
                         if s < 0 {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidType {
-                                    expected: "positive integer".to_string(),
-                                },
-                            });
+                            return Err(FunctionError::invalid_type(
+                                &expression.name,
+                                "positive integer",
+                            ));
                         }
                         s as usize
                     }
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        })
-                    }
+                    None => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
                 if start_index > original.len() {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(1),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 1));
                 }
                 return Ok(VariableValue::String(original[start_index..].to_string()));
             }
             (VariableValue::String(_), _, None) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                });
+                return Err(FunctionError::invalid_argument(&expression.name, 1));
             }
             (
                 VariableValue::String(original),
@@ -501,67 +391,43 @@ impl ScalarFunction for Substring {
                 let start_index = match start.as_i64() {
                     Some(s) => {
                         if s < 0 {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidType {
-                                    expected: "positive integer".to_string(),
-                                },
-                            });
+                            return Err(FunctionError::invalid_type(
+                                &expression.name,
+                                "positive integer",
+                            ));
                         }
                         s as usize
                     }
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        })
-                    }
+                    None => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
 
                 let len = match length.as_i64() {
                     Some(l) => {
                         if l < 0 {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidType {
-                                    expected: "positive integer".to_string(),
-                                },
-                            });
+                            return Err(FunctionError::invalid_type(
+                                &expression.name,
+                                "positive integer",
+                            ));
                         }
                         l as usize
                     }
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(2),
-                        })
-                    }
+                    None => return Err(FunctionError::invalid_argument(&expression.name, 2)),
                 };
                 if start_index > original.len() || start_index + len - start_index > original.len()
                 {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidType {
-                            expected: "Valid index or length".to_string(),
-                        },
-                    });
+                    return Err(FunctionError::invalid_type(
+                        &expression.name,
+                        "Valid index or length",
+                    ));
                 }
                 return Ok(VariableValue::String(
                     original[start_index..start_index + len].to_string(),
                 ));
             }
             (VariableValue::String(_), VariableValue::Integer(_), _) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(2),
-                });
+                return Err(FunctionError::invalid_argument(&expression.name, 2));
             }
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -577,10 +443,7 @@ impl ScalarFunction for ToString {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Integer(n) => return Ok(VariableValue::String(n.to_string())),
@@ -599,12 +462,7 @@ impl ScalarFunction for ToString {
                 return Ok(VariableValue::String(result));
             }
             VariableValue::Null => return Ok(VariableValue::Null),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -620,10 +478,7 @@ impl ScalarFunction for ToStringOrNull {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Null => return Ok(VariableValue::Null),
@@ -645,12 +500,7 @@ impl ScalarFunction for ToStringOrNull {
                 // For objects should return null
                 return Ok(VariableValue::Null);
             }
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -667,10 +517,7 @@ impl ScalarFunction for RandomUUID {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if !args.is_empty() {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         Ok(VariableValue::String(uuid::Uuid::new_v4().to_string()))
     }

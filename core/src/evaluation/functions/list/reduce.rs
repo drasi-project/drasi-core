@@ -20,9 +20,7 @@ use std::sync::{Arc, LazyLock};
 
 use crate::evaluation::functions::LazyScalarFunction;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{
-    ExpressionEvaluationContext, ExpressionEvaluator, FunctionError, FunctionEvaluationError,
-};
+use crate::evaluation::{ExpressionEvaluationContext, ExpressionEvaluator, FunctionError};
 use drasi_query_ast::ast::{self, Expression};
 
 pub struct Reduce {
@@ -56,21 +54,13 @@ impl LazyScalarFunction for Reduce {
         args: &Vec<ast::Expression>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let initializer = &args[0];
         let iterator = match &args[1] {
             Expression::IteratorExpression(i) => i,
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
         let (accumulator_name, accumulator) = match self
@@ -79,12 +69,7 @@ impl LazyScalarFunction for Reduce {
             .await
         {
             Ok((name, value)) => (name, value),
-            Err(e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: e,
-                })
-            }
+            Err(e) => return Err(FunctionError::new(&expression.name, e)),
         };
 
         let mut query_variables = context.clone_variables(); //Retrieve the query variables from the global context
@@ -98,12 +83,10 @@ impl LazyScalarFunction for Reduce {
         {
             Ok(value) => value,
             Err(_e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidType {
-                        expected: "Valid reduce expression".to_string(),
-                    },
-                })
+                return Err(FunctionError::invalid_type(
+                    &expression.name,
+                    "Valid reduce expression",
+                ))
             }
         };
 

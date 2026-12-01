@@ -19,7 +19,7 @@ use crate::evaluation::functions::ScalarFunction;
 use crate::evaluation::temporal_constants;
 use crate::evaluation::variable_value::duration::Duration;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 use chrono::{Datelike, Duration as ChronoDuration, LocalResult, NaiveDate};
 use iso8601_duration::Duration as IsoDuration;
@@ -39,10 +39,7 @@ impl ScalarFunction for DurationFunc {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::String(s) => {
@@ -74,129 +71,75 @@ impl ScalarFunction for DurationFunc {
                     o.keys().filter(|&key| !valid_keys.contains(key)).collect();
                 if !invalid_keys.is_empty() {
                     error!("Invalid keys in duration object");
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 0));
                 }
 
                 let year = match o.get("years") {
-                    Some(f) => match f.as_f64() {
-                        Some(f) => f,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            })
-                        }
-                    },
+                    Some(f) => f
+                        .as_f64()
+                        .ok_or_else(|| FunctionError::overflow(&expression.name))?,
                     _ => 0.0,
                 };
                 let week = match o.get("weeks") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => 0.0,
                 };
                 let month = match o.get("months") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + year.fract() * 12.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => year.fract() * 12.0,
                 };
                 let day = match o.get("days") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + month.fract() * 30.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => month.fract() * 30.0,
                 };
                 let hour = match o.get("hours") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + day.fract() * 24.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => day.fract() * 24.0,
                 };
                 let minute = match o.get("minutes") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + hour.fract() * 60.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => hour.fract() * 60.0,
                 };
                 let second = match o.get("seconds") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + minute.fract() * 60.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => minute.fract() * 60.0,
                 };
                 let millisecond = match o.get("milliseconds") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + second.fract() * 1000.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => second.fract() * 1000.0,
                 };
                 let microsecond = match o.get("microseconds") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + millisecond.fract() * 1000.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => millisecond.fract() * 1000.0,
                 };
                 let nanosecond = match o.get("nanoseconds") {
                     Some(f) => match f.as_f64() {
                         Some(f) => f + microsecond.fract() * 1000.0,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(0),
-                            })
-                        }
+                        None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                     },
                     _ => microsecond.fract() * 1000.0,
                 };
@@ -213,10 +156,7 @@ impl ScalarFunction for DurationFunc {
                     Duration::new(chrono_duration, year.floor() as i64, month.floor() as i64);
                 Ok(VariableValue::Duration(duration))
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -233,10 +173,7 @@ impl ScalarFunction for Between {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1]) {
             (VariableValue::Date(start), VariableValue::Date(end)) => {
@@ -286,13 +223,10 @@ impl ScalarFunction for Between {
                 let start_datetime = match start_time.and_local_timezone(*end.datetime().offset()) {
                     LocalResult::Single(start_datetime) => start_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let end_datetime = end.datetime().fixed_offset();
@@ -348,13 +282,10 @@ impl ScalarFunction for Between {
                 {
                     LocalResult::Single(start_datetime) => start_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let duration = end_datetime.signed_duration_since(start_datetime);
@@ -374,24 +305,14 @@ impl ScalarFunction for Between {
                     .and_local_timezone(*start.offset())
                 {
                     LocalResult::Single(start_datetime) => start_datetime,
-                    _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(0),
-                        })
-                    }
+                    _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                 };
                 let end_datetime = match dummy_date
                     .and_time(*end.time())
                     .and_local_timezone(*end.offset())
                 {
                     LocalResult::Single(end_datetime) => end_datetime,
-                    _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        })
-                    }
+                    _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
                 };
 
                 let start_time = start_datetime.fixed_offset();
@@ -433,13 +354,10 @@ impl ScalarFunction for Between {
                 {
                     LocalResult::Single(end_datetime) => end_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let start_datetime = match end
@@ -449,13 +367,10 @@ impl ScalarFunction for Between {
                 {
                     LocalResult::Single(start_datetime) => start_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
 
@@ -475,13 +390,10 @@ impl ScalarFunction for Between {
                 {
                     LocalResult::Single(start_datetime) => start_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
 
@@ -533,25 +445,19 @@ impl ScalarFunction for Between {
                 {
                     LocalResult::Single(end_datetime) => end_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let start_datetime = match start.and_local_timezone(*offset) {
                     LocalResult::Single(start_datetime) => start_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
 
@@ -567,13 +473,10 @@ impl ScalarFunction for Between {
                 let start_datetime = match start.and_local_timezone(*start_offset) {
                     LocalResult::Single(start_datetime) => start_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
 
@@ -594,25 +497,23 @@ impl ScalarFunction for Between {
             }
             (VariableValue::ZonedDateTime(start), VariableValue::Date(end)) => {
                 let start_datetime = start.datetime();
-                let end_datetime =
-                    match end.and_hms_opt(0, 0, 0) {
-                        Some(end_datetime) => {
-                            match end_datetime.and_local_timezone(*start_datetime.offset()) {
-                                LocalResult::Single(end_datetime) => end_datetime,
-                                _ => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                let end_datetime = match end.and_hms_opt(0, 0, 0) {
+                    Some(end_datetime) => {
+                        match end_datetime.and_local_timezone(*start_datetime.offset()) {
+                            LocalResult::Single(end_datetime) => end_datetime,
+                            _ => {
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
+                                        .to_string(),
+                                ))
                             }
                         }
-                        None => {
-                            unreachable!()
-                        }
-                    };
+                    }
+                    None => {
+                        unreachable!()
+                    }
+                };
                 let duration = end_datetime.signed_duration_since(start_datetime);
                 Ok(VariableValue::Duration(Duration::new(
                     ChronoDuration::from(duration),
@@ -629,13 +530,10 @@ impl ScalarFunction for Between {
                 {
                     LocalResult::Single(end_datetime) => end_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let duration = end_datetime.signed_duration_since(start_datetime);
@@ -654,13 +552,10 @@ impl ScalarFunction for Between {
                 {
                     LocalResult::Single(end_datetime) => end_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
 
@@ -678,13 +573,10 @@ impl ScalarFunction for Between {
                 let end_datetime = match end.and_local_timezone(*start_offset) {
                     LocalResult::Single(end_datetime) => end_datetime,
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
 
@@ -696,10 +588,7 @@ impl ScalarFunction for Between {
                 )))
             }
             (VariableValue::Null, _) | (_, VariableValue::Null) => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -716,10 +605,7 @@ impl ScalarFunction for InMonths {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1]) {
             (VariableValue::Date(start), VariableValue::Date(end)) => {
@@ -849,10 +735,7 @@ impl ScalarFunction for InMonths {
             | (VariableValue::ZonedDateTime(_), VariableValue::ZonedTime(_)) => Ok(
                 VariableValue::Duration(Duration::new(ChronoDuration::days(0), 0, 0)),
             ),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -869,10 +752,7 @@ impl ScalarFunction for InDays {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let between = Between {};
@@ -882,25 +762,17 @@ impl ScalarFunction for InDays {
                 let days = match return_value.as_duration() {
                     Some(duration) => duration.duration().num_days(),
                     None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let duration =
                     VariableValue::Duration(Duration::new(ChronoDuration::days(days), 0, 0));
                 Ok(duration)
             }
-            Err(_error) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidType {
-                    expected: "Duration".to_string(),
-                },
-            }),
+            Err(_error) => Err(FunctionError::invalid_type(&expression.name, "Duration")),
         }
     }
 }
@@ -917,10 +789,7 @@ impl ScalarFunction for InSeconds {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let between = Between {};
@@ -931,23 +800,17 @@ impl ScalarFunction for InSeconds {
                     Some(duration) => match duration.duration().num_nanoseconds() {
                         Some(seconds) => seconds,
                         None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidFormat {
-                                    expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                        .to_string(),
-                                },
-                            })
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                            ))
                         }
                     },
                     None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let duration = VariableValue::Duration(Duration::new(
@@ -957,12 +820,7 @@ impl ScalarFunction for InSeconds {
                 ));
                 Ok(duration)
             }
-            Err(_error) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidType {
-                    expected: "Duration".to_string(),
-                },
-            }),
+            Err(_error) => Err(FunctionError::invalid_type(&expression.name, "Duration")),
         }
     }
 }
@@ -987,12 +845,10 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
     let duration = match duration_str.strip_prefix('P') {
         Some(duration) => duration,
         None => {
-            return Err(FunctionError {
-                function_name: "Duration".to_string(),
-                error: FunctionEvaluationError::InvalidFormat {
-                    expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
-                },
-            })
+            return Err(FunctionError::invalid_format(
+                "Duration",
+                temporal_constants::INVALID_DURATION_FORMAT_ERROR,
+            ))
         }
     };
 
@@ -1009,14 +865,7 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
         let pattern = r"(\d{1,19}Y)?(\d{1,19}M)?(\d{1,19}W)?(\d{1,19}(?:\.\d{1,9})?D)?";
         let re = match Regex::new(pattern) {
             Ok(re) => re,
-            Err(_) => {
-                return Err(FunctionError {
-                    function_name: "Duration".to_string(),
-                    error: FunctionEvaluationError::InvalidType {
-                        expected: "a valid regex".to_string(),
-                    },
-                })
-            }
+            Err(_) => return Err(FunctionError::invalid_type("Duration", "a valid regex")),
         };
 
         if let Some(cap) = re.captures(date_duration) {
@@ -1027,13 +876,10 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
                     if let Ok(years) = substring.parse::<i64>() {
                         duration_years = years;
                     } else {
-                        return Err(FunctionError {
-                            function_name: "Duration".to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        });
+                        return Err(FunctionError::invalid_format(
+                            "Duration",
+                            temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                        ));
                     }
                 }
                 if matched_value.contains('M') {
@@ -1041,13 +887,10 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
                     if let Ok(months) = substring.parse::<i64>() {
                         duration_months = months;
                     } else {
-                        return Err(FunctionError {
-                            function_name: "Duration".to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        });
+                        return Err(FunctionError::invalid_format(
+                            "Duration",
+                            temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                        ));
                     }
                 }
                 if matched_value.contains('W') {
@@ -1055,13 +898,10 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
                     if let Ok(weeks) = substring.parse::<i64>() {
                         duration_result += ChronoDuration::weeks(weeks);
                     } else {
-                        return Err(FunctionError {
-                            function_name: "Duration".to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        });
+                        return Err(FunctionError::invalid_format(
+                            "Duration",
+                            temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                        ));
                     }
                 }
                 if matched_value.contains('D') {
@@ -1071,24 +911,18 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
                             duration_result +=
                                 ChronoDuration::nanoseconds((days * 86400000000000.0) as i64);
                         } else {
-                            return Err(FunctionError {
-                                function_name: "Duration".to_string(),
-                                error: FunctionEvaluationError::InvalidFormat {
-                                    expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                        .to_string(),
-                                },
-                            });
+                            return Err(FunctionError::invalid_format(
+                                "Duration",
+                                temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                            ));
                         }
                     } else if let Ok(days) = substring.parse::<i64>() {
                         duration_result += ChronoDuration::days(days);
                     } else {
-                        return Err(FunctionError {
-                            function_name: "Duration".to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        });
+                        return Err(FunctionError::invalid_format(
+                            "Duration",
+                            temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
+                        ));
                     }
                 }
             }
@@ -1101,23 +935,19 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
         let iso_duration = match time_duration_string.parse::<IsoDuration>() {
             Ok(iso_duration) => iso_duration,
             Err(_) => {
-                return Err(FunctionError {
-                    function_name: "Duration".to_string(),
-                    error: FunctionEvaluationError::InvalidFormat {
-                        expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
-                    },
-                })
+                return Err(FunctionError::invalid_format(
+                    "Duration",
+                    temporal_constants::INVALID_DURATION_FORMAT_ERROR,
+                ))
             }
         };
         let seconds = match iso_duration.num_seconds() {
             Some(seconds) => seconds,
             None => {
-                return Err(FunctionError {
-                    function_name: "Duration".to_string(),
-                    error: FunctionEvaluationError::InvalidFormat {
-                        expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
-                    },
-                })
+                return Err(FunctionError::invalid_format(
+                    "Duration",
+                    temporal_constants::INVALID_DURATION_FORMAT_ERROR,
+                ))
             }
         };
 
@@ -1125,24 +955,20 @@ async fn parse_duration_input(duration_str: &str) -> Result<Duration, FunctionEr
             let mut fract_string = match time_duration_string.split('.').next_back() {
                 Some(fract_string) => fract_string,
                 None => {
-                    return Err(FunctionError {
-                        function_name: "Duration".to_string(),
-                        error: FunctionEvaluationError::InvalidFormat {
-                            expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
-                        },
-                    })
+                    return Err(FunctionError::invalid_format(
+                        "Duration",
+                        temporal_constants::INVALID_DURATION_FORMAT_ERROR,
+                    ))
                 }
             };
             fract_string = &fract_string[..fract_string.len() - 1];
             let nanoseconds = match fract_string.parse::<i64>() {
                 Ok(nanoseconds) => nanoseconds,
                 Err(_) => {
-                    return Err(FunctionError {
-                        function_name: "Duration".to_string(),
-                        error: FunctionEvaluationError::InvalidFormat {
-                            expected: temporal_constants::INVALID_DURATION_FORMAT_ERROR.to_string(),
-                        },
-                    })
+                    return Err(FunctionError::invalid_format(
+                        "Duration",
+                        temporal_constants::INVALID_DURATION_FORMAT_ERROR,
+                    ))
                 }
             };
             duration_result += ChronoDuration::nanoseconds(nanoseconds * 100_000_000_i64);

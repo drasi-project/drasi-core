@@ -54,6 +54,52 @@ pub struct FunctionError {
     pub error: FunctionEvaluationError,
 }
 
+impl FunctionError {
+    pub fn new(function_name: &str, error: FunctionEvaluationError) -> Self {
+        FunctionError {
+            function_name: function_name.to_string(),
+            error,
+        }
+    }
+
+    pub fn invalid_argument(function_name: &str, index: usize) -> Self {
+        Self::new(
+            function_name,
+            FunctionEvaluationError::InvalidArgument(index),
+        )
+    }
+
+    pub fn invalid_argument_count(function_name: &str) -> Self {
+        Self::new(function_name, FunctionEvaluationError::InvalidArgumentCount)
+    }
+
+    pub fn overflow(function_name: &str) -> Self {
+        Self::new(function_name, FunctionEvaluationError::OverflowError)
+    }
+
+    pub fn corrupt_data(function_name: &str) -> Self {
+        Self::new(function_name, FunctionEvaluationError::CorruptData)
+    }
+
+    pub fn invalid_format(function_name: &str, expected: impl Into<String>) -> Self {
+        Self::new(
+            function_name,
+            FunctionEvaluationError::InvalidFormat {
+                expected: expected.into(),
+            },
+        )
+    }
+
+    pub fn invalid_type(function_name: &str, expected: impl Into<String>) -> Self {
+        Self::new(
+            function_name,
+            FunctionEvaluationError::InvalidType {
+                expected: expected.into(),
+            },
+        )
+    }
+}
+
 impl PartialEq for FunctionError {
     fn eq(&self, other: &Self) -> bool {
         self.error == other.error

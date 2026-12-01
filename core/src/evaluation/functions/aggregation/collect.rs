@@ -18,10 +18,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::{
-    evaluation::{
-        variable_value::VariableValue, ExpressionEvaluationContext, FunctionError,
-        FunctionEvaluationError,
-    },
+    evaluation::{variable_value::VariableValue, ExpressionEvaluationContext, FunctionError},
     interface::LazySortedSetStore,
     models::ElementValue,
 };
@@ -55,20 +52,12 @@ impl AggregatingFunction for Collect {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Collect".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Collect"));
         }
 
         let list = match accumulator {
             Accumulator::Value(ValueAccumulator::Value(ElementValue::List(list))) => list,
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Collect".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Collect")),
         };
 
         // Convert VariableValue to ElementValue and add to list
@@ -90,20 +79,12 @@ impl AggregatingFunction for Collect {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Collect".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Collect"));
         }
 
         let list = match accumulator {
             Accumulator::Value(ValueAccumulator::Value(ElementValue::List(list))) => list,
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Collect".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Collect")),
         };
 
         // For revert, we need to remove the value from the list
@@ -130,12 +111,7 @@ impl AggregatingFunction for Collect {
     ) -> Result<VariableValue, FunctionError> {
         let list = match accumulator {
             Accumulator::Value(ValueAccumulator::Value(ElementValue::List(list))) => list,
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Collect".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Collect")),
         };
 
         Ok((&ElementValue::List(list.clone())).into())

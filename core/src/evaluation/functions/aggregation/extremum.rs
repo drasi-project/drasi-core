@@ -18,13 +18,16 @@ use async_trait::async_trait;
 use chrono::{offset::LocalResult, DateTime, Duration as ChronoDuration, FixedOffset};
 use drasi_query_ast::ast;
 
-use super::{super::AggregatingFunction, lazy_sorted_set::LazySortedSet, Accumulator};
+use super::{
+    super::{checked_float, AggregatingFunction},
+    lazy_sorted_set::LazySortedSet,
+    Accumulator,
+};
 use crate::{
     evaluation::{
         temporal_constants,
         variable_value::{
-            duration::Duration, float::Float, zoned_datetime::ZonedDateTime, zoned_time::ZonedTime,
-            VariableValue,
+            duration::Duration, zoned_datetime::ZonedDateTime, zoned_time::ZonedTime, VariableValue,
         },
         ExpressionEvaluationContext, FunctionError, FunctionEvaluationError,
     },
@@ -42,24 +45,17 @@ struct Extremum {
 }
 
 impl Extremum {
-    fn error(&self, error: FunctionEvaluationError) -> FunctionError {
-        FunctionError {
-            function_name: self.name.to_string(),
-            error,
-        }
-    }
-
     fn sorted_set<'a>(
         &self,
         args: &[VariableValue],
         accumulator: &'a Accumulator,
     ) -> Result<&'a LazySortedSet, FunctionError> {
         if args.len() != 1 {
-            return Err(self.error(FunctionEvaluationError::InvalidArgumentCount));
+            return Err(FunctionError::invalid_argument_count(self.name));
         }
         match accumulator {
             Accumulator::LazySortedSet(accumulator) => Ok(accumulator),
-            _ => Err(self.error(FunctionEvaluationError::CorruptData)),
+            _ => Err(FunctionError::corrupt_data(self.name)),
         }
     }
 
@@ -69,11 +65,11 @@ impl Extremum {
         accumulator: &'a mut Accumulator,
     ) -> Result<&'a mut LazySortedSet, FunctionError> {
         if args.len() != 1 {
-            return Err(self.error(FunctionEvaluationError::InvalidArgumentCount));
+            return Err(FunctionError::invalid_argument_count(self.name));
         }
         match accumulator {
             Accumulator::LazySortedSet(accumulator) => Ok(accumulator),
-            _ => Err(self.error(FunctionEvaluationError::CorruptData)),
+            _ => Err(FunctionError::corrupt_data(self.name)),
         }
     }
 
@@ -84,9 +80,10 @@ impl Extremum {
             .and_local_timezone(*time.offset())
         {
             LocalResult::Single(dt) => Ok(dt),
-            _ => Err(self.error(FunctionEvaluationError::InvalidFormat {
-                expected: temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR.to_string(),
-            })),
+            _ => Err(FunctionError::invalid_format(
+                self.name,
+                temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR,
+            )),
         }
     }
 
@@ -95,11 +92,11 @@ impl Extremum {
         Ok(match value {
             VariableValue::Float(n) => n
                 .as_f64()
-                .ok_or_else(|| self.error(FunctionEvaluationError::OverflowError))?,
-            VariableValue::Integer(n) => n
-                .as_i64()
-                .ok_or_else(|| self.error(FunctionEvaluationError::OverflowError))?
-                as f64,
+                .ok_or_else(|| FunctionError::overflow(self.name))?,
+            VariableValue::Integer(n) => {
+                n.as_i64()
+                    .ok_or_else(|| FunctionError::overflow(self.name))? as f64
+            }
             VariableValue::ZonedDateTime(zdt) => zdt.datetime().timestamp_millis() as f64,
             VariableValue::Duration(d) => d.duration().num_milliseconds() as f64,
             VariableValue::Date(d) => d
@@ -110,7 +107,7 @@ impl Extremum {
                 .num_milliseconds() as f64,
             VariableValue::LocalDateTime(dt) => dt.and_utc().timestamp_millis() as f64,
             VariableValue::ZonedTime(t) => self.on_epoch_date(t)?.timestamp_millis() as f64,
-            _ => return Err(self.error(FunctionEvaluationError::InvalidArgument(0))),
+            _ => return Err(FunctionError::invalid_argument(self.name, 0)),
         })
     }
 
@@ -127,10 +124,9 @@ impl Extremum {
     ) -> Result<VariableValue, FunctionError> {
         Ok(match like {
             VariableValue::Integer(_) if snapshot => VariableValue::Integer((value as i64).into()),
-            VariableValue::Float(_) | VariableValue::Integer(_) => VariableValue::Float(
-                Float::from_f64(value)
-                    .ok_or_else(|| self.error(FunctionEvaluationError::OverflowError))?,
-            ),
+            VariableValue::Float(_) | VariableValue::Integer(_) => {
+                VariableValue::Float(checked_float(self.name, value)?)
+            }
             VariableValue::ZonedDateTime(_) => {
                 VariableValue::ZonedDateTime(ZonedDateTime::from_epoch_millis(value as i64))
             }
@@ -166,14 +162,17 @@ impl Extremum {
                 ))
             }
             VariableValue::Null => VariableValue::Null,
-            _ => return Err(self.error(FunctionEvaluationError::InvalidArgument(0))),
+            _ => return Err(FunctionError::invalid_argument(self.name, 0)),
         })
     }
 
     async fn head(&self, accumulator: &LazySortedSet) -> Result<Option<f64>, FunctionError> {
         match accumulator.get_head().await {
             Ok(head) => Ok(head.map(|head| self.sign * head)),
-            Err(e) => Err(self.error(FunctionEvaluationError::IndexError(e))),
+            Err(e) => Err(FunctionError::new(
+                self.name,
+                FunctionEvaluationError::IndexError(e),
+            )),
         }
     }
 

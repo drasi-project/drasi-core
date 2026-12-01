@@ -16,10 +16,9 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 use rand::prelude::*;
 
-use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::variable_value::float::Float;
+use crate::evaluation::functions::{checked_float, ScalarFunction};
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct Rand {}
@@ -33,20 +32,12 @@ impl ScalarFunction for Rand {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if !args.is_empty() {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         let mut rng = rand::thread_rng();
-        Ok(VariableValue::Float(match Float::from_f64(rng.gen()) {
-            Some(f) => f,
-            None => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::OverflowError,
-                })
-            }
-        }))
+        Ok(VariableValue::Float(checked_float(
+            &expression.name,
+            rng.gen(),
+        )?))
     }
 }

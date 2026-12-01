@@ -58,10 +58,7 @@ impl ScalarFunction for TrueFor {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let result_owner = ResultOwner::Function(expression.position_in_query);
@@ -76,44 +73,24 @@ impl ScalarFunction for TrueFor {
         let condition = match &args[0] {
             VariableValue::Bool(b) => b,
             VariableValue::Null => return Ok(VariableValue::Null),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(0),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
         let duration = match &args[1] {
             VariableValue::Duration(d) => *d.duration(),
             VariableValue::Integer(n) => match n.as_i64() {
                 Some(ms) => Duration::milliseconds(ms),
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
+                None => return Err(FunctionError::overflow(&expression.name)),
             },
             VariableValue::Null => return Ok(VariableValue::Null),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
         let input_signature = context.get_input_grouping_hash();
 
         let expression_evaluator = match self.expression_evaluator.upgrade() {
             Some(evaluator) => evaluator,
-            None => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            None => return Err(FunctionError::corrupt_data(&expression.name)),
         };
 
         let result_key = match expression_evaluator
@@ -122,10 +99,10 @@ impl ScalarFunction for TrueFor {
         {
             Ok(key) => key,
             Err(e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::EvaluationError(Box::new(e)),
-                })
+                return Err(FunctionError::new(
+                    &expression.name,
+                    FunctionEvaluationError::EvaluationError(Box::new(e)),
+                ))
             }
         };
 
@@ -138,10 +115,10 @@ impl ScalarFunction for TrueFor {
                 {
                     Ok(()) => (),
                     Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::IndexError(e),
-                        })
+                        return Err(FunctionError::new(
+                            &expression.name,
+                            FunctionEvaluationError::IndexError(e),
+                        ))
                     }
                 }
 
@@ -152,10 +129,10 @@ impl ScalarFunction for TrueFor {
                 {
                     Ok(()) => (),
                     Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::IndexError(e),
-                        })
+                        return Err(FunctionError::new(
+                            &expression.name,
+                            FunctionEvaluationError::IndexError(e),
+                        ))
                     }
                 }
             }
@@ -174,10 +151,10 @@ impl ScalarFunction for TrueFor {
                     {
                         Ok(()) => (),
                         Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::IndexError(e),
-                            })
+                            return Err(FunctionError::new(
+                                &expression.name,
+                                FunctionEvaluationError::IndexError(e),
+                            ))
                         }
                     }
                 }
@@ -199,27 +176,22 @@ impl ScalarFunction for TrueFor {
                     {
                         Ok(()) => (),
                         Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::IndexError(e),
-                            })
+                            return Err(FunctionError::new(
+                                &expression.name,
+                                FunctionEvaluationError::IndexError(e),
+                            ))
                         }
                     }
                 }
 
                 context.get_transaction_time() + duration.num_milliseconds() as u64
             }
-            Ok(_) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            Ok(_) => return Err(FunctionError::corrupt_data(&expression.name)),
             Err(e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::IndexError(e),
-                })
+                return Err(FunctionError::new(
+                    &expression.name,
+                    FunctionEvaluationError::IndexError(e),
+                ))
             }
         };
 
@@ -232,10 +204,10 @@ impl ScalarFunction for TrueFor {
                 {
                     Ok(()) => (),
                     Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::IndexError(e),
-                        })
+                        return Err(FunctionError::new(
+                            &expression.name,
+                            FunctionEvaluationError::IndexError(e),
+                        ))
                     }
                 }
             }
@@ -257,10 +229,10 @@ impl ScalarFunction for TrueFor {
             {
                 Ok(_) => (),
                 Err(e) => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::IndexError(e),
-                    })
+                    return Err(FunctionError::new(
+                        &expression.name,
+                        FunctionEvaluationError::IndexError(e),
+                    ))
                 }
             }
         }

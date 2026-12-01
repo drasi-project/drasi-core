@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{FunctionError, FunctionEvaluationError};
+use crate::evaluation::FunctionError;
 use async_trait::async_trait;
 use drasi_query_ast::ast;
 
@@ -31,10 +31,7 @@ impl ScalarFunction for DrasiMin {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::List(l) => {
@@ -61,10 +58,7 @@ impl ScalarFunction for DrasiMin {
             VariableValue::ZonedTime(t) => Ok(VariableValue::ZonedTime(*t)),
             VariableValue::ZonedDateTime(dt) => Ok(VariableValue::ZonedDateTime(dt.clone())),
             VariableValue::Duration(d) => Ok(VariableValue::Duration(d.clone())),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }

@@ -24,7 +24,7 @@ pub use drasi_query_ast::api::QueryConfiguration;
 pub use drasi_query_ast::ast;
 
 use super::{ExpressionEvaluationContext, FunctionError};
-use crate::evaluation::variable_value::VariableValue;
+use crate::evaluation::variable_value::{float::Float, VariableValue};
 use crate::interface::LazySortedSetStore;
 
 pub mod aggregation;
@@ -40,12 +40,19 @@ pub mod temporal_duration;
 pub mod temporal_instant;
 pub mod text;
 pub mod trigonometric;
+mod unary_float;
 
 pub use self::{
     aggregation::*, context_mutators::*, cypher_scalar::*, drasi::*, list::*, metadata::*,
     numeric::*, temporal_duration::*, temporal_instant::*, text::text::*, trigonometric::*,
 };
 pub use aggregation::Accumulator;
+
+/// Converts `value` to a [`Float`], reporting an overflow of `function_name`
+/// when it is not finite.
+pub(crate) fn checked_float(function_name: &str, value: f64) -> Result<Float, FunctionError> {
+    Float::from_f64(value).ok_or_else(|| FunctionError::overflow(function_name))
+}
 
 pub enum Function {
     Scalar(Arc<dyn ScalarFunction>),

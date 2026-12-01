@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct Insert {}
@@ -31,10 +31,7 @@ impl ScalarFunction for Insert {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 3 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1]) {
             (VariableValue::Null, _) | (_, VariableValue::Null) => Ok(VariableValue::Null),
@@ -42,30 +39,20 @@ impl ScalarFunction for Insert {
                 let index = match idx.as_i64() {
                     Some(i) => i,
                     None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        });
+                        return Err(FunctionError::invalid_argument(&expression.name, 1));
                     }
                 };
                 if index < 0 || index as usize > l.len() {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(1),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 1));
                 }
                 let mut result = l.clone();
                 result.insert(index as usize, args[2].clone());
                 Ok(VariableValue::List(result))
             }
-            (VariableValue::List(_), _) => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(1),
-            }),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            (VariableValue::List(_), _) => {
+                Err(FunctionError::invalid_argument(&expression.name, 1))
+            }
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -74,7 +61,7 @@ impl ScalarFunction for Insert {
 mod tests {
     use super::*;
     use crate::evaluation::context::QueryVariables;
-    use crate::evaluation::InstantQueryClock;
+    use crate::evaluation::{FunctionEvaluationError, InstantQueryClock};
     use std::sync::Arc;
 
     fn get_func_expr() -> ast::FunctionExpression {

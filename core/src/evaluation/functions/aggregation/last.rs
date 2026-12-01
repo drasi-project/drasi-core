@@ -14,11 +14,7 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use crate::{
-    evaluation::{FunctionError, FunctionEvaluationError},
-    interface::LazySortedSetStore,
-    models::ElementValue,
-};
+use crate::{evaluation::FunctionError, interface::LazySortedSetStore, models::ElementValue};
 
 use async_trait::async_trait;
 
@@ -53,32 +49,19 @@ impl AggregatingFunction for AggregatingLast {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Last".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Last"));
         }
 
         let value = match accumulator {
             Accumulator::Value(super::ValueAccumulator::Value(value)) => value,
             _ => {
-                return Err(FunctionError {
-                    function_name: "Last".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                });
+                return Err(FunctionError::corrupt_data("Last"));
             }
         };
 
         *value = match (&args[0]).try_into() {
             Ok(value) => value,
-            Err(_) => {
-                return Err(FunctionError {
-                    function_name: "Last".to_string(),
-                    error: FunctionEvaluationError::InvalidType {
-                        expected: "ElementValue".to_string(),
-                    },
-                })
-            }
+            Err(_) => return Err(FunctionError::invalid_type("Last", "ElementValue")),
         };
 
         Ok((&value.clone()).into())
@@ -91,19 +74,11 @@ impl AggregatingFunction for AggregatingLast {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Last".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Last"));
         }
         let value = match accumulator {
             Accumulator::Value(super::ValueAccumulator::Value(value)) => value,
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Last".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Last")),
         };
 
         *value = ElementValue::Null;
@@ -118,12 +93,7 @@ impl AggregatingFunction for AggregatingLast {
     ) -> Result<VariableValue, FunctionError> {
         let value = match accumulator {
             Accumulator::Value(super::ValueAccumulator::Value(value)) => value,
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Last".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Last")),
         };
         Ok((&value.clone()).into())
     }

@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct ToFloat {}
@@ -31,23 +31,14 @@ impl ScalarFunction for ToFloat {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Null => Ok(VariableValue::Null),
             VariableValue::Integer(i) => Ok(VariableValue::Float(
-                (match i.as_i64() {
-                    Some(i) => i,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                } as f64)
+                (i.as_i64()
+                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                    as f64)
                     .into(),
             )),
             VariableValue::Float(f) => Ok(VariableValue::Float(f.clone())),
@@ -60,10 +51,7 @@ impl ScalarFunction for ToFloat {
                     Ok(VariableValue::Null)
                 }
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -80,23 +68,14 @@ impl ScalarFunction for ToFloatOrNull {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Null => Ok(VariableValue::Null),
             VariableValue::Integer(i) => Ok(VariableValue::Float(
-                (match i.as_i64() {
-                    Some(i) => i,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                } as f64)
+                (i.as_i64()
+                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                    as f64)
                     .into(),
             )),
             VariableValue::Float(f) => Ok(VariableValue::Float(f.clone())),

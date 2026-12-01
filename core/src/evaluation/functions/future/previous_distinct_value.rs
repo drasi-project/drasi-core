@@ -55,16 +55,11 @@ impl ScalarFunction for PreviousDistinctValue {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.is_empty() {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
-        let codec_error = |error: StateCodecError| FunctionError {
-            function_name: expression.name.to_string(),
-            error: error.into(),
-        };
+        let codec_error =
+            |error: StateCodecError| FunctionError::new(&expression.name, error.into());
 
         let result_owner = ResultOwner::Function(expression.position_in_query);
         let value = &args[0];
@@ -77,12 +72,7 @@ impl ScalarFunction for PreviousDistinctValue {
 
         let expression_evaluator = match self.expression_evaluator.upgrade() {
             Some(evaluator) => evaluator,
-            None => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            None => return Err(FunctionError::corrupt_data(&expression.name)),
         };
 
         let result_key = match expression_evaluator
@@ -91,10 +81,10 @@ impl ScalarFunction for PreviousDistinctValue {
         {
             Ok(key) => key,
             Err(e) => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::EvaluationError(Box::new(e)),
-                })
+                return Err(FunctionError::new(
+                    &expression.name,
+                    FunctionEvaluationError::EvaluationError(Box::new(e)),
+                ))
             }
         };
 
@@ -108,21 +98,19 @@ impl ScalarFunction for PreviousDistinctValue {
                             state_codec::read_state(&m).map_err(codec_error)?
                         }
                         _ => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidType {
-                                    expected: "ElementValue".to_string(),
-                                },
-                            })
+                            return Err(FunctionError::invalid_type(
+                                &expression.name,
+                                "ElementValue",
+                            ))
                         }
                     },
                     None => [default_value.clone(), default_value],
                 },
                 Err(e) => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::IndexError(e),
-                    })
+                    return Err(FunctionError::new(
+                        &expression.name,
+                        FunctionEvaluationError::IndexError(e),
+                    ))
                 }
             };
 
@@ -142,10 +130,10 @@ impl ScalarFunction for PreviousDistinctValue {
                 {
                     Ok(()) => (),
                     Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::IndexError(e),
-                        })
+                        return Err(FunctionError::new(
+                            &expression.name,
+                            FunctionEvaluationError::IndexError(e),
+                        ))
                     }
                 };
                 Ok(result)

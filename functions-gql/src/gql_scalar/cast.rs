@@ -16,7 +16,7 @@ use drasi_core::evaluation::functions::ast;
 use drasi_core::evaluation::functions::async_trait;
 use drasi_core::evaluation::functions::{ScalarFunction, ToBoolean, ToFloat, ToInteger, ToString};
 use drasi_core::evaluation::variable_value::VariableValue;
-use drasi_core::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use drasi_core::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct Cast {}
@@ -30,21 +30,13 @@ impl ScalarFunction for Cast {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         let value = &args[0];
         let target_type = match &args[1] {
             VariableValue::String(s) => s.to_uppercase(),
-            _ => {
-                return Err(FunctionError {
-                    function_name: expression.name.to_string(),
-                    error: FunctionEvaluationError::InvalidArgument(1),
-                })
-            }
+            _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
         match target_type.as_str() {
@@ -72,12 +64,10 @@ impl ScalarFunction for Cast {
                     .call(context, expression, vec![value.clone()])
                     .await
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidType {
-                    expected: "STRING, INTEGER/INT, FLOAT, or BOOLEAN/BOOL".to_string(),
-                },
-            }),
+            _ => Err(FunctionError::invalid_type(
+                &expression.name,
+                "STRING, INTEGER/INT, FLOAT, or BOOLEAN/BOOL",
+            )),
         }
     }
 }

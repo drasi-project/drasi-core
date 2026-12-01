@@ -15,11 +15,10 @@
 use async_trait::async_trait;
 use drasi_query_ast::ast;
 
-use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::variable_value::float::Float;
+use crate::evaluation::functions::{checked_float, ScalarFunction};
 use crate::evaluation::variable_value::integer::Integer;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 use std::collections::HashSet;
 
 use round::{round_down, round_up};
@@ -36,10 +35,7 @@ impl ScalarFunction for Round {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.is_empty() || args.len() > 3 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         if args.contains(&VariableValue::Null) {
             return Ok(VariableValue::Null);
@@ -48,176 +44,88 @@ impl ScalarFunction for Round {
             1 => {
                 match &args[0] {
                     VariableValue::Null => Ok(VariableValue::Null),
-                    VariableValue::Integer(n) => Ok(VariableValue::Float(
-                        match Float::from_f64(match n.as_i64() {
-                            Some(i) => i as f64,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        }) {
-                            Some(f) => f,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        },
-                    )),
+                    VariableValue::Integer(n) => Ok(VariableValue::Float(checked_float(
+                        &expression.name,
+                        n.as_i64()
+                            .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                            as f64,
+                    )?)),
                     VariableValue::Float(n) => {
-                        let input_as_f64 = match n.as_f64() {
-                            Some(f) => f,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        };
+                        let input_as_f64 = n
+                            .as_f64()
+                            .ok_or_else(|| FunctionError::overflow(&expression.name))?;
                         if input_as_f64.fract() == -0.5 {
                             //Cypher edge case
-                            return Ok(VariableValue::Float(
-                                match Float::from_f64(input_as_f64.trunc()) {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                },
-                            ));
+                            return Ok(VariableValue::Float(checked_float(
+                                &expression.name,
+                                input_as_f64.trunc(),
+                            )?));
                         }
-                        Ok(VariableValue::Float(
-                            match Float::from_f64(match n.as_f64() {
-                                Some(f) => f.round(),
-                                None => {
-                                    return Err(FunctionError {
-                                        function_name: expression.name.to_string(),
-                                        error: FunctionEvaluationError::OverflowError,
-                                    })
-                                }
-                            }) {
-                                Some(f) => f,
-                                None => {
-                                    return Err(FunctionError {
-                                        function_name: expression.name.to_string(),
-                                        error: FunctionEvaluationError::OverflowError,
-                                    })
-                                }
-                            },
-                        ))
+                        Ok(VariableValue::Float(checked_float(
+                            &expression.name,
+                            n.as_f64()
+                                .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                .round(),
+                        )?))
                     }
-                    _ => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    }),
+                    _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
                 }
             }
             2 => {
                 match (&args[0], &args[1]) {
                     (VariableValue::Float(n), VariableValue::Integer(p)) => {
-                        let multiplier = 10.0_f64.powi(match p.as_i64() {
-                            Some(i) => i as i32,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        });
+                        let multiplier = 10.0_f64.powi(
+                            p.as_i64()
+                                .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                as i32,
+                        );
                         //edge case
 
-                        if match n.as_f64() {
-                            Some(f) => f,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        } > f64::MAX / multiplier
+                        if n.as_f64()
+                            .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                            > f64::MAX / multiplier
                         {
                             return Ok(VariableValue::Float(n.clone()));
                         }
-                        let intermediate_value = match n.as_f64() {
-                            Some(f) => f,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        } * multiplier;
+                        let intermediate_value = n
+                            .as_f64()
+                            .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                            * multiplier;
                         if intermediate_value.is_sign_negative()
                             && intermediate_value.fract() == -0.5
                         {
                             //Cypher edge case
                             let rounded_value = intermediate_value.trunc() / multiplier;
-                            return Ok(VariableValue::Float(
-                                match Float::from_f64(rounded_value) {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                },
-                            ));
+                            return Ok(VariableValue::Float(checked_float(
+                                &expression.name,
+                                rounded_value,
+                            )?));
                         }
-                        let rounded_value = (match n.as_f64() {
-                            Some(f) => f,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        } * multiplier)
+                        let rounded_value = (n
+                            .as_f64()
+                            .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                            * multiplier)
                             .round()
                             / multiplier;
-                        Ok(VariableValue::Float(match Float::from_f64(rounded_value) {
-                            Some(f) => f,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        }))
+                        Ok(VariableValue::Float(checked_float(
+                            &expression.name,
+                            rounded_value,
+                        )?))
                     }
                     (VariableValue::Integer(n), VariableValue::Integer(_p)) => {
-                        Ok(VariableValue::Integer(Integer::from(match n.as_i64() {
-                            Some(i) => i,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        })))
+                        Ok(VariableValue::Integer(Integer::from(
+                            n.as_i64()
+                                .ok_or_else(|| FunctionError::overflow(&expression.name))?,
+                        )))
                     }
                     (VariableValue::Float(_n), _) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        });
+                        return Err(FunctionError::invalid_argument(&expression.name, 1));
                     }
                     (VariableValue::Integer(_n), _) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(1),
-                        });
+                        return Err(FunctionError::invalid_argument(&expression.name, 1));
                     }
                     _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(0),
-                        });
+                        return Err(FunctionError::invalid_argument(&expression.name, 0));
                     }
                 }
             }
@@ -243,516 +151,248 @@ impl ScalarFunction for Round {
                         // let valid_keys: HashSet<String> = vec!["year", "month", "week", "day", "ordinalDay", "quarter", "dayOfWeek", "dayOfQuarter"].iter().map(|s| s.to_string()).collect();
                         let mode = m.to_uppercase();
                         if !valid_modes.contains(&mode) {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidArgument(2),
-                            });
+                            return Err(FunctionError::invalid_argument(&expression.name, 2));
                         }
-                        let is_positive = match n.as_f64() {
-                            Some(f) => f,
-                            None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::OverflowError,
-                                })
-                            }
-                        }
-                        .is_sign_positive();
+                        let is_positive = n
+                            .as_f64()
+                            .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                            .is_sign_positive();
                         match mode.as_str() {
                             "UP" => {
                                 if is_positive {
                                     let result = round_up(
-                                        match n.as_f64() {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                        match p.as_i64() {
-                                            Some(i) => i as i32,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
+                                        n.as_f64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })?,
+                                        p.as_i64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })? as i32,
                                     );
-                                    return Ok(VariableValue::Float(
-                                        match Float::from_f64(result) {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                    ));
+                                    return Ok(VariableValue::Float(checked_float(
+                                        &expression.name,
+                                        result,
+                                    )?));
                                 } else {
                                     //Cypher being weird :)
                                     let result = round_down(
-                                        match n.as_f64() {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                        match p.as_i64() {
-                                            Some(i) => i as i32,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
+                                        n.as_f64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })?,
+                                        p.as_i64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })? as i32,
                                     );
-                                    return Ok(VariableValue::Float(
-                                        match Float::from_f64(result) {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                    ));
+                                    return Ok(VariableValue::Float(checked_float(
+                                        &expression.name,
+                                        result,
+                                    )?));
                                 }
                             }
                             "DOWN" => {
                                 if is_positive {
                                     let result = round_down(
-                                        match n.as_f64() {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                        match p.as_i64() {
-                                            Some(i) => i as i32,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
+                                        n.as_f64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })?,
+                                        p.as_i64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })? as i32,
                                     );
-                                    return Ok(VariableValue::Float(
-                                        match Float::from_f64(result) {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                    ));
+                                    return Ok(VariableValue::Float(checked_float(
+                                        &expression.name,
+                                        result,
+                                    )?));
                                 } else {
                                     let result = round_up(
-                                        match n.as_f64() {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                        match p.as_i64() {
-                                            Some(i) => i as i32,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
+                                        n.as_f64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })?,
+                                        p.as_i64().ok_or_else(|| {
+                                            FunctionError::overflow(&expression.name)
+                                        })? as i32,
                                     );
-                                    return Ok(VariableValue::Float(
-                                        match Float::from_f64(result) {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                    ));
+                                    return Ok(VariableValue::Float(checked_float(
+                                        &expression.name,
+                                        result,
+                                    )?));
                                 }
                             }
                             "CEILING" => {
                                 let result = round_up(
-                                    match n.as_f64() {
-                                        Some(f) => f,
-                                        None => {
-                                            return Err(FunctionError {
-                                                function_name: expression.name.to_string(),
-                                                error: FunctionEvaluationError::OverflowError,
-                                            })
-                                        }
-                                    },
-                                    match p.as_i64() {
-                                        Some(i) => i as i32,
-                                        None => {
-                                            return Err(FunctionError {
-                                                function_name: expression.name.to_string(),
-                                                error: FunctionEvaluationError::OverflowError,
-                                            })
-                                        }
-                                    },
+                                    n.as_f64()
+                                        .ok_or_else(|| FunctionError::overflow(&expression.name))?,
+                                    p.as_i64()
+                                        .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                        as i32,
                                 );
-                                return Ok(VariableValue::Float(match Float::from_f64(result) {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                }));
+                                return Ok(VariableValue::Float(checked_float(
+                                    &expression.name,
+                                    result,
+                                )?));
                             }
                             "FLOOR" => {
                                 let result = round_down(
-                                    match n.as_f64() {
-                                        Some(f) => f,
-                                        None => {
-                                            return Err(FunctionError {
-                                                function_name: expression.name.to_string(),
-                                                error: FunctionEvaluationError::OverflowError,
-                                            })
-                                        }
-                                    },
-                                    match p.as_i64() {
-                                        Some(i) => i as i32,
-                                        None => {
-                                            return Err(FunctionError {
-                                                function_name: expression.name.to_string(),
-                                                error: FunctionEvaluationError::OverflowError,
-                                            })
-                                        }
-                                    },
+                                    n.as_f64()
+                                        .ok_or_else(|| FunctionError::overflow(&expression.name))?,
+                                    p.as_i64()
+                                        .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                        as i32,
                                 );
-                                return Ok(VariableValue::Float(match Float::from_f64(result) {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                }));
+                                return Ok(VariableValue::Float(checked_float(
+                                    &expression.name,
+                                    result,
+                                )?));
                             }
                             "HALF_UP" => {
-                                let multiplier = 10.0_f64.powi(match p.as_i64() {
-                                    Some(i) => i as i32,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                });
-                                if match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } > f64::MAX / multiplier
+                                let multiplier = 10.0_f64.powi(
+                                    p.as_i64()
+                                        .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                        as i32,
+                                );
+                                if n.as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    > f64::MAX / multiplier
                                 {
                                     return Ok(VariableValue::Float(n.clone()));
                                 }
-                                let intermediate_value = match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } * multiplier;
+                                let intermediate_value = n
+                                    .as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    * multiplier;
                                 if intermediate_value.fract() == 0.5 {
                                     let rounded_value =
                                         (intermediate_value.trunc() + 1.0) / multiplier;
-                                    return Ok(VariableValue::Float(
-                                        match Float::from_f64(rounded_value) {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                    ));
+                                    return Ok(VariableValue::Float(checked_float(
+                                        &expression.name,
+                                        rounded_value,
+                                    )?));
                                 } else if intermediate_value.fract() == -0.5 {
                                     let rounded_value =
                                         (intermediate_value.trunc() - 1.0) / multiplier;
-                                    return Ok(VariableValue::Float(
-                                        match Float::from_f64(rounded_value) {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                    ));
+                                    return Ok(VariableValue::Float(checked_float(
+                                        &expression.name,
+                                        rounded_value,
+                                    )?));
                                 }
-                                let rounded_value = (match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } * multiplier)
+                                let rounded_value = (n
+                                    .as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    * multiplier)
                                     .round()
                                     / multiplier;
-                                return Ok(VariableValue::Float(
-                                    match Float::from_f64(rounded_value) {
-                                        Some(f) => f,
-                                        None => {
-                                            return Err(FunctionError {
-                                                function_name: expression.name.to_string(),
-                                                error: FunctionEvaluationError::OverflowError,
-                                            })
-                                        }
-                                    },
-                                ));
+                                return Ok(VariableValue::Float(checked_float(
+                                    &expression.name,
+                                    rounded_value,
+                                )?));
                             }
                             "HALF_DOWN" => {
-                                let multiplier = 10.0_f64.powi(match p.as_i64() {
-                                    Some(i) => i as i32,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                });
-                                if match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } > f64::MAX / multiplier
+                                let multiplier = 10.0_f64.powi(
+                                    p.as_i64()
+                                        .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                        as i32,
+                                );
+                                if n.as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    > f64::MAX / multiplier
                                 {
                                     return Ok(VariableValue::Float(n.clone()));
                                 }
-                                let intermediate_value = match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } * multiplier;
+                                let intermediate_value = n
+                                    .as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    * multiplier;
                                 if intermediate_value.fract() == 0.5
                                     || intermediate_value.fract() == -0.5
                                 {
                                     let rounded_value = (intermediate_value.trunc()) / multiplier;
-                                    return Ok(VariableValue::Float(
-                                        match Float::from_f64(rounded_value) {
-                                            Some(f) => f,
-                                            None => {
-                                                return Err(FunctionError {
-                                                    function_name: expression.name.to_string(),
-                                                    error: FunctionEvaluationError::OverflowError,
-                                                })
-                                            }
-                                        },
-                                    ));
+                                    return Ok(VariableValue::Float(checked_float(
+                                        &expression.name,
+                                        rounded_value,
+                                    )?));
                                 }
-                                let rounded_value = (match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } * multiplier)
+                                let rounded_value = (n
+                                    .as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    * multiplier)
                                     .round()
                                     / multiplier;
-                                return Ok(VariableValue::Float(
-                                    match Float::from_f64(rounded_value) {
-                                        Some(f) => f,
-                                        None => {
-                                            return Err(FunctionError {
-                                                function_name: expression.name.to_string(),
-                                                error: FunctionEvaluationError::OverflowError,
-                                            })
-                                        }
-                                    },
-                                ));
+                                return Ok(VariableValue::Float(checked_float(
+                                    &expression.name,
+                                    rounded_value,
+                                )?));
                             }
                             "HALF_EVEN" => {
-                                let multiplier = 10.0_f64.powi(match p.as_i64() {
-                                    Some(i) => i as i32,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                });
-                                if match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } > f64::MAX / multiplier
+                                let multiplier = 10.0_f64.powi(
+                                    p.as_i64()
+                                        .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                        as i32,
+                                );
+                                if n.as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    > f64::MAX / multiplier
                                 {
                                     return Ok(VariableValue::Float(n.clone()));
                                 }
-                                let intermediate_value = match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } * multiplier;
+                                let intermediate_value = n
+                                    .as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    * multiplier;
                                 if intermediate_value.fract() == 0.5 {
                                     if intermediate_value.trunc() % 2.0 == 0.0 {
                                         let rounded_value =
                                             (intermediate_value.trunc()) / multiplier;
-                                        return Ok(VariableValue::Float(
-                                            match Float::from_f64(rounded_value) {
-                                                Some(f) => f,
-                                                None => {
-                                                    return Err(FunctionError {
-                                                        function_name: expression.name.to_string(),
-                                                        error:
-                                                            FunctionEvaluationError::OverflowError,
-                                                    })
-                                                }
-                                            },
-                                        ));
+                                        return Ok(VariableValue::Float(checked_float(
+                                            &expression.name,
+                                            rounded_value,
+                                        )?));
                                     } else {
                                         let rounded_value =
                                             (intermediate_value.trunc() + 1.0) / multiplier;
-                                        return Ok(VariableValue::Float(
-                                            match Float::from_f64(rounded_value) {
-                                                Some(f) => f,
-                                                None => {
-                                                    return Err(FunctionError {
-                                                        function_name: expression.name.to_string(),
-                                                        error:
-                                                            FunctionEvaluationError::OverflowError,
-                                                    })
-                                                }
-                                            },
-                                        ));
+                                        return Ok(VariableValue::Float(checked_float(
+                                            &expression.name,
+                                            rounded_value,
+                                        )?));
                                     }
                                 } else if intermediate_value.fract() == -0.5 {
                                     if intermediate_value.trunc() % 2.0 == 0.0 {
                                         let rounded_value =
                                             (intermediate_value.trunc()) / multiplier;
-                                        return Ok(VariableValue::Float(
-                                            match Float::from_f64(rounded_value) {
-                                                Some(f) => f,
-                                                None => {
-                                                    return Err(FunctionError {
-                                                        function_name: expression.name.to_string(),
-                                                        error:
-                                                            FunctionEvaluationError::OverflowError,
-                                                    })
-                                                }
-                                            },
-                                        ));
+                                        return Ok(VariableValue::Float(checked_float(
+                                            &expression.name,
+                                            rounded_value,
+                                        )?));
                                     } else {
                                         let rounded_value =
                                             (intermediate_value.trunc() - 1.0) / multiplier;
-                                        return Ok(VariableValue::Float(
-                                            match Float::from_f64(rounded_value) {
-                                                Some(f) => f,
-                                                None => {
-                                                    return Err(FunctionError {
-                                                        function_name: expression.name.to_string(),
-                                                        error:
-                                                            FunctionEvaluationError::OverflowError,
-                                                    })
-                                                }
-                                            },
-                                        ));
+                                        return Ok(VariableValue::Float(checked_float(
+                                            &expression.name,
+                                            rounded_value,
+                                        )?));
                                     }
                                 }
-                                let rounded_value = (match n.as_f64() {
-                                    Some(f) => f,
-                                    None => {
-                                        return Err(FunctionError {
-                                            function_name: expression.name.to_string(),
-                                            error: FunctionEvaluationError::OverflowError,
-                                        })
-                                    }
-                                } * multiplier)
+                                let rounded_value = (n
+                                    .as_f64()
+                                    .ok_or_else(|| FunctionError::overflow(&expression.name))?
+                                    * multiplier)
                                     .round()
                                     / multiplier;
-                                return Ok(VariableValue::Float(
-                                    match Float::from_f64(rounded_value) {
-                                        Some(f) => f,
-                                        None => {
-                                            return Err(FunctionError {
-                                                function_name: expression.name.to_string(),
-                                                error: FunctionEvaluationError::OverflowError,
-                                            })
-                                        }
-                                    },
-                                ));
+                                return Ok(VariableValue::Float(checked_float(
+                                    &expression.name,
+                                    rounded_value,
+                                )?));
                             }
-                            _ => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidArgument(2),
-                                })
-                            }
+                            _ => return Err(FunctionError::invalid_argument(&expression.name, 2)),
                         }
                     }
                     (
                         VariableValue::Integer(n),
                         VariableValue::Integer(_p),
                         VariableValue::Integer(_m),
-                    ) => Ok(VariableValue::Integer(Integer::from(match n.as_i64() {
-                        Some(i) => i,
-                        None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::OverflowError,
-                            })
-                        }
-                    }))),
-                    _ => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(2),
-                    }),
+                    ) => Ok(VariableValue::Integer(Integer::from(
+                        n.as_i64()
+                            .ok_or_else(|| FunctionError::overflow(&expression.name))?,
+                    ))),
+                    _ => Err(FunctionError::invalid_argument(&expression.name, 2)),
                 }
             }
             _ => unreachable!(),

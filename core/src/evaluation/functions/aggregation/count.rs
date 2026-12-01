@@ -14,10 +14,7 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use crate::{
-    evaluation::{FunctionError, FunctionEvaluationError},
-    interface::LazySortedSetStore,
-};
+use crate::{evaluation::FunctionError, interface::LazySortedSetStore};
 
 use async_trait::async_trait;
 
@@ -54,20 +51,12 @@ impl AggregatingFunction for Count {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Count".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Count"));
         }
 
         let value = match accumulator {
             Accumulator::Value(super::ValueAccumulator::Count { value }) => value,
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Count".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Count")),
         };
 
         match &args[0] {
@@ -86,19 +75,13 @@ impl AggregatingFunction for Count {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Count".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Count"));
         }
         let value =
             if let Accumulator::Value(super::ValueAccumulator::Count { value }) = accumulator {
                 value
             } else {
-                return Err(FunctionError {
-                    function_name: "Count".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                });
+                return Err(FunctionError::corrupt_data("Count"));
             };
 
         match &args[0] {
@@ -120,10 +103,7 @@ impl AggregatingFunction for Count {
             if let Accumulator::Value(super::ValueAccumulator::Count { value }) = accumulator {
                 value
             } else {
-                return Err(FunctionError {
-                    function_name: "Count".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                });
+                return Err(FunctionError::corrupt_data("Count"));
             };
         Ok(VariableValue::Integer(Integer::from(*value)))
     }

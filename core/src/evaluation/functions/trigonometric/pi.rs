@@ -18,7 +18,7 @@ use drasi_query_ast::ast;
 use crate::evaluation::functions::ScalarFunction;
 use crate::evaluation::variable_value::float::Float;
 use crate::evaluation::variable_value::VariableValue;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct Pi {}
@@ -32,10 +32,7 @@ impl ScalarFunction for Pi {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if !args.is_empty() {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         Ok(VariableValue::Float(Float::from(std::f64::consts::PI)))
     }

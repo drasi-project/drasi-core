@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct ToInteger {}
@@ -31,10 +31,7 @@ impl ScalarFunction for ToInteger {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Null => Ok(VariableValue::Null),
@@ -42,12 +39,7 @@ impl ScalarFunction for ToInteger {
             VariableValue::Float(f) => Ok(VariableValue::Integer(
                 (match f.as_f64() {
                     Some(f) => f.floor() as i64,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
+                    None => return Err(FunctionError::overflow(&expression.name)),
                 })
                 .into(),
             )),
@@ -67,10 +59,7 @@ impl ScalarFunction for ToInteger {
                     Ok(VariableValue::Null)
                 }
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -87,10 +76,7 @@ impl ScalarFunction for ToIntegerOrNull {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Null => Ok(VariableValue::Null),
@@ -98,12 +84,7 @@ impl ScalarFunction for ToIntegerOrNull {
             VariableValue::Float(f) => Ok(VariableValue::Integer(
                 (match f.as_f64() {
                     Some(f) => f.floor() as i64,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
+                    None => return Err(FunctionError::overflow(&expression.name)),
                 })
                 .into(),
             )),

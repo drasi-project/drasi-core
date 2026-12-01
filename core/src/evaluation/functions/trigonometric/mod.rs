@@ -12,19 +12,37 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod cos;
-mod degrees;
 mod pi;
-mod radians;
-mod sin;
-mod tan;
 
 #[cfg(test)]
 mod tests;
 
-pub use cos::Cos;
-pub use degrees::Degrees;
 pub use pi::Pi;
-pub use radians::Radians;
-pub use sin::Sin;
-pub use tan::Tan;
+
+use super::unary_float::unary_float_function;
+
+unary_float_function!(
+    /// `cos(x)`: the cosine of an angle in radians.
+    Cos,
+    f64::cos
+);
+unary_float_function!(
+    /// `sin(x)`: the sine of an angle in radians.
+    Sin,
+    f64::sin
+);
+unary_float_function!(
+    /// `tan(x)`: the tangent of an angle in radians.
+    Tan,
+    f64::tan
+);
+unary_float_function!(
+    /// `degrees(x)`: converts radians to degrees.
+    Degrees,
+    f64::to_degrees
+);
+unary_float_function!(
+    /// `radians(x)`: converts degrees to radians.
+    Radians,
+    f64::to_radians
+);

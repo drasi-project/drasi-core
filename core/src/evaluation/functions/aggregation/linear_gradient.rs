@@ -14,10 +14,7 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use crate::{
-    evaluation::{FunctionError, FunctionEvaluationError},
-    interface::LazySortedSetStore,
-};
+use crate::{evaluation::FunctionError, interface::LazySortedSetStore};
 
 use async_trait::async_trait;
 
@@ -62,10 +59,7 @@ impl AggregatingFunction for LinearGradient {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: "linearGradient".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("linearGradient"));
         }
 
         let (count, mean_x, mean_y, m2, cov) = match accumulator {
@@ -76,12 +70,7 @@ impl AggregatingFunction for LinearGradient {
                 m2,
                 cov,
             }) => (count, mean_x, mean_y, m2, cov),
-            _ => {
-                return Err(FunctionError {
-                    function_name: "LinearGradient".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("LinearGradient")),
         };
 
         if let VariableValue::Null = args[0] {
@@ -122,10 +111,7 @@ impl AggregatingFunction for LinearGradient {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: "linearGradient".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("linearGradient"));
         }
 
         let (count, mean_x, mean_y, m2, cov) = match accumulator {
@@ -137,10 +123,7 @@ impl AggregatingFunction for LinearGradient {
                 cov,
             }) => (count, mean_x, mean_y, m2, cov),
             _ => {
-                return Err(FunctionError {
-                    function_name: "LinearGradient".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                });
+                return Err(FunctionError::corrupt_data("LinearGradient"));
             }
         };
 
@@ -191,10 +174,7 @@ impl AggregatingFunction for LinearGradient {
         accumulator: &Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 2 {
-            return Err(FunctionError {
-                function_name: "linearGradient".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("linearGradient"));
         }
 
         let (count, _mean_x, _mean_y, m2, cov) = match accumulator {
@@ -206,10 +186,7 @@ impl AggregatingFunction for LinearGradient {
                 cov,
             }) => (count, mean_x, mean_y, m2, cov),
             _ => {
-                return Err(FunctionError {
-                    function_name: "LinearGradient".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                });
+                return Err(FunctionError::corrupt_data("LinearGradient"));
             }
         };
 
@@ -231,24 +208,13 @@ impl AggregatingFunction for LinearGradient {
 
 fn extract_parameter(p: &VariableValue, index: u64) -> Result<f64, FunctionError> {
     let result = match p {
-        VariableValue::Float(n) => match n.as_f64() {
-            Some(n) => n,
-            None => {
-                return Err(FunctionError {
-                    function_name: "LinearGradient".to_string(),
-                    error: FunctionEvaluationError::OverflowError,
-                })
-            }
-        },
-        VariableValue::Integer(n) => match n.as_i64() {
-            Some(n) => n as f64,
-            None => {
-                return Err(FunctionError {
-                    function_name: "LinearGradient".to_string(),
-                    error: FunctionEvaluationError::OverflowError,
-                })
-            }
-        },
+        VariableValue::Float(n) => n
+            .as_f64()
+            .ok_or_else(|| FunctionError::overflow("LinearGradient"))?,
+        VariableValue::Integer(n) => {
+            n.as_i64()
+                .ok_or_else(|| FunctionError::overflow("LinearGradient"))? as f64
+        }
         VariableValue::Duration(d) => d.duration().num_milliseconds() as f64,
         VariableValue::LocalDateTime(l) => l.and_utc().timestamp_millis() as f64,
         VariableValue::ZonedDateTime(z) => z.datetime().timestamp_millis() as f64,
@@ -256,10 +222,10 @@ fn extract_parameter(p: &VariableValue, index: u64) -> Result<f64, FunctionError
         VariableValue::LocalTime(l) => l.num_seconds_from_midnight() as f64,
         VariableValue::ZonedTime(z) => z.time().num_seconds_from_midnight() as f64,
         _ => {
-            return Err(FunctionError {
-                function_name: "LinearGradient".to_string(),
-                error: FunctionEvaluationError::InvalidArgument(index as usize),
-            })
+            return Err(FunctionError::invalid_argument(
+                "LinearGradient",
+                index as usize,
+            ))
         }
     };
 

@@ -17,7 +17,7 @@ use async_trait::async_trait;
 use drasi_query_ast::ast;
 
 use crate::evaluation::functions::ScalarFunction;
-use crate::evaluation::{ExpressionEvaluationContext, FunctionError, FunctionEvaluationError};
+use crate::evaluation::{ExpressionEvaluationContext, FunctionError};
 
 #[derive(Debug)]
 pub struct ToBoolean {}
@@ -31,21 +31,13 @@ impl ScalarFunction for ToBoolean {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Null => Ok(VariableValue::Null),
             VariableValue::Integer(i) => Ok(VariableValue::Bool(match i.as_i64() {
                 Some(i) => i != 0,
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
+                None => return Err(FunctionError::overflow(&expression.name)),
             })),
             VariableValue::String(s) => {
                 let s = s.to_lowercase();
@@ -56,10 +48,7 @@ impl ScalarFunction for ToBoolean {
                 }
             }
             VariableValue::Bool(b) => Ok(VariableValue::Bool(*b)),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -76,21 +65,13 @@ impl ScalarFunction for ToBooleanOrNull {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
             VariableValue::Null => Ok(VariableValue::Null),
             VariableValue::Integer(i) => Ok(VariableValue::Bool(match i.as_i64() {
                 Some(i) => i != 0,
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
+                None => return Err(FunctionError::overflow(&expression.name)),
             })),
             VariableValue::String(s) => {
                 if (s == "true") || (s == "false") {

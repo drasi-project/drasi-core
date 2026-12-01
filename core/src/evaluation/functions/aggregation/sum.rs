@@ -14,21 +14,20 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use crate::{
-    evaluation::{FunctionError, FunctionEvaluationError},
-    interface::LazySortedSetStore,
-};
+use crate::{evaluation::FunctionError, interface::LazySortedSetStore};
 
 use async_trait::async_trait;
 
 use drasi_query_ast::ast;
 
 use crate::evaluation::{
-    variable_value::duration::Duration, variable_value::float::Float,
-    variable_value::VariableValue, ExpressionEvaluationContext,
+    variable_value::duration::Duration, variable_value::VariableValue, ExpressionEvaluationContext,
 };
 
-use super::{super::AggregatingFunction, Accumulator, ValueAccumulator};
+use super::{
+    super::{checked_float, AggregatingFunction},
+    Accumulator, ValueAccumulator,
+};
 use chrono::Duration as ChronoDuration;
 
 #[derive(Clone)]
@@ -57,62 +56,24 @@ impl AggregatingFunction for Sum {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Sum".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Sum"));
         }
 
         let accumulator = match accumulator {
             Accumulator::Value(super::ValueAccumulator::Sum { value }) => value,
             _ => {
-                return Err(FunctionError {
-                    function_name: "Sum".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                });
+                return Err(FunctionError::corrupt_data("Sum"));
             }
         };
 
         match &args[0] {
             VariableValue::Float(n) => {
-                *accumulator += match n.as_f64() {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
-                Ok(VariableValue::Float(match Float::from_f64(*accumulator) {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                }))
+                *accumulator += n.as_f64().ok_or_else(|| FunctionError::overflow("Sum"))?;
+                Ok(VariableValue::Float(checked_float("Sum", *accumulator)?))
             }
             VariableValue::Integer(n) => {
-                *accumulator += match n.as_i64() {
-                    Some(n) => n as f64,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
-                Ok(VariableValue::Float(match Float::from_f64(*accumulator) {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                }))
+                *accumulator += n.as_i64().ok_or_else(|| FunctionError::overflow("Sum"))? as f64;
+                Ok(VariableValue::Float(checked_float("Sum", *accumulator)?))
             }
             VariableValue::Duration(d) => {
                 *accumulator += d.duration().num_milliseconds() as f64;
@@ -122,19 +83,8 @@ impl AggregatingFunction for Sum {
                     0,
                 )))
             }
-            VariableValue::Null => Ok(VariableValue::Float(match Float::from_f64(*accumulator) {
-                Some(n) => n,
-                None => {
-                    return Err(FunctionError {
-                        function_name: "Sum".to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
-            })),
-            _ => Err(FunctionError {
-                function_name: "Sum".to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            VariableValue::Null => Ok(VariableValue::Float(checked_float("Sum", *accumulator)?)),
+            _ => Err(FunctionError::invalid_argument("Sum", 0)),
         }
     }
 
@@ -145,61 +95,21 @@ impl AggregatingFunction for Sum {
         accumulator: &mut Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Sum".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Sum"));
         }
         let accumulator = match accumulator {
             Accumulator::Value(super::ValueAccumulator::Sum { value }) => value,
-            _ => {
-                return Err(FunctionError {
-                    function_name: "Sum".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                })
-            }
+            _ => return Err(FunctionError::corrupt_data("Sum")),
         };
 
         match &args[0] {
             VariableValue::Float(n) => {
-                *accumulator -= match n.as_f64() {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
-                Ok(VariableValue::Float(match Float::from_f64(*accumulator) {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                }))
+                *accumulator -= n.as_f64().ok_or_else(|| FunctionError::overflow("Sum"))?;
+                Ok(VariableValue::Float(checked_float("Sum", *accumulator)?))
             }
             VariableValue::Integer(n) => {
-                *accumulator -= match n.as_i64() {
-                    Some(n) => n as f64,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                };
-                Ok(VariableValue::Float(match Float::from_f64(*accumulator) {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                }))
+                *accumulator -= n.as_i64().ok_or_else(|| FunctionError::overflow("Sum"))? as f64;
+                Ok(VariableValue::Float(checked_float("Sum", *accumulator)?))
             }
             VariableValue::Duration(d) => {
                 *accumulator -= d.duration().num_milliseconds() as f64;
@@ -209,19 +119,8 @@ impl AggregatingFunction for Sum {
                     0,
                 )))
             }
-            VariableValue::Null => Ok(VariableValue::Float(match Float::from_f64(*accumulator) {
-                Some(n) => n,
-                None => {
-                    return Err(FunctionError {
-                        function_name: "Sum".to_string(),
-                        error: FunctionEvaluationError::OverflowError,
-                    })
-                }
-            })),
-            _ => Err(FunctionError {
-                function_name: "Sum".to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            VariableValue::Null => Ok(VariableValue::Float(checked_float("Sum", *accumulator)?)),
+            _ => Err(FunctionError::invalid_argument("Sum", 0)),
         }
     }
 
@@ -232,64 +131,34 @@ impl AggregatingFunction for Sum {
         accumulator: &Accumulator,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() != 1 {
-            return Err(FunctionError {
-                function_name: "Sum".to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count("Sum"));
         }
         let accumulator_value = match accumulator {
             Accumulator::Value(super::ValueAccumulator::Sum { value }) => value,
             _ => {
-                return Err(FunctionError {
-                    function_name: "Sum".to_string(),
-                    error: FunctionEvaluationError::CorruptData,
-                });
+                return Err(FunctionError::corrupt_data("Sum"));
             }
         };
 
         match &args[0] {
-            VariableValue::Float(_) => Ok(VariableValue::Float(
-                match Float::from_f64(*accumulator_value) {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                },
-            )),
-            VariableValue::Integer(_) => Ok(VariableValue::Float(
-                match Float::from_f64(*accumulator_value) {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                },
-            )),
+            VariableValue::Float(_) => Ok(VariableValue::Float(checked_float(
+                "Sum",
+                *accumulator_value,
+            )?)),
+            VariableValue::Integer(_) => Ok(VariableValue::Float(checked_float(
+                "Sum",
+                *accumulator_value,
+            )?)),
             VariableValue::Duration(_) => Ok(VariableValue::Duration(Duration::new(
                 ChronoDuration::milliseconds(*accumulator_value as i64),
                 0,
                 0,
             ))),
-            VariableValue::Null => Ok(VariableValue::Float(
-                match Float::from_f64(*accumulator_value) {
-                    Some(n) => n,
-                    None => {
-                        return Err(FunctionError {
-                            function_name: "Sum".to_string(),
-                            error: FunctionEvaluationError::OverflowError,
-                        })
-                    }
-                },
-            )),
-            _ => Err(FunctionError {
-                function_name: "Sum".to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            VariableValue::Null => Ok(VariableValue::Float(checked_float(
+                "Sum",
+                *accumulator_value,
+            )?)),
+            _ => Err(FunctionError::invalid_argument("Sum", 0)),
         }
     }
 }

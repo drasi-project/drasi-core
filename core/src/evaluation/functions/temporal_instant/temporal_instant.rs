@@ -44,10 +44,7 @@ impl ScalarFunction for Date {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() > 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         if args.is_empty() {
             // current date
@@ -61,10 +58,7 @@ impl ScalarFunction for Date {
 
                 match parse_date_string(date_str).await {
                     Ok(result_date) => Ok(VariableValue::Date(result_date)),
-                    Err(e) => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: e,
-                    }),
+                    Err(e) => Err(FunctionError::new(&expression.name, e)),
                 }
             }
             VariableValue::Object(o) => {
@@ -87,26 +81,17 @@ impl ScalarFunction for Date {
                     o.keys().filter(|&key| !valid_keys.contains(key)).collect();
                 if !invalid_keys.is_empty() {
                     error!("Invalid keys in the date object");
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 0));
                 }
                 let result = create_date_from_component(o.clone()).await;
                 match result {
                     Ok(date) => Ok(date),
-                    Err(e) => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: e,
-                    }),
+                    Err(e) => Err(FunctionError::new(&expression.name, e)),
                 }
             }
             VariableValue::Date(d) => Ok(VariableValue::Date(*d)),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -123,10 +108,7 @@ impl ScalarFunction for LocalTime {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() > 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         if args.is_empty() {
             let local = Local::now().time();
@@ -138,13 +120,10 @@ impl ScalarFunction for LocalTime {
                 let time = parse_local_time_input(time_str).await;
                 match time {
                     Ok(result_time) => Ok(VariableValue::LocalTime(result_time)),
-                    _ => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidFormat {
-                            expected: temporal_constants::INVALID_LOCAL_TIME_FORMAT_ERROR
-                                .to_string(),
-                        },
-                    }),
+                    _ => Err(FunctionError::invalid_format(
+                        &expression.name,
+                        temporal_constants::INVALID_LOCAL_TIME_FORMAT_ERROR.to_string(),
+                    )),
                 }
             }
             VariableValue::Object(o) => {
@@ -164,26 +143,17 @@ impl ScalarFunction for LocalTime {
                     o.keys().filter(|&key| !valid_keys.contains(key)).collect();
                 if !invalid_keys.is_empty() {
                     error!("Invalid keys in the localtime object");
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 0));
                 }
                 let result = create_time_from_component(o.clone()).await;
                 match result {
                     Ok(time) => Ok(time),
-                    Err(e) => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: e,
-                    }),
+                    Err(e) => Err(FunctionError::new(&expression.name, e)),
                 }
             }
             VariableValue::LocalTime(t) => Ok(VariableValue::LocalTime(*t)),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -200,10 +170,7 @@ impl ScalarFunction for LocalDateTime {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() > 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         if args.is_empty() {
             // current datetime
@@ -217,13 +184,10 @@ impl ScalarFunction for LocalDateTime {
                 let datetime = parse_local_date_time_input(datetime_str).await;
                 match datetime {
                     Ok(result_datetime) => Ok(VariableValue::LocalDateTime(result_datetime)),
-                    _ => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidFormat {
-                            expected: temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                .to_string(),
-                        },
-                    }),
+                    _ => Err(FunctionError::invalid_format(
+                        &expression.name,
+                        temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR.to_string(),
+                    )),
                 }
             }
             VariableValue::Object(o) => {
@@ -252,10 +216,7 @@ impl ScalarFunction for LocalDateTime {
                     o.keys().filter(|&key| !valid_keys.contains(key)).collect();
                 if !invalid_keys.is_empty() {
                     error!("Invalid keys in the localdatetime object");
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 0));
                 }
                 if o.get("timezone").is_some() {
                     // retrieve the naivedatetime from the timezone
@@ -263,37 +224,31 @@ impl ScalarFunction for LocalDateTime {
                         Some(tz) => {
                             let tz_str = match tz.as_str() {
                                 Some(tz_str) => tz_str,
-                                None => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                                None => {
+                                    return Err(FunctionError::invalid_format(
+                                        &expression.name,
+                                        temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
+                                            .to_string(),
+                                    ))
+                                }
                             };
                             let tz: Tz = match tz_str.parse() {
                                 Ok(tz) => tz,
-                                Err(_) => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                                Err(_) => {
+                                    return Err(FunctionError::invalid_format(
+                                        &expression.name,
+                                        temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
+                                            .to_string(),
+                                    ))
+                                }
                             };
                             tz
                         }
                         None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidFormat {
-                                    expected:
-                                        temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                            .to_string(),
-                                },
-                            })
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
                         }
                     };
 
@@ -303,50 +258,29 @@ impl ScalarFunction for LocalDateTime {
 
                 let date_result = match create_date_from_component(o.clone()).await {
                     Ok(date) => date,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let time_result = match create_time_from_component(o.clone()).await {
                     Ok(time) => time,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let local_time = match time_result.as_local_time() {
                     Some(time) => time,
                     None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
+                        return Err(FunctionError::invalid_format(
+                            &expression.name,
+                            temporal_constants::INVALID_LOCAL_DATETIME_FORMAT_ERROR.to_string(),
+                        ))
                     }
                 };
                 let datetime = match date_result.as_date() {
                     Some(date) => date.and_time(local_time),
-                    None => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidArgument(0),
-                        })
-                    }
+                    None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
                 };
                 Ok(VariableValue::LocalDateTime(datetime))
             }
             VariableValue::LocalDateTime(dt) => Ok(VariableValue::LocalDateTime(*dt)),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -363,10 +297,7 @@ impl ScalarFunction for Time {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() > 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         if args.is_empty() {
             let local = Local::now().time();
@@ -379,13 +310,10 @@ impl ScalarFunction for Time {
                 let time = parse_zoned_time_input(time_str).await;
                 match time {
                     Ok(result_time) => Ok(VariableValue::ZonedTime(result_time)),
-                    _ => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidFormat {
-                            expected: temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR
-                                .to_string(),
-                        },
-                    }),
+                    _ => Err(FunctionError::invalid_format(
+                        &expression.name,
+                        temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR.to_string(),
+                    )),
                 }
             }
             VariableValue::Object(o) => {
@@ -406,10 +334,7 @@ impl ScalarFunction for Time {
                     o.keys().filter(|&key| !valid_keys.contains(key)).collect();
                 if !invalid_keys.is_empty() {
                     error!("Invalid keys in the time object");
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 0));
                 }
 
                 let timezone = match o.get("timezone") {
@@ -421,14 +346,10 @@ impl ScalarFunction for Time {
                         match handle_iana_timezone(tz_str) {
                             Some(tz) => tz,
                             None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                })
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR.to_string(),
+                                ))
                             }
                         }
                     }
@@ -452,28 +373,20 @@ impl ScalarFunction for Time {
                         let local_time = match time.as_local_time() {
                             Some(time) => time,
                             None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                })
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR.to_string(),
+                                ))
                             }
                         };
                         let datetime = dummy_date.and_time(local_time);
                         let zoned_datetime = match timezone.from_local_datetime(&datetime) {
                             LocalResult::Single(zoned_datetime) => zoned_datetime.fixed_offset(),
                             _ => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                })
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR.to_string(),
+                                ))
                             }
                         };
                         let zoned_time = zoned_datetime.time();
@@ -484,18 +397,16 @@ impl ScalarFunction for Time {
                             _ => "UTC",
                         };
                         if timezone_str.contains('+') || timezone_str.contains('-') {
-                            let offset =
-                                match FixedOffset::from_str(timezone_str) {
-                                    Ok(offset) => offset,
-                                    Err(_) => return Err(FunctionError {
-                                        function_name: expression.name.to_string(),
-                                        error: FunctionEvaluationError::InvalidFormat {
-                                            expected:
-                                                temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR
-                                                    .to_string(),
-                                        },
-                                    }),
-                                };
+                            let offset = match FixedOffset::from_str(timezone_str) {
+                                Ok(offset) => offset,
+                                Err(_) => {
+                                    return Err(FunctionError::invalid_format(
+                                        &expression.name,
+                                        temporal_constants::INVALID_ZONED_TIME_FORMAT_ERROR
+                                            .to_string(),
+                                    ))
+                                }
+                            };
                             return Ok(VariableValue::ZonedTime(ZonedTime::new(
                                 zoned_time, offset,
                             )));
@@ -504,18 +415,12 @@ impl ScalarFunction for Time {
                             zoned_time, *offset,
                         )));
                     }
-                    Err(e) => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: e,
-                    }),
+                    Err(e) => Err(FunctionError::new(&expression.name, e)),
                 }
             }
             VariableValue::ZonedTime(t) => Ok(VariableValue::ZonedTime(*t)),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -532,10 +437,7 @@ impl ScalarFunction for DateTime {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() > 1 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
         if args.is_empty() {
@@ -551,13 +453,10 @@ impl ScalarFunction for DateTime {
                 let time = ZonedDateTime::from_string(time_str);
                 match time {
                     Ok(result_time) => Ok(VariableValue::ZonedDateTime(result_time)),
-                    _ => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidFormat {
-                            expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                .to_string(),
-                        },
-                    }),
+                    _ => Err(FunctionError::invalid_format(
+                        &expression.name,
+                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                    )),
                 }
             }
             VariableValue::Object(o) => {
@@ -588,70 +487,56 @@ impl ScalarFunction for DateTime {
                     o.keys().filter(|&key| !valid_keys.contains(key)).collect();
                 if !invalid_keys.is_empty() {
                     error!("Invalid keys in the datetime object");
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    });
+                    return Err(FunctionError::invalid_argument(&expression.name, 0));
                 }
                 if o.contains_key("epochSeconds") || o.contains_key("epochMillis") {
                     let result = match create_date_time_from_epoch(o.clone()).await {
                         Some(datetime) => datetime,
                         None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidFormat {
-                                    expected:
-                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                            .to_string(),
-                                },
-                            })
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
                         }
                     };
 
                     return Ok(result);
                 }
-                let timezone =
-                    match o.get("timezone") {
-                        Some(tz) => {
-                            let tz_str = match tz.as_str() {
-                                Some(tz_str) => tz_str,
-                                None => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
-                            };
-                            match handle_iana_timezone(tz_str) {
-                                Some(tz) => tz,
-                                None => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                let timezone = match o.get("timezone") {
+                    Some(tz) => {
+                        let tz_str = match tz.as_str() {
+                            Some(tz_str) => tz_str,
+                            None => {
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                        .to_string(),
+                                ))
+                            }
+                        };
+                        match handle_iana_timezone(tz_str) {
+                            Some(tz) => tz,
+                            None => {
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                        .to_string(),
+                                ))
                             }
                         }
-                        None => Tz::UTC,
-                    };
+                    }
+                    None => Tz::UTC,
+                };
 
                 if o.get("timezone").is_some() && o.len() == 1 {
                     let local: chrono::DateTime<Tz> = Local::now().with_timezone(&timezone);
                     let zoned_time = match timezone.from_local_datetime(&local.naive_local()) {
                         LocalResult::Single(zoned_time) => zoned_time.fixed_offset(),
                         _ => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidFormat {
-                                    expected:
-                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                            .to_string(),
-                                },
-                            })
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
                         }
                     };
                     return Ok(VariableValue::ZonedDateTime(ZonedDateTime::new(
@@ -662,38 +547,27 @@ impl ScalarFunction for DateTime {
                     Ok(date) => match date.as_date() {
                         Some(date) => date,
                         None => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidFormat {
-                                    expected:
-                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                            .to_string(),
-                                },
-                            })
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
                         }
                     },
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let result = create_time_from_component(o.clone()).await;
                 match result {
                     Ok(time) => {
-                        let local_time =
-                            match time.as_local_time() {
-                                Some(time) => time,
-                                None => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
-                            };
+                        let local_time = match time.as_local_time() {
+                            Some(time) => time,
+                            None => {
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                        .to_string(),
+                                ))
+                            }
+                        };
                         let datetime = naive_date.and_time(local_time);
                         let timezone_str = match o.get("timezone") {
                             Some(VariableValue::String(s)) => s.as_str(),
@@ -702,25 +576,23 @@ impl ScalarFunction for DateTime {
                         if timezone_str.contains('+') || timezone_str.contains('-') {
                             let offset = match FixedOffset::from_str(timezone_str) {
                                 Ok(offset) => offset,
-                                Err(_) => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                                Err(_) => {
+                                    return Err(FunctionError::invalid_format(
+                                        &expression.name,
+                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                            .to_string(),
+                                    ))
+                                }
                             };
                             let datetime_offset = match datetime.and_local_timezone(offset) {
                                 LocalResult::Single(offset) => offset.fixed_offset(),
-                                _ => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                                _ => {
+                                    return Err(FunctionError::invalid_format(
+                                        &expression.name,
+                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                            .to_string(),
+                                    ))
+                                }
                             };
                             return Ok(VariableValue::ZonedDateTime(ZonedDateTime::new(
                                 datetime_offset,
@@ -730,14 +602,11 @@ impl ScalarFunction for DateTime {
                         let zoned_datetime = match timezone.from_local_datetime(&datetime) {
                             LocalResult::Single(zoned_datetime) => zoned_datetime.fixed_offset(),
                             _ => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                })
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                        .to_string(),
+                                ))
                             }
                         };
                         return Ok(VariableValue::ZonedDateTime(ZonedDateTime::new(
@@ -745,18 +614,12 @@ impl ScalarFunction for DateTime {
                             Some(timezone_str.to_string()),
                         )));
                     }
-                    Err(e) => Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: e,
-                    }),
+                    Err(e) => Err(FunctionError::new(&expression.name, e)),
                 }
             }
             VariableValue::ZonedDateTime(t) => Ok(VariableValue::ZonedDateTime(t.clone())),
             VariableValue::Null => Ok(VariableValue::Null),
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -987,21 +850,13 @@ impl ScalarFunction for Truncate {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         if args.len() < 2 || args.len() > 3 {
-            return Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgumentCount,
-            });
+            return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match (&args[0], &args[1], &args.get(2)) {
             (VariableValue::String(s), VariableValue::Date(d), None) => {
                 let truncated_date = match truncate_date(s.to_string(), *d).await {
                     Ok(date) => date,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 Ok(VariableValue::Date(truncated_date))
             }
@@ -1009,24 +864,14 @@ impl ScalarFunction for Truncate {
                 let truncated_date =
                     match truncate_date_with_map(s.to_string(), *d, m.clone()).await {
                         Ok(date) => date,
-                        Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: e,
-                            })
-                        }
+                        Err(e) => return Err(FunctionError::new(&expression.name, e)),
                     };
                 Ok(VariableValue::Date(truncated_date))
             }
             (VariableValue::String(s), VariableValue::LocalTime(d), None) => {
                 let truncated_time = match truncate_local_time(s.to_string(), *d).await {
                     Ok(time) => time,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 Ok(VariableValue::LocalTime(truncated_time))
             }
@@ -1038,33 +883,18 @@ impl ScalarFunction for Truncate {
                 let truncated_time =
                     match truncate_local_time_with_map(s.to_string(), *d, m.clone()).await {
                         Ok(time) => time,
-                        Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: e,
-                            })
-                        }
+                        Err(e) => return Err(FunctionError::new(&expression.name, e)),
                     };
                 Ok(VariableValue::LocalTime(truncated_time))
             }
             (VariableValue::String(s), VariableValue::LocalDateTime(dt), None) => {
                 let truncated_date = match truncate_date(s.to_string(), dt.date()).await {
                     Ok(date) => date,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let truncated_time = match truncate_local_time(s.to_string(), dt.time()).await {
                     Ok(time) => time,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let truncated_date_time = NaiveDateTime::new(truncated_date, truncated_time);
                 Ok(VariableValue::LocalDateTime(truncated_date_time))
@@ -1077,22 +907,12 @@ impl ScalarFunction for Truncate {
                 let truncated_date =
                     match truncate_date_with_map(s.to_string(), dt.date(), m.clone()).await {
                         Ok(date) => date,
-                        Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: e,
-                            })
-                        }
+                        Err(e) => return Err(FunctionError::new(&expression.name, e)),
                     };
                 let truncated_time =
                     match truncate_local_time_with_map(s.to_string(), dt.time(), m.clone()).await {
                         Ok(time) => time,
-                        Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: e,
-                            })
-                        }
+                        Err(e) => return Err(FunctionError::new(&expression.name, e)),
                     };
                 let truncated_date_time = NaiveDateTime::new(truncated_date, truncated_time);
                 Ok(VariableValue::LocalDateTime(truncated_date_time))
@@ -1102,12 +922,7 @@ impl ScalarFunction for Truncate {
                 let offset = *t.offset();
                 let truncated_time = match truncate_local_time(s.to_string(), naive_time).await {
                     Ok(time) => time,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let zoned_time_result = ZonedTime::new(truncated_time, offset);
                 Ok(VariableValue::ZonedTime(zoned_time_result))
@@ -1127,12 +942,7 @@ impl ScalarFunction for Truncate {
                 .await
                 {
                     Ok(time) => time,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let zoned_time_result = ZonedTime::new(truncated_time, offset);
                 Ok(VariableValue::ZonedTime(zoned_time_result))
@@ -1145,37 +955,23 @@ impl ScalarFunction for Truncate {
                 let offset = datetime.offset();
                 let truncated_time = match truncate_local_time(s.to_string(), naive_time).await {
                     Ok(time) => time,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let truncate_date = match truncate_date(s.to_string(), naive_date).await {
                     Ok(date) => date,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let truncated_naive_date_time = NaiveDateTime::new(truncate_date, truncated_time);
-                let truncated_date_time = match truncated_naive_date_time
-                    .and_local_timezone(*offset)
-                {
-                    LocalResult::Single(dt) => dt,
-                    _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
-                    }
-                };
+                let truncated_date_time =
+                    match truncated_naive_date_time.and_local_timezone(*offset) {
+                        LocalResult::Single(dt) => dt,
+                        _ => {
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
+                        }
+                    };
                 let zoned_date_time = ZonedDateTime::new(truncated_date_time, timezone);
                 Ok(VariableValue::ZonedDateTime(zoned_date_time))
             }
@@ -1197,22 +993,12 @@ impl ScalarFunction for Truncate {
                 .await
                 {
                     Ok(time) => time,
-                    Err(e) => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: e,
-                        })
-                    }
+                    Err(e) => return Err(FunctionError::new(&expression.name, e)),
                 };
                 let truncate_date =
                     match truncate_date_with_map(s.to_string(), naive_date, m.clone()).await {
                         Ok(date) => date,
-                        Err(e) => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: e,
-                            })
-                        }
+                        Err(e) => return Err(FunctionError::new(&expression.name, e)),
                     };
                 let truncated_naive_date_time = NaiveDateTime::new(truncate_date, truncated_time);
                 if m.get("timezone").is_some() {
@@ -1220,25 +1006,23 @@ impl ScalarFunction for Truncate {
                         Some(tz) => {
                             let tz_str = match tz.as_str() {
                                 Some(tz_str) => tz_str,
-                                None => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                                None => {
+                                    return Err(FunctionError::invalid_format(
+                                        &expression.name,
+                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                            .to_string(),
+                                    ))
+                                }
                             };
                             match handle_iana_timezone(tz_str) {
                                 Some(tz) => tz,
-                                None => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
+                                None => {
+                                    return Err(FunctionError::invalid_format(
+                                        &expression.name,
+                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                            .to_string(),
+                                    ))
+                                }
                             }
                         }
                         None => unreachable!(),
@@ -1247,68 +1031,51 @@ impl ScalarFunction for Truncate {
                     {
                         LocalResult::Single(dt) => dt,
                         _ => {
-                            return Err(FunctionError {
-                                function_name: expression.name.to_string(),
-                                error: FunctionEvaluationError::InvalidFormat {
-                                    expected:
-                                        temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                            .to_string(),
-                                },
-                            })
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
                         }
                     };
                     let datetime_fixed_offset = datetime_tz.fixed_offset();
-                    let timezone_string =
-                        match m.get("timezone") {
-                            Some(tz) => match tz.as_str() {
-                                Some(tz_str) => tz_str,
-                                None => return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                }),
-                            },
+                    let timezone_string = match m.get("timezone") {
+                        Some(tz) => match tz.as_str() {
+                            Some(tz_str) => tz_str,
                             None => {
-                                return Err(FunctionError {
-                                    function_name: expression.name.to_string(),
-                                    error: FunctionEvaluationError::InvalidFormat {
-                                        expected:
-                                            temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                                .to_string(),
-                                    },
-                                })
+                                return Err(FunctionError::invalid_format(
+                                    &expression.name,
+                                    temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
+                                        .to_string(),
+                                ))
                             }
-                        };
+                        },
+                        None => {
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
+                        }
+                    };
                     let zoned_date_time = ZonedDateTime::new(
                         datetime_fixed_offset,
                         Some(timezone_string.to_string()),
                     );
                     return Ok(VariableValue::ZonedDateTime(zoned_date_time));
                 }
-                let truncated_date_time = match truncated_naive_date_time
-                    .and_local_timezone(*offset)
-                {
-                    LocalResult::Single(dt) => dt,
-                    _ => {
-                        return Err(FunctionError {
-                            function_name: expression.name.to_string(),
-                            error: FunctionEvaluationError::InvalidFormat {
-                                expected: temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR
-                                    .to_string(),
-                            },
-                        })
-                    }
-                };
+                let truncated_date_time =
+                    match truncated_naive_date_time.and_local_timezone(*offset) {
+                        LocalResult::Single(dt) => dt,
+                        _ => {
+                            return Err(FunctionError::invalid_format(
+                                &expression.name,
+                                temporal_constants::INVALID_ZONED_DATETIME_FORMAT_ERROR.to_string(),
+                            ))
+                        }
+                    };
                 let zoned_date_time = ZonedDateTime::new(truncated_date_time, timezone);
                 Ok(VariableValue::ZonedDateTime(zoned_date_time))
             }
-            _ => Err(FunctionError {
-                function_name: expression.name.to_string(),
-                error: FunctionEvaluationError::InvalidArgument(0),
-            }),
+            _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
 }
@@ -1369,30 +1136,15 @@ impl ScalarFunction for ClockFunction {
         } else {
             let timezone_string = match &args[0] {
                 VariableValue::String(s) => s.as_str(),
-                _ => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    })
-                }
+                _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
             };
             let tz = match handle_iana_timezone(timezone_string) {
                 Some(tz) => tz,
-                None => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    })
-                }
+                None => return Err(FunctionError::invalid_argument(&expression.name, 0)),
             };
             let date_time = match tz.timestamp_millis_opt(timestamp as i64) {
                 LocalResult::Single(dt) => dt.fixed_offset(),
-                _ => {
-                    return Err(FunctionError {
-                        function_name: expression.name.to_string(),
-                        error: FunctionEvaluationError::InvalidArgument(0),
-                    })
-                }
+                _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
             };
 
             return Ok(match self.result {
