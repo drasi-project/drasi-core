@@ -300,7 +300,7 @@ after a process restart erases its markers without starting first.
 |---|---|
 | `initialize` | Validates the configuration. No I/O. |
 | `start` | Takes activation credentials, waits for the port view to be ready (a stored view is ready at once), connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
-| `pause` | Asks the worker to stop at the next page boundary: an in-flight query finishes, queued changes are held, nothing more is read or emitted. Returns once the worker acknowledges; on timeout or cancellation the pause is withdrawn and the source keeps running. A reconnecting worker counts as paused. |
+| `pause` | Asks the worker to stop at the next page boundary: an in-flight query finishes, queued changes are held, nothing more is read or emitted. Returns once the worker acknowledges; on timeout or cancellation the pause is withdrawn and the source keeps running. A reconnecting worker acknowledges the pause and reopens nothing until Resume. |
 | `resume` | Lifts the gate; held changes are emitted. |
 | `stop` | Abandons a query in flight at once, in both modes, and drops its connection, so a read blocked on an unresponsive server never holds the stop; the read cursor has not moved, so nothing is lost. `Drain` closes an idle session gracefully (bounded by `commandTimeoutMs`, at most 5 s); `Abort` cancels the worker task. Both honour the host deadline (without one, twice `commandTimeoutMs`) and keep the worker owned on timeout (retryable), so a later stop completes it. A polling failure already reported through `next` does not make stop fail. |
 | `dispose` | Requires a stopped source. `Preserve` does nothing; `Erase` deletes this source's orphaned markers (above). |
@@ -317,8 +317,13 @@ connect timeout, Tiberius I/O, protocol and routing errors) or SQL Server
 error number (1205, 1222, 3960, 3961, in-memory OLTP conflicts; 233, 64,
 4221, 10053, 10054, 10060, 10928, 10929, 40197, 40501, 40613, 49918–49920)
 and never by message text — drops the session and reconnects with
-the shared jittered backoff (250 ms doubling to 30 s) until `reconnectBudgetMs` is
-spent. A reconnect rereads the catalog and requires the same binding, then
+the shared jittered backoff (250 ms doubling to 30 s,
+`drasi_contracts::reconnect::reconnect_loop`) until `reconnectBudgetMs` is
+spent, bounding each reopen by `connectTimeoutMs` plus `commandTimeoutMs`,
+logging `Reconnecting` and `Ready`, and reopening nothing while paused. An
+I/O error that describes the request or local configuration (permission
+denied, invalid input or data, unsupported) is not a transport failure. A
+reconnect rereads the catalog and requires the same binding, then
 resumes at the worker's **read cursor**: everything before it was already
 queued in this worker, so nothing is lost or replayed within an activation.
 After a restart the source resumes at the port view's confirmed cursor
