@@ -37,7 +37,7 @@ async fn main() -> Result<()> {
     );
     let text = std::fs::read_to_string(&args[1]).with_context(|| format!("read {}", args[1]))?;
     let seed: DesiredInstance =
-        serde_yaml::from_str(&text).with_context(|| format!("parse {}", args[1]))?;
+        yaml_serde::from_str(&text).with_context(|| format!("parse {}", args[1]))?;
     let run_for = Duration::from_secs(args[2].parse().context("run-seconds")?);
 
     let mut plugins = PluginRegistry::new();

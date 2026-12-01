@@ -111,7 +111,7 @@ tonic = "0.14"
 drasi-transformer-query = { path = "../transformers/query" }
 drasi-identity-test-fixture = { workspace = true }
 drasi-secret-store-file = { workspace = true }
-serde_yaml = "0.9"
+yaml_serde = "0.10"
 
 [[example]]
 name = "scheduling_fixture"

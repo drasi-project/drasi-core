@@ -110,7 +110,7 @@ drasi-transformer-query = { path = "../components/transformers/query" }
 # Additional testing dependencies
 bincode = "1.3"
 ordered-float = "3.7"
-serde_yaml = "0.9"
+yaml_serde = "0.10"
 rstest = "0.18"
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }

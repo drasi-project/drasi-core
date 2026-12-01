@@ -31,14 +31,14 @@ struct Document {
 }
 
 fn load(path: &Path) -> anyhow::Result<Document> {
-    Ok(serde_yaml::from_slice(&std::fs::read(path)?)?)
+    Ok(yaml_serde::from_slice(&std::fs::read(path)?)?)
 }
 
 fn save(path: &Path, value: &Document) -> anyhow::Result<()> {
     use std::io::Write;
     let staging = path.with_extension("next");
     let mut file = std::fs::File::create(&staging)?;
-    file.write_all(serde_yaml::to_string(value)?.as_bytes())?;
+    file.write_all(yaml_serde::to_string(value)?.as_bytes())?;
     file.sync_all()?;
     std::fs::rename(staging, path)?;
     Ok(())

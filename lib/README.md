@@ -1430,7 +1430,7 @@ constructed and the application's own component batch:
 use drasi_lib::{DrasiLib, DrasiLibConfig};
 
 let yaml = std::fs::read_to_string("config.yaml")?;
-let config: DrasiLibConfig = serde_yaml::from_str(&yaml)?;
+let config: DrasiLibConfig = yaml_serde::from_str(&yaml)?;
 config.validate()?;
 
 let mut builder = DrasiLib::builder()

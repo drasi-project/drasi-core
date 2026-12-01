@@ -25,7 +25,7 @@ pub enum ContentError {
     #[error("Failed to parse JSON: {0}")]
     Json(#[from] serde_json::Error),
     #[error("Failed to parse YAML: {0}")]
-    Yaml(#[from] serde_yaml::Error),
+    Yaml(#[from] yaml_serde::Error),
     #[error("Invalid UTF-8 in {kind} content: {source}")]
     Utf8 {
         kind: &'static str,
@@ -112,16 +112,16 @@ fn parse_json(body: &[u8]) -> Result<JsonValue> {
 
 /// Parse YAML content and convert to JSON value
 fn parse_yaml(body: &[u8]) -> Result<JsonValue> {
-    let yaml_value: serde_yaml::Value = serde_yaml::from_slice(body)?;
+    let yaml_value: yaml_serde::Value = yaml_serde::from_slice(body)?;
     Ok(yaml_to_json(yaml_value))
 }
 
 /// Convert YAML value to JSON value
-fn yaml_to_json(yaml: serde_yaml::Value) -> JsonValue {
+fn yaml_to_json(yaml: yaml_serde::Value) -> JsonValue {
     match yaml {
-        serde_yaml::Value::Null => JsonValue::Null,
-        serde_yaml::Value::Bool(b) => JsonValue::Bool(b),
-        serde_yaml::Value::Number(n) => {
+        yaml_serde::Value::Null => JsonValue::Null,
+        yaml_serde::Value::Bool(b) => JsonValue::Bool(b),
+        yaml_serde::Value::Number(n) => {
             if let Some(i) = n.as_i64() {
                 JsonValue::Number(i.into())
             } else if let Some(f) = n.as_f64() {
@@ -132,24 +132,24 @@ fn yaml_to_json(yaml: serde_yaml::Value) -> JsonValue {
                 JsonValue::Null
             }
         }
-        serde_yaml::Value::String(s) => JsonValue::String(s),
-        serde_yaml::Value::Sequence(seq) => {
+        yaml_serde::Value::String(s) => JsonValue::String(s),
+        yaml_serde::Value::Sequence(seq) => {
             JsonValue::Array(seq.into_iter().map(yaml_to_json).collect())
         }
-        serde_yaml::Value::Mapping(map) => {
+        yaml_serde::Value::Mapping(map) => {
             let mut obj = serde_json::Map::new();
             for (k, v) in map {
                 let key = match k {
-                    serde_yaml::Value::String(s) => s,
-                    serde_yaml::Value::Number(n) => n.to_string(),
-                    serde_yaml::Value::Bool(b) => b.to_string(),
+                    yaml_serde::Value::String(s) => s,
+                    yaml_serde::Value::Number(n) => n.to_string(),
+                    yaml_serde::Value::Bool(b) => b.to_string(),
                     _ => continue,
                 };
                 obj.insert(key, yaml_to_json(v));
             }
             JsonValue::Object(obj)
         }
-        serde_yaml::Value::Tagged(tagged) => yaml_to_json(tagged.value),
+        yaml_serde::Value::Tagged(tagged) => yaml_to_json(tagged.value),
     }
 }
 

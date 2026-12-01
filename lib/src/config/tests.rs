@@ -268,7 +268,7 @@ mod persistence_tests {
         });
 
         // Serialize to YAML
-        let yaml_str = serde_yaml::to_string(&config).unwrap();
+        let yaml_str = yaml_serde::to_string(&config).unwrap();
         fs::write(config_path, yaml_str).unwrap();
 
         // Load and parse the config back
@@ -291,7 +291,7 @@ mod persistence_tests {
         fs::write(config_path, "invalid: yaml: content:").unwrap();
 
         let yaml_str = fs::read_to_string(config_path).unwrap();
-        let result: Result<DrasiLibConfig, _> = serde_yaml::from_str(&yaml_str);
+        let result: Result<DrasiLibConfig, _> = yaml_serde::from_str(&yaml_str);
         assert!(result.is_err());
     }
 
@@ -303,14 +303,14 @@ mod persistence_tests {
         let config = DrasiLibConfig::default();
 
         // Save config
-        let yaml_str = serde_yaml::to_string(&config).unwrap();
+        let yaml_str = yaml_serde::to_string(&config).unwrap();
         fs::write(config_path, yaml_str).unwrap();
 
         assert!(config_path.exists());
 
         // Load it back and verify
         let loaded_yaml = fs::read_to_string(config_path).unwrap();
-        let loaded_config: DrasiLibConfig = serde_yaml::from_str(&loaded_yaml).unwrap();
+        let loaded_config: DrasiLibConfig = yaml_serde::from_str(&loaded_yaml).unwrap();
 
         assert_eq!(loaded_config.id, config.id);
         assert_eq!(loaded_config.queries.len(), config.queries.len());
@@ -346,7 +346,7 @@ mod persistence_tests {
         });
 
         // Save config
-        let yaml_str = serde_yaml::to_string(&config).unwrap();
+        let yaml_str = yaml_serde::to_string(&config).unwrap();
         fs::write(config_path, yaml_str).unwrap();
 
         // Verify serialization works and file exists
@@ -985,7 +985,7 @@ mod dispatch_mode_tests {
             dispatch_mode: broadcast
         "#;
 
-        let config: QueryConfig = serde_yaml::from_str(yaml).unwrap();
+        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
         assert!(config.id.is_none());
         assert_eq!(
             config.name,
@@ -1008,7 +1008,7 @@ mod dispatch_mode_tests {
                 pipeline: []
         "#;
 
-        let config: QueryConfig = serde_yaml::from_str(yaml).unwrap();
+        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
         assert!(config.id.is_none());
         assert_eq!(
             config.name,
@@ -1032,7 +1032,7 @@ mod dispatch_mode_tests {
             dispatch_mode: channel
         "#;
 
-        let config: QueryConfig = serde_yaml::from_str(yaml).unwrap();
+        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
         assert!(config.id.is_none());
         assert_eq!(
             config.name,
@@ -1056,7 +1056,7 @@ mod dispatch_mode_tests {
               - customers
         "#;
 
-        let config: QueryConfig = serde_yaml::from_str(yaml).unwrap();
+        let config: QueryConfig = yaml_serde::from_str(yaml).unwrap();
         assert_eq!(config.inputs.len(), 2);
         assert_eq!(
             config.inputs[0].component.as_name().unwrap().as_str(),
@@ -1067,8 +1067,8 @@ mod dispatch_mode_tests {
             "customers"
         );
 
-        let serialized = serde_yaml::to_string(&config).unwrap();
-        let round_trip: QueryConfig = serde_yaml::from_str(&serialized).unwrap();
+        let serialized = yaml_serde::to_string(&config).unwrap();
+        let round_trip: QueryConfig = yaml_serde::from_str(&serialized).unwrap();
         assert_eq!(
             round_trip.inputs[0].component.as_name().unwrap().as_str(),
             "orders"
@@ -1170,13 +1170,13 @@ mod query_input_tests {
             inputs
         );
 
-        let yaml = serde_yaml::to_string(&inputs).unwrap();
+        let yaml = yaml_serde::to_string(&inputs).unwrap();
         assert_eq!(
-            serde_yaml::from_str::<Vec<QueryInputConfig>>(&yaml).unwrap(),
+            yaml_serde::from_str::<Vec<QueryInputConfig>>(&yaml).unwrap(),
             inputs
         );
         let parsed: Vec<QueryInputConfig> =
-            serde_yaml::from_str("- facilities\n- component: floor-comfort\n  port: out\n")
+            yaml_serde::from_str("- facilities\n- component: floor-comfort\n  port: out\n")
                 .unwrap();
         assert_eq!(
             parsed[0],

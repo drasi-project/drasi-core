@@ -65,8 +65,8 @@ mod tests {
     #[test]
     fn yaml_round_trip() {
         for policy in [RecoveryPolicy::Strict, RecoveryPolicy::AutoReset] {
-            let yaml = serde_yaml::to_string(&policy).unwrap();
-            let back: RecoveryPolicy = serde_yaml::from_str(&yaml).unwrap();
+            let yaml = yaml_serde::to_string(&policy).unwrap();
+            let back: RecoveryPolicy = yaml_serde::from_str(&yaml).unwrap();
             assert_eq!(back, policy);
         }
     }

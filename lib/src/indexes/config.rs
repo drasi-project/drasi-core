@@ -43,7 +43,7 @@ mod tests {
     #[test]
     fn named_and_inline_memory_storage_round_trip() {
         let memory: StorageBackendRef =
-            serde_yaml::from_str("kind: memory\nenableArchive: true").unwrap();
+            yaml_serde::from_str("kind: memory\nenableArchive: true").unwrap();
         assert_eq!(
             memory,
             StorageBackendRef::Inline(StorageBackendSpec::Memory {
