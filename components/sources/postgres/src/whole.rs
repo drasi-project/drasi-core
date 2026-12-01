@@ -36,7 +36,7 @@ pub(crate) struct WholeEmission {
 }
 
 impl WholeEmission {
-    pub fn new(
+    pub(crate) fn new(
         source: ComponentId,
         stream: StreamId,
         limits: SourceTransactionLimits,
@@ -53,29 +53,29 @@ impl WholeEmission {
     }
 
     /// Record every emission in the live source's shared state.
-    pub fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
+    pub(crate) fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
         self.live = Some(live);
         self
     }
 
-    pub fn deadline(&self) -> Option<Instant> {
+    pub(crate) fn deadline(&self) -> Option<Instant> {
         self.open.as_ref().map(|(builder, _)| builder.deadline())
     }
 
-    pub fn check_deadline(&mut self) -> Result<()> {
+    pub(crate) fn check_deadline(&mut self) -> Result<()> {
         if let Some((builder, _)) = &mut self.open {
             builder.check_deadline()?;
         }
         Ok(())
     }
 
-    pub fn begin(&mut self) -> Result<()> {
+    pub(crate) fn begin(&mut self) -> Result<()> {
         anyhow::ensure!(self.open.is_none(), "incomplete PostgreSQL transaction");
         self.open = Some((SourceTransactionBuilder::new(&self.source, self.limits)?, 0));
         Ok(())
     }
 
-    pub fn push(&mut self, changes: Changes) -> Result<()> {
+    pub(crate) fn push(&mut self, changes: Changes) -> Result<()> {
         let (builder, count) = self
             .open
             .as_mut()
@@ -89,7 +89,7 @@ impl WholeEmission {
 
     /// Completes the open transaction. A transaction without selected
     /// changes is emitted only when `idle` asks for a progress record.
-    pub fn commit(
+    pub(crate) fn commit(
         &mut self,
         commit_lsn: u64,
         timestamp: DateTime<Utc>,
@@ -107,7 +107,7 @@ impl WholeEmission {
 
     /// An empty committed transaction at `lsn`, a boundary holding no
     /// unhandled change: the progress record of a whole-transaction output.
-    pub fn progress(
+    pub(crate) fn progress(
         &mut self,
         lsn: u64,
         timestamp: DateTime<Utc>,
@@ -160,7 +160,7 @@ impl WholeEmission {
         })
     }
 
-    pub fn rewind(&mut self) {
+    pub(crate) fn rewind(&mut self) {
         self.open = None;
     }
 }

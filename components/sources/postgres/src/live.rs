@@ -38,21 +38,21 @@ pub(crate) struct Shared {
 impl Shared {
     /// A started worker: it emits after `row` (or `lsn`) and numbers above
     /// `sequence`.
-    pub fn start(&self, row: Option<RowPosition>, lsn: u64, sequence: u64) {
+    pub(crate) fn start(&self, row: Option<RowPosition>, lsn: u64, sequence: u64) {
         *self.lock() = Some(Emitted { row, lsn, sequence });
     }
 
     /// The worker stopped; nothing is emitted until it starts again.
-    pub fn stop(&self) {
+    pub(crate) fn stop(&self) {
         *self.lock() = None;
     }
 
-    pub fn emitted(&self) -> Option<Emitted> {
+    pub(crate) fn emitted(&self) -> Option<Emitted> {
         self.lock().clone()
     }
 
     /// A row output emitted `position`.
-    pub fn row(&self, position: &RowPosition) {
+    pub(crate) fn row(&self, position: &RowPosition) {
         if let Some(emitted) = self.lock().as_mut() {
             emitted.sequence = emitted.sequence.max(position.sequence);
             let further = emitted.row.as_ref().is_none_or(|row| {
@@ -68,7 +68,7 @@ impl Shared {
 
     /// A whole-transaction output emitted the commit at `lsn`, which is
     /// also its number.
-    pub fn commit(&self, lsn: u64) {
+    pub(crate) fn commit(&self, lsn: u64) {
         if let Some(emitted) = self.lock().as_mut() {
             emitted.lsn = emitted.lsn.max(lsn);
             emitted.sequence = emitted.sequence.max(lsn);

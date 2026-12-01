@@ -14,6 +14,7 @@
 //! a transformer declares.
 
 #![deny(missing_docs)]
+#![warn(unreachable_pub)]
 
 use anyhow::{Context, Result};
 use drasi_contracts::{data::validate_identifier, ComponentName, ConfigurationConstraint};

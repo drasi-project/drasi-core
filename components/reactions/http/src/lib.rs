@@ -13,6 +13,7 @@
 //!   and completes only on an exact `200` echoing the batch identity.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+#![warn(unreachable_pub)]
 
 mod component;
 pub mod config;

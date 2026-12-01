@@ -70,7 +70,7 @@ pub(crate) struct HttpSource {
 }
 
 impl HttpSource {
-    pub fn new(
+    pub(crate) fn new(
         descriptor: ComponentDescriptor,
         config: HttpSourceConfig,
         scope: Option<&Scope>,
@@ -334,7 +334,7 @@ pub(crate) struct HttpIngress {
 }
 
 impl HttpIngress {
-    pub fn settings(&self) -> Arc<HttpLive> {
+    pub(crate) fn settings(&self) -> Arc<HttpLive> {
         self.http.load()
     }
 }

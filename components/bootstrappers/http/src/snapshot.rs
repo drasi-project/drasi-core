@@ -25,17 +25,17 @@ use std::{sync::Arc, time::Duration};
 use tokio::{sync::mpsc, time::Instant};
 
 /// Default `maxResponseBytes`.
-pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const DEFAULT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 /// Upper bound on `maxResponseBytes`.
-pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 /// Default `outputCapacity`.
-pub const DEFAULT_OUTPUT_CAPACITY: usize = 64;
+pub(crate) const DEFAULT_OUTPUT_CAPACITY: usize = 64;
 /// Upper bound on `outputCapacity`.
-pub const MAX_OUTPUT_CAPACITY: usize = 65_536;
+pub(crate) const MAX_OUTPUT_CAPACITY: usize = 65_536;
 /// Default `maxDurationMs`.
-pub const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
+pub(crate) const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
 /// Default `shutdownTimeoutMs`.
-pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 5_000;
+pub(crate) const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 5_000;
 
 fn response_bytes() -> usize {
     DEFAULT_MAX_RESPONSE_BYTES

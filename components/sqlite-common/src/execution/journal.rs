@@ -346,7 +346,7 @@ pub(super) struct Journal {
 }
 
 impl Journal {
-    pub fn open(
+    pub(super) fn open(
         connection: &Connection,
         config: &SqliteConfig,
         source: ComponentId,
@@ -535,7 +535,7 @@ impl Journal {
     }
 
     /// The port view's confirmed position in this journal, if it has one.
-    pub fn position(&self, snapshot: &SourceProgressSnapshot) -> Result<Option<u64>> {
+    pub(super) fn position(&self, snapshot: &SourceProgressSnapshot) -> Result<Option<u64>> {
         anyhow::ensure!(
             snapshot.failure.is_none() && snapshot.reset_generation == self.generation,
             "SQLite consumer progress is fenced or reset"
@@ -543,7 +543,7 @@ impl Journal {
         checkpoint(snapshot, &self.source, self.epoch)
     }
 
-    pub fn identity(&self, sequence: u64) -> Result<Bytes> {
+    pub(super) fn identity(&self, sequence: u64) -> Result<Bytes> {
         identity(self.epoch, sequence)
     }
 
@@ -552,7 +552,7 @@ impl Journal {
     /// every subscriber is stopped it retires its oldest records instead.
     /// Returns the new head, byte count and retired position, which the
     /// caller applies once the write committed.
-    pub fn append(
+    pub(super) fn append(
         &self,
         connection: &Connection,
         payload: &[u8],
@@ -673,7 +673,7 @@ impl Journal {
     /// replay moves back to the view's confirmed position, which the view
     /// pinned for a returning subscriber; returns whether it moved. Every
     /// subscriber's pipe drops what it already received.
-    pub fn feedback(
+    pub(super) fn feedback(
         &mut self,
         connection: &Connection,
         snapshot: &SourceProgressSnapshot,
@@ -730,13 +730,13 @@ impl Journal {
     }
 
     /// Publish this journal's bounds to `bounds` from now on.
-    pub fn bind_bounds(&mut self, bounds: Arc<JournalBounds>) {
+    pub(super) fn bind_bounds(&mut self, bounds: Arc<JournalBounds>) {
         self.bounds = Some(bounds);
         self.publish_bounds();
     }
 
     /// Publish the epoch and retired position after they may have moved.
-    pub fn publish_bounds(&self) {
+    pub(super) fn publish_bounds(&self) {
         if let Some(bounds) = &self.bounds {
             bounds.set(self.epoch, self.retired);
         }
@@ -787,7 +787,7 @@ impl Journal {
         Ok(())
     }
 
-    pub fn next(
+    pub(super) fn next(
         &mut self,
         connection: &Connection,
         limits: SourceTransactionLimits,
@@ -818,7 +818,7 @@ impl Journal {
 
     /// Up to [`PAGE_RECORDS`] retained records after `after`, through
     /// `through`, for a subscriber catching up. The live replay is untouched.
-    pub fn page(
+    pub(super) fn page(
         &self,
         connection: &Connection,
         after: u64,

@@ -9,6 +9,7 @@
 //!
 //! This crate registers no component factories. Each component crate owns its
 //! configuration type, factory, transport and export.
+#![warn(unreachable_pub)]
 
 #[cfg(any(feature = "http-sink", feature = "grpc-sink", feature = "ingress"))]
 pub mod batching;

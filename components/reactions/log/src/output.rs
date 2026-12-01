@@ -31,7 +31,7 @@ impl Emitter {
     ///   input waits for that write without blocking the async runtime; a
     ///   write or flush error fails the input (transiently). Cancelling the
     ///   wait does not cancel a write already queued.
-    pub async fn emit(&self, lines: &[String]) -> Result<()> {
+    pub(crate) async fn emit(&self, lines: &[String]) -> Result<()> {
         if lines.is_empty() {
             return Ok(());
         }

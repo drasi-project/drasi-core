@@ -89,7 +89,7 @@ pub(crate) struct Bound {
 }
 
 impl Bound {
-    pub fn new(position: RowPosition, sequence: u64) -> Self {
+    pub(crate) fn new(position: RowPosition, sequence: u64) -> Self {
         Self {
             position,
             sequence,
@@ -131,7 +131,7 @@ pub(crate) struct RowEmission {
 impl RowEmission {
     /// `reserved` is the floor of the source's logical numbering: rows are
     /// numbered above every number it sent before, also after a crash.
-    pub fn new(
+    pub(crate) fn new(
         stream: StreamId,
         resume: Option<RowPosition>,
         reserved: u64,
@@ -157,30 +157,30 @@ impl RowEmission {
     }
 
     /// Record every emission in the live source's shared state.
-    pub fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
+    pub(crate) fn with_live(mut self, live: Arc<crate::live::Shared>) -> Self {
         self.live = Some(live);
         self
     }
 
     /// A catch-up read that stops at `bound`.
-    pub fn catching_up(mut self, bound: Bound) -> Self {
+    pub(crate) fn catching_up(mut self, bound: Bound) -> Self {
         self.bound = Some(bound);
         self
     }
 
     /// The last number used: every later row is numbered above it.
-    pub fn sequence(&self) -> u64 {
+    pub(crate) fn sequence(&self) -> u64 {
         self.sequence
     }
 
     /// A catch-up read reached its bound: everything after it is the live
     /// stream's.
-    pub fn reached(&self) -> bool {
+    pub(crate) fn reached(&self) -> bool {
         self.bound.as_ref().is_some_and(|bound| bound.reached)
     }
 
     /// The last position a catch-up read emitted.
-    pub fn last(&self) -> Option<&RowPosition> {
+    pub(crate) fn last(&self) -> Option<&RowPosition> {
         self.last.as_ref()
     }
 
@@ -193,7 +193,7 @@ impl RowEmission {
     /// active subscriber has handled that position, so it is valid feedback.
     /// Its binding is still checked, and its number cannot be above every
     /// number the source sent: the view reserves numbers above all of them.
-    pub fn confirmed(
+    pub(crate) fn confirmed(
         &self,
         progress: &SourceProgressSnapshot,
         transaction: &Transactions,
@@ -212,20 +212,20 @@ impl RowEmission {
     /// Whether a pause may take effect now: between transactions, or while
     /// a transaction streams (its rows carry partial cursors). A buffered
     /// transaction is finished first.
-    pub fn at_boundary(&self) -> bool {
+    pub(crate) fn at_boundary(&self) -> bool {
         self.open.as_ref().is_none_or(|open| open.streaming)
     }
 
     /// The deadline of a buffered transaction. A streaming transaction has
     /// none: its rows are already flowing.
-    pub fn deadline(&self) -> Option<Instant> {
+    pub(crate) fn deadline(&self) -> Option<Instant> {
         self.open
             .as_ref()
             .filter(|open| !open.streaming)
             .map(|open| open.deadline)
     }
 
-    pub fn begin(&mut self, info: &TransactionInfo) -> Result<()> {
+    pub(crate) fn begin(&mut self, info: &TransactionInfo) -> Result<()> {
         anyhow::ensure!(self.open.is_none(), "PostgreSQL row transaction overlaps");
         let handled = match &self.resume {
             Some(position) if !position.complete() => {
@@ -258,7 +258,7 @@ impl RowEmission {
 
     /// Takes one message's changes. Buffered changes wait for the commit; a
     /// transaction that outgrows the limits starts streaming here.
-    pub fn push(
+    pub(crate) fn push(
         &mut self,
         changes: Changes,
         transaction: &Transactions,
@@ -295,7 +295,7 @@ impl RowEmission {
 
     /// Completes the open transaction. A commit without selected rows emits
     /// a progress record only when `idle` asks for one.
-    pub fn commit(
+    pub(crate) fn commit(
         &mut self,
         info: &TransactionInfo,
         idle: bool,
@@ -335,7 +335,7 @@ impl RowEmission {
     }
 
     /// A progress record at `lsn`, a boundary holding no unhandled change.
-    pub fn progress(
+    pub(crate) fn progress(
         &mut self,
         lsn: u64,
         timestamp: DateTime<Utc>,
@@ -357,7 +357,7 @@ impl RowEmission {
     /// reached its bound ends with a progress record at the bound, numbered
     /// as the live source numbered it, so the subscriber's position covers
     /// every change the live stream sent before it switched on.
-    pub fn finish(
+    pub(crate) fn finish(
         &mut self,
         timestamp: DateTime<Utc>,
         transaction: &Transactions,
@@ -594,7 +594,7 @@ impl RowEmission {
     /// again is numbered above everything sent before, so a subscriber that
     /// already handled it drops it by position and a faster one never sees a
     /// number go backward.
-    pub fn rewind(&mut self, position: Option<RowPosition>, previous_lsn: u64) {
+    pub(crate) fn rewind(&mut self, position: Option<RowPosition>, previous_lsn: u64) {
         self.sequence = self
             .sequence
             .max(position.as_ref().map_or(0, |position| position.sequence));

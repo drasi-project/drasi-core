@@ -42,7 +42,7 @@ use std::io::Read;
 use std::sync::Arc;
 
 /// The OTLP/HTTP binary protobuf media type.
-pub const PROTOBUF: &str = "application/x-protobuf";
+pub(crate) const PROTOBUF: &str = "application/x-protobuf";
 
 #[derive(Clone)]
 struct Http {

@@ -8,6 +8,7 @@
 //! stateful transformer. See the crate README for mapping semantics.
 
 #![deny(unused, missing_docs)]
+#![warn(unreachable_pub)]
 
 mod logic;
 mod mapping;

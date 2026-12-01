@@ -22,7 +22,7 @@ use super::{
 };
 
 #[derive(PartialEq, Clone, ::prost::Message)]
-pub struct StoredValueAccumulatorContainer {
+pub(crate) struct StoredValueAccumulatorContainer {
     #[prost(oneof = "StoredValueAccumulator", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
     pub value: ::core::option::Option<StoredValueAccumulator>,
 }

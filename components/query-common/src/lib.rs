@@ -4,6 +4,7 @@
 #![deny(unused)]
 
 //! Query-component behavior shared by the query plugin and DrasiLib's query APIs.
+#![warn(unreachable_pub)]
 
 mod configuration;
 mod definition;

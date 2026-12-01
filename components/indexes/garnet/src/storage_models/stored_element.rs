@@ -39,13 +39,13 @@ pub struct StoredElementMetadata {
 }
 
 #[derive(Clone, ::prost::Message)]
-pub struct StoredElementContainer {
+pub(crate) struct StoredElementContainer {
     #[prost(oneof = "StoredElement", tags = "1, 2")]
     pub element: ::core::option::Option<StoredElement>,
 }
 
 impl StoredElementContainer {
-    pub fn new(element: StoredElement) -> Self {
+    pub(crate) fn new(element: StoredElement) -> Self {
         StoredElementContainer {
             element: Some(element),
         }

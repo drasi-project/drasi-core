@@ -15,6 +15,7 @@
 //!   source's managed prefix.
 //!
 //! Every provider reads only the tables whose label the query declares.
+#![warn(unreachable_pub)]
 
 mod standalone;
 

@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 /// The category of a projected element, used for cardinality caps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum ElementCategory {
+pub(crate) enum ElementCategory {
     Service,
     Metric,
     Heartbeat,
@@ -46,7 +46,7 @@ impl ElementCategory {
 
 /// A projected graph element before insert-or-update is decided.
 #[derive(Debug, Clone)]
-pub struct ProjectedElement {
+pub(crate) struct ProjectedElement {
     pub id: String,
     pub labels: Vec<String>,
     pub properties: ElementPropertyMap,
@@ -61,14 +61,14 @@ pub struct ProjectedElement {
 
 /// Node or relation payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProjectedKind {
+pub(crate) enum ProjectedKind {
     Node,
     Relation { from: String, to: String },
 }
 
 /// A scheduled expiry.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TtlRecord {
+pub(crate) struct TtlRecord {
     pub id: String,
     pub labels: Vec<String>,
     pub expires_at: u64,
@@ -77,14 +77,14 @@ pub struct TtlRecord {
 /// The state changes one admitted group made, so they can be undone if the
 /// group's changes are then refused by admission.
 #[derive(Debug, Default)]
-pub struct GroupUndo {
+pub(crate) struct GroupUndo {
     inserted: Vec<(String, ElementCategory)>,
     ttl_previous: Vec<(String, Option<TtlRecord>)>,
 }
 
 impl GroupUndo {
     /// The element IDs whose state the group changed.
-    pub fn ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
         self.inserted
             .iter()
             .map(|(id, _)| id.as_str())
@@ -95,19 +95,19 @@ impl GroupUndo {
 /// Expired elements forgotten by [`ProjectionState::expire_with_undo`], so a
 /// refused delete can restore them.
 #[derive(Debug, Default)]
-pub struct ExpireUndo {
+pub(crate) struct ExpireUndo {
     expired: Vec<(TtlRecord, Option<ElementCategory>)>,
 }
 
 impl ExpireUndo {
-    pub fn ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
         self.expired.iter().map(|(record, _)| record.id.as_str())
     }
 }
 
 /// Persisted projection state is split into this many component-state keys,
 /// so one admitted group rewrites only the shards of the elements it touched.
-pub const STATE_SHARDS: u64 = 256;
+pub(crate) const STATE_SHARDS: u64 = 256;
 const SHARD_PREFIX: &str = "projection/";
 
 /// One element's persisted state.
@@ -131,7 +131,7 @@ struct PersistedShard {
 }
 
 /// The shard holding `id`: FNV-1a, stable across processes and builds.
-pub fn shard_of(id: &str) -> u64 {
+pub(crate) fn shard_of(id: &str) -> u64 {
     let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
     });
@@ -139,13 +139,13 @@ pub fn shard_of(id: &str) -> u64 {
 }
 
 /// The component-state key of a shard.
-pub fn shard_key(shard: u64) -> String {
+pub(crate) fn shard_key(shard: u64) -> String {
     format!("{SHARD_PREFIX}{shard}")
 }
 
 /// The result of applying one group.
 #[derive(Debug)]
-pub enum GroupOutcome {
+pub(crate) enum GroupOutcome {
     /// A new element would exceed its category's cap; nothing changed.
     Dropped,
     /// The group's changes, and how to undo the state they recorded.
@@ -154,7 +154,7 @@ pub enum GroupOutcome {
 
 /// Live element IDs, category counts and the TTL schedule.
 #[derive(Debug, Default)]
-pub struct ProjectionState {
+pub(crate) struct ProjectionState {
     seen: HashMap<String, ElementCategory>,
     counts: HashMap<ElementCategory, usize>,
     ttl_by_id: HashMap<String, u64>,
@@ -162,7 +162,7 @@ pub struct ProjectionState {
 }
 
 /// Splits projected elements into their groups, in first-appearance order.
-pub fn groups(elements: Vec<ProjectedElement>) -> Vec<Vec<ProjectedElement>> {
+pub(crate) fn groups(elements: Vec<ProjectedElement>) -> Vec<Vec<ProjectedElement>> {
     let mut order: Vec<u32> = Vec::new();
     let mut by_group: HashMap<u32, Vec<ProjectedElement>> = HashMap::new();
     for element in elements {
@@ -182,7 +182,7 @@ pub fn groups(elements: Vec<ProjectedElement>) -> Vec<Vec<ProjectedElement>> {
 
 impl ProjectionState {
     /// Rebuilds the state from its persisted shards.
-    pub fn restore(shards: impl IntoIterator<Item = Vec<u8>>) -> anyhow::Result<Self> {
+    pub(crate) fn restore(shards: impl IntoIterator<Item = Vec<u8>>) -> anyhow::Result<Self> {
         let mut state = Self::default();
         for bytes in shards {
             let shard: PersistedShard = serde_json::from_slice(&bytes)?;
@@ -206,7 +206,7 @@ impl ProjectionState {
     }
 
     /// Whether `key` names a persisted shard.
-    pub fn is_shard_key(key: &str) -> bool {
+    pub(crate) fn is_shard_key(key: &str) -> bool {
         key.strip_prefix(SHARD_PREFIX)
             .and_then(|shard| shard.parse::<u64>().ok())
             .is_some_and(|shard| shard < STATE_SHARDS)
@@ -214,7 +214,7 @@ impl ProjectionState {
 
     /// The component-state mutations that persist the current state of every
     /// shard holding one of `ids`.
-    pub fn shard_mutations<'a>(
+    pub(crate) fn shard_mutations<'a>(
         &self,
         ids: impl IntoIterator<Item = &'a str>,
     ) -> anyhow::Result<Vec<drasi_plugin_sdk::component_state::StateMutation>> {
@@ -272,24 +272,24 @@ impl ProjectionState {
 
     /// Number of live elements.
     #[cfg(test)]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.seen.len()
     }
 
     /// Whether no element is live.
     #[cfg(test)]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.seen.is_empty()
     }
 
     /// Whether `id` is live.
     #[cfg(test)]
-    pub fn contains(&self, id: &str) -> bool {
+    pub(crate) fn contains(&self, id: &str) -> bool {
         self.seen.contains_key(id)
     }
 
     /// Live elements in a category.
-    pub fn count(&self, category: ElementCategory) -> usize {
+    pub(crate) fn count(&self, category: ElementCategory) -> usize {
         self.counts.get(&category).copied().unwrap_or(0)
     }
 
@@ -298,7 +298,7 @@ impl ProjectionState {
     /// `registeredAt` stamped on its insert). TTLs are scheduled from receipt
     /// time, never from the OTLP event time, so a late batch cannot expire
     /// immediately.
-    pub fn apply_group(
+    pub(crate) fn apply_group(
         &mut self,
         namespace: &str,
         settings: &Projection,
@@ -342,7 +342,7 @@ impl ProjectionState {
     }
 
     /// Restores the state from before [`Self::apply_group`].
-    pub fn undo(&mut self, undo: GroupUndo) {
+    pub(crate) fn undo(&mut self, undo: GroupUndo) {
         for (id, previous) in undo.ttl_previous.into_iter().rev() {
             self.take_ttl(&id);
             if let Some(record) = previous {
@@ -365,7 +365,7 @@ impl ProjectionState {
     /// or delete the graph still has it, so an element the state already
     /// forgot gets a delete scheduled for the next sweep. Returns the number
     /// of elements reconciled.
-    pub fn reconcile_discarded(&mut self, discarded: &[SourceChange]) -> usize {
+    pub(crate) fn reconcile_discarded(&mut self, discarded: &[SourceChange]) -> usize {
         let mut order: Vec<&str> = Vec::new();
         let mut first: HashMap<&str, (bool, &ElementMetadata)> = HashMap::new();
         for change in discarded {
@@ -429,7 +429,7 @@ impl ProjectionState {
     }
 
     /// The scheduled expiries due at `now_millis`, earliest first.
-    pub fn due(&self, now_millis: u64) -> Vec<TtlRecord> {
+    pub(crate) fn due(&self, now_millis: u64) -> Vec<TtlRecord> {
         self.ttls
             .range(..=now_millis)
             .flat_map(|(expires, records)| {
@@ -443,12 +443,12 @@ impl ProjectionState {
 
     /// Forgets expired elements whose deletes were admitted. A record that was
     /// refreshed in the meantime is kept.
-    pub fn expire(&mut self, records: &[TtlRecord]) {
+    pub(crate) fn expire(&mut self, records: &[TtlRecord]) {
         self.expire_with_undo(records);
     }
 
     /// [`Self::expire`], returning how to restore the forgotten elements.
-    pub fn expire_with_undo(&mut self, records: &[TtlRecord]) -> ExpireUndo {
+    pub(crate) fn expire_with_undo(&mut self, records: &[TtlRecord]) -> ExpireUndo {
         let mut undo = ExpireUndo::default();
         for record in records {
             if self.ttl_by_id.get(&record.id) != Some(&record.expires_at) {
@@ -467,7 +467,7 @@ impl ProjectionState {
     }
 
     /// Restores elements forgotten by [`Self::expire_with_undo`].
-    pub fn restore_expired(&mut self, undo: ExpireUndo) {
+    pub(crate) fn restore_expired(&mut self, undo: ExpireUndo) {
         for (record, category) in undo.expired.into_iter().rev() {
             if let Some(category) = category {
                 self.seen.insert(record.id.clone(), category);
@@ -501,7 +501,7 @@ impl ProjectionState {
 }
 
 /// The delete for an expired element, effective at `now_millis`.
-pub fn delete_change(namespace: &str, record: &TtlRecord, now_millis: u64) -> SourceChange {
+pub(crate) fn delete_change(namespace: &str, record: &TtlRecord, now_millis: u64) -> SourceChange {
     SourceChange::Delete {
         metadata: ElementMetadata {
             reference: ElementReference::new(namespace, &record.id),

@@ -10,6 +10,7 @@
 //! configuration and semantics.
 
 #![deny(unused, missing_docs)]
+#![warn(unreachable_pub)]
 
 mod config;
 mod logic;

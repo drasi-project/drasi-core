@@ -13,6 +13,7 @@
 //!   (no `barrierTable`) plus `labels` and `stopTimeoutMs`.
 //!
 //! Every provider reads only the tables whose label a query declares.
+#![warn(unreachable_pub)]
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;

@@ -31,7 +31,7 @@ pub(crate) struct Owner {
 }
 
 impl Owner {
-    pub fn new(source: ComponentId, stream: StreamId) -> Self {
+    pub(crate) fn new(source: ComponentId, stream: StreamId) -> Self {
         Self {
             source,
             stream,
@@ -39,7 +39,7 @@ impl Owner {
         }
     }
 
-    pub fn observe(&mut self, snapshot: &SourceProgressSnapshot) -> Result<Observation> {
+    pub(crate) fn observe(&mut self, snapshot: &SourceProgressSnapshot) -> Result<Observation> {
         if let Some(failure) = &snapshot.failure {
             anyhow::bail!("SQL Server progress owner failed: {failure}");
         }

@@ -46,10 +46,10 @@ pub(crate) struct Captured {
 }
 
 impl Captured {
-    pub fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|value| value.to_str().ok())
     }
-    pub fn json(&self) -> Result<serde_json::Value> {
+    pub(crate) fn json(&self) -> Result<serde_json::Value> {
         Ok(serde_json::from_slice(&self.body)?)
     }
 }
@@ -63,18 +63,18 @@ pub(crate) struct Reply {
 }
 
 impl Reply {
-    pub fn status(status: u16) -> Self {
+    pub(crate) fn status(status: u16) -> Self {
         Self {
             status,
             headers: Vec::new(),
             body: String::new(),
         }
     }
-    pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
+    pub(crate) fn header(mut self, name: &'static str, value: impl Into<String>) -> Self {
         self.headers.push((name, value.into()));
         self
     }
-    pub fn body(mut self, body: impl Into<String>) -> Self {
+    pub(crate) fn body(mut self, body: impl Into<String>) -> Self {
         self.body = body.into();
         self
     }
@@ -90,13 +90,13 @@ pub(crate) struct Destination {
 }
 
 impl Destination {
-    pub fn requests(&self) -> Vec<Captured> {
+    pub(crate) fn requests(&self) -> Vec<Captured> {
         self.requests.lock().expect("requests").clone()
     }
-    pub fn push(&self, reply: Reply) {
+    pub(crate) fn push(&self, reply: Reply) {
         self.script.lock().expect("script").push_back(reply);
     }
-    pub async fn wait_for(&self, count: usize) -> Result<()> {
+    pub(crate) async fn wait_for(&self, count: usize) -> Result<()> {
         tokio::time::timeout(Duration::from_secs(5), async {
             while self.requests.lock().expect("requests").len() < count {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -161,11 +161,11 @@ impl Drop for Server {
 }
 
 impl Server {
-    pub async fn start() -> Result<Self> {
+    pub(crate) async fn start() -> Result<Self> {
         Self::start_with(None, None).await
     }
 
-    pub async fn start_with(
+    pub(crate) async fn start_with(
         tls: Option<drasi_network_common::config::TlsMaterial>,
         responder: Option<fn(&Captured) -> Reply>,
     ) -> Result<Self> {
@@ -203,7 +203,7 @@ impl Server {
         })
     }
 
-    pub fn url(&self, path: &str) -> String {
+    pub(crate) fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.address)
     }
 }

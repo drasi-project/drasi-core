@@ -19,10 +19,10 @@ use tokio::sync::{mpsc, watch};
 use crate::component::Activity;
 
 /// The custom control kind that injects its payload, a JSON [`SourceChange`].
-pub const INJECT_CONTROL: &str = "drasi.mock.inject";
+pub(crate) const INJECT_CONTROL: &str = "drasi.mock.inject";
 
 /// Bound on injected changes not yet emitted.
-pub const INJECTION_CAPACITY: usize = 1024;
+pub(crate) const INJECTION_CAPACITY: usize = 1024;
 
 pub(crate) struct Shared {
     activity: watch::Receiver<Activity>,
@@ -31,13 +31,13 @@ pub(crate) struct Shared {
 
 /// Injects changes into one mock source.
 #[derive(Clone)]
-pub struct MockInjector(Arc<Shared>);
+pub(crate) struct MockInjector(Arc<Shared>);
 
 impl MockInjector {
     /// Queues `change` for the source's next emission. Returns `false`, and
     /// queues nothing, while the source is not started, is paused, or has
     /// [`INJECTION_CAPACITY`] changes waiting.
-    pub fn inject(&self, change: SourceChange) -> bool {
+    pub(crate) fn inject(&self, change: SourceChange) -> bool {
         *self.0.activity.borrow() == Activity::Running && self.0.sender.try_send(change).is_ok()
     }
 }
@@ -46,7 +46,7 @@ impl MockInjector {
 pub(crate) struct Injected(mpsc::Receiver<SourceChange>);
 
 impl Injected {
-    pub async fn recv(&mut self) -> SourceChange {
+    pub(crate) async fn recv(&mut self) -> SourceChange {
         match self.0.recv().await {
             Some(change) => change,
             None => std::future::pending().await,
@@ -76,7 +76,7 @@ pub(crate) fn channel(
 
 /// The injector of the most recently constructed live mock source `id` in
 /// this library.
-pub fn injector(id: &ComponentId) -> Option<MockInjector> {
+pub(crate) fn injector(id: &ComponentId) -> Option<MockInjector> {
     registry()
         .lock()
         .ok()?

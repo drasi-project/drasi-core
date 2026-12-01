@@ -6,6 +6,7 @@
 //! A durable sender keeps its sender mapping in a synced file it owns under
 //! `mappingDirectory`, so a replayed input resolves to the same receiver
 //! sequence and is never admitted twice.
+#![warn(unreachable_pub)]
 
 mod component;
 

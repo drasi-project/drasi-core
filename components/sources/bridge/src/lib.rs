@@ -8,6 +8,7 @@
 //!
 //! Seal and drain are served on the link's own control lane
 //! (`BridgeEndpointControl`), not through a Host resource.
+#![warn(unreachable_pub)]
 
 mod component;
 

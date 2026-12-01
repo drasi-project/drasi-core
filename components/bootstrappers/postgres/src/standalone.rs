@@ -38,9 +38,9 @@ use tokio::{
 };
 
 /// Default `maxTables`.
-pub const DEFAULT_MAX_TABLES: usize = 256;
+pub(crate) const DEFAULT_MAX_TABLES: usize = 256;
 /// Default `maxDurationMs`.
-pub const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
+pub(crate) const DEFAULT_MAX_DURATION_MS: u64 = 300_000;
 
 /// The standalone snapshot's configuration: one flat camelCase object.
 /// `password` is the only secret. Unknown keys at any level are refused.

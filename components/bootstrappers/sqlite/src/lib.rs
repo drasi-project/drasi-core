@@ -18,6 +18,7 @@
 //! Every provider reads only the tables whose label a query declares.
 //! Configuration is flat camelCase, with the same field names (`path`,
 //! `tables`, `tableKeys`) as the source factories.
+#![warn(unreachable_pub)]
 
 mod coordinated;
 mod snapshot;

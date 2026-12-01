@@ -66,12 +66,12 @@ pub(crate) struct SourceBinding {
 }
 
 impl SourceBinding {
-    pub fn ensure_active(&self) -> Result<()> {
+    pub(crate) fn ensure_active(&self) -> Result<()> {
         self.retired.ensure_active()
     }
 
     /// The live source's exclusive lease on the database file.
-    pub async fn live_boundary(&self) -> Result<OwnedMutexGuard<()>> {
+    pub(crate) async fn live_boundary(&self) -> Result<OwnedMutexGuard<()>> {
         self.ensure_active()?;
         let lease = self.snapshot.live_boundary().await?;
         self.ensure_active()?;
@@ -79,7 +79,7 @@ impl SourceBinding {
     }
 
     /// The lane the live source publishes for its subscribers' reads.
-    pub fn live(&self) -> Arc<LiveJournal> {
+    pub(crate) fn live(&self) -> Arc<LiveJournal> {
         self.snapshot.live()
     }
 }
@@ -99,7 +99,7 @@ pub(crate) struct Coordinator {
 impl Coordinator {
     /// `config` is the request's configuration, already parsed and validated
     /// by the factory.
-    pub fn new(
+    pub(crate) fn new(
         request: &CreateRequest,
         config: SourceConfig,
         progress: SourceBootstrapProgress,

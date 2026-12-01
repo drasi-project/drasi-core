@@ -55,7 +55,7 @@ pub(crate) struct Renderer {
 impl Renderer {
     /// Compiles and validates every template and resolves every route
     /// against the bound outputs.
-    pub fn new(config: &LogSinkConfig, outputs: &SinkOutputs) -> Result<Self> {
+    pub(crate) fn new(config: &LogSinkConfig, outputs: &SinkOutputs) -> Result<Self> {
         let mut renderer = Self::compile(config)?;
         validate_routes(config, outputs)?;
         for alias in outputs.aliases() {
@@ -67,7 +67,7 @@ impl Renderer {
     }
 
     /// Compiles and validates templates only, for planning without inputs.
-    pub fn compile(config: &LogSinkConfig) -> Result<Self> {
+    pub(crate) fn compile(config: &LogSinkConfig) -> Result<Self> {
         let mut engine = Templates::new();
         let named = config
             .routes
@@ -105,7 +105,7 @@ impl Renderer {
     /// Renders one change. Under `strict`, a render failure is an error;
     /// under `fallback`, the change is formatted with `format` and the error
     /// is returned for a warning.
-    pub fn render(&self, notification: &ChangeNotification) -> Result<Rendered> {
+    pub(crate) fn render(&self, notification: &ChangeNotification) -> Result<Rendered> {
         let context = change_context(notification)?;
         let index = group(notification.change().route());
         let selection = self

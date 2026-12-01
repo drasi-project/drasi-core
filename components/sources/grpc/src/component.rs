@@ -46,7 +46,7 @@ pub(crate) struct GrpcSource {
 }
 
 impl GrpcSource {
-    pub fn new(
+    pub(crate) fn new(
         descriptor: ComponentDescriptor,
         config: GrpcSourceConfig,
         scope: Option<&Scope>,
@@ -308,7 +308,7 @@ pub(crate) struct Services {
 
 impl Services {
     /// Reserves a streaming-RPC slot, failing fast when none is free.
-    pub fn stream_permit(&self) -> Result<tokio::sync::OwnedSemaphorePermit, Status> {
+    pub(crate) fn stream_permit(&self) -> Result<tokio::sync::OwnedSemaphorePermit, Status> {
         if self.ingress.shutdown.is_cancelled() {
             return Err(Status::unavailable("source stopped"));
         }
@@ -323,7 +323,7 @@ impl Services {
 
     /// Waits for the next streamed message, bounded by the idle timeout and
     /// ended by Stop.
-    pub async fn next_message<T>(
+    pub(crate) async fn next_message<T>(
         &self,
         input: &mut tonic::Streaming<T>,
     ) -> Result<Option<T>, Status> {

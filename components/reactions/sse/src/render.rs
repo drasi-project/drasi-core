@@ -20,7 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 
 /// One frame to broadcast on one path.
 #[derive(Debug, PartialEq, Eq)]
-pub struct SseEvent {
+pub(crate) struct SseEvent {
     pub path: String,
     pub payload: String,
 }
@@ -50,7 +50,7 @@ fn is_template(path: &str) -> bool {
 
 impl SseRenderer {
     /// Compiles every body and path template.
-    pub fn new(
+    pub(crate) fn new(
         base_path: String,
         routes: HashMap<String, QueryConfig>,
         default_template: Option<QueryConfig>,
@@ -86,7 +86,7 @@ impl SseRenderer {
 
     /// Every route must select at least one output alias, by full alias or by
     /// its last dotted segment: the rule changes are routed with.
-    pub fn validate_routes<'a>(
+    pub(crate) fn validate_routes<'a>(
         routes: impl Iterator<Item = &'a String>,
         aliases: impl Iterator<Item = &'a str>,
     ) -> Result<()> {
@@ -95,7 +95,7 @@ impl SseRenderer {
     }
 
     /// The base path and every literal (untemplated) configured path.
-    pub fn static_paths(&self) -> BTreeSet<String> {
+    pub(crate) fn static_paths(&self) -> BTreeSet<String> {
         let mut paths = BTreeSet::from([self.base_path.clone()]);
         for config in self.routes.values().chain(self.default_template.iter()) {
             for spec in specs(config) {
@@ -150,7 +150,7 @@ impl SseRenderer {
     /// `operation` tells them apart); a change whose operation has no
     /// template in any of them is not broadcast. A render failure fails the
     /// whole input permanently.
-    pub fn render_changes(
+    pub(crate) fn render_changes(
         &self,
         notifications: &[ChangeNotification],
         timestamp: i64,
@@ -225,7 +225,7 @@ impl SseRenderer {
 /// milliseconds; not an event or business time) and each change's real
 /// operation, canonical identity and only the images the record carries. A
 /// row consumer applies them to its own state.
-pub fn default_changes_payload(
+pub(crate) fn default_changes_payload(
     output: Value,
     sequence: u64,
     published_at: i64,

@@ -29,6 +29,7 @@
 //! every value is bound through `{{param …}}` and nothing else may write a
 //! value into the statement. [`routing`] chooses which configured template
 //! a change renders with, and checks route keys with the same rule.
+#![warn(unreachable_pub)]
 
 mod parameters;
 pub mod routing;

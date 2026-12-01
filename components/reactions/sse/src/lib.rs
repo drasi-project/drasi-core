@@ -4,6 +4,7 @@
 //! `drasi.network/sse-sink`: a ComputationGraph sink that serves
 //! volatile graph-change notifications to browsers over Server-Sent Events,
 //! with optional output-snapshot reads. See DESIGN.md and CONFIGURATION.md.
+#![warn(unreachable_pub)]
 
 mod component;
 mod config;

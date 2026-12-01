@@ -32,6 +32,7 @@
 //!
 //! let store = Arc::new(RedbConfigurationStore::new("configuration.redb", key)?);
 //! ```
+#![warn(unreachable_pub)]
 
 mod configuration;
 

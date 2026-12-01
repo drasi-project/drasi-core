@@ -88,7 +88,7 @@ pub(crate) enum Output {
 }
 
 impl Shared {
-    pub fn settings(&self) -> Result<CdcSettings> {
+    pub(crate) fn settings(&self) -> Result<CdcSettings> {
         Ok(self
             .settings
             .read()
@@ -129,7 +129,7 @@ impl Worker {
     }
 
     /// Runs until Stop (`Ok`) or a permanent failure.
-    pub async fn run(&mut self, sender: mpsc::Sender<OutputEnvelope>) -> Result<()> {
+    pub(crate) async fn run(&mut self, sender: mpsc::Sender<OutputEnvelope>) -> Result<()> {
         loop {
             if self.stopping() {
                 return Ok(());
@@ -257,7 +257,7 @@ impl Worker {
     }
 
     /// Closes the session gracefully after a Drain stop.
-    pub async fn close(&mut self, timeout: Duration) {
+    pub(crate) async fn close(&mut self, timeout: Duration) {
         if let Some(session) = self.session.take() {
             match tokio::time::timeout(timeout, session.close()).await {
                 Ok(Ok(())) => {}

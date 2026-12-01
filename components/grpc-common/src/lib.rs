@@ -4,6 +4,7 @@
 //! Shared gRPC wire contracts, with no component implementations or plugin SDK.
 //! Source and reaction contracts use separate modules because their historical
 //! `drasi.v1.QueryResult` messages have different layouts.
+#![warn(unreachable_pub)]
 
 #[cfg(feature = "output")]
 pub mod output;

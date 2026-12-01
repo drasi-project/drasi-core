@@ -10,6 +10,7 @@
 //! supports managed updates, and drops its managed slots on erasing removal.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+#![warn(unreachable_pub)]
 
 pub mod bootstrap;
 mod component;

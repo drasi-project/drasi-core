@@ -6,6 +6,7 @@
 //! output element. See the crate README for configuration and semantics.
 
 #![deny(unused, missing_docs)]
+#![warn(unreachable_pub)]
 
 mod component;
 mod config;

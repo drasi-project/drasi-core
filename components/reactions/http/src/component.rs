@@ -97,7 +97,7 @@ pub(crate) struct HttpSink {
 }
 
 impl HttpSink {
-    pub fn new(
+    pub(crate) fn new(
         descriptor: ComponentDescriptor,
         config: HttpSinkConfig,
         outputs: SinkOutputs,

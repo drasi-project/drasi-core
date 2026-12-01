@@ -26,7 +26,7 @@ use redis::{aio::MultiplexedConnection, Pipeline, ToRedisArgs};
 /// Three-state enum to distinguish between "buffer has the value",
 /// "key was explicitly deleted in buffer", and "buffer has no info".
 #[derive(Debug)]
-pub enum BufferReadResult<T> {
+pub(crate) enum BufferReadResult<T> {
     /// Buffer has the value — use it directly.
     Found(T),
     /// Key was explicitly deleted in this session — return None to caller.
@@ -59,7 +59,7 @@ enum KeyState {
 
 /// Deltas for a buffered set, used by callers that need to merge with Redis.
 #[derive(Debug)]
-pub struct SetDeltas {
+pub(crate) struct SetDeltas {
     pub added: HashSet<Vec<u8>>,
     pub removed: HashSet<Vec<u8>>,
     /// When true, the key was DEL'd then re-added within this session.
@@ -69,7 +69,7 @@ pub struct SetDeltas {
 
 /// Deltas for a buffered sorted set, used by callers that need to merge with Redis.
 #[derive(Debug)]
-pub struct SortedSetDeltas {
+pub(crate) struct SortedSetDeltas {
     pub added: HashMap<Vec<u8>, f64>,
     pub removed: HashSet<Vec<u8>>,
     /// When true, the key was DEL'd then re-added within this session.
@@ -81,7 +81,7 @@ pub struct SortedSetDeltas {
 ///
 /// Models Redis data types with delta-based tracking. On commit, the buffer
 /// is drained into a single atomic Redis pipeline (MULTI/EXEC).
-pub struct WriteBuffer {
+pub(crate) struct WriteBuffer {
     keys: HashMap<String, KeyState>,
     /// Keys that were DEL'd at some point during this session. A subsequent
     /// write (set_add, hash_set, …) overwrites `KeyState::Deleted` in `keys`,
@@ -114,11 +114,11 @@ impl WriteBuffer {
 
     // --- String operations ---
 
-    pub fn string_set(&mut self, key: String, value: Vec<u8>) {
+    pub(crate) fn string_set(&mut self, key: String, value: Vec<u8>) {
         self.keys.insert(key, KeyState::StringValue(value));
     }
 
-    pub fn string_get(&self, key: &str) -> BufferReadResult<Vec<u8>> {
+    pub(crate) fn string_get(&self, key: &str) -> BufferReadResult<Vec<u8>> {
         match self.keys.get(key) {
             Some(KeyState::StringValue(v)) => BufferReadResult::Found(v.clone()),
             Some(KeyState::Deleted) => BufferReadResult::KeyDeleted,
@@ -128,7 +128,7 @@ impl WriteBuffer {
 
     // --- Hash operations ---
 
-    pub fn hash_set(&mut self, key: String, field: &str, value: Vec<u8>) {
+    pub(crate) fn hash_set(&mut self, key: String, field: &str, value: Vec<u8>) {
         match self.keys.get_mut(&key) {
             Some(KeyState::Hash { fields }) => {
                 fields.insert(field.to_string(), Some(value));
@@ -141,7 +141,7 @@ impl WriteBuffer {
         }
     }
 
-    pub fn hash_get(&self, key: &str, field: &str) -> BufferReadResult<Vec<u8>> {
+    pub(crate) fn hash_get(&self, key: &str, field: &str) -> BufferReadResult<Vec<u8>> {
         match self.keys.get(key) {
             Some(KeyState::Hash { fields }) => match fields.get(field) {
                 Some(Some(v)) => BufferReadResult::Found(v.clone()),
@@ -161,7 +161,7 @@ impl WriteBuffer {
         }
     }
 
-    pub fn hash_del(&mut self, key: String, field: &str) {
+    pub(crate) fn hash_del(&mut self, key: String, field: &str) {
         match self.keys.get_mut(&key) {
             Some(KeyState::Hash { fields }) => {
                 fields.insert(field.to_string(), None);
@@ -176,7 +176,7 @@ impl WriteBuffer {
 
     // --- Set operations ---
 
-    pub fn set_add(&mut self, key: String, member: Vec<u8>) {
+    pub(crate) fn set_add(&mut self, key: String, member: Vec<u8>) {
         match self.keys.get_mut(&key) {
             Some(KeyState::Set { added, removed }) => {
                 removed.remove(&member);
@@ -196,7 +196,7 @@ impl WriteBuffer {
         }
     }
 
-    pub fn set_remove(&mut self, key: String, member: Vec<u8>) {
+    pub(crate) fn set_remove(&mut self, key: String, member: Vec<u8>) {
         match self.keys.get_mut(&key) {
             Some(KeyState::Set { added, removed }) => {
                 if !added.remove(&member) {
@@ -223,7 +223,7 @@ impl WriteBuffer {
     /// Check if a member is in the buffer's added set.
     /// Returns `Found(true)` if added, `Found(false)` if removed or key deleted,
     /// `NotInBuffer` if the buffer has no info.
-    pub fn set_is_member(&self, key: &str, member: &[u8]) -> BufferReadResult<bool> {
+    pub(crate) fn set_is_member(&self, key: &str, member: &[u8]) -> BufferReadResult<bool> {
         match self.keys.get(key) {
             Some(KeyState::Set { added, removed }) => {
                 if added.contains(member) {
@@ -245,7 +245,7 @@ impl WriteBuffer {
 
     /// Get set deltas for merging with Redis results.
     /// Returns `None` if the key is not tracked as a set in the buffer.
-    pub fn set_get_deltas(&self, key: &str) -> BufferReadResult<SetDeltas> {
+    pub(crate) fn set_get_deltas(&self, key: &str) -> BufferReadResult<SetDeltas> {
         match self.keys.get(key) {
             Some(KeyState::Set { added, removed }) => BufferReadResult::Found(SetDeltas {
                 added: added.clone(),
@@ -259,7 +259,7 @@ impl WriteBuffer {
 
     // --- Sorted set operations ---
 
-    pub fn zset_add(&mut self, key: String, member: Vec<u8>, score: f64) {
+    pub(crate) fn zset_add(&mut self, key: String, member: Vec<u8>, score: f64) {
         match self.keys.get_mut(&key) {
             Some(KeyState::SortedSet { added, removed }) => {
                 removed.remove(&member);
@@ -279,7 +279,7 @@ impl WriteBuffer {
         }
     }
 
-    pub fn zset_remove(&mut self, key: String, member: Vec<u8>) {
+    pub(crate) fn zset_remove(&mut self, key: String, member: Vec<u8>) {
         match self.keys.get_mut(&key) {
             Some(KeyState::SortedSet { added, removed }) => {
                 if added.remove(&member).is_none() {
@@ -304,7 +304,7 @@ impl WriteBuffer {
     }
 
     /// Get sorted set deltas for merging with Redis results.
-    pub fn zset_get_deltas(&self, key: &str) -> BufferReadResult<SortedSetDeltas> {
+    pub(crate) fn zset_get_deltas(&self, key: &str) -> BufferReadResult<SortedSetDeltas> {
         match self.keys.get(key) {
             Some(KeyState::SortedSet { added, removed }) => {
                 BufferReadResult::Found(SortedSetDeltas {
@@ -320,7 +320,7 @@ impl WriteBuffer {
 
     // --- Key-level operations ---
 
-    pub fn del(&mut self, key: String) {
+    pub(crate) fn del(&mut self, key: String) {
         self.cleared_keys.insert(key.clone());
         self.keys.insert(key, KeyState::Deleted);
     }
@@ -331,7 +331,7 @@ impl WriteBuffer {
     /// the `Deleted` variant was overwritten by the subsequent write. We track
     /// these in `cleared_keys` so we can emit `DEL key` before applying the new
     /// state, ensuring stale Redis members/fields are removed.
-    pub fn drain_into_pipeline(&mut self, pipeline: &mut Pipeline) {
+    pub(crate) fn drain_into_pipeline(&mut self, pipeline: &mut Pipeline) {
         let cleared = std::mem::take(&mut self.cleared_keys);
 
         for (key, state) in self.keys.drain() {

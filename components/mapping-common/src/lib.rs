@@ -27,6 +27,7 @@
 //!
 //! And produces `SourceChange` events (Insert, Update, Delete) that can be dispatched
 //! to the Drasi query engine.
+#![warn(unreachable_pub)]
 
 mod config;
 mod dto;

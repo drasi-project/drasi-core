@@ -31,7 +31,7 @@ use crate::{
 
 use super::{Context, ReferenceHash};
 
-pub const ARCHIVE_CF: &str = "archive";
+pub(super) const ARCHIVE_CF: &str = "archive";
 
 #[async_trait]
 impl ElementArchiveIndex for RocksDbElementIndex {
@@ -233,7 +233,7 @@ impl ElementArchiveIndex for RocksDbElementIndex {
     }
 }
 
-pub fn insert_archive(
+pub(super) fn insert_archive(
     context: Arc<Context>,
     txn: &Transaction<IndexDb>,
     element_key: ReferenceHash,

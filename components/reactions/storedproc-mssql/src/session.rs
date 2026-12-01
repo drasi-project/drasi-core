@@ -25,10 +25,10 @@ use std::time::Duration;
 use tiberius::Query;
 
 /// The default schema of an unqualified progress table.
-pub const DEFAULT_SCHEMA: &str = "dbo";
+pub(crate) const DEFAULT_SCHEMA: &str = "dbo";
 
 /// The bracket-quoted, schema-qualified name of `table`.
-pub fn quoted(table: &ProgressTable) -> String {
+pub(crate) fn quoted(table: &ProgressTable) -> String {
     table.quoted(DEFAULT_SCHEMA, |part| {
         format!("[{}]", part.replace(']', "]]"))
     })
@@ -38,7 +38,7 @@ pub fn quoted(table: &ProgressTable) -> String {
 pub use drasi_mssql_common::client::Authentication;
 
 /// Builds the Tiberius configuration for the sink's settings.
-pub fn tiberius_config(
+pub(crate) fn tiberius_config(
     config: &MsSqlStoredProcConfig,
     authentication: &Authentication,
 ) -> tiberius::Config {

@@ -62,7 +62,7 @@ pub(crate) struct Renderer {
 
 impl Renderer {
     /// Compiles every template; `None` when nothing would ever render.
-    pub fn new(templates: Option<&OutputTemplates>) -> Result<Option<Self>> {
+    pub(crate) fn new(templates: Option<&OutputTemplates>) -> Result<Option<Self>> {
         let Some(templates) = templates.filter(|templates| templates.has_renderable_templates())
         else {
             return Ok(None);
@@ -117,7 +117,7 @@ impl Renderer {
 
     /// Renders the selected templates against the change's standard context
     /// (the canonical change JSON). A body must render valid JSON.
-    pub fn render(&self, notification: &ChangeNotification) -> Result<Rendered> {
+    pub(crate) fn render(&self, notification: &ChangeNotification) -> Result<Rendered> {
         let Some(compiled) = self.resolve(notification.alias(), notification.change().route())
         else {
             return Ok(Rendered::default());

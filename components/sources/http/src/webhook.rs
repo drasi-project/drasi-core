@@ -69,7 +69,7 @@ fn authenticator(auth: &AuthConfig) -> Authenticator {
 impl Webhooks {
     /// Builds every route's matcher and authentication for this
     /// configuration.
-    pub fn new(config: WebhookConfig) -> anyhow::Result<Self> {
+    pub(crate) fn new(config: WebhookConfig) -> anyhow::Result<Self> {
         let auth = config
             .routes
             .iter()

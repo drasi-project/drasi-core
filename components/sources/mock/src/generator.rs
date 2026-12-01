@@ -36,7 +36,7 @@ pub(crate) struct TickTime {
 }
 
 impl TickTime {
-    pub fn now() -> Self {
+    pub(crate) fn now() -> Self {
         let now = chrono::Utc::now();
         Self {
             millis: u64::try_from(now.timestamp_millis()).unwrap_or_default(),
@@ -72,7 +72,7 @@ pub(crate) struct Generator {
 }
 
 impl Generator {
-    pub fn new(data_type: DataType, source: &str) -> Self {
+    pub(crate) fn new(data_type: DataType, source: &str) -> Self {
         Self {
             data_type,
             source: Arc::from(source),
@@ -83,7 +83,7 @@ impl Generator {
     }
 
     /// The changes of the next tick.
-    pub fn tick(&mut self, rng: &mut impl Rng, at: &TickTime) -> Vec<SourceChange> {
+    pub(crate) fn tick(&mut self, rng: &mut impl Rng, at: &TickTime) -> Vec<SourceChange> {
         self.tick = self.tick.saturating_add(1);
         let tick = self.tick;
         match self.data_type.clone() {
@@ -241,7 +241,7 @@ impl Generator {
     }
 
     #[cfg(test)]
-    pub fn mesh_edges(&self) -> &[MeshEdge] {
+    pub(crate) fn mesh_edges(&self) -> &[MeshEdge] {
         &self.mesh.edges
     }
 }

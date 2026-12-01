@@ -7,6 +7,7 @@
 //! incrementally. See the crate README for the model and its semantics.
 
 #![deny(unused, missing_docs)]
+#![warn(unreachable_pub)]
 
 mod component;
 mod config;

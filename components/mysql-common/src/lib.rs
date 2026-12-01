@@ -17,6 +17,7 @@
 //! This crate contains configuration, key formatting, identifier
 //! validation, and value-formatting helpers used by both
 //! `drasi-source-mysql` and `drasi-bootstrap-mysql`.
+#![warn(unreachable_pub)]
 
 pub mod decoder;
 pub mod identifiers;

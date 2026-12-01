@@ -19,7 +19,7 @@ pub(crate) struct Renderer {
 
 impl Renderer {
     /// Compiles every body, URL and header template.
-    pub fn new(templates: Option<&HttpOutputTemplates>) -> Result<Self> {
+    pub(crate) fn new(templates: Option<&HttpOutputTemplates>) -> Result<Self> {
         let mut renderer = Self {
             templates: Templates::new(),
         };
@@ -55,12 +55,12 @@ impl Renderer {
     }
 
     /// Renders a template compiled at construction.
-    pub fn render(&self, source: &str, context: &Value) -> Result<String> {
+    pub(crate) fn render(&self, source: &str, context: &Value) -> Result<String> {
         Ok(self.templates.render(source, context)?)
     }
 
     /// Renders a body template compiled at construction as JSON.
-    pub fn render_json(&self, source: &str, context: &Value) -> Result<Value> {
+    pub(crate) fn render_json(&self, source: &str, context: &Value) -> Result<Value> {
         Ok(self.templates.render_json(source, context)?)
     }
 }

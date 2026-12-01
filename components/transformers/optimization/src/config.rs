@@ -22,7 +22,7 @@ const RESERVED_IDS: [&str; 2] = ["status", "scenario"];
 /// Configuration of `drasi.standard/optimization`. Unknown keys are rejected.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct OptimizationConfig {
+pub(crate) struct OptimizationConfig {
     /// Stream identifier of this transformer's own volatile output.
     pub stream: StreamId,
     /// Namespace of emitted elements; the component id when omitted.
@@ -66,7 +66,7 @@ pub struct OptimizationConfig {
 /// Identifies the inputs a result was solved from.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProvenanceDef {
+pub(crate) struct ProvenanceDef {
     pub set: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub properties: Option<Vec<String>>,
@@ -112,7 +112,7 @@ fn is_one(value: &f64) -> bool {
 /// An index set: input records, or an expansion of an earlier set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SetDef {
+pub(crate) struct SetDef {
     pub name: String,
     /// Records carrying this label. Records form only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,7 +136,7 @@ pub struct SetDef {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ExpandDef {
+pub(crate) struct ExpandDef {
     /// Nonnegative integer property of the parent giving the member count.
     pub count: String,
     /// Property added to each expanded member holding its index `0..count`.
@@ -145,7 +145,7 @@ pub struct ExpandDef {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum VariableType {
+pub(crate) enum VariableType {
     Binary,
     Integer,
     Continuous,
@@ -154,14 +154,14 @@ pub enum VariableType {
 /// A constant or a member property, multiplied by `scale`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum Quantity {
+pub(crate) enum Quantity {
     Constant(f64),
     Property(PropertyQuantity),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PropertyQuantity {
+pub(crate) struct PropertyQuantity {
     pub property: String,
     #[serde(default = "default_scale", skip_serializing_if = "is_one")]
     pub scale: f64,
@@ -176,14 +176,14 @@ pub struct PropertyQuantity {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Source {
+pub(crate) enum Source {
     Member,
     Group,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VariableOutput {
+pub(crate) struct VariableOutput {
     /// Emit solution rows for this family.
     #[serde(default = "default_true")]
     pub emit: bool,
@@ -205,7 +205,7 @@ fn default_true() -> bool {
 /// A variable family: one variable per member of `over`, or a single scalar.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VariableDef {
+pub(crate) struct VariableDef {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: VariableType,
@@ -226,7 +226,7 @@ pub struct VariableDef {
 /// One linear term: a coefficient times each matching variable.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TermDef {
+pub(crate) struct TermDef {
     pub variable: String,
     /// Variable-member property to group property; all must be equal.
     #[serde(default, rename = "match", skip_serializing_if = "BTreeMap::is_empty")]
@@ -238,7 +238,7 @@ pub struct TermDef {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RelOp {
+pub(crate) enum RelOp {
     #[serde(rename = "<=")]
     Le,
     #[serde(rename = ">=")]
@@ -249,7 +249,7 @@ pub enum RelOp {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ConstraintDef {
+pub(crate) struct ConstraintDef {
     pub name: String,
     /// One constraint per member of this set (the group).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -268,14 +268,14 @@ pub struct ConstraintDef {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Sense {
+pub(crate) enum Sense {
     Minimize,
     Maximize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ObjectiveDef {
+pub(crate) struct ObjectiveDef {
     pub name: String,
     pub sense: Sense,
     pub terms: Vec<TermDef>,
@@ -284,7 +284,7 @@ pub struct ObjectiveDef {
 /// One what-if analysis per distinct value of `set.property`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ScenarioDef {
+pub(crate) struct ScenarioDef {
     pub name: String,
     pub set: String,
     pub property: String,
@@ -300,7 +300,7 @@ pub struct ScenarioDef {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CompareOp {
+pub(crate) enum CompareOp {
     #[serde(rename = "==")]
     Eq,
     #[serde(rename = "!=")]
@@ -326,7 +326,7 @@ pub enum CompareOp {
 /// A member predicate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
-pub enum Condition {
+pub(crate) enum Condition {
     Compare(Compare),
     InSet(InSet),
     NotInSet(NotInSet),
@@ -334,7 +334,7 @@ pub enum Condition {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Compare {
+pub(crate) struct Compare {
     pub property: String,
     pub op: CompareOp,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -346,7 +346,7 @@ pub struct Compare {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct InSet {
+pub(crate) struct InSet {
     pub in_set: String,
     /// This member's property to the other set member's property.
     #[serde(rename = "match")]
@@ -355,25 +355,25 @@ pub struct InSet {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NotInSet {
+pub(crate) struct NotInSet {
     pub not_in_set: String,
     #[serde(rename = "match")]
     pub matches: BTreeMap<String, String>,
 }
 
 impl OptimizationConfig {
-    pub fn parse(value: Value) -> Result<Self> {
+    pub(crate) fn parse(value: Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
         Ok(config)
     }
 
     /// The configuration with every default made explicit, as exposed by `configuration()`.
-    pub fn normalized(&self) -> Result<Value> {
+    pub(crate) fn normalized(&self) -> Result<Value> {
         Ok(serde_json::to_value(self)?)
     }
 
-    pub fn scenario_time_limit_ms(&self) -> u64 {
+    pub(crate) fn scenario_time_limit_ms(&self) -> u64 {
         self.scenario_time_limit_ms.unwrap_or(self.time_limit_ms)
     }
 
@@ -604,7 +604,7 @@ impl OptimizationConfig {
         Ok(())
     }
 
-    pub fn definition() -> ConfigDefinition {
+    pub(crate) fn definition() -> ConfigDefinition {
         use ConfigType::{Array, Integer, Json, String};
         let array = || constraint(json!({"type": "array", "items": {"type": "object"}}));
         ConfigDefinition::try_new([

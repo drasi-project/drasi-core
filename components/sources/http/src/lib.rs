@@ -16,6 +16,7 @@
 //! and `Abort`; most settings can be updated in place or at a restart.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+#![warn(unreachable_pub)]
 
 mod component;
 pub mod config;

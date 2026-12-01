@@ -23,6 +23,7 @@
 //! Each database implements only its `Session` (SQL and error
 //! classification), its configuration, login and connector, and the
 //! conversion of bound values.
+#![warn(unreachable_pub)]
 
 pub mod commands;
 pub mod context;

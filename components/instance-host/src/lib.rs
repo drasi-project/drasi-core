@@ -3,6 +3,7 @@
 
 //! A host for DrasiLib instances. Process supervision is a portless
 //! service; data belongs exclusively to separately configured components.
+#![warn(unreachable_pub)]
 
 pub mod config;
 #[cfg(unix)]

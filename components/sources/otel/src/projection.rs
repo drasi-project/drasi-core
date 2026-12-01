@@ -34,7 +34,7 @@ pub const SOURCE_ORIGIN_DERIVED: &str = "derived";
 
 /// The projection of one OTLP export request.
 #[derive(Debug, Default)]
-pub struct MapOutcome {
+pub(crate) struct MapOutcome {
     /// Projected elements, in request order, tagged with their group.
     pub elements: Vec<ProjectedElement>,
     /// Records that produced at least one element.
@@ -44,13 +44,13 @@ pub struct MapOutcome {
 }
 
 /// Converts an OTLP unix-nanosecond timestamp to milliseconds.
-pub fn nanos_to_millis(nanos: u64) -> u64 {
+pub(crate) fn nanos_to_millis(nanos: u64) -> u64 {
     nanos / 1_000_000
 }
 
 /// Projects allowlisted gauge and sum data points. Histograms, exponential
 /// histograms and summaries are rejected: send a pre-aggregated gauge instead.
-pub fn map_metrics(
+pub(crate) fn map_metrics(
     request: &ExportMetricsServiceRequest,
     settings: &Projection,
     received_at_millis: u64,
@@ -119,7 +119,7 @@ pub fn map_metrics(
 
 /// Projects spans of an allowed kind that name a destination service as
 /// `(:Service)-[:DEPENDS_ON]->(:Service)`.
-pub fn map_traces(
+pub(crate) fn map_traces(
     request: &ExportTraceServiceRequest,
     settings: &Projection,
     received_at_millis: u64,
@@ -184,7 +184,7 @@ pub fn map_traces(
 /// Projects log records at or above the minimum severity (optionally limited
 /// by event-name allowlist) as `(:Service)-[:EMITS]->(:LogEvent)`, and
 /// heartbeat events as `(:Service)-[:HEARTBEAT]->(:Heartbeat)`.
-pub fn map_logs(
+pub(crate) fn map_logs(
     request: &ExportLogsServiceRequest,
     settings: &Projection,
     received_at_millis: u64,

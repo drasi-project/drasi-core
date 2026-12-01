@@ -133,7 +133,7 @@ impl Worker {
         self.queue.is_empty() && self.last_emission.elapsed() >= self.idle_progress
     }
 
-    pub async fn feedback(&mut self) -> Result<()> {
+    pub(crate) async fn feedback(&mut self) -> Result<()> {
         let snapshot = self.progress.updates.snapshot()?;
         anyhow::ensure!(
             snapshot.failure.is_none(),
@@ -222,7 +222,7 @@ impl Worker {
     /// Streams until a permanent failure. A transport failure reconnects at
     /// the committed cursor with jittered exponential backoff until
     /// `reconnectBudgetMs` is spent.
-    pub async fn run(&mut self, sender: mpsc::Sender<OutputEnvelope>) -> Result<()> {
+    pub(crate) async fn run(&mut self, sender: mpsc::Sender<OutputEnvelope>) -> Result<()> {
         loop {
             let error = match self.run_connected(sender.clone()).await {
                 Ok(()) => return Ok(()),
@@ -328,7 +328,7 @@ impl Worker {
 
     /// Final feedback for a Drain stop, then an orderly protocol close.
     /// Failures are logged: the cursor is already committed by the host.
-    pub async fn drain(&mut self) {
+    pub(crate) async fn drain(&mut self) {
         let timeout = self.config.timeout();
         if self.connection.is_none() {
             return;

@@ -3,6 +3,7 @@
 
 //! Shared bridge protocol, transport, controls and recovery state. The
 //! source and sink plugins live in their own crates.
+#![warn(unreachable_pub)]
 
 mod boundary;
 #[doc(hidden)]

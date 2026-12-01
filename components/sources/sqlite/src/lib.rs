@@ -19,6 +19,7 @@
 //! within the host's deadline, supports managed updates, and drops its
 //! journal tables on erasing removal. See `DESIGN.md` and `CONFIGURATION.md`
 //! in this crate.
+#![warn(unreachable_pub)]
 
 mod component;
 pub mod config;

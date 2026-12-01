@@ -16,6 +16,7 @@
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate. Live SQL Server
 //! qualification is deferred (CW-78).
+#![warn(unreachable_pub)]
 
 mod component;
 pub mod config;

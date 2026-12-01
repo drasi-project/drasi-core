@@ -30,7 +30,7 @@ use tokio::sync::Mutex;
 
 /// Process-lifetime admission counters of one source object.
 #[derive(Debug, Default)]
-pub struct Counters {
+pub(crate) struct Counters {
     /// Records that produced admitted graph changes.
     pub accepted: AtomicU64,
     /// Records refused by an allowlist, filter, schema rule or timestamp check.
@@ -51,7 +51,7 @@ pub struct CounterSnapshot {
 }
 
 impl Counters {
-    pub fn snapshot(&self) -> CounterSnapshot {
+    pub(crate) fn snapshot(&self) -> CounterSnapshot {
         CounterSnapshot {
             accepted: self.accepted.load(Ordering::Relaxed),
             rejected: self.rejected.load(Ordering::Relaxed),
@@ -63,14 +63,14 @@ impl Counters {
 
 /// The outcome of one successfully admitted export request.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ExportOutcome {
+pub(crate) struct ExportOutcome {
     /// Records not admitted: rejected by projection or dropped at a cap.
     /// Reported to the exporter as OTLP partial success.
     pub rejected: u64,
 }
 
 /// Projection state, settings and counters of one source object.
-pub struct Engine {
+pub(crate) struct Engine {
     namespace: String,
     settings: Live<Projection>,
     state: Mutex<ProjectionState>,
@@ -80,13 +80,13 @@ pub struct Engine {
 }
 
 /// The current wall-clock time in Unix milliseconds.
-pub fn now_millis() -> u64 {
+pub(crate) fn now_millis() -> u64 {
     u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0)
 }
 
 impl Engine {
     /// `namespace` is the element namespace: the source component's UUID.
-    pub fn new(namespace: impl Into<String>, settings: Projection) -> Self {
+    pub(crate) fn new(namespace: impl Into<String>, settings: Projection) -> Self {
         Self {
             namespace: namespace.into(),
             settings: Live::new(settings),
@@ -98,14 +98,14 @@ impl Engine {
 
     /// Persists the projection state through `persistence`; requires durable
     /// admission.
-    pub fn with_persistence(mut self, persistence: Option<ComponentStateService>) -> Self {
+    pub(crate) fn with_persistence(mut self, persistence: Option<ComponentStateService>) -> Self {
         self.persistence = persistence;
         self
     }
 
     /// Replaces the in-memory state with the committed one. A no-op without
     /// persistence.
-    pub async fn restore(&self) -> anyhow::Result<()> {
+    pub(crate) async fn restore(&self) -> anyhow::Result<()> {
         let Some(persistence) = &self.persistence else {
             return Ok(());
         };
@@ -123,22 +123,22 @@ impl Engine {
     }
 
     /// Replaces the projection settings; the next request uses them.
-    pub fn update_settings(&self, settings: Projection) {
+    pub(crate) fn update_settings(&self, settings: Projection) {
         self.settings.store(settings);
     }
 
-    pub fn counters(&self) -> CounterSnapshot {
+    pub(crate) fn counters(&self) -> CounterSnapshot {
         self.counters.snapshot()
     }
 
     /// Exclusive access to the state, for inspection.
     #[cfg(test)]
-    pub async fn state(&self) -> tokio::sync::MutexGuard<'_, ProjectionState> {
+    pub(crate) async fn state(&self) -> tokio::sync::MutexGuard<'_, ProjectionState> {
         self.state.lock().await
     }
 
     /// Projects and admits one export request received now.
-    pub async fn ingest(
+    pub(crate) async fn ingest(
         &self,
         ingress: &Ingress,
         project: impl FnOnce(&Projection, u64) -> MapOutcome,
@@ -147,7 +147,7 @@ impl Engine {
     }
 
     /// [`Self::ingest`] with an explicit receipt time.
-    pub async fn ingest_at(
+    pub(crate) async fn ingest_at(
         &self,
         ingress: &Ingress,
         received_at_millis: u64,
@@ -225,12 +225,12 @@ impl Engine {
 
     /// Reconciles the state with changes Stop discarded undelivered; see
     /// [`ProjectionState::reconcile_discarded`].
-    pub async fn reconcile_discarded(&self, discarded: &[SourceChange]) -> usize {
+    pub(crate) async fn reconcile_discarded(&self, discarded: &[SourceChange]) -> usize {
         self.state.lock().await.reconcile_discarded(discarded)
     }
 
     /// Deletes every element whose TTL has elapsed now.
-    pub async fn sweep(&self, ingress: &Ingress) -> Result<usize, IngressError> {
+    pub(crate) async fn sweep(&self, ingress: &Ingress) -> Result<usize, IngressError> {
         self.sweep_at(ingress, now_millis()).await
     }
 
@@ -238,7 +238,7 @@ impl Engine {
     /// that fit the ingress queue; each admitted chunk is forgotten, and a
     /// refused chunk stays scheduled for the next sweep. A paused source
     /// defers expiry until Resume.
-    pub async fn sweep_at(
+    pub(crate) async fn sweep_at(
         &self,
         ingress: &Ingress,
         now_millis: u64,

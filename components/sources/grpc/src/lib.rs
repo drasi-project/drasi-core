@@ -15,6 +15,7 @@
 //! admissions; Stop honours `Drain` and `Abort`.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+#![warn(unreachable_pub)]
 
 mod component;
 pub mod config;

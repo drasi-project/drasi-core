@@ -98,7 +98,7 @@ pub(super) struct Middleware {
 }
 
 impl Middleware {
-    pub fn new(
+    pub(crate) fn new(
         descriptor: ComponentDescriptor,
         value: serde_json::Value,
         scope: Option<&drasi_plugin_sdk::Scope>,

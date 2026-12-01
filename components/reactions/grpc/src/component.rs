@@ -190,7 +190,7 @@ pub(crate) struct GrpcSink {
 }
 
 impl GrpcSink {
-    pub fn new(
+    pub(crate) fn new(
         descriptor: ComponentDescriptor,
         config: GrpcSinkConfig,
         outputs: SinkOutputs,

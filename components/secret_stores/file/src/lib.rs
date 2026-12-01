@@ -3,6 +3,7 @@
 
 //! File secret store: a JSON object mapping secret names to string values,
 //! read once when the store opens and kept in memory.
+#![warn(unreachable_pub)]
 
 use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;

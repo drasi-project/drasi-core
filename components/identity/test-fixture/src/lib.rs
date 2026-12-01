@@ -3,6 +3,7 @@
 
 //! Hermetic identity provider for tests: fixed credentials of a configured
 //! kind, optional failures and an echo of the request context.
+#![warn(unreachable_pub)]
 
 use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;

@@ -61,7 +61,7 @@ pub(crate) fn transport_retryable(error: &reqwest::Error) -> bool {
 }
 
 /// Whether an error returned by one attempt is worth retrying.
-pub fn retryable(error: &anyhow::Error) -> bool {
+pub(crate) fn retryable(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<StatusError>()
         .is_some_and(|error| error.retryable)
@@ -74,7 +74,7 @@ pub fn retryable(error: &anyhow::Error) -> bool {
 /// (conflict, for example an in-progress duplicate), 425 (too early) and 429
 /// (throttled). Every other status rejects the request's content. The HTTP
 /// sink and the delivery consumer share this classification.
-pub fn transient_status(status: StatusCode) -> bool {
+pub(crate) fn transient_status(status: StatusCode) -> bool {
     status.is_server_error()
         || status.as_u16() == 425
         || matches!(

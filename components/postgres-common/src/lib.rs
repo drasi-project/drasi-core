@@ -19,6 +19,7 @@
 //! [`drasi_core_types::models::ElementValue`]s.
 //! The `replication` feature also shares protocol/transaction assembly, while
 //! `storedproc` shares typed parameter binding and destination delivery.
+#![warn(unreachable_pub)]
 
 pub mod decode;
 pub mod oid;

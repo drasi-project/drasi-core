@@ -9,6 +9,7 @@
 //! destination cursor table. The effect and its receipt commit together, so
 //! a retried or replayed operation is not applied twice unless the procedure
 //! ends the transaction itself. See `DESIGN.md` and `CONFIGURATION.md`.
+#![warn(unreachable_pub)]
 
 mod backend;
 pub mod config;

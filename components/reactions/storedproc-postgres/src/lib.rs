@@ -8,6 +8,7 @@
 //! per-consumer destination cursor row, so a retried operation whose earlier
 //! attempt committed is recognised and not repeated. See `DESIGN.md` and
 //! `CONFIGURATION.md` in this crate.
+#![warn(unreachable_pub)]
 
 mod backend;
 pub mod config;

@@ -14,6 +14,7 @@
 //!
 //! The source is volatile: it owns no state, and a new object starts its
 //! element IDs and sensors afresh. See `DESIGN.md` and `CONFIGURATION.md`.
+#![warn(unreachable_pub)]
 
 mod bootstrap;
 mod component;

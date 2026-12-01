@@ -28,6 +28,7 @@
 //!     .with_index_provider("redis", Arc::new(provider))
 //!     .build()?;
 //! ```
+#![warn(unreachable_pub)]
 
 use drasi_core::interface::IndexError;
 use redis::{aio::MultiplexedConnection, cmd, AsyncCommands};

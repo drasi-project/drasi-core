@@ -13,6 +13,7 @@
 //!   settings as the source (see `config`) plus `labels`.
 //!
 //! Every provider reads only the tables whose label a query declares.
+#![warn(unreachable_pub)]
 
 pub mod config;
 mod standalone;

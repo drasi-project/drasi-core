@@ -19,6 +19,7 @@
 //! feature also exposes stored-procedure rendering, routing and parameter
 //! binding. These use shared value types and contracts, not a query engine or
 //! component runtime. Select `native-tls` (default) or `rustls` for connections.
+#![warn(unreachable_pub)]
 
 pub mod decoder;
 pub mod lsn;

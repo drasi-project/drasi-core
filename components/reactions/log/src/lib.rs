@@ -13,6 +13,7 @@
 //! policy; most settings update in place.
 //!
 //! See `DESIGN.md` and `CONFIGURATION.md` in this crate.
+#![warn(unreachable_pub)]
 
 mod component;
 pub mod config;

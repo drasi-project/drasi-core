@@ -41,6 +41,7 @@
 //!     .with_index_provider("rocksdb", Arc::new(provider))
 //!     .build()?;
 //! ```
+#![warn(unreachable_pub)]
 
 /// The transactional RocksDB database type used for all query indexes.
 ///

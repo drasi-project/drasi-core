@@ -36,7 +36,7 @@ pub(crate) struct OtelSource {
 impl OtelSource {
     /// With `admission`, admitted exports are durable and the projection
     /// state persists through `state`; both are bound together or neither.
-    pub fn new(
+    pub(crate) fn new(
         descriptor: ComponentDescriptor,
         config: OtelSourceConfig,
         scope: Option<&Scope>,

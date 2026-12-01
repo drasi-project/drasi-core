@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! HTTP source message definitions and conversion shared by the HTTP plugins. This crate contains no listener, component factory or plugin SDK.
+#![warn(unreachable_pub)]
 
 #[cfg(feature = "adaptive")]
 pub mod adaptive_batcher;

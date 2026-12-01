@@ -22,9 +22,9 @@ use tokio_util::sync::CancellationToken;
 
 /// Requests processed at once: the runner handles one batch at a time, so
 /// further requests are refused with 429 instead of queuing.
-pub const ADMISSION_SLOTS: usize = 1;
+pub(super) const ADMISSION_SLOTS: usize = 1;
 /// Deadline for processing one admitted request.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct Consumer {
     runner: DeliveryRunner,
