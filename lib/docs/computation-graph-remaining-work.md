@@ -4,6 +4,10 @@ This is the list of open work for ComputationGraph in **drasi-core**, and for th
 parts of **learning-drasi-server** and **test-infra** that exercise it.
 [Phase 2](#phase-2) lists the consumers outside drasi-core that still have to
 move to the plugin model.
+[Known silent data loss](#known-data-loss) lists the cases in which a
+subscriber misses changes without any error; they come first.
+[Codebase health](#codebase-health) holds dependency, duplication, structure
+and comment work that changes no feature.
 Implementation and qualification entries describe open work, not completed
 requirements. The separate [existing-code review](#code-review-findings) also
 records retained compromises and questions that need a decision rather than
@@ -44,13 +48,15 @@ listed under [Closed entries](#closed-entries).
 
 | Work area | Entries |
 |---|---|
-| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
+| Known silent data loss (High) | [Re-read after a restart](#cw-121), [relay stopped before its first change](#cw-122), [subscriber replacement window](#cw-123), [load-sensitive failures that may be real](#cw-124) |
+| Managed updates and lifecycle | [Rebootstrap coordination](#cw-92), [named endpoints](#cw-93), [graph changes and live rebinding](#cw-94) (deferred), [plugin upgrade and configuration migration](#cw-95) (deferred), [graph definitions](#cw-125), [subscriber follow-ups](#cw-119), [subscriber qualification](#cw-120), [cleanup deadline for large graphs](#cw-107), [declared component descriptions](#cw-106), [durable query-edge resume](#cw-109), [retrying sinks at start and shutdown](#cw-115), [constructed bootstrap providers in batches](#cw-116), [input label selection validation](#cw-114) |
 | Connectors and runtime boundaries | [Data connections](#cw-44), [provider plugins](#cw-118), [oversized query records](#cw-76), [element JSON in results](#cw-108), [bootstrap through transformers](#cw-110) |
-| Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [conformance kit](#source-x-02), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
+| Plugins: shared work | [Pause and stop](#cw-96), [erasing disposal](#cw-98), [standard plugin test harness](#dx-11), [configuration and secrets](#source-x-03), [update planning](#source-x-04), [retry policy](#source-x-05), [delivery contract](#sink-x-03), [observability](#source-x-07), [starter project](#dx-1), [packaging](#dx-10), [provider and transformer review](#cw-103) |
 | Sources | [Network runtime](#plugin-source-network), [PostgreSQL](#plugin-source-postgres), [MySQL](#plugin-source-mysql), [SQL Server](#plugin-source-mssql), [SQLite](#plugin-source-sqlite), [HTTP](#plugin-source-http), [gRPC](#plugin-source-grpc), [bridge](#plugin-source-bridge), [counter and mock](#plugin-source-counter-mock) |
 | Sinks | [Network runtime](#plugin-sink-network-runtime), [HTTP](#plugin-sink-http), [gRPC](#plugin-sink-grpc), [SSE](#plugin-sink-sse), [log](#plugin-sink-log), [capture](#plugin-sink-capture), [profiler](#plugin-sink-profiler), [stored procedures](#plugin-sink-storedproc-shared), [PostgreSQL](#plugin-sink-storedproc-postgres), [MySQL](#plugin-sink-storedproc-mysql), [SQL Server](#plugin-sink-storedproc-mssql), [bridge](#plugin-sink-bridge), [reactions without a plugin](#plugin-legacy-reactions) |
 | Data, errors and diagnostics | [Saved-data formats](#cw-18), [deep data](#cw-19), [error messages](#cw-22), [status and log updates](#cw-23), [background work](#cw-17), [logging control](#cw-24), [request tracing](#cw-25), [measurements](#cw-26) |
-| Scaling and maintainability | [Removed-component bookkeeping](#cw-33), [memory limits](#cw-29), [disk work](#cw-28), [processing repetition](#cw-32), [management code](#cw-34) |
+| Scaling and maintainability | [Removed-component bookkeeping](#cw-33), [memory limits](#cw-29), [disk work](#cw-28), [processing repetition](#cw-32), [controller split and management code](#cw-34) |
+| Codebase health | [Dependencies](#cw-126), [drifted copies](#cw-127), [copied code](#cw-128), [controller split](#cw-34), [doc comments](#cw-129), [comment pruning](#cw-130) (deferred), [licence headers](#cw-131), [`SAFETY` comments](#cw-132), [repository fixes](#cw-133) |
 | Public API, dependencies and release | [API curation](#cw-69), [mitigated dependencies](#cw-66), [capabilities and delegation](#cw-72), [release documentation](#cw-73) |
 | Optional capabilities | [Store housekeeping](#cw-71), [pipe policies](#cw-74), [isolated hosts](#cw-75), [mixed scheduling proof](#cw-82) |
 | Test quality and CI | [Credential-provider tests](#cw-83), [CI gates](#cw-85), [repeated tests](#cw-86), [asynchronous tests](#cw-37), [build and fixture cost](#cw-87) |
@@ -84,10 +90,12 @@ current Core. Each moves to the plugin model in its own repository; the
 
 | Consumer | What has to move |
 |---|---|
-| Drasi Server | Load plugins through the single-family Host SDK; replace legacy sources, reactions, bootstrap providers, state stores and WALs with plugins, built-in application components, durable admission and index providers; use the `identity`, `secretStore`, `consumerDelivery` and `outputSnapshots` recipes instead of `nativeIdentity`, the single `secrets` field, `nativeConsumer` and `nativeOutputSnapshots`; drop `HostVersionInfo` literals; replace `ContinuousQueryFactory::default()` (`src/computation.rs:335`) and `DrasiLib::default_middleware_registry()` (`src/computation.rs:607`) with the query plugin; parse component configuration with `ConfigurationReferences`; refuse configuration for families without a plugin. Tracked in the [Drasi Server remaining work](../../../drasi-server/docs/remaining-work.md). |
+| Drasi Server | Load plugins through the single-family Host SDK; replace legacy sources, reactions, bootstrap providers, state stores and WALs with plugins, built-in application components, durable admission and index providers; use the `identity`, `secretStore`, `consumerDelivery` and `outputSnapshots` recipes instead of `nativeIdentity`, the single `secrets` field, `nativeConsumer` and `nativeOutputSnapshots`; drop `HostVersionInfo` literals; replace `ContinuousQueryFactory::default()` (`src/computation.rs:335`) and `DrasiLib::default_middleware_registry()` (`src/computation.rs:607`) with the query plugin; parse component configuration with `ConfigurationReferences`; refuse configuration for families without a plugin. It also has to: stop using the removed `shared-*` source kinds in its configurations and examples; stop binding a query's progress as its source's progress (a source's progress is its own port view); give durable pipes a `start` instead of a `subscribers` list; bind the MySQL and PostgreSQL bootstrap providers through the source's bootstrap input instead of per query; and bring its README, docs and `qualify` scripts up to date. Tracked in the [Drasi Server remaining work](../../../drasi-server/docs/remaining-work.md). |
 | learning-drasi-server | Move the tutorials to the plugin sources, reactions and query plugin ([SW-25](../../../drasi-server/docs/remaining-work.md#sw-25) for the PostgreSQL source); rewrite or retire tutorials built on families without a plugin. |
 | test-infra | Move the e2e framework, its test sources and reactions and the Building Comfort workflows ([CW-36](#cw-36)) to the plugin model and the query plugin; drop the Azure Core 0.20 dependency path when the e2e framework no longer needs it ([CW-66](#cw-66)). |
 | Clients | `drasi-server/examples/sse-cli`, `drasi-server/examples/playground` (and its devcontainer), `drasi-server/examples/react`, `drasi-server/dev-tools/vscode`, `drasi-server/dev-tools/react` and `learning-drasi-server/tutorials/sse-cli`: follow Drasi Server's new configuration, plugin kinds and result formats. |
+
+<a id="phase-2-publishing"></a>
 
 **Publishing.** release-plz publishes a package only when its version is above
 the one on crates.io. Several packages here are not:
@@ -102,8 +110,218 @@ the one on crates.io. Several packages here are not:
 The plugins that took over legacy names (`drasi-source-*`, `drasi-reaction-*`,
 `drasi-bootstrap-*`, `drasi-secret-store-file`) are already above their
 published legacy versions. The packages listed above each need a version above
-the published one before release-plz can publish them; choosing those versions
-is part of the release, and changelogs stay generated by release-plz.
+the published one before release-plz can publish them. Choosing those versions
+(and whether to keep the reused `drasi-plugin-sdk` name) needs an owner
+decision as part of the release; versions are set through release-plz, not by
+hand, and changelogs stay generated by release-plz.
+
+<a id="known-data-loss"></a>
+
+## Known silent data loss
+
+In each entry below a subscriber misses changes and **no error is reported**,
+so these come before other work. [CW-121](#cw-121) to [CW-123](#cw-123) affect
+only producers that catch a returning subscriber up by **re-reading their own
+stream**:
+
+- SQLite journal sources without `coordinatedSnapshot`;
+- the in-process test fixture `drasi-core/lib/src/test_helpers/replayable_source.rs`;
+- any future plugin source that declares re-read.
+
+Producers that catch a subscriber up from their own history are not affected:
+PostgreSQL (a temporary copy of the replication slot), MySQL (a second binlog
+reader), SQL Server (change tables) and coordinated SQLite.
+
+<a id="reread-mechanism"></a>
+
+**How a re-read works.** When a subscriber's pipe is switched off (because the
+subscriber stopped, failed or is being replaced), the pipe records the
+position of the first change it skipped (`record_skip` in
+`drasi-core/lib/src/computation/v1/graph/edge_delivery.rs`). When the pipe is
+switched on again, it waits for the producer to re-read from that position
+(`await_reread_on_resume`), and the port view pins the producer there until
+the subscriber has saved progress (`pins` and `pinned_targets` in
+`graph/port_progress.rs`). If no position is available, the wait is dropped
+(`abandon_reread`, called from `edge_delivery.rs:887` and
+`port_progress.rs:337`) and the pipe continues with the next live change.
+
+The randomised subscription test
+(`drasi-core/lib/src/computation/v1/graph/subscription_property_tests.rs`)
+steers around all three cases, so a passing run says nothing about them.
+
+<a id="cw-121"></a>
+<a id="ki-1"></a>
+
+### Catch up a subscriber stopped before a restart through a re-read (CW-121, KI-1)
+
+**Kind:** Issue. **Area:** Core graph (edge delivery and port progress).
+**Priority:** High: silent data loss. **Effort:** Medium.
+
+A durable subscriber of a re-reading producer that is stopped before the
+process restarts, cleanly or by a crash, never receives the changes made while
+it was away. The skip record that would trigger its re-read existed only in
+memory in the previous process.
+
+**Scenario:**
+
+1. Source S re-reads its stream. Durable queries Q1 and Q2 subscribe to it,
+   and Q2 has saved progress up to change 3.
+2. Q2 is stopped. Q1 keeps running and saves progress. A stopped subscriber
+   does not hold history, so the port view moves on and S releases history up
+   to Q1's position.
+3. Changes 4–8 are made. The process restarts, cleanly or by a crash.
+4. Q2 starts and sends a catch-up request from change 3. The answer is
+   "retained", meaning a re-read is possible.
+5. No skip record exists, so nothing pins the view or makes Q2's pipe wait.
+   Q2 continues from change 9, and changes 4–8 are never delivered.
+
+The same happens if Q2 was in the middle of a catch-up when the process
+restarted.
+
+**Reproduction:**
+`catch_up::a_subscriber_stopped_before_a_crash_catches_up_through_a_reread_after_it`
+in `drasi-core/lib/src/computation/v1/graph/catch_up_tests.rs:1118`. It is
+`#[ignore]`d, runs on the current-thread runtime and applies changes
+`[1, 2, 3, 9]`, so it shows 4–8 missing. The randomised test does not reach
+this case: its crash-during-catch-up step only picks subscribers of the
+history-serving producer `B`.
+
+**Fix options:**
+
+- (a) **Recommended.** When a durable subscriber's catch-up request is
+  answered by a re-read, pin the port view at the subscriber's saved position
+  and make its edges wait for the re-read from switch-on. This is driven by
+  the saved position rather than by an in-memory skip record, and gives exact
+  catch-up.
+- (b) Answer the catch-up with `PositionUnavailable`, so the subscriber resets
+  with a new snapshot (AutoReset) or fails loudly (Strict). It is never
+  silent, but it is not exact.
+- (c) Persist the edges' skip records in the port view's store, so they
+  survive a restart.
+
+**Evidence:** `drasi-core/lib/src/computation/v1/graph/edge_delivery.rs`
+(`record_skip`, `await_reread_on_resume`, `abandon_reread`);
+`drasi-core/lib/src/computation/v1/graph/port_progress.rs` (`pins`,
+`pinned_targets`, `check_catch_up`).
+
+**Done when:** the ignored test passes and is enabled, with multi-thread
+variants, and the randomised test's crash-during-catch-up step can pick
+subscribers of the re-reading producer too.
+
+<a id="cw-122"></a>
+<a id="ki-2"></a>
+
+### Re-read from the start for a relay stopped before its first change (CW-122, KI-2)
+
+**Kind:** Issue. **Area:** Core graph and the producer protocol.
+**Priority:** High: silent data loss, in a rare case. **Effort:** Medium.
+
+A pass-through transformer restarted before any change ever reached it loses
+the changes it skipped while it was stopped.
+
+**Scenario:**
+
+1. Source S re-reads its stream and feeds a stateless relay T, which feeds
+   query Q.
+2. On T's very first activation, before any change has passed through T (so
+   no saved position exists anywhere on the S → T → Q path), T is stopped.
+3. Changes are made while T is stopped. T's input pipe records them as
+   skipped, but there is no saved position to re-read after.
+4. When T restarts, the re-read pin is abandoned (`abandon_reread`). Q never
+   receives the skipped changes, and no error is reported.
+
+**Scope:** rare, because it only happens on the very first activation, before
+any change has flowed. The randomised test avoids it by making one change on
+each producer before any disturbance (`scenario` in
+`subscription_property_tests.rs`).
+
+**What remains:**
+
+- Add a "re-read from the start" request to the producer protocol, because
+  there is no position before the first change.
+- At minimum, when a re-read is abandoned while changes were skipped, fail
+  the downstream subscribers loudly (`SourceResetRequired`) instead of
+  dropping the wait silently.
+
+**Evidence:** `drasi-core/lib/src/computation/v1/graph/edge_delivery.rs:887`
+and `port_progress.rs:337` (`abandon_reread`).
+
+**Done when:** a test that stops a relay before its first change, makes
+changes and restarts it shows Q receiving every change (or, for the minimum
+fix, failing with `SourceResetRequired`), and the randomised test no longer
+needs its opening change.
+
+<a id="cw-123"></a>
+<a id="ki-3"></a>
+
+### Close the replacement window for subscribers of a re-reading producer (CW-123, KI-3)
+
+**Kind:** Investigation, then issue. **Area:** Core graph (edge delivery).
+**Priority:** High: silent data loss. **Effort:** Small to medium.
+
+Replacing a subscriber of a re-reading producer while changes are flowing can
+lose a change.
+
+**Scenario:**
+
+1. Durable query Q subscribes to a re-reading source S.
+2. Q is replaced while S is emitting changes, for example by an update to
+   Q's definition.
+3. Between the old instance's edge being removed and the new instance's edge
+   being installed, a change can be sent that reaches neither edge. The new
+   instance never receives it.
+
+**Observed:** seeds 54 and 402 on the multi-thread runtime, about 1 seed in
+300, at 600 seeds × 25 steps. This was seen before the re-read fixes in
+commit `997b3f7a`; one of them makes the new edge inherit the old edge's skip
+record, which closes part of the window. The case has **not been re-checked**
+since. To keep the default run stable, the randomised test's replaceable
+subscriber (`REPLACEABLE`, `subscription_property_tests.rs:46`) subscribes to
+the history-serving producer `B`, not the re-reading producer `A`.
+
+**What remains:**
+
+1. Move `REPLACEABLE` to producer `A`.
+2. On the multi-thread runtime
+   (`random_subscription_changes_leave_every_other_subscriber_exact_multi_thread`),
+   run `DRASI_SUBSCRIPTION_SEED=54 DRASI_SUBSCRIPTION_SEEDS=1
+   DRASI_SUBSCRIPTION_STEPS=25`, the same with seed 402, and then 600 seeds ×
+   25 steps (`DRASI_SUBSCRIPTION_SEEDS=600 DRASI_SUBSCRIPTION_STEPS=25`).
+3. If a change is still lost, install the new edge, switched off and carrying
+   the old edge's skip record, before removing the old one, so that no change
+   can fall between them.
+
+**Evidence:** `drasi-core/lib/src/computation/v1/graph/subscription_property_tests.rs`
+(`REPLACEABLE`, `scenario`); `drasi-core/lib/src/computation/v1/graph/edge_delivery.rs`.
+
+**Done when:** `REPLACEABLE` subscribes to `A` in the default run and the
+600 × 25 multi-thread run passes.
+
+<a id="cw-124"></a>
+
+### Find out whether three load-sensitive test failures are real defects (CW-124)
+
+**Kind:** Investigation. **Area:** Core graph and the Host SDK SQLite
+fixture. **Priority:** High: the first can lose or duplicate output.
+**Effort:** Medium.
+
+Under heavy machine load (a load average of 25–47 on 10 cores), these tests
+fail in ways that a slow machine alone does not explain. Each passes when run
+alone, so the `ci` nextest profile retries it ([CW-37](#cw-37)). A retry
+reports the test as FLAKY, which can hide a real defect.
+
+| Test | Symptom under load | Question |
+|---|---|---|
+| `sqlite_subscribers_recover_at_their_own_positions_after_a_crash_static_and_dynamic` (`drasi-core/components/host-sdk/tests/fixtures/sqlite/subscribers.rs:1166`) | The `control` query received 7, 5 or 4 envelopes where 6 were expected: the last transaction duplicated, or one or two lost. Failed in 5 of 8 loaded runs; passed 10 of 10 alone. | The crash child exits once the query rows converge, not once the envelope recorder is durable. Decide whether the test must wait for the recorder before `process::exit`, or whether exactly-once recovery loses or duplicates output when a crash lands between query convergence and durable delivery. |
+| `catch_up::two_returning_subscribers_pin_the_oldest_position` (`drasi-core/lib/src/computation/v1/graph/catch_up_tests.rs:966`), current-thread | `rewinds = [0, 3]`; every rewind should be at least 3. Failed in 1 of 9 runs. | Find out why a returning subscriber can be rewound to position 0. |
+| `sustained_multihop_churn::multi_thread` (`drasi-core/lib/tests/computation_reconciliation.rs`) | `reconciliation deadlocked: Elapsed` at its fixed 15 s timeout. Failed in 3 of 9 runs; passed 20 of 20 alone. | Alone the churn takes about 0.4 s. Check whether reconciliation can hang under CPU starvation rather than only run slowly. |
+
+**Evidence:** `drasi-core/.config/nextest.toml` (the `ci` profile's
+overrides).
+
+**Done when:** each test is either fixed with a reproduction of the defect
+that does not need machine load, or shown to be a timing problem in the test
+and fixed as one; then its `ci` retry is removed.
 
 ## Implementation and integration
 
@@ -433,6 +651,56 @@ far.
 **Done when:** every compatibility fact the graph relies on is declared in
 the description and checked when the edge or resource is bound.
 
+<a id="cw-125"></a>
+
+### Seed and change a DrasiLib instance from a graph definition (CW-125)
+
+**Kind:** Improvement. **Area:** Core (`lib`, contracts, configuration
+store), Host SDK and Server. **Priority:** Medium. **Effort:** Large.
+
+A DrasiLib instance is built in code or through batches of component changes;
+there is no single document that describes a whole graph. A graph definition
+is designed but not started. The design draft (`graph-definition-design.md`)
+is kept with the ComputationGraph workspace notes, not in this repository; its
+main points are below.
+
+**What remains:**
+
+- **Graph definition.** A YAML document that describes a complete DrasiLib
+  graph: named components, the plugin that implements each one, each plugin's
+  own settings, what each consumer reads and the resources components use.
+  DrasiLib derives IDs, ports, schemas, streams and connections from the
+  registered factories. Plugin settings are opaque blocks validated by each
+  plugin's own schema.
+- **Seeding.** The builder accepts a definition as text or a file path. When
+  the instance's configuration store has no accepted configuration, the
+  definition is compiled into the stored desired state; after that it is not
+  used or kept in sync.
+- **Desired state.** A caller can later pass a different definition. DrasiLib
+  diffs it against the current configuration and migrates to it.
+- **One change path.** Every change (a whole definition, a batch, one
+  component, a removal) becomes a full desired state, is diffed against the
+  current state and is expressed as one configuration change: a `ChangeSet`
+  of added, updated and deleted graph, component, connection and resource
+  records, with one-time instructions as typed directives in the same
+  records. The change is committed atomically with the new state and is the
+  input to the migration manager.
+- **Export.** DrasiLib generates a definition from its current configuration.
+  Component IDs are left out by default and can be included.
+- **Shared types.** `GraphDefinition` and the configuration change live in
+  `drasi-contracts`, each with a generated, committed JSON Schema.
+
+Live input rebinding is [CW-94](#cw-94); named endpoints are
+[CW-93](#cw-93). The follow-on changes in Drasi Server belong to
+[Phase 2](#phase-2).
+
+**Evidence:** no `GraphDefinition` type exists in `drasi-core/components/contracts`
+or `drasi-core/lib`.
+
+**Done when:** an instance can be seeded from a definition, migrated to a
+second definition and exported back to an equivalent definition, with tests
+for each step and for a refused definition.
+
 <a id="cw-119"></a>
 
 ### Finish the subscriber follow-ups (CW-119)
@@ -457,9 +725,11 @@ through its bootstrap request. These gaps remain:
    snapshot.
 3. **Catch-up failures lose their type across the plugin snapshot stream.**
    History released between a catch-up's preparation and its read (a MySQL
-   binlog purge, SQL Server CDC cleanup) fails the subscriber's start with an
-   untyped error instead of `PositionUnavailable`. The retry then resets or
-   fails as its policy says.
+   binlog purge race, SQL Server CDC cleanup overtaking a catch-up), and a
+   catch-up on a brand-new PostgreSQL source, fail the subscriber's start
+   with an untyped error instead of `PositionUnavailable`, so the subscriber
+   fails to start instead of resetting. The retry then resets or fails as
+   its policy says.
 4. **A relay that passes nothing holds its producer's view.** A relay path
    that never passes a change keeps the port view at the path's first
    position, so filtering middleware can make a source retain history.
@@ -467,20 +737,33 @@ through its bootstrap request. These gaps remain:
    long snapshot or catch-up delays the other subscribers' bootstraps, but
    not their live changes.
 6. **Subscribing briefly pauses the source** while the graph binds the new
-   edge. SQLite REST writes during the bind get `503` with `Retry-After: 1`.
+   edge: the other subscribers wait, and HTTP and SQLite REST writes during
+   the bind get `503` with `Retry-After: 1`. The SQLite source's longer
+   pause while a late subscriber takes its snapshot is [SQ-32](#sq-32).
 7. **Memory queries cannot set `sourceTransactions`.** The query engine
    refuses complete source transactions on a volatile query, so memory
-   subscribers of transaction sources take plain change input.
-8. **Naming.** The sink delivery-progress store (`ConsumerProgressStore`,
-   `IndexConsumerProgress`, `MemoryConsumerProgress` and the
-   `drasi.consumer-progress` index scope) is unrelated to source subscribers.
-   Decide whether to rename it, for example to `DeliveryProgressStore`.
+   subscribers of transaction sources take plain change input. Decide
+   whether they should be able to.
+8. **SQL Server restart after CDC cleanup.** When CDC cleanup has already
+   passed the source's saved position, the restarted source fails at its
+   first poll instead of resetting.
+9. **PostgreSQL slot leak.** If the first subscriber is a memory query and
+   the process dies before any durable subscriber finishes its snapshot, an
+   extra replication slot can keep WAL until the source is erased.
+10. **SQL Server snapshot cleanup trusts a dropped connection** to end its
+    session. MySQL verifies that the session ended; SQL Server would need
+    extra server permissions to do the same.
+11. **Naming.** The sink delivery-progress store (`ConsumerProgressStore`,
+    `IndexConsumerProgress`, `MemoryConsumerProgress` and the
+    `drasi.consumer-progress` index scope) is unrelated to source subscribers.
+    Decide whether to rename it, for example to `DeliveryProgressStore`.
 
 **Evidence:** `drasi-core/lib/src/computation/v1/graph/port_progress.rs`
 (`check_catch_up`); `drasi-core/lib/src/computation/v1/graph_bootstrap.rs`
 (`PipeBootstrapProvider::resume_producers`);
 `drasi-core/components/mysql-common/src/replication/source/catch_up.rs`;
 `drasi-core/components/mssql-common/src/cdc/catch_up.rs`;
+`drasi-core/components/mssql-common/src/cdc/snapshot.rs`;
 `drasi-core/lib/src/computation/v1/consumer_recovery.rs`.
 
 **Done when:** each item is fixed with a test, or recorded as a supported
@@ -499,15 +782,24 @@ Their coverage has these gaps:
 
 - PostgreSQL's catch-up from a temporary slot copy runs in the Rust live
   suite on PostgreSQL 16 only. Coordinated snapshots require PostgreSQL 15
-  or later; 15 and 17 are covered only by a manual `psql` check of the slot
-  copy.
-- The SQL Server subscriber suites compile but do not run against a live
-  server ([CW-78](#cw-78)).
+  or later, and 15 and 17 have not run the Rust suite; the slot copy itself
+  was checked by hand with `psql` on PostgreSQL 14 and 17.6.
+- The SQL Server subscriber suites compile but have never run against a live
+  server ([CW-78](#cw-78)); on an ARM machine they need amd64 emulation.
+  Unverified there: catch-up, abandoning a blocked snapshot, lock release
+  after a dropped connection, and the rewired live tests.
 - The container fixtures keep their sources' port views in memory. No
   container fixture binds an IndexBackend store for the view, so a stored
-  view is exercised only in the DrasiLib tests.
-- The `paired_crash` fault wrapper (`ProviderNode`) opens providers without
-  catch-up, so its crash cases never exercise a catch-up.
+  view that survives a crash is exercised only in the DrasiLib tests.
+- The `paired_crash` suite (the Host SDK container crash suite) runs one
+  subscriber per source; two-subscriber crash coverage exists only at
+  library level and in the per-source crash suites. Its fault wrapper
+  (`ProviderNode`) opens providers without catch-up, so its crash cases never
+  exercise a catch-up.
+- `clean_restart_preserves_query_generation_and_snapshot`
+  (`drasi-core/lib/src/computation/runtime/lifecycle_tests.rs`) does not
+  check the reaction's saved checkpoint, which the legacy version of the test
+  checked.
 
 **Evidence:** `drasi-core/components/sources/postgres/tests/live_transactions/subscribers.rs`;
 `drasi-core/components/host-sdk/tests/fixtures/{mysql,mssql,sqlite}/subscribers.rs`;
@@ -515,7 +807,9 @@ Their coverage has these gaps:
 
 **Done when:** the PostgreSQL subscriber suite runs on 15, 16 and 17, the SQL
 Server suite runs against a live server, one container fixture per source
-binds a stored view, and `paired_crash` covers a crash during a catch-up.
+binds a stored view, `paired_crash` covers two subscribers per source and a
+crash during a catch-up, and the clean-restart test checks the reaction's
+checkpoint.
 
 <a id="cw-107"></a>
 
@@ -1059,6 +1353,11 @@ Removing measured repetition lowers CPU cost without changing results.
   read clones all history or every output needs its own transaction. Keep
   ordering, contiguous completion and independent subscriber obligations.
 - Query-boundary optimizations should follow [CW-79](#cw-79)'s measurements.
+- Garnet's live query results have no ordered index: every page read
+  (`read_page` in `drasi-core/components/indexes/garnet/src/live_results.rs`)
+  fetches all row signatures with `HKEYS`, sorts them and then reads the
+  page's rows one round trip each. Keep the signatures in an ordered set, or
+  read rows in batches, if measurement shows the cost.
 
 **Example:** an envelope that is size-checked at admission and again at a
 retained store is fully serialized twice before it is ever written.
@@ -1120,7 +1419,7 @@ provider plugins with tests through the real provider code.
 
 <a id="cw-34"></a>
 
-### Simplify the remaining management code (CW-34)
+### Split the controller and simplify the management code (CW-34)
 
 **Kind:** Maintainability improvement. **Area:** Core graph/query/pipe management.
 **Priority:** Medium. **Effort:** Medium to large.
@@ -1129,10 +1428,31 @@ A small number of very large modules own graph construction, live changes,
 reconciliation, recovery and shutdown together. That makes ownership and state
 transitions hard to follow and lets similar logic drift apart. This item
 reduces that risk in small, protected steps. It is not a rewrite and is not a
-substitute for any defect fix.
+substitute for any defect fix. It is the last step of the
+[codebase health](#codebase-health) work.
 
 **What remains:**
 
+- Split `graph/controller.rs` (about 8,500 lines of code and 200 functions) by
+  responsibility. The controller, lifecycle and graph model (with `graph.rs`
+  and `reconcile.rs`) are about 24,000 lines of code, 30% of `lib/src`.
+- Slim query hosting. It is about 8,500 production lines although queries are
+  plugins: `runtime/graph_query.rs`, `runtime/query_assembly.rs`,
+  `v1/query_api.rs`, `v1/query_catalog.rs`, `v1/query_scheduling.rs`,
+  `v1/query_delivery.rs`, the query recovery code and the output catalogue
+  (`v1/output_catalogue.rs`). Decide what belongs in the query plugin or
+  `drasi-query-common` and what DrasiLib must keep.
+- Decide whether DrasiLib needs two durable-pipe mechanisms: the QoS journal
+  family (`v1/qos_pipe.rs` and `qos_pipe/`, about 4,700 lines) and the
+  retained pipe and store (`v1/retained_pipe.rs`, `v1/retained_store.rs`,
+  about 1,500 lines).
+- Gather recovery, which is spread across features: `v1/consumer_recovery.rs`,
+  `graph/recovery.rs` and `v1/recovery.rs`, plus the middleware, query, time
+  merge and QoS pipe recovery modules, about 4,800 lines in all.
+- Decide whether the time merge (about 1,800 lines) and the transaction
+  transformer (about 1,000 lines) belong in DrasiLib or in plugins, and
+  whether observability (about 5,200 lines, much of it plugin span and
+  telemetry bridging) can shrink.
 - Share one event/completion dispatch path between the main controller loop and
   the reconciliation waits, keeping the current resource, peer and control
   servicing.
@@ -1481,8 +1801,12 @@ match what is actually released.
 - Once matching packages are published, update navigation and install snippets
   to that release. Until then keep the truthful source-build instructions
   (component READMEs currently use `drasi-lib = { path = "../drasi-core/lib" }`).
-- Fix `drasi-core/docs/README.md:9`, which links to a nonexistent
-  `../CONTRIBUTING.md`.
+- Fix the three links to files that do not exist: `drasi-core/docs/README.md:9`
+  (`../CONTRIBUTING.md`),
+  `drasi-core/docs/contributing/contributing-code/contributing-code-reviewing/README.md:144`
+  (`../../../CODE_OF_CONDUCT.md`) and
+  `drasi-core/lib/tests/handled-branch-ownership/README.md:4`
+  (`../../../item7-implementation-plan.md`).
 - Give each contract topic in the usage, configuration and reference documents
   one authoritative home and link to it, instead of repeating explanations.
 - Generate versions and changelogs with release-plz (`drasi-core/release-plz.toml`),
@@ -1814,46 +2138,96 @@ conformance kit checks erase twice for every plugin that runs it.
 
 <a id="source-x-02"></a>
 <a id="sink-x-02"></a>
+<a id="dx-11"></a>
 
-### Run the conformance kit through loaded libraries and publish it (Source X-02, Sink X-02)
+### Give every plugin type a standard test harness and run it loaded (Source X-02, Sink X-02, DX-11)
 
-**Kind:** Qualification. **Priority:** High (P0). **Effort:** Medium.
+**Kind:** Qualification and developer experience. **Priority:** High (P0).
+**Effort:** Large.
 
-The kit's suites are generic over a `ConformanceTarget`. `LinkedTarget` wraps a
-linked factory; the Host SDK's `LoadedTarget` (feature `test-support`) loads a
-built `cdylib` and drives it through the C ABI. `tests/plugin_conformance.rs`
-runs the HTTP source and capture sink through it on both Tokio flavours. The
-kit also covers the full `DisposeReason` matrix and dispose after a failed
-initialization. Loaded runs accept the ABI's acknowledgment of a repeated,
-already completed transition, and verify the component still works.
+A plugin developer should be able to load their plugin and run one standard
+battery of tests that shows, as far as tests can, that it behaves as its
+plugin type requires and as it declares, and that it does so reliably. Such a
+harness, run against every in-repo plugin, would have caught
+[CW-121](#cw-121) to [CW-123](#cw-123) and the drift that [CW-127](#cw-127)
+fixes.
+
+**In place:**
+
+- The `drasi-plugin-sdk` `testing` module has `SourceConformance` and
+  `SinkConformance`: lifecycle, pause, drain and abort stops, cancelled start,
+  the full `DisposeReason` matrix, dispose after a failed initialization,
+  erase, configuration round-trip and the update-assessment matrix; the sink
+  kit also checks a retry after a failure. The suites are generic over a
+  `ConformanceTarget`. `LinkedTarget` wraps a linked factory; the Host SDK's
+  `LoadedTarget` (`drasi_host_sdk::computation::conformance`, feature
+  `test-support`) loads a built `cdylib` and drives it through the C ABI.
+  Loaded runs accept the ABI's acknowledgment of a repeated, already
+  completed transition, and verify the component still works.
+- About 13 plugins run a kit: the HTTP, gRPC, OTel, SQLite, SQL Server and
+  mock sources and the HTTP, gRPC, SSE, log and MySQL stored-procedure sinks
+  linked, and `tests/plugin_conformance.rs` runs the HTTP source and the
+  capture sink loaded on both Tokio flavours.
+- `testing_providers` has smaller kits for secret stores
+  (`secret_store_conformance`) and identity providers
+  (`identity_conformance`), driven through the exported ABI tables. The file
+  secret store and the identity test fixture use them.
+- The stored-procedure sinks share a delivery protocol table
+  (`storedproc-common`'s `run_protocol_table`) that each database runs in its
+  live suite.
 
 **What remains:**
 
-- Missing scenarios: stop timeout followed by a successful retry; refusal of a
-  stale or forged update plan (the recheck exists only in the ABI export, and
-  loaded `apply` is not driven by the kit); a paused worker-driven source
-  emitting nothing ([CW-96](#cw-96)); erase twice for plugins that own nothing
-  ([CW-98](#cw-98)); a crashed consumer for durable sinks.
-- Every plugin runs the kit, linked and loaded.
-- Publish the kit and driver as a supported vendor surface. The Host pipeline
-  suite hard-codes Core package names in `plugin_package`, so it cannot run a
-  vendor plugin.
+1. **Kits for every plugin type.** Transformers (including the query
+   transformer), bootstrap providers, index providers and configuration
+   stores have none; secret stores and identity providers have only the
+   small provider kits.
+2. **Capability-driven tests.** Prove that each capability a plugin declares
+   actually holds: re-read, catch-up, the declared ordering rule, durable
+   progress, pause and durability. The kits check lifecycle and
+   configuration today, not what a plugin promises about its data.
+3. **Crash and recovery scenarios.** Reuse the randomised subscription test
+   (`drasi-core/lib/src/computation/v1/graph/subscription_property_tests.rs`)
+   against a real plugin: subscribe, stop, restart, crash and replace
+   subscribers while it emits, and check that no subscriber loses or
+   duplicates a change.
+4. **Static and dynamic loading give identical results.** Run each scenario
+   linked and loaded and compare the outcomes, not only pass or fail.
+5. **Missing scenarios:** stop timeout followed by a successful retry;
+   refusal of a stale or forged update plan (the recheck exists only in the
+   ABI export, and loaded `apply` is not driven by the kit); a paused
+   worker-driven source emitting nothing ([CW-96](#cw-96)); erase twice for
+   plugins that own nothing ([CW-98](#cw-98)); a crashed consumer for durable
+   sinks; an oversized batch ([Sink X-06](#sink-x-06)).
+6. **Adoption.** Every in-repo plugin runs its kit, linked and loaded, on
+   both Tokio flavours. Not yet: the PostgreSQL, MySQL, counter and bridge
+   sources; the bridge, profiler and PostgreSQL and SQL Server
+   stored-procedure sinks (beyond the protocol table); the capture sink
+   linked; and every bootstrap provider, transformer, index provider and
+   configuration store.
+7. **Publish** the kits and the loaded driver as a supported vendor surface,
+   with documented steps. The Host pipeline suite hard-codes Core package
+   names in `plugin_package`, so it cannot run a vendor plugin
+   ([Source X-10](#source-x-10)).
 
-The loaded-library run overlaps [CW-41](#cw-41) item 2; that entry owns the
-wider ABI contract matrix.
+The wider ABI contract matrix is [CW-41](#cw-41); consumer sinks are
+[SP-12](#sp-12) and the network sinks' loaded runs [NI-07](#ni-07).
 
-**Example:** the PostgreSQL source passes the kit linked but has never run it
-through its built library.
+**Example:** the PostgreSQL source has never run a kit, linked or loaded, and
+nothing checks that it delivers what it declares after a crash.
 
 **Evidence:** `drasi-core/components/plugin-sdk/src/testing.rs`
-(`ConformanceTarget`, `LinkedTarget`);
+(`ConformanceTarget`, `LinkedTarget`, `SourceConformance`, `SinkConformance`);
+`drasi-core/components/plugin-sdk/src/testing_providers.rs`;
 `drasi-core/components/host-sdk/src/computation/conformance.rs`;
 `drasi-core/components/host-sdk/tests/plugin_conformance.rs`;
 `drasi-core/components/host-sdk/tests/plugin_pipeline.rs:67-76`.
 
-**Done when:** every plugin passes the kit both linked and loaded on both
-Tokio flavours, including the missing scenarios; and a vendor can run the kit
-against their own library from published crates with documented steps.
+**Done when:** each plugin type has a kit covering its lifecycle, declared
+capabilities and crash recovery; every in-repo plugin passes its kit linked
+and loaded on both Tokio flavours with identical results; and a vendor can
+run the kit against their own library from published crates with documented
+steps.
 
 <a id="source-x-03"></a>
 <a id="sink-x-09"></a>
@@ -1961,18 +2335,42 @@ themselves still use separate helpers: network sinks share
 `network-common/src/retry.rs` for their own attempts within one delivery, the
 PostgreSQL, MySQL and SQL Server sources share `BackoffPolicy` from
 `contracts/src/reconnect.rs` for reconnects, the bridge sink retries
-with a fixed delay ([BS-01](#bs-01)), and `grpc-common`'s output code classifies
-errors by matching message text (`categorize_error`).
+with a fixed delay ([BS-01](#bs-01)), and the PostgreSQL connection code
+recognises an existing replication slot by matching the error message text
+(`already exists` in `postgres-common/src/connection.rs`) rather than its
+SQLSTATE.
+
+The copies have drifted apart, which makes this part of the
+[drifted copies](#cw-127) work:
+
+- `contracts::reconnect` (`BackoffPolicy`) and `network-common::retry`
+  (`Retry`) use the same full-jitter algorithm, with the `jitter` function
+  copied; the only difference is that a requested delay *replaces* the
+  backoff in `network-common`.
+- DrasiLib's sink delivery (`graph/sink_delivery.rs`, `backoff`) uses "equal
+  jitter" (the upper half of the ceiling) and waits for
+  `max(backoff, min(retry_after, MAX_RETRY_AFTER))`, so a requested delay
+  *raises* the backoff.
+- The HTTP bootstrap provider (`http-common/src/bootstrap/reader.rs`,
+  `fetch_and_parse_with_retry`) doubles its delay with no jitter and no time
+  budget, retries every failure and ignores 429 and `Retry-After`.
+- SQL Server's snapshot cleanup loop (`mssql-common/src/cdc/snapshot.rs`)
+  doubles with no jitter.
+- The reconnect constants (`RECONNECT_BASE` 250 ms, `RECONNECT_MAX` 30 s) are
+  copied in the PostgreSQL and SQL Server source workers and in
+  `mysql-common`'s replication source.
 
 **What remains:**
 
 - Move the retry and backoff policy to a family-neutral crate usable by
-  sources, initial-data providers and sinks, and adopt it in each plugin that
-  retries.
+  sources, initial-data providers and sinks (`contracts::reconnect`, with a
+  requested-delay option), remove `network-common`'s copy, and adopt it in
+  each plugin that retries, including the HTTP bootstrap provider.
+- Decide whether `Retry-After` replaces or raises the backoff, and make
+  DrasiLib's sink delivery and the network sinks agree.
 - A typed error taxonomy (transient, permanent, configuration, authentication)
   that maps onto `DeliveryFailure` for deliveries and onto `LifecycleError`
-  kinds for activation failures, replacing string matching such as
-  `categorize_error`.
+  kinds for activation failures, replacing message-text matching.
 
 **Example:** the network sinks, the database sources and the bridge sink each
 implement retry delays separately, with different ceilings and jitter.
@@ -1980,13 +2378,16 @@ implement retry delays separately, with different ceilings and jitter.
 **Evidence:** `drasi-core/components/network-common/src/retry.rs`;
 `drasi-core/components/contracts/src/reconnect.rs`;
 `drasi-core/components/reactions/bridge/src/component.rs:305-320`;
-`drasi-core/components/grpc-common/src/output/send.rs:309`;
+`drasi-core/components/http-common/src/bootstrap/reader.rs`;
+`drasi-core/components/mssql-common/src/cdc/snapshot.rs`;
+`drasi-core/components/postgres-common/src/connection.rs`;
 `drasi-core/components/storedproc-common/src/driver.rs:12-16`;
 `drasi-core/lib/src/computation/v1/graph/sink_delivery.rs` (the graph's
 delivery-failure model).
 
-**Done when:** one policy crate is used by every plugin that retries,
-and errors are classified by type, not message text.
+**Done when:** one policy crate is used by every plugin that retries, with
+one rule for requested delays, and errors are classified by type, not message
+text.
 
 <a id="sink-x-03"></a>
 <a id="sink-x-04"></a>
@@ -4781,6 +5182,469 @@ using a Redis pipeline with control-event mapping.
 **Done when:** the decision is recorded, and the reaction is either ported or
 retired.
 
+<a id="codebase-health"></a>
+
+## Codebase health
+
+These entries change no feature. They come from a review of drasi-core's size,
+duplication, dependencies and comments, whose suggested order is followed
+here:
+
+1. Delete leftover code, unused dependencies and unused imports. Done: the
+   leftover template engines, connection stacks and helpers are gone, the
+   copied DrasiLib test modules share `lib/tests/support`, and the workspace
+   warns on unused code (`unused = "warn"` in `Cargo.toml`).
+2. Standardise dependencies: [CW-126](#cw-126).
+3. Fix the copies that have drifted apart, which are behaviour bugs:
+   [CW-127](#cw-127).
+4. Consolidate the remaining copies: [CW-128](#cw-128).
+5. Split the controller and slim query hosting: [CW-34](#cw-34).
+
+The comment work is separate: [doc comments](#cw-129),
+[comment pruning](#cw-130) (deferred), [licence headers](#cw-131) and
+[`SAFETY` comments](#cw-132). Small repository fixes are [CW-133](#cw-133).
+
+<a id="cw-126"></a>
+
+### Standardise on one TLS stack and one version of each library (CW-126)
+
+**Kind:** Maintainability improvement. **Area:** Core workspace, plugins and
+CI; coordinated with Drasi Server. **Priority:** Medium. **Effort:** Large.
+
+The workspace compiles four TLS stacks (rustls with ring, rustls with
+aws-lc-rs, native-tls and, on Linux, vendored OpenSSL), two versions of
+several major libraries and two serde binary formats. Dozens of crates are
+locked at more than one version; `deny.toml` sets
+`multiple-versions = "allow"`, so CI does not report them. Drasi Server builds
+Core through path dependencies in one dependency graph and one lock file, so
+Server's choices constrain Core's.
+
+**What remains, TLS:** standardise on rustls with ring.
+
+- **PostgreSQL** (`postgres-common`, the PostgreSQL source and the PostgreSQL
+  stored-procedure sink): move from `postgres-native-tls` to
+  `tokio-postgres-rustls`. Keep the current behaviour: the `sslmode` semantics
+  including no-verify, the CA PEM, and the client identity
+  (`Identity::from_pkcs8` in `postgres-common/src/replication.rs` and
+  `reactions/storedproc-postgres/src/connection.rs`).
+- **MySQL replication** (`mysql-common`, `tokio-native-tls`): move to rustls
+  with ring; `mysql_async` in the same crate already uses it. Keep the
+  client-certificate support (`replication/connection.rs`).
+- **SQL Server** (tiberius: `mssql-common`, the SQL Server source, bootstrap
+  provider and stored-procedure sink): **rustls without aws-lc-rs is not
+  possible with tiberius 0.13.** Its rustls backend imports
+  `crypto::aws_lc_rs` and falls back to it when no process default is set,
+  and its `tokio-rustls` dependency keeps the default features, which include
+  aws-lc-rs. Choose one: keep native-tls and vendored OpenSSL for SQL Server
+  only; accept aws-lc-rs in the SQL Server plugins and install ring as the
+  process default before connecting; or patch tiberius. Today native-tls is
+  the default and `rustls` is offered because macOS Secure Transport rejects
+  SQL Server 2022's handshake. The two features are mutually exclusive
+  (tiberius fails with E0428/E0252), and each crate must select its backend
+  itself rather than rely on feature unification (#626).
+- **Vendored OpenSSL** (a cfg-linux `openssl` dependency in `postgres-common`,
+  `mssql-common`, `mysql-common` and the PostgreSQL stored-procedure sink): it exists only because native-tls uses OpenSSL on Linux and the
+  manylinux build image has no OpenSSL headers (#615, #976). Remove it from a
+  crate in the same change that removes native-tls there, not before. Then
+  remove the CI OpenSSL setup (`Dockerfile.cross-musl`,
+  `Dockerfile.cross-musl-aarch64`, `Dockerfile.cross-gnu-aarch64`,
+  `Dockerfile.cross-windows-gnu` with `no-quic`, and the vcpkg/MSVC step in
+  `publish-plugins.yml`), after checking that nothing else needs it.
+- **aws-lc-rs through reqwest 0.13** (`oci-client` 0.16 in the Host SDK's
+  `registry` feature and in `xtask`): low value. Set `oci-client`
+  `default-features = false` and use reqwest 0.13 with `rustls-no-provider`
+  and an explicit ring provider. Drasi Server keeps aws-lc-rs on purpose (for
+  its build-dependencies and its security baseline, aws-lc-rs ≥ 1.18.0), so
+  this does not remove it from Server builds.
+- **Keep the crypto provider explicit.** If ring and aws-lc-rs are both
+  compiled into one `cdylib`, `CryptoProvider::get_default()` auto-detection
+  panics (issue #781: linux-gnu plugins panicked at start). Every rustls client
+  passes ring explicitly today (`bridge-common/src/transport.rs`,
+  `network-common/src/security.rs`); each new one (`tokio-postgres-rustls`,
+  reqwest with `rustls-no-provider`) must do the same, or plugin
+  initialization must install a process default again. Respect Server's floor
+  of rustls ≥ 0.23.45 (RUSTSEC-2026-0285).
+
+**What remains, library versions:**
+
+| Change | Where | Constraint |
+|---|---|---|
+| axum 0.7 → 0.8, tower 0.4 → 0.5, tower-http 0.5 → 0.6 | `http-common`, `network-common`, `sqlite-common`, the HTTP and OTel sources, the HTTP and SSE sinks, `host-sdk` dev, two examples | Path syntax `/:x` → `/{x}` and extractor changes. No Core axum type reaches Server; Server stays on axum 0.7, tower-http 0.5 and utoipa 4 `axum_extras` until it moves, so its graph keeps both versions until then. |
+| reqwest 0.12 → 0.13 | own crates (0.13 already arrives through `oci-client`) | In 0.13 `rustls` means aws-lc-rs plus the platform verifier; use `rustls-no-provider` with a ring configuration. The platform verifier uses the OS trust store, so minimal and musl containers need a CA bundle. Set `default-features = false` in the `host-sdk` dev and `lib-integration-tests` entries, which turn on native-tls. |
+| handlebars 5 → 6 | `template-common`, `http-common` (renamed `handlebars-reaction`), `grpc-common`; `mapping-common` is on 6 | Helper and error APIs change; compare rendered output with the existing template tests. Server is already on 6. Only `template-common` and `mapping-common` should depend on handlebars ([CW-127](#cw-127) removes the other two checks). |
+| thiserror 1 → 2 | `core`, `core-types`, `query-ast`, `bridge-common`, the HTTP sink | Derive-only, so mechanical. Version 1 stays in the tree through tiberius, `mysql_async`, `jsonpath-rust` and `x509-parser`. |
+| prost 0.12 → 0.14 | `index-rocksdb`, `index-garnet` | The stored values are protobuf and the wire format does not change. Do not require more than Server's `prost = "=0.14.4"`. |
+| redis 0.25 → 0.27; priority-queue 1 → 2; notify 6 → 8 | `index-garnet` and `query-perf`; `core`; the Host SDK's `watcher` feature | No constraint found. |
+| utoipa 4 → 5 (drops syn 1) | workspace | Server uses utoipa 4 with swagger-ui 6 but consumes no `core-types` `openapi` schema, so no utoipa type crosses repositories. |
+| Drop `statistical` | `core` | Only `mean` and `population_standard_deviation` are used; it is the only reason for rand 0.6 and num 0.2. Move own crates from rand 0.8 to 0.9 or 0.10. |
+| `lazy_static`, `once_cell` → std `LazyLock`/`OnceLock` | `core-types`, `core` | Supported by the 1.95 toolchain. |
+| One fast hasher, one futures crate, one time crate | `core` (`hashers`), `query-common` (`fnv`); `futures` vs `futures-util`; `core-types`' `time` parsing | Use one hasher (for example `rustc-hash`), one of `futures`/`futures-util`, and chrono only. |
+| `serde_yaml` 0.9 (deprecated) | `lib`, `http-common`, `host-sdk` | Plan one move, for example to `serde_norway`. |
+| bincode → rmp-serde | `contracts`, `core-types`, `lib`, `sqlite-common`, the SQLite bootstrap provider, both index crates | **A persisted format.** bincode defines the index value encoding (`storage_models/stored_value.rs` in both index crates), the source-transaction frame overheads (`STORED_FRAME_OVERHEAD`, `STORED_OPERATION_OVERHEAD` in `contracts/src/source_transaction.rs`) and the schema encoding `drasi-query-row-bincode1` (`contracts/src/query_codec.rs`); `sqlite-common` and the SQLite bootstrap provider size byte budgets with `bincode::serialized_size`. Switching needs new format or schema versions or a reset of stored data ([CW-18](#cw-18)), plus `set_max_depth`, because rmp-serde limits nesting to 1024 by default and bincode has no limit ([CW-19](#cw-19)). rmp-serde is the right target: the plugin ABI wire is already bounded MessagePack. |
+
+**Keep:**
+
+- the exact OpenTelemetry pins (`opentelemetry` `=0.33.1`,
+  `tracing-opentelemetry` `=0.34.0` in contracts, plugin-sdk, host-sdk and
+  lib): Server composes DrasiLib's span-processor types into its tracer
+  provider, so the versions must be identical (Server's OBS-01 baseline);
+- Server's exact pins, which cap Core's requirements: `tracing =0.1.44`,
+  `tracing-subscriber =0.3.23`, `tracing-log =0.2.0`, `prost =0.14.4`,
+  `metrics =0.24.6` and, for tests, `wiremock =0.6.5`;
+- one version of each crate that declares `links`: `libsqlite3-sys` (through
+  rusqlite 0.32) and `librocksdb-sys`. Bump Core and Server together;
+- the toolchain floor, Rust 1.95.0 (`rust-toolchain.toml`, `rust-version`):
+  every new version must build on it, and a pin below a version that needs a
+  newer compiler must say so in a comment;
+- the allocator bans in `deny.toml` (issue #378). Consider setting
+  `multiple-versions` to `warn` once the versions above are aligned.
+
+Verify each step with per-package builds (`cargo check -p <crate>` for each
+feature set, including the CI sets), because workspace feature unification
+can hide a crate that no longer selects a feature it needs (#626).
+
+**Evidence:** `drasi-core/Cargo.toml` and the member manifests;
+`drasi-core/deny.toml`; `drasi-server/Cargo.toml`;
+`drasi-server/docs/observability-baseline.md`;
+`drasi-server/docs/server-security-dependencies.md`.
+
+**Done when:** every plugin uses rustls with ring and an explicit provider
+(or SQL Server's recorded exception), native-tls and vendored OpenSSL are
+gone wherever rustls replaced them, each library above has one version in
+Core's graph, persisted bincode data is versioned or refused, and Drasi Server
+builds against the result.
+
+<a id="cw-127"></a>
+
+### Make the copies that have drifted apart behave the same (CW-127)
+
+**Kind:** Issue. **Area:** Sinks, sources and shared plugin crates.
+**Priority:** Medium. **Effort:** Medium.
+
+Several pieces of plugin logic were copied rather than shared, and the copies
+now behave differently. A user sees different results for the same
+configuration depending on the plugin.
+
+**What remains:**
+
+1. **Choosing a sink's output template** is written about ten times:
+
+   | Where | Fallback | Empty template | Route validation |
+   |---|---|---|---|
+   | `reaction-common/src/templates.rs` `TemplateRouting` (shared) | alias, then the default (no last-segment step) | returned as is | none |
+   | `http-common/src/reaction/config.rs` (overrides the shared rule) | alias, last segment, default | returned | last segment |
+   | `reactions/grpc/src/render.rs` | per operation: alias, last segment, default | skipped when compiled | — |
+   | `reactions/sse/src/render.rs` | **per route, not per operation**: a route without `deleted` does not fall back to the default's `deleted` | — | accepts **any dotted suffix** (`alias.ends_with(".{route}")`), so route `b.c` validates for alias `a.b.c` but never resolves |
+   | `reactions/log/src/render.rs` | exact match, or a unique dotted suffix of any depth; ambiguity refused | — | strict |
+   | `reactions/storedproc-postgres/src/config.rs`; `mssql-common/src/sql.rs` (SQL Server sink) | per operation: alias, last segment, default | **stops** at an empty template | per sink |
+   | `mysql-common/src/storedproc.rs` (MySQL sink) | the same | **skips** an empty template and falls through to the default | per sink |
+
+   Extend `TemplateRouting` with one per-operation resolver that has the
+   last-segment step, one rule for empty templates, and a
+   `validate_routes(routes, aliases)` that uses the same matching rule.
+   Decide whether the log sink's unique-suffix rule becomes the general rule.
+   Pin the chosen behaviour with tests in each sink, because it can change
+   which template fires.
+2. **Template checks.** `http-common` (`reaction/config.rs`,
+   `validate_template_str`) and `grpc-common` (`output/config.rs`,
+   `validate_template`) still compile templates with their own lenient
+   Handlebars 5 check, separate from `template-common`'s strict check, which
+   runs again at render. Validate only through `template-common`, so a
+   template accepted at configuration is accepted at render; this also removes
+   their handlebars dependency ([CW-126](#cw-126)).
+3. **Stored-procedure update checks.** Only the PostgreSQL sink refuses a
+   change to `graph_id`, although the progress cursor's owner depends on it in
+   all three sinks, and only it rejects an `update_directive` other than
+   `Recreate` + `Preserve` (`reactions/storedproc-postgres/src/lib.rs`). The
+   SQL Server sink's update assessment (`reactions/storedproc-mssql/src/management.rs`)
+   does not call `validate_outputs`. Apply all three checks in all three
+   sinks, through shared helpers in `storedproc-common` ([CW-128](#cw-128)
+   shares the rest of the scaffolding).
+4. **Ingress refusal to protocol status.** `IngressErrorKind` is shared, but
+   each listener maps it itself: the HTTP source sets `Retry-After: 1` only
+   for Paused, Overloaded, RateLimited and Stopped, not for Timeout and
+   Uncertain, which also return 503; the OTel HTTP listener sets
+   `Retry-After` on any 429 or 503; the gRPC source maps Timeout to
+   `DEADLINE_EXCEEDED` while the OTel gRPC listener maps it to `UNAVAILABLE`;
+   the durable HTTP path (`sources/http/src/durable_http.rs`) and the SQLite
+   REST API (`sqlite-common/src/rest_api.rs`) have their own 429 and 503
+   responses. Add `http_response(kind)` and `grpc_status(kind, …)` to
+   `network-common::ingress`, with OTel's timeout choice as an explicit option.
+5. **Backoff.** Three jitter rules and two treatments of `Retry-After`; see
+   [Source X-05](#source-x-05).
+6. **Precision loss.** Three JSON → `ElementValue` converters
+   (`mapping-common/src/engine.rs`, `http-common/src/models.rs`,
+   `http-common/src/bootstrap/response.rs`, which also drops values silently)
+   turn an unsigned integer above `i64::MAX` into a float. `core-types`
+   (`From<&serde_json::Value>` for `ElementValue`) keeps it as an unsigned
+   integer. Use one converter in `mapping-common` from `http-common`, keep
+   large unsigned values exact, and add a flag that skips `core-types`'
+   internal date-time envelope decoding for external payloads.
+
+**Example:** a stored-procedure sink with `routes.orders.added` set to an
+empty template calls no procedure on PostgreSQL, but calls the default
+template's procedure on MySQL.
+
+**Done when:** each item uses one shared implementation or a recorded
+deliberate difference, and tests in every affected plugin pin the chosen
+behaviour.
+
+<a id="cw-128"></a>
+
+### Consolidate the remaining copied code (CW-128)
+
+**Kind:** Maintainability improvement. **Area:** Plugins, shared plugin
+crates and test support. **Priority:** Medium. **Effort:** Large.
+
+These copies have not yet changed behaviour in a user-visible way, or have
+drifted only in details, but each fix has to be made several times.
+
+**What remains:**
+
+- **Stored-procedure sink scaffolding** (about 700–900 lines). Each sink
+  copies its factory, update planning, `DeliveryHandler::handle`, render glue,
+  lifecycle and erase; the MySQL sink's runtime and configuration live in
+  `mysql-common` and two types are named `MySqlStoredProcSink`. Add to
+  `storedproc-common` a `StoredProcBackend` trait (configuration parsing,
+  connector, placeholder type and parameter conversion), a generic
+  `StoredProcSink<B>`, and generic factory and update-planning helpers. Keep
+  each database's `Session`, error classification and parameter conversion.
+- **Client TLS settings** (six models). Field names differ (the MySQL source
+  uses `tlsClientCertPem` and `tlsClientKeyPem`, the PostgreSQL sink and the
+  network sinks `tlsClientCertificatePem` and `tlsClientPrivateKeyPem`, SQL
+  Server `trustedCaPem`); size limits are 64 KiB or 256 KiB; the PostgreSQL
+  source, the MySQL sink and SQL Server have no mutual TLS; the sources
+  default to opportunistic TLS and the sinks to verified `require`. Add one
+  `ClientTls` type with adapters for rustls, native-tls and Tiberius,
+  together with [CW-126](#cw-126)'s TLS move. Renamed fields need aliases.
+- **Database reconnect loops** (the PostgreSQL and SQL Server source workers
+  and `mysql-common`'s replication source) and their transient-error checks.
+  Only MySQL reports `Reconnecting` and `Ready`; PostgreSQL reconnects even
+  while paused; SQL Server does not time out its reopen. The `is_transient`
+  checks disagree (PostgreSQL accepts nine I/O error kinds, MySQL any I/O
+  error), and PostgreSQL re-implements `is_permanent` although
+  `contracts::is_permanent_source_failure` exists. Add
+  `contracts::reconnect::reconnect_loop` and
+  `contracts::is_transport_failure`; keep SQL codes per database.
+- **PostgreSQL snapshot reader** in the source
+  (`sources/postgres/src/bootstrap/snapshot.rs`) and the standalone bootstrap
+  provider (`bootstrappers/postgres/src/standalone.rs`). The source reads
+  `FROM ONLY` regular tables and excludes generated columns; the provider
+  reads `FROM`, accepts views and partitioned, materialized and foreign
+  tables, and gives keyless rows random IDs. Both fetch one row per round
+  trip. `quote` is copied three times, and a fourth copy
+  (`postgres-common/src/delivery/progress.rs`) does not escape `"`. Add
+  `postgres-common::snapshot::CursorReader` with a relation policy and one
+  `quote_identifier`.
+- **Standalone snapshot worker wrapper** in the SQLite, HTTP and PostgreSQL
+  bootstrap providers and `mysql-common`'s replication snapshot. Drop aborts
+  the task in some and only warns in others, the HTTP copy logs with
+  `eprintln!`, and they mix `watch` and `CancellationToken`. Add one generic
+  owned worker next to `contracts::workers`.
+- **HTTP bootstrap provider's outbound client** (`http-common/src/bootstrap/`):
+  no CA or mutual TLS, redirects followed, HTTP/1.1 forced; its authentication
+  and the webhook authentication (`webhook/auth.rs`) read secrets from
+  environment variables (`token_env`, `secret_env`) instead of secret
+  references; `http-common` has two authentication models beside
+  `network-common`'s `Authenticator`, and the webhook bearer check accepts
+  only `Bearer ` or `bearer `. Build it from `network-common`'s client,
+  `ClientTls` and secret-backed authentication ([HT-04](#ht-04)).
+- **Small repeated checks:** the coordinators' `validate_request` (four
+  copies; only SQL Server compares `activation_credentials_bound`),
+  `validate_query_scope` (six; PostgreSQL, SQLite and HTTP accept any query
+  when unscoped while MySQL and SQL Server require a scope, and MySQL
+  catch-up and the SQL Server coordinator ignore `instance`), `same_plan`
+  (four) and `table_selected` (four, using `requests_node` rather than
+  `contracts::labels_select`). Give each one home in `plugin-sdk` or
+  `contracts`.
+- **The cancellation and deadline race** (`bounded`, three copies, and
+  fourteen files that race `cancellation.cancelled()` inline): add
+  `OperationScope::run(work)` in `contracts::lifecycle`.
+- **`TableKey` types** in `mysql-common`, `mssql-common` (`cdc/settings.rs`),
+  `sqlite-common`, the SQLite source and the SQLite bootstrap provider, some
+  with camelCase keys and some without, so the accepted JSON key differs
+  (`key_columns` or `keyColumns`).
+- **Test support:** four free `eventually` helpers with a 10 s deadline
+  (`lib/src/computation/v1/graph/{edge_delivery_tests,qos_subscription_tests,port_progress_tests}.rs`
+  and `lib/tests/computation_queries.rs`) beside the shared 15 s one in
+  `lib/tests/support/graph_run.rs`; eleven `free_port()` copies and about
+  eight certificate helpers, which belong in `plugin-sdk`'s `testing` module;
+  and database container harnesses with different images, readiness polling
+  and attribution, which belong in `shared-tests` as `postgres()`,
+  `mysql(version)` and `mssql()` fixtures.
+- **Crate layout (decide):** handlebars used only through `template-common`
+  and `mapping-common`; the split of TLS, listener, sink and batching code
+  across `network-common`, `http-common` and `grpc-common`
+  (`network-common` re-exports `http-common::adaptive_batcher`); stored-procedure
+  code split between `storedproc-common` and features of the database
+  `*-common` crates; thin crates (`functions-cypher`, `functions-gql`,
+  `middleware-common`, the MySQL and SQL Server bootstrap providers and the
+  bridge plugins); and `core-types` beside `contracts`.
+- **Debatable (decide before acting):** the lifecycle contexts and control
+  types mirrored between `lib` and `plugin-sdk`, which `host-sdk` translates
+  field by field (`lib` must not depend on `plugin-sdk`, and the SDK must
+  keep its ABI and serde form); the JSON and MessagePack envelope codecs'
+  parallel data types in `contracts`; the database option builders; the
+  per-database element-ID encodings (change only with a new identity scheme
+  version); the JSON path resolvers; and eight hand-written redacting `Debug`
+  implementations beside `SecretString` and `SecretValue` (see
+  [Source X-03](#source-x-03)). Each database's driver, session, value
+  decoding and parameter binding, and the transformers' row diffing, stay
+  separate.
+
+**Done when:** each item is consolidated or recorded as a deliberate
+difference, with the existing tests passing unchanged.
+
+<a id="cw-129"></a>
+
+### Review every doc comment for accuracy and completeness (CW-129)
+
+**Kind:** Documentation quality. **Area:** All crates. **Priority:** Medium.
+**Effort:** Large.
+
+drasi-core has about 25,000 lines of doc comments (`///`, `//!`, `/** */`,
+`/*! */`): about 21,500 in production code and 3,800 in tests. They have not
+been reviewed as a whole since the plugin model replaced the legacy one.
+
+**What remains:**
+
+- Read every doc comment against the current code. Fix statements that are
+  no longer true, fill gaps on public items (what it does, errors, panics,
+  cancellation and ordering guarantees), and bring the wording to one
+  standard.
+- Start with the public surfaces vendors and embedders read: `drasi-contracts`,
+  `drasi-plugin-sdk`, `drasi-host-sdk`, `drasi-plugin-abi` and `drasi-lib`
+  ([CW-69](#cw-69) curates the API itself).
+- Nine `/** … */` blocks in `shared-tests/src/use_cases/*/queries.rs` are
+  doc comments that hold YAML; make them plain comments or constants.
+
+Doc comments are never removed by the comment pruning in [CW-130](#cw-130).
+
+**Done when:** every crate's doc comments have been reviewed and corrected.
+
+<a id="cw-130"></a>
+
+### Prune comments that add nothing (CW-130)
+
+**Kind:** Maintainability improvement. **Area:** All crates.
+**Status:** USER-DEFERRED. **Effort:** Medium.
+
+Besides the licence headers, drasi-core has about 7,100 lines of plain
+(non-doc) comments. About two-thirds should stay: why, invariant and
+rationale comments, `SAFETY` justifications and tool directives (DevSkim
+suppressions, mdBook `ANCHOR` markers). About 2,250 lines (± 600) could go:
+
+| Kind | Lines | Action |
+|---|--:|---|
+| Restates the code | about 1,400 (70% in tests) | remove |
+| Section headers and separators | about 630 (75% in tests) | remove, or split the module instead |
+| Commented-out code, mostly `println!` in `shared-tests` and `query-perf` | about 174 | remove |
+| Narrative or history | about 20 | rewrite as one why-line where it explains a regression test |
+| `TODO`/`todo` markers | about 10 | turn into backlog entries or issues |
+| Internal plan tags | about 12 | drop the tag, keep the rationale |
+
+**What remains:**
+
+- Read each candidate; do not delete automatically. The automated
+  "restates the code" classification is only about 40% precise, because many
+  short comments carry one real reason. Delete a comment only when it adds
+  nothing beyond the identifiers.
+- Plan tags: `(SPA-7)` in `host-sdk/src/computation/consumer_tests.rs`,
+  `(LG-01)`–`(LG-03)` in `reactions/log/src/tests.rs`, `Decision D-9` in
+  `postgres-common/src/replication.rs` and `replication/transaction.rs`,
+  `D-8` in `sources/postgres/tests/live_transactions.rs`, `(HSA-3)` in
+  `reactions/http/src/tests/consumer.rs`, `MS-15` in
+  `mssql-common/src/cdc/paging_tests.rs`, `Plan finding 1:` in
+  `reactions/storedproc-mssql/src/tests/injection.rs`, and `stage 8b` in
+  `lib/src/computation/v1/graph/subscription_property_tests.rs` (rewrite
+  those with [CW-121](#cw-121) to [CW-123](#cw-123)). Check `Decision D-8`
+  and `D-9` against a durable design record before removing them.
+- TODOs: the two `//todo: … after trait upcasting is stable` notes
+  (`core/src/evaluation/functions/aggregation/lazy_sorted_set.rs`,
+  `core/src/evaluation/functions/mod.rs`; [CR-C01](#cr-c01)) may be
+  actionable, since trait upcasting is stable from Rust 1.86. The others are
+  `core/src/query/evaluator.rs` ([CR-C03](#cr-c03)), the `Arc<str>` notes in
+  `middleware/src/{jq,map}/mod.rs`, `query-ast/src/api.rs` and Garnet's
+  `storage_models/mod.rs` ([CR-P10](#cr-p10)).
+- Leave alone the CBOR byte annotations in
+  `contracts/src/graph_codec/tests.rs`, `// base64("n,,")` in
+  `postgres-common/src/scram.rs` and the GQL text above expected ASTs in
+  `query-gql/src/tests.rs`; they look like code but are not.
+- Start where restating comments cluster: `lib/src/observability`,
+  `lib/src/queries`, `middleware`, `http-common`, `core`'s aggregation
+  functions, `query-perf`, and the `core` and `query-gql` tests.
+
+**Done when:** the candidates have been read and the comments that add
+nothing are gone, with no doc comment or rationale comment removed.
+
+<a id="cw-131"></a>
+
+### Decide the licence header form (CW-131)
+
+**Kind:** Decision. **Area:** All crates. **Priority:** Low. **Effort:** Small
+once decided.
+
+1,643 of about 1,650 Rust files have a licence header. 677 use the full
+13-line Apache header (about 10,800 lines in all) and 961 use a two-line form:
+
+```rust
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+```
+
+Using the two-line form everywhere would remove about 9,000 lines.
+
+**What remains:** the Drasi maintainers decide whether the two-line form is
+acceptable for every file. If it is, convert the full headers, add headers to
+the files that have none, and add a check so that new files follow the form.
+
+**Done when:** the decision is recorded and, if adopted, every file uses one
+form and a check enforces it.
+
+<a id="cw-132"></a>
+
+### Mark every unsafe justification with `SAFETY:` (CW-132)
+
+**Kind:** Maintainability improvement. **Area:** ABI, SDKs, Host SDK, index
+crates and test support. **Priority:** Low. **Effort:** Small.
+
+About 49 comments justify `unsafe` code, but only 6 start with `SAFETY:` (or
+`Safety:`). The rest are untagged comments directly above
+`unsafe impl Send/Sync` or `unsafe {}`, for example in
+`host-sdk/src/computation/loader.rs` and
+`host-sdk/src/computation/output_follow.rs`, so no tool can check that every
+unsafe block has one.
+
+**What remains:** prefix each justification with `SAFETY:`, and turn on
+Clippy's `undocumented_unsafe_blocks` lint for the crates that use `unsafe`
+so that new unsafe code needs a justification. Reviewing whether each
+justification is correct is [CW-41](#cw-41) item 6.
+
+**Done when:** every unsafe block and impl has a `SAFETY:` comment and the
+lint enforces it.
+
+<a id="cw-133"></a>
+
+### Fix small repository problems (CW-133)
+
+**Kind:** Issue. **Area:** Core repository and developer guide.
+**Priority:** Low. **Effort:** Small.
+
+**What remains:**
+
+- The shared build folder `drasi-core/target-shared/` is not git-ignored
+  (`.gitignore` ignores only `target/`), so `git status` lists it.
+- The developer guide's stockroom fragments warn about an unused
+  `NonZeroUsize` import when they are built
+  (`lib/docs/developer-guide/stockroom/src/persistence.rs` imports
+  `NonZeroU64` and `NonZeroUsize` for every fragment).
+
+The three broken links in the repository's documents are in
+[CW-73](#cw-73).
+
+**Done when:** `git status` is clean after a build into `target-shared`, and
+the guide's fragments build without warnings.
+
 ## Testing and qualification
 
 The work below improves what the existing tests prove and makes sure they
@@ -4793,6 +5657,8 @@ passing run is not proof that a test asserts the right thing.
 
 | Priority | Work | Benefit | Effort |
 |---|---|---|---|
+| 1 | [Load-sensitive failures that may be real defects](#cw-124) | Rules out lost or duplicated output hidden behind CI retries | Medium |
+| 1 | [Standard plugin test harness](#dx-11) | Every plugin proves its lifecycle, declared capabilities and crash recovery, linked and loaded | Large |
 | 1 | [Production-path credential tests](#cw-83) | Covers Key Vault/Azure identity request and error paths that no test exercises today | Medium |
 | 1 | [Run existing suites in CI](#cw-85) | More real coverage without writing new tests | Medium |
 | 1 | [Honest Server test runners](../../../drasi-server/docs/remaining-work.md#sw-22) (Server) | Stops misleading "all tests passed" results | Small-medium |
@@ -4977,15 +5843,38 @@ than on completion signals.
 
 **What remains:**
 
-- Fix the tests the `ci` profile retries (each override in
-  `.config/nextest.toml` names its symptom), then remove their retries. The
-  SQLite subscriber crash test has lost or duplicated the last envelope when
-  the crash child exits right after its query converged; decide whether the
-  test must wait for the recorder or exactly-once recovery is broken in that
-  window.
-- Make `drasi-reaction-log`'s `handle_while_paused_is_refused` install its
-  capture logger, then drop it from the profile's `default-filter` and remove
-  `make test-libtest`.
+- Fix or confirm the tests the `ci` profile retries (each override in
+  `.config/nextest.toml` names its symptom), then remove their retries. All
+  failed only under a load average of 25–47 on 10 cores and still need
+  confirming on a quiet machine. Three may be real defects and are
+  investigated in [CW-124](#cw-124). The others:
+
+  | Test | Symptom under load | Fix |
+  |---|---|---|
+  | `lost_admission_input_fails_strict_and_resets_under_auto_reset` (`drasi-core/lib-integration-tests/tests/computation_admission_retention.rs`) | `processed["query"]` was 4, expected 5 | Wait for the journal's processed position instead of asserting it as soon as the rows appear; the query acknowledges asynchronously. |
+  | `subscribing_and_erasing_a_subscriber_leaves_others_untouched`, both flavours (`drasi-core/lib/src/computation/v1/graph/qos_subscription_tests.rs`) | `connect: OperationInProgress` | Retry on `OperationInProgress` as well as `StaleGeneration`, or wait for the erase to settle. |
+  | `ready_queries_and_timer_bursts_remain_responsive_current_thread` (`drasi-core/lib/tests/computation_query_responsiveness.rs`) | the 5 s `STOP_GUARD` elapsed | Measure starvation without the wall-clock bound, for example with logical time. |
+  | The Garnet tests that start Redis containers (`drasi-core/components/indexes/garnet`) | concurrent Podman starts collided on a host port | The `redis-containers` group runs them one at a time and has not yet run in a full suite. Confirm it, or mark them `#[ignore]` for `test-integration.yml`, or share one container across processes, rather than start about 160 containers per run. |
+
+- Two more tests have missed their deadlines under heavy load and have no
+  retry: `bulk_factories_restore_instances_state_backlog_and_independent_stage_positions`
+  (`drasi-core/lib-integration-tests/tests/computation_factory_lifecycle.rs`,
+  15 s deadline) and `persistent_mutations_match_independent_model`
+  (`drasi-core/lib/tests/computation_mutation_integrity.rs`, failed once).
+  Find whether they wait on a completion signal or a wall clock, and fix them
+  accordingly.
+- Make `drasi-reaction-log`'s `handle_while_paused_is_refused`
+  (`components/reactions/log/src/tests.rs`) install its capture logger
+  (`install_logger()` or `Probe::new`); it passes only after another test in
+  the same process has installed it. Then drop it from the profile's
+  `default-filter` and remove `make test-libtest`.
+- Confirm the setup on a quiet machine: run `make test` at least three times
+  and `NEXTEST_PROFILE=ci make test` once, run `make test-dynamic-plugins`
+  (now also on nextest), check that the `redis-containers`
+  and `wall-clock-bounds` groups behave as intended, and compare the time with
+  the serial run (about 44 minutes). Watch the first CI runs of `test.yml`,
+  `test-ffi.yml` (including Windows) and `coverage.yaml`, which now use
+  nextest.
 - Replace fixed sleeps that stand in for "processing finished" with explicit
   completion signals. The existing `QueryTestControl`
   (`drasi-core/lib/src/test_support.rs`) and its use in
@@ -5817,10 +6706,9 @@ and there is no fuzzing of the binary decoders.
    callbacks arriving after a replacement instance has started, and repeated
    create/dispose cycles. Measure per-instance resource release and distinguish
    it from libraries deliberately kept loaded for the process lifetime.
-2. **Conformance kit through loaded libraries.** `SourceConformance` and
-   `SinkConformance` (`drasi-core/components/plugin-sdk/src/testing.rs:162,464`)
-   are only run against statically linked definitions (the HTTP, gRPC, SSE and log plugin
-   `tests.rs` files). Run them through freshly built dynamic libraries too.
+2. **Conformance kit through loaded libraries.** Running every plugin's kit
+   through its freshly built dynamic library is owned by the
+   [standard plugin test harness](#dx-11).
 3. **Ingress rejection has no graph effect.** HTTP and gRPC source tests check
    401 + `WWW-Authenticate`, 429 and gRPC `UNAUTHENTICATED`/`RESOURCE_EXHAUSTED`
    plus TLS/mTLS listeners in-process
@@ -5965,7 +6853,7 @@ failures, and record results against the current revision:
 | Gated cases | Location | Requirement |
 |---|---|---|
 | Real SQL Server source/sink (static and dynamic, both runtimes) | `drasi-core/components/host-sdk/tests/mssql_components.rs:335-351` (ignored); `drasi-server/tests/mssql_test.rs` (needs `DRASI_MSSQL_*` settings) | User-approved isolated SQL Server environment |
-| Cross-OS instance-host network case | `drasi-core/components/instance-host/tests/network/mod.rs:397` | `DRASI_NETWORK_CONTAINER` Podman peer |
+| Cross-OS instance-host network case | `drasi-core/components/instance-host/tests/network/mod.rs:397` | `DRASI_NETWORK_CONTAINER` Podman peer (a prepared Linux peer) |
 
 Families without a plugin ([CW-44](#cw-44)) bring their own gated suites
 (Oracle, live market data, OS keychain and cloud credentials) when they are
