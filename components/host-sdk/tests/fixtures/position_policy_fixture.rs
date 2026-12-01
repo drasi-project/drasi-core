@@ -178,30 +178,7 @@ impl sdk::PluginComponent for Producer {
         self.started = false;
         Ok(())
     }
-    async fn initialize(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn dispose(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 }
 #[async_trait]
 impl sdk::PluginSource for Producer {
@@ -431,30 +408,7 @@ impl sdk::PluginComponent for HandledSink {
         .await;
         Ok(result?)
     }
-    async fn initialize(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn dispose(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 }
 #[async_trait]
 impl sdk::PluginSink for HandledSink {

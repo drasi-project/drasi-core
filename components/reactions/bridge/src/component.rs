@@ -17,7 +17,7 @@ use drasi_contracts::{
 use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
-        ResumeContext, StartContext, StopContext,
+        StartContext, StopContext,
     },
     PluginComponent, PluginSink,
 };
@@ -176,9 +176,7 @@ impl PluginComponent for BridgeSink {
         Ok(())
     }
 
-    async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(resume);
 
     async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         self.release().await?;

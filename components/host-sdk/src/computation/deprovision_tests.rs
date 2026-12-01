@@ -128,16 +128,7 @@ impl sdk::PluginComponent for StatefulTransformer {
         Ok(())
     }
 
-    async fn pause(&mut self, _: &sdk::lifecycle::PauseContext) -> sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-
-    async fn resume(
-        &mut self,
-        _: &sdk::lifecycle::ResumeContext,
-    ) -> sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
 
     async fn dispose(
         &mut self,

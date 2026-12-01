@@ -5,7 +5,8 @@ use super::*;
 use crate::CounterFactory;
 use drasi_contracts::ComponentId;
 use drasi_plugin_sdk::lifecycle::{
-    CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode,
+    CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
+    PauseContext, ResumeContext, StateIntent, StopMode,
 };
 use drasi_plugin_sdk::{CreateRequest, Factory};
 use serde_json::json;

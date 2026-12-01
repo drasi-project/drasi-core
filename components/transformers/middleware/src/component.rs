@@ -10,10 +10,7 @@ use drasi_contracts::{
 };
 use drasi_core_types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_middleware_common::{Mode, Pipeline};
-use drasi_plugin_sdk::lifecycle::{
-    nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
-    StartContext, StopContext,
-};
+use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{PluginComponent, PluginInputBindings, PluginTransformer};
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -183,9 +180,7 @@ impl PluginComponent for Middleware {
     fn input_bindings(&mut self) -> Option<&mut dyn PluginInputBindings> {
         Some(self)
     }
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
         if self.failed.load(Ordering::Acquire) {
             return Err(anyhow::anyhow!(
@@ -197,19 +192,12 @@ impl PluginComponent for Middleware {
         Ok(())
     }
     // Transformation is driven by the host; there are no independent workers.
-    async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
-        nothing_to_do()
-    }
-    async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
     async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         self.running = false;
         Ok(())
     }
-    async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 
 #[async_trait]

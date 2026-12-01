@@ -317,27 +317,7 @@ impl ComputationComponent for Capture {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(&mut self, _context: &crate::computation::v1::StartContext) -> Result<()> {
-        Ok(())
-    }
-    async fn stop(&mut self, _context: &crate::computation::v1::StopContext) -> Result<()> {
-        Ok(())
-    }
-
-    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-
-    async fn dispose(
-        &mut self,
-        context: &crate::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            !context.erases_owned_state(),
-            "this component does not support permanent state removal"
-        );
-        Ok(())
-    }
+    crate::passive_component_lifecycle!();
 }
 
 #[async_trait]

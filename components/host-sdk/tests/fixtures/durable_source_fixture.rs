@@ -10,7 +10,7 @@ use drasi_contracts::{
     ComponentDescriptor, ComponentRole, GraphChangeCodec, ImplementationIdentity, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId,
 };
-use drasi_plugin_sdk::{self as sdk, lifecycle};
+use drasi_plugin_sdk as sdk;
 
 pub struct Factory;
 
@@ -95,24 +95,7 @@ impl sdk::PluginComponent for Source {
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(self.configuration.clone())
     }
-    async fn initialize(&mut self, _: &lifecycle::InitializeContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn start(&mut self, _: &mut lifecycle::StartContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(&mut self, _: &lifecycle::PauseContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(&mut self, _: &lifecycle::ResumeContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn stop(&mut self, _: &lifecycle::StopContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn dispose(&mut self, _: &lifecycle::DisposeContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!();
 }
 
 #[async_trait]

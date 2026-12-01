@@ -2,10 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::lifecycle::{
-    DisposeContext, DisposeReason, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
-    StartContext, StateIntent, StopContext, StopMode,
-};
+use crate::lifecycle::{DisposeContext, DisposeReason, LifecycleResult, StateIntent, StopMode};
 use async_trait::async_trait;
 use drasi_contracts::{
     ComponentDescriptor, ComponentId, ComponentRole, GraphChangeCodec, ImplementationIdentity,
@@ -79,25 +76,7 @@ impl ComputationComponent for TestTransformer {
         Ok(serde_json::json!({}))
     }
 
-    async fn initialize(&mut self, _: &InitializeContext) -> LifecycleResult {
-        Ok(())
-    }
-
-    async fn start(&mut self, _: &mut StartContext) -> LifecycleResult {
-        Ok(())
-    }
-
-    async fn pause(&mut self, _: &PauseContext) -> LifecycleResult {
-        Ok(())
-    }
-
-    async fn resume(&mut self, _: &ResumeContext) -> LifecycleResult {
-        Ok(())
-    }
-
-    async fn stop(&mut self, _: &StopContext) -> LifecycleResult {
-        Ok(())
-    }
+    crate::passive_lifecycle!(initialize, start, pause, resume, stop);
 
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
         if ctx.erases_owned_state() {

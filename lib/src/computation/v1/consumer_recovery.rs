@@ -960,16 +960,7 @@ impl ComputationComponent for QueryReplayTransformer {
         self.pending.store(true, Ordering::Release);
         Ok(())
     }
-    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-    crate::passive_component_lifecycle!(@hook stop, StopContext);
-    async fn dispose(&mut self, context: &super::DisposeContext) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
-        Ok(())
-    }
+    crate::passive_component_lifecycle!(initialize, pause, resume, stop, dispose);
 }
 
 #[async_trait]
@@ -1524,15 +1515,7 @@ mod capability_tests {
                 .ready()?;
             Ok(())
         }
-        async fn stop(
-            &mut self,
-            _context: &crate::computation::v1::StopContext,
-        ) -> anyhow::Result<()> {
-            Ok(())
-        }
-        crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-        crate::passive_component_lifecycle!(@hook pause, PauseContext);
-        crate::passive_component_lifecycle!(@hook resume, ResumeContext);
+        crate::passive_component_lifecycle!(initialize, pause, resume, stop);
         async fn dispose(
             &mut self,
             _context: &crate::computation::v1::DisposeContext,

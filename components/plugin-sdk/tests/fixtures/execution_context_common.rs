@@ -307,27 +307,7 @@ impl PluginComponent for Probe {
         .await;
         Ok(result?)
     }
-    async fn initialize(
-        &mut self,
-        _: &sdk::lifecycle::InitializeContext,
-    ) -> sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(&mut self, _: &sdk::lifecycle::PauseContext) -> sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(
-        &mut self,
-        _: &sdk::lifecycle::ResumeContext,
-    ) -> sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn dispose(
-        &mut self,
-        _: &sdk::lifecycle::DisposeContext,
-    ) -> sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 }
 
 #[async_trait]

@@ -2,10 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use drasi_plugin_sdk::{
-    lifecycle::{
-        nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
-        LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
-    },
+    lifecycle::{ApplyContext, ApplyError, Assessment, LifecycleResult, StartContext, StopContext},
     PluginComponent, PluginManagement, PluginSource,
 };
 
@@ -140,9 +137,7 @@ impl PluginComponent for Counter {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
         if self.running {
             return Err(anyhow::anyhow!("counter already started").into());
@@ -151,19 +146,12 @@ impl PluginComponent for Counter {
         Ok(())
     }
     // The host pulls `next`; the counter owns no independent workers.
-    async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
-        nothing_to_do()
-    }
-    async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
     async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         self.running = false;
         Ok(())
     }
-    async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 #[async_trait]
 impl PluginManagement for Counter {

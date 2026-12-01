@@ -176,36 +176,7 @@ impl sdk::PluginComponent for Transformer {
         Ok(result?)
     }
 
-    async fn stop(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn initialize(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn dispose(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, stop, dispose);
     fn input_bindings(&mut self) -> Option<&mut dyn sdk::PluginInputBindings> {
         Some(self)
     }
@@ -364,36 +335,7 @@ impl sdk::PluginComponent for Consumer {
         Ok(result?)
     }
 
-    async fn stop(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn initialize(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn dispose(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, stop, dispose);
     fn input_bindings(&mut self) -> Option<&mut dyn sdk::PluginInputBindings> {
         Some(self)
     }

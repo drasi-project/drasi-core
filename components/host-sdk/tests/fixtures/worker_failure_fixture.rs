@@ -150,9 +150,7 @@ impl sdk::PluginComponent for WorkerSink {
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(self.configuration.clone())
     }
-    async fn initialize(&mut self, _: &lifecycle::InitializeContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, _: &mut lifecycle::StartContext) -> lifecycle::LifecycleResult {
         let (sender, mut commands) = mpsc::unbounded_channel::<u64>();
         let panic_at = self.panic_at;
@@ -168,12 +166,7 @@ impl sdk::PluginComponent for WorkerSink {
         self.commands = Some(sender);
         Ok(())
     }
-    async fn pause(&mut self, _: &lifecycle::PauseContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(&mut self, _: &lifecycle::ResumeContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
     async fn stop(&mut self, _: &lifecycle::StopContext) -> lifecycle::LifecycleResult {
         self.commands = None;
         match join_owned_worker(self.worker.get_mut(), Duration::from_secs(5)).await {
@@ -182,9 +175,7 @@ impl sdk::PluginComponent for WorkerSink {
             Err(error) => Err(lifecycle::LifecycleError::retryable(error)),
         }
     }
-    async fn dispose(&mut self, _: &lifecycle::DisposeContext) -> lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 
 #[async_trait]

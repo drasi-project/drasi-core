@@ -14,8 +14,8 @@ use std::{
 
 use crate::computation::v1::{
     ComponentDescriptor, ComponentId, ComponentPanic, ComponentSemanticKind, ComputationComponent,
-    DisposeContext, Endpoint, EnvelopeSink, InputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, SchemaDescriptor, SinkCompletion, StartContext, StopContext,
+    Endpoint, EnvelopeSink, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    SchemaDescriptor, SinkCompletion, StartContext, StopContext,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -262,9 +262,7 @@ impl ComputationComponent for ApplicationReaction {
         &self.descriptor
     }
 
-    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
+    crate::passive_component_lifecycle!(initialize, pause, resume);
 
     async fn start(&mut self, _context: &StartContext) -> Result<()> {
         if self.state != State::Stopped {
@@ -295,13 +293,7 @@ impl ComputationComponent for ApplicationReaction {
         Ok(())
     }
 
-    async fn dispose(&mut self, context: &DisposeContext) -> Result<()> {
-        anyhow::ensure!(
-            !context.erases_owned_state(),
-            "this component does not support permanent state removal"
-        );
-        Ok(())
-    }
+    crate::passive_component_lifecycle!(dispose);
 }
 
 #[async_trait]

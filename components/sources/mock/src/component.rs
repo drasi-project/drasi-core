@@ -14,9 +14,8 @@ use drasi_contracts::{
 use drasi_core_types::models::SourceChange;
 use drasi_core_types::schema::SourceSchema;
 use drasi_plugin_sdk::lifecycle::{
-    nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
-    LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
-    UpdateBoundary,
+    ApplyContext, ApplyError, Assessment, LifecycleError, LifecycleResult, PauseContext,
+    ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
@@ -176,9 +175,7 @@ impl PluginComponent for MockSource {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
@@ -217,9 +214,7 @@ impl PluginComponent for MockSource {
     }
     // The mock owns no state, so a preserving and an erasing dispose are the
     // same no-op and repeat safely.
-    async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 
 #[async_trait]

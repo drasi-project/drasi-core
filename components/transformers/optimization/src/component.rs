@@ -14,8 +14,8 @@ use drasi_contracts::{
 use drasi_core_types::models::{Element, ElementReference, SourceChange};
 use drasi_plugin_sdk::{
     lifecycle::{
-        ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
-        LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
+        ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleError, LifecycleResult,
+        PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
     },
     ApplyUpdateRequest, PluginComponent, PluginManagement, PluginTransformer, Scope, UpdateRequest,
 };
@@ -392,9 +392,7 @@ impl PluginComponent for Optimization {
         Some(self)
     }
 
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
 
     /// Opens input and solving. A dataset retained from before a Stop is
     /// re-solved after the debounce.

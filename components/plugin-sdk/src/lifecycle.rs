@@ -451,14 +451,20 @@ impl ActivationScope {
 /// Pause succeeds immediately, so a component using this macro must not run
 /// independent workers that produce output while paused.
 ///
+/// A component with some hooks of its own lists the passive ones by name:
+/// `passive_lifecycle!(initialize, pause, resume, dispose)`.
+///
 /// Use it inside an `#[async_trait]` impl; it emits the boxed signatures that
 /// `async_trait` produces, because attribute macros run before it expands.
 #[macro_export]
 macro_rules! passive_lifecycle {
     () => {
-        fn initialize<'this, 'ctx, 'async_trait>(
+        $crate::passive_lifecycle!(initialize, start, pause, resume, stop, dispose);
+    };
+    (@hook $hook:ident, $($context:tt)+) => {
+        fn $hook<'this, 'ctx, 'async_trait>(
             &'this mut self,
-            _: &'ctx $crate::lifecycle::InitializeContext,
+            _: &'ctx $($context)+,
         ) -> ::std::pin::Pin<
             ::std::boxed::Box<
                 dyn ::std::future::Future<Output = $crate::lifecycle::LifecycleResult>
@@ -473,91 +479,27 @@ macro_rules! passive_lifecycle {
         {
             ::std::boxed::Box::pin(async { $crate::lifecycle::nothing_to_do() })
         }
-        fn start<'this, 'ctx, 'async_trait>(
-            &'this mut self,
-            _: &'ctx mut $crate::lifecycle::StartContext,
-        ) -> ::std::pin::Pin<
-            ::std::boxed::Box<
-                dyn ::std::future::Future<Output = $crate::lifecycle::LifecycleResult>
-                    + ::std::marker::Send
-                    + 'async_trait,
-            >,
-        >
-        where
-            'this: 'async_trait,
-            'ctx: 'async_trait,
-            Self: 'async_trait,
-        {
-            ::std::boxed::Box::pin(async { $crate::lifecycle::nothing_to_do() })
-        }
-        fn pause<'this, 'ctx, 'async_trait>(
-            &'this mut self,
-            _: &'ctx $crate::lifecycle::PauseContext,
-        ) -> ::std::pin::Pin<
-            ::std::boxed::Box<
-                dyn ::std::future::Future<Output = $crate::lifecycle::LifecycleResult>
-                    + ::std::marker::Send
-                    + 'async_trait,
-            >,
-        >
-        where
-            'this: 'async_trait,
-            'ctx: 'async_trait,
-            Self: 'async_trait,
-        {
-            ::std::boxed::Box::pin(async { $crate::lifecycle::nothing_to_do() })
-        }
-        fn resume<'this, 'ctx, 'async_trait>(
-            &'this mut self,
-            _: &'ctx $crate::lifecycle::ResumeContext,
-        ) -> ::std::pin::Pin<
-            ::std::boxed::Box<
-                dyn ::std::future::Future<Output = $crate::lifecycle::LifecycleResult>
-                    + ::std::marker::Send
-                    + 'async_trait,
-            >,
-        >
-        where
-            'this: 'async_trait,
-            'ctx: 'async_trait,
-            Self: 'async_trait,
-        {
-            ::std::boxed::Box::pin(async { $crate::lifecycle::nothing_to_do() })
-        }
-        fn stop<'this, 'ctx, 'async_trait>(
-            &'this mut self,
-            _: &'ctx $crate::lifecycle::StopContext,
-        ) -> ::std::pin::Pin<
-            ::std::boxed::Box<
-                dyn ::std::future::Future<Output = $crate::lifecycle::LifecycleResult>
-                    + ::std::marker::Send
-                    + 'async_trait,
-            >,
-        >
-        where
-            'this: 'async_trait,
-            'ctx: 'async_trait,
-            Self: 'async_trait,
-        {
-            ::std::boxed::Box::pin(async { $crate::lifecycle::nothing_to_do() })
-        }
-        fn dispose<'this, 'ctx, 'async_trait>(
-            &'this mut self,
-            _: &'ctx $crate::lifecycle::DisposeContext,
-        ) -> ::std::pin::Pin<
-            ::std::boxed::Box<
-                dyn ::std::future::Future<Output = $crate::lifecycle::LifecycleResult>
-                    + ::std::marker::Send
-                    + 'async_trait,
-            >,
-        >
-        where
-            'this: 'async_trait,
-            'ctx: 'async_trait,
-            Self: 'async_trait,
-        {
-            ::std::boxed::Box::pin(async { $crate::lifecycle::nothing_to_do() })
-        }
+    };
+    (@one initialize) => {
+        $crate::passive_lifecycle!(@hook initialize, $crate::lifecycle::InitializeContext);
+    };
+    (@one start) => {
+        $crate::passive_lifecycle!(@hook start, mut $crate::lifecycle::StartContext);
+    };
+    (@one pause) => {
+        $crate::passive_lifecycle!(@hook pause, $crate::lifecycle::PauseContext);
+    };
+    (@one resume) => {
+        $crate::passive_lifecycle!(@hook resume, $crate::lifecycle::ResumeContext);
+    };
+    (@one stop) => {
+        $crate::passive_lifecycle!(@hook stop, $crate::lifecycle::StopContext);
+    };
+    (@one dispose) => {
+        $crate::passive_lifecycle!(@hook dispose, $crate::lifecycle::DisposeContext);
+    };
+    ($($hook:ident),+ $(,)?) => {
+        $($crate::passive_lifecycle!(@one $hook);)+
     };
 }
 

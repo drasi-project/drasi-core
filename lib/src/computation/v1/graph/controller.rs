@@ -9324,16 +9324,13 @@ mod command_tests {
             &mut self,
             context: &crate::computation::v1::DisposeContext,
         ) -> anyhow::Result<()> {
-            if context.erases_owned_state() {
-                anyhow::bail!("this component does not support permanent state removal");
-            }
+            context.refuse_erase()?;
             self.lifecycle
                 .disposed
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
-        crate::passive_component_lifecycle!(@hook pause, PauseContext);
-        crate::passive_component_lifecycle!(@hook resume, ResumeContext);
+        crate::passive_component_lifecycle!(pause, resume);
     }
 
     #[async_trait::async_trait]

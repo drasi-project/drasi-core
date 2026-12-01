@@ -9,8 +9,8 @@ use drasi_contracts::{
 };
 use drasi_core_types::profiling::{timestamp_ns, ProfilingMetadata};
 use drasi_plugin_sdk::lifecycle::{
-    nothing_to_do, ActivationScope, DisposeContext, InitializeContext, LifecycleResult,
-    PauseContext, ResumeContext, StartContext, StopContext,
+    nothing_to_do, ActivationScope, LifecycleResult, PauseContext, ResumeContext, StartContext,
+    StopContext,
 };
 use drasi_plugin_sdk::{PluginComponent, PluginSink};
 use serde::{Deserialize, Serialize};
@@ -193,9 +193,7 @@ impl PluginComponent for ProfilerSink {
     fn configuration(&self) -> Result<serde_json::Value> {
         Ok(serde_json::to_value(&self.config)?)
     }
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         Ok(self.start_activation(ctx)?)
     }
@@ -220,9 +218,7 @@ impl PluginComponent for ProfilerSink {
         self.activation = None;
         nothing_to_do()
     }
-    async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 
 impl ProfilerSink {

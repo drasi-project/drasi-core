@@ -21,8 +21,8 @@ use super::{
 };
 use crate::{
     lifecycle::{
-        nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
-        LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
+        ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleResult, StartContext,
+        StopContext,
     },
     ApplyUpdateRequest, BootstrapInput, CreateRequest, HostProcessing, PluginBootstrapInput,
     PluginComponent, PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings,
@@ -270,9 +270,7 @@ impl<L: TransformerLogic> PluginComponent for StatefulTransformer<L> {
         self.readers.clone()
     }
 
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    crate::passive_lifecycle!(initialize);
 
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         self.engine.unconnected_inputs = ctx.unconnected_inputs();
@@ -285,13 +283,7 @@ impl<L: TransformerLogic> PluginComponent for StatefulTransformer<L> {
 
     // Transformation, continuations and wakeups are driven by the host; the
     // transformer owns no independent workers.
-    async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
-        nothing_to_do()
-    }
-
-    async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    crate::passive_lifecycle!(pause, resume);
 
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         // The host aborts a start whose bootstrap failed; an unfinished

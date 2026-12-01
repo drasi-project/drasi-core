@@ -103,18 +103,7 @@ impl sdk::PluginComponent for Transformer {
     fn configuration(&self) -> anyhow::Result<serde_json::Value> {
         Ok(self.configuration.clone())
     }
-    async fn start(
-        &mut self,
-        _: &mut drasi_plugin_sdk::lifecycle::StartContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn stop(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::StopContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(start, stop);
     async fn dispose(
         &mut self,
         ctx: &drasi_plugin_sdk::lifecycle::DisposeContext,
@@ -135,24 +124,7 @@ impl sdk::PluginComponent for Transformer {
         .await;
         Ok(result?)
     }
-    async fn initialize(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume);
 }
 
 #[async_trait]

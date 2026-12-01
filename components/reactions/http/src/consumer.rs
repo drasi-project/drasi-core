@@ -19,9 +19,8 @@ use drasi_contracts::{
 };
 use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::lifecycle::{
-    nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
-    LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
-    UpdateBoundary,
+    ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleError, LifecycleResult,
+    PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::{ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest};
@@ -237,9 +236,7 @@ impl PluginComponent for HttpDeliveryConsumer {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     /// Builds the client and handler. A pre-cancelled Start builds nothing.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if ctx.cancellation().is_cancelled() {

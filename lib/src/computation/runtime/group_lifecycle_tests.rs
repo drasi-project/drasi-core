@@ -55,18 +55,7 @@ impl ComputationComponent for Service {
         }
         Ok(())
     }
-    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &crate::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
-        Ok(())
-    }
+    crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
 
 #[async_trait]

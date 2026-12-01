@@ -13,8 +13,8 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{ComponentDescriptor, OutputEnvelope};
 use drasi_plugin_sdk::lifecycle::{
-    ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
-    PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
+    ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleResult, PauseContext,
+    ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::{
@@ -168,9 +168,7 @@ impl PluginComponent for GrpcSource {
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {
         Some(self)
     }
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         let ingress = self.config.ingress()?;
         // The same rustls configuration as the HTTP listener, offering HTTP/2.

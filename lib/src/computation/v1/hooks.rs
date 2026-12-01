@@ -257,6 +257,15 @@ impl DisposeContext {
         self.intent == StateIntent::Erase
     }
 
+    /// The Dispose outcome of a component that cannot erase owned state:
+    /// an error when erasure is requested, otherwise success.
+    pub fn refuse_erase(&self) -> anyhow::Result<()> {
+        if self.erases_owned_state() {
+            anyhow::bail!("this component does not support permanent state removal");
+        }
+        Ok(())
+    }
+
     /// One for the first attempt; retries keep the same reason and intent, so
     /// erasure must tolerate being repeated.
     pub fn attempt(&self) -> u32 {
@@ -283,39 +292,17 @@ impl ApplyContext {
 /// Pause succeeds immediately, so a component using this macro must not run
 /// independent workers that produce output while paused.
 ///
+/// A component with some hooks of its own lists the passive ones by name:
+/// `passive_component_lifecycle!(initialize, pause, resume, dispose)`. The
+/// single-hook form `passive_component_lifecycle!(@hook pause, PauseContext)`
+/// is equivalent to listing one hook.
+///
 /// Use it inside an `#[async_trait]` impl; it emits the boxed signatures that
 /// `async_trait` produces, because attribute macros run before it expands.
 #[macro_export]
 macro_rules! passive_component_lifecycle {
     () => {
-        $crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-        $crate::passive_component_lifecycle!(@hook start, StartContext);
-        $crate::passive_component_lifecycle!(@hook pause, PauseContext);
-        $crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-        $crate::passive_component_lifecycle!(@hook stop, StopContext);
-        fn dispose<'this, 'ctx, 'async_trait>(
-            &'this mut self,
-            context: &'ctx $crate::computation::v1::DisposeContext,
-        ) -> ::std::pin::Pin<
-            ::std::boxed::Box<
-                dyn ::std::future::Future<Output = ::anyhow::Result<()>>
-                    + ::std::marker::Send
-                    + 'async_trait,
-            >,
-        >
-        where
-            'this: 'async_trait,
-            'ctx: 'async_trait,
-            Self: 'async_trait,
-        {
-            let erase = context.erases_owned_state();
-            ::std::boxed::Box::pin(async move {
-                if erase {
-                    ::anyhow::bail!("this component does not support permanent state removal");
-                }
-                ::std::result::Result::Ok(())
-            })
-        }
+        $crate::passive_component_lifecycle!(initialize, start, pause, resume, stop, dispose);
     };
     (@hook $hook:ident, $context:ident) => {
         fn $hook<'this, 'ctx, 'async_trait>(
@@ -335,5 +322,43 @@ macro_rules! passive_component_lifecycle {
         {
             ::std::boxed::Box::pin(async { ::std::result::Result::Ok(()) })
         }
+    };
+    (@one initialize) => {
+        $crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
+    };
+    (@one start) => {
+        $crate::passive_component_lifecycle!(@hook start, StartContext);
+    };
+    (@one pause) => {
+        $crate::passive_component_lifecycle!(@hook pause, PauseContext);
+    };
+    (@one resume) => {
+        $crate::passive_component_lifecycle!(@hook resume, ResumeContext);
+    };
+    (@one stop) => {
+        $crate::passive_component_lifecycle!(@hook stop, StopContext);
+    };
+    (@one dispose) => {
+        fn dispose<'this, 'ctx, 'async_trait>(
+            &'this mut self,
+            context: &'ctx $crate::computation::v1::DisposeContext,
+        ) -> ::std::pin::Pin<
+            ::std::boxed::Box<
+                dyn ::std::future::Future<Output = ::anyhow::Result<()>>
+                    + ::std::marker::Send
+                    + 'async_trait,
+            >,
+        >
+        where
+            'this: 'async_trait,
+            'ctx: 'async_trait,
+            Self: 'async_trait,
+        {
+            let refused = context.refuse_erase();
+            ::std::boxed::Box::pin(async move { refused })
+        }
+    };
+    ($($hook:ident),+ $(,)?) => {
+        $($crate::passive_component_lifecycle!(@one $hook);)+
     };
 }

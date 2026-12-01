@@ -82,10 +82,7 @@ impl crate::computation::v1::ComputationComponent for RemovalService {
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-    crate::passive_component_lifecycle!(@hook start, StartContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-    crate::passive_component_lifecycle!(@hook stop, StopContext);
+    crate::passive_component_lifecycle!(start, pause, resume, stop);
 }
 #[async_trait]
 impl crate::computation::v1::ComputationService for RemovalService {
@@ -433,18 +430,7 @@ impl crate::computation::v1::ComputationComponent for StartingService {
         self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &crate::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
-        Ok(())
-    }
+    crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
 
 #[async_trait]
@@ -1027,31 +1013,19 @@ impl crate::computation::v1::ComputationComponent for StartupBindingSource {
         Ok(())
     }
 
-    async fn start(
-        &mut self,
-        _context: &crate::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    async fn stop(&mut self, _context: &crate::computation::v1::StopContext) -> anyhow::Result<()> {
-        Ok(())
-    }
+    crate::passive_component_lifecycle!(start, stop);
 
     async fn dispose(
         &mut self,
         context: &crate::computation::v1::DisposeContext,
     ) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
+        context.refuse_erase()?;
         self.control
             .disposals
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
+    crate::passive_component_lifecycle!(pause, resume);
 }
 
 #[async_trait]
@@ -1439,18 +1413,7 @@ impl crate::computation::v1::ComputationComponent for StopReservationService {
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-    crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
-    crate::passive_component_lifecycle!(@hook pause, PauseContext);
-    crate::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &crate::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
-        if context.erases_owned_state() {
-            anyhow::bail!("this component does not support permanent state removal");
-        }
-        Ok(())
-    }
+    crate::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
 
 #[async_trait]

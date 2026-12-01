@@ -223,30 +223,7 @@ impl sdk::PluginComponent for Handler {
         .await;
         Ok(result?)
     }
-    async fn initialize(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::InitializeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn pause(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::PauseContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn resume(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::ResumeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
-    async fn dispose(
-        &mut self,
-        _: &drasi_plugin_sdk::lifecycle::DisposeContext,
-    ) -> drasi_plugin_sdk::lifecycle::LifecycleResult {
-        Ok(())
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 }
 #[derive(Debug)]
 struct Retry;
