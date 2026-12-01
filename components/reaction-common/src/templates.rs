@@ -224,6 +224,18 @@ impl<T: Default> Default for QueryConfig<T> {
     }
 }
 
+impl<T: Default> QueryConfig<T> {
+    /// The template configured for one operation, if any. Choosing between
+    /// routes and the default is `drasi_template_common::routing::select`.
+    pub fn spec(&self, operation: OperationType) -> Option<&TemplateSpec<T>> {
+        match operation {
+            OperationType::Add => self.added.as_ref(),
+            OperationType::Update => self.updated.as_ref(),
+            OperationType::Delete => self.deleted.as_ref(),
+        }
+    }
+}
+
 /// Resolve presentation routing without substituting a query UUID for its name.
 pub fn input_alias<'a>(
     alias: Option<&'a str>,
@@ -247,10 +259,14 @@ pub fn input_aliases(inputs: &[drasi_contracts::ComponentReference]) -> Vec<Stri
 /// Template routing configuration for reactions.
 ///
 /// Provides a way to configure templates at two levels:
-/// 1. **Default template**: Applied to all queries unless overridden
-/// 2. **Per-query templates**: Override default for specific queries
+/// 1. **Default template**: Applied to every output unless overridden
+/// 2. **Per-output templates**: Override the default for specific output
+///    aliases (or their last dotted segment)
 ///
-/// This trait can be used by any reaction that needs template-based routing.
+/// The trait only exposes the configuration. Every sink chooses a template
+/// with `drasi_template_common::routing::select` and checks route keys with
+/// `drasi_template_common::routing::validate_routes`, so one rule applies
+/// everywhere.
 ///
 /// # Type Parameter
 ///
@@ -287,53 +303,6 @@ where
 
     /// Get the default template configuration
     fn default_template(&self) -> Option<&QueryConfig<T>>;
-
-    /// Get the template spec for an input alias and operation type.
-    fn get_template_spec(
-        &self,
-        output_alias: &str,
-        operation: OperationType,
-    ) -> Option<&TemplateSpec<T>> {
-        // First check query-specific routes
-        if let Some(query_config) = self.routes().get(output_alias) {
-            if let Some(spec) = Self::get_spec_from_config(query_config, operation) {
-                return Some(spec);
-            }
-        }
-
-        // Fall back to default template
-        if let Some(default_config) = self.default_template() {
-            return Self::get_spec_from_config(default_config, operation);
-        }
-
-        None
-    }
-
-    /// Route an ordinary result using its alias/name while preserving its UUID.
-    fn get_result_template_spec(
-        &self,
-        result: &drasi_contracts::exchange::QueryResult,
-        operation: OperationType,
-    ) -> Option<&TemplateSpec<T>> {
-        match input_alias(result.input_alias.as_deref(), result.query_name.as_ref()) {
-            Some(alias) => self.get_template_spec(alias, operation),
-            None => self
-                .default_template()
-                .and_then(|config| Self::get_spec_from_config(config, operation)),
-        }
-    }
-
-    /// Helper to get spec from a QueryConfig based on operation type
-    fn get_spec_from_config(
-        config: &QueryConfig<T>,
-        operation: OperationType,
-    ) -> Option<&TemplateSpec<T>> {
-        match operation {
-            OperationType::Add => config.added.as_ref(),
-            OperationType::Update => config.updated.as_ref(),
-            OperationType::Delete => config.deleted.as_ref(),
-        }
-    }
 }
 
 /// Operation type for query results
@@ -425,119 +394,25 @@ mod tests {
         assert_eq!(config, deserialized);
     }
 
-    #[derive(Debug, Clone)]
-    struct TestReactionConfig {
-        routes: HashMap<String, QueryConfig>,
-        default_template: Option<QueryConfig>,
-    }
-
-    impl TemplateRouting for TestReactionConfig {
-        fn routes(&self) -> &HashMap<String, QueryConfig> {
-            &self.routes
-        }
-
-        fn default_template(&self) -> Option<&QueryConfig> {
-            self.default_template.as_ref()
-        }
-    }
-
     #[test]
-    fn test_template_routing_query_specific() {
-        let mut routes = HashMap::new();
-        routes.insert(
-            "query1".to_string(),
-            QueryConfig {
-                added: Some(TemplateSpec {
-                    template: "query1 add".to_string(),
-                    extension: (),
-                }),
-                updated: None,
-                deleted: None,
-            },
+    fn spec_selects_the_operation() {
+        let config: QueryConfig = QueryConfig {
+            added: Some(TemplateSpec::new("add")),
+            updated: None,
+            deleted: Some(TemplateSpec::new("")),
+        };
+        assert_eq!(
+            config
+                .spec(OperationType::Add)
+                .map(|spec| spec.template.as_str()),
+            Some("add")
         );
-
-        let config = TestReactionConfig {
-            routes,
-            default_template: None,
-        };
-
-        let spec = config.get_template_spec("query1", OperationType::Add);
-        assert!(spec.is_some());
-        assert_eq!(spec.unwrap().template, "query1 add");
-
-        let spec = config.get_template_spec("query1", OperationType::Update);
-        assert!(spec.is_none());
-    }
-
-    #[test]
-    fn test_template_routing_default_fallback() {
-        let config = TestReactionConfig {
-            routes: HashMap::new(),
-            default_template: Some(QueryConfig {
-                added: Some(TemplateSpec {
-                    template: "default add".to_string(),
-                    extension: (),
-                }),
-                updated: Some(TemplateSpec {
-                    template: "default update".to_string(),
-                    extension: (),
-                }),
-                deleted: Some(TemplateSpec {
-                    template: "default delete".to_string(),
-                    extension: (),
-                }),
-            }),
-        };
-
-        let spec = config.get_template_spec("any_query", OperationType::Add);
-        assert!(spec.is_some());
-        assert_eq!(spec.unwrap().template, "default add");
-
-        let spec = config.get_template_spec("any_query", OperationType::Update);
-        assert!(spec.is_some());
-        assert_eq!(spec.unwrap().template, "default update");
-    }
-
-    #[test]
-    fn test_template_routing_query_overrides_default() {
-        let mut routes = HashMap::new();
-        routes.insert(
-            "query1".to_string(),
-            QueryConfig {
-                added: Some(TemplateSpec {
-                    template: "query1 add override".to_string(),
-                    extension: (),
-                }),
-                updated: None,
-                deleted: None,
-            },
+        assert!(config.spec(OperationType::Update).is_none());
+        assert_eq!(
+            config
+                .spec(OperationType::Delete)
+                .map(|spec| spec.template.as_str()),
+            Some("")
         );
-
-        let config = TestReactionConfig {
-            routes,
-            default_template: Some(QueryConfig {
-                added: Some(TemplateSpec {
-                    template: "default add".to_string(),
-                    extension: (),
-                }),
-                updated: Some(TemplateSpec {
-                    template: "default update".to_string(),
-                    extension: (),
-                }),
-                deleted: None,
-            }),
-        };
-
-        // Query-specific should override default
-        let spec = config.get_template_spec("query1", OperationType::Add);
-        assert_eq!(spec.unwrap().template, "query1 add override");
-
-        // Missing query-specific should fall back to default
-        let spec = config.get_template_spec("query1", OperationType::Update);
-        assert_eq!(spec.unwrap().template, "default update");
-
-        // Unknown query should use default
-        let spec = config.get_template_spec("query2", OperationType::Add);
-        assert_eq!(spec.unwrap().template, "default add");
     }
 }

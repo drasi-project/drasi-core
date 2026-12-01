@@ -267,13 +267,7 @@ impl GrpcSinkConfig {
                 "secretMetadata name {name} repeats a metadata or template metadata name"
             );
         }
-        let reaction = self.reaction_config();
-        let routes: Vec<String> = self
-            .output_templates
-            .iter()
-            .flat_map(|templates| templates.routes.keys().cloned())
-            .collect();
-        reaction.validate(&routes)?;
+        self.reaction_config().validate_settings()?;
         crate::render::Renderer::new(self.output_templates.as_ref())?;
         if let Some(adaptive) = &self.adaptive {
             adaptive.validate(BatchLimit::SINK)?;
@@ -284,8 +278,12 @@ impl GrpcSinkConfig {
     /// Checks that depend on the incoming edges: template routes must name an
     /// output of this sink (its full alias or the alias's last dotted segment).
     pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
-        let aliases: Vec<String> = outputs.aliases().map(str::to_owned).collect();
-        self.reaction_config().validate(&aliases)
+        let routes = self
+            .output_templates
+            .iter()
+            .flat_map(|templates| templates.routes.keys().map(String::as_str));
+        drasi_template_common::routing::validate_routes(routes, outputs.aliases())?;
+        Ok(())
     }
 
     /// The scheme-mapped receiver address.

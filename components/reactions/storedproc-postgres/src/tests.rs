@@ -458,6 +458,23 @@ fn routes_resolve_alias_then_last_segment_then_default() -> Result<()> {
 }
 
 #[test]
+fn route_keys_are_validated_with_the_routing_rule() {
+    for (route, accepted) in [
+        ("app.east.people", true),
+        ("people", true),
+        // A deeper dotted suffix never resolves, so it is refused.
+        ("east.people", false),
+        ("ghost", false),
+    ] {
+        let mut configuration = config();
+        configuration["outputs"] =
+            json!({"app.east.people": {"component": OUTPUT_COMPONENT_ID, "port": "out"}});
+        configuration["routes"] = json!({route: {"added": {"template": "CALL x()"}}});
+        assert_eq!(sink(configuration).is_ok(), accepted, "{route}");
+    }
+}
+
+#[test]
 fn assess_matrix_classifies_every_field() {
     use UpdateBoundary::*;
     let current = full_config();

@@ -29,6 +29,14 @@ It has no component factories.
   `{{param (json after)}}` binds the JSON text. `validate_parameter_only`
   checks a source without compiling a registry.
 
-Routing (which template applies to an output and operation) and the response
-to a render failure stay in each sink, because they are part of each sink's
-configuration contract.
+- `routing`: which configured template applies to one operation of one
+  output, the same in every sink. `select` looks, per operation, at the route
+  named by the full output alias, then the route named by its last dotted
+  segment, then `defaultTemplate`; the first that configures the operation
+  wins, even with an empty template (what empty means is the sink's: no call,
+  or its default payload). `validate_routes` accepts a route key only when it
+  is the full alias or the last dotted segment of at least one output, so
+  every accepted route can fire.
+
+The response to a render failure stays in each sink, because it is part of
+each sink's configuration contract.

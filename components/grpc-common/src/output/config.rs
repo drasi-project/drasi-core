@@ -184,7 +184,7 @@ pub struct OutputTemplates {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<GrpcQueryConfig>,
 
-    /// Per-query overrides keyed by query id.
+    /// Per-output overrides keyed by output alias or its last dotted segment.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub routes: HashMap<String, GrpcQueryConfig>,
 }
@@ -202,22 +202,6 @@ impl OutputTemplates {
         }
         self.default_template.as_ref().is_some_and(has_nonempty)
             || self.routes.values().any(has_nonempty)
-    }
-
-    /// Compile every configured template and check that every route key
-    /// matches a subscribed query id (or its last dotted segment). Called
-    /// at construction time so misconfiguration fails fast.
-    pub fn validate(&self, query_ids: &[String]) -> anyhow::Result<()> {
-        self.validate_templates()?;
-        for key in self.routes.keys() {
-            if !route_key_matches(key, query_ids) {
-                anyhow::bail!(
-                    "outputTemplates route key '{key}' does not match any subscribed query id \
-                     (or its last dotted segment)"
-                );
-            }
-        }
-        Ok(())
     }
 
     /// Check every configured template's static parts without checking route
@@ -254,15 +238,6 @@ fn validate_query_config(qc: &GrpcQueryConfig) -> anyhow::Result<()> {
         }
     }
     Ok(())
-}
-
-/// A route key is valid if it matches a subscribed query id exactly or
-/// matches the last dotted segment of one (the `source.my_query` → `my_query`
-/// fallback used during resolution).
-fn route_key_matches(key: &str, query_ids: &[String]) -> bool {
-    query_ids
-        .iter()
-        .any(|q| q == key || q.rsplit('.').next() == Some(key))
 }
 
 /// gRPC reaction configuration.
@@ -314,20 +289,10 @@ impl Default for GrpcReactionConfig {
 }
 
 impl GrpcReactionConfig {
-    /// Validate the configuration at construction time. Compiles every
-    /// output template and checks that every route key matches a subscribed
-    /// query id (or its last dotted segment), so a misconfiguration fails at
-    /// `build()` rather than per-event at dispatch.
-    pub fn validate(&self, query_ids: &[String]) -> anyhow::Result<()> {
-        self.validate_settings()?;
-        if let Some(templates) = self.output_templates.as_ref() {
-            templates.validate(query_ids)?;
-        }
-        Ok(())
-    }
-
-    /// Validate everything except route keys, which a reaction resolves to
-    /// query IDs when it starts.
+    /// Validate everything except route keys. A sink checks route keys
+    /// against its output aliases with
+    /// `drasi_template_common::routing::validate_routes`, the rule it also
+    /// routes changes with.
     pub fn validate_settings(&self) -> anyhow::Result<()> {
         validate_endpoint(&self.endpoint)?;
         validate_positive(self.timeout_ms, "timeoutMs")?;
@@ -437,41 +402,13 @@ mod validation_tests {
 
     #[test]
     fn validate_is_noop_without_templates() {
-        GrpcReactionConfig::default().validate(&[]).unwrap();
+        GrpcReactionConfig::default().validate_settings().unwrap();
     }
 
     #[test]
     fn validate_accepts_valid_default_template() {
         let cfg = with_templates(Some(qc_added(r#"{"id":"{{after.id}}"}"#)), HashMap::new());
-        cfg.validate(&["q1".to_string()]).unwrap();
-    }
-
-    #[test]
-    fn validate_accepts_route_key_matching_query_id() {
-        let mut routes = HashMap::new();
-        routes.insert("q1".to_string(), qc_added(r#"{"id":"{{after.id}}"}"#));
-        with_templates(None, routes)
-            .validate(&["q1".to_string()])
-            .unwrap();
-    }
-
-    #[test]
-    fn validate_accepts_route_key_matching_last_dotted_segment() {
-        let mut routes = HashMap::new();
-        routes.insert("orders".to_string(), qc_added(r#"{"id":"{{after.id}}"}"#));
-        with_templates(None, routes)
-            .validate(&["source.orders".to_string()])
-            .unwrap();
-    }
-
-    #[test]
-    fn validate_rejects_route_key_not_matching_any_query() {
-        let mut routes = HashMap::new();
-        routes.insert("ghost".to_string(), qc_added(r#"{"id":"{{after.id}}"}"#));
-        let err = with_templates(None, routes)
-            .validate(&["q1".to_string()])
-            .unwrap_err();
-        assert!(err.to_string().contains("ghost"), "unexpected error: {err}");
+        cfg.validate_settings().unwrap();
     }
 
     #[test]
@@ -480,7 +417,7 @@ mod validation_tests {
             endpoint: "not a uri".to_string(),
             ..Default::default()
         };
-        let err = cfg.validate(&[]).unwrap_err();
+        let err = cfg.validate_settings().unwrap_err();
         assert!(err.to_string().contains("invalid endpoint"));
     }
 
@@ -493,7 +430,7 @@ mod validation_tests {
             },
             ..Default::default()
         };
-        let err = cfg.validate(&[]).unwrap_err();
+        let err = cfg.validate_settings().unwrap_err();
         assert!(err.to_string().contains("batchSize"));
     }
 
@@ -508,7 +445,7 @@ mod validation_tests {
             },
             ..Default::default()
         };
-        let err = cfg.validate(&[]).unwrap_err();
+        let err = cfg.validate_settings().unwrap_err();
         assert!(err.to_string().contains("adaptiveMinBatchSize"));
     }
 
@@ -518,7 +455,7 @@ mod validation_tests {
             timeout_ms: 0,
             ..Default::default()
         };
-        let err = cfg.validate(&[]).unwrap_err();
+        let err = cfg.validate_settings().unwrap_err();
         assert!(err.to_string().contains("timeoutMs"), "got: {err}");
     }
 
@@ -528,7 +465,7 @@ mod validation_tests {
             initial_connection_timeout_ms: 0,
             ..Default::default()
         };
-        let err = cfg.validate(&[]).unwrap_err();
+        let err = cfg.validate_settings().unwrap_err();
         assert!(
             err.to_string().contains("initialConnectionTimeoutMs"),
             "got: {err}"
@@ -544,7 +481,7 @@ mod validation_tests {
             },
             ..Default::default()
         };
-        let err = cfg.validate(&[]).unwrap_err();
+        let err = cfg.validate_settings().unwrap_err();
         assert!(
             err.to_string().contains("batchFlushTimeoutMs"),
             "got: {err}"
@@ -595,7 +532,7 @@ mod validation_tests {
                 batching: cfg,
                 ..Default::default()
             };
-            let err = reaction.validate(&[]).unwrap_err();
+            let err = reaction.validate_settings().unwrap_err();
             assert!(err.to_string().contains(needle), "got: {err}");
         }
     }
@@ -611,7 +548,7 @@ mod validation_tests {
             },
             ..Default::default()
         };
-        cfg.validate(&[]).expect("min == max is allowed");
+        cfg.validate_settings().expect("min == max is allowed");
     }
 }
 

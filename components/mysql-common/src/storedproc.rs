@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Routing and parameter conversion for the MySQL stored procedure reaction.
+//! Parameter conversion for the MySQL stored procedure reaction.
 //!
 //! Commands render through the shared parameter-only template engine
-//! ([`render`]); this module selects a command's route and converts each bound
-//! JSON value to a positional MySQL parameter.
+//! ([`render`]) and are chosen by the shared routing rule
+//! (`drasi_template_common::routing`); this module converts each bound JSON
+//! value to a positional MySQL parameter.
 
-use anyhow::Result;
 use serde_json::Value;
 
 pub mod config;
@@ -26,47 +26,6 @@ pub mod delivery;
 pub mod render;
 pub mod runtime;
 pub mod session;
-
-pub fn resolve_template<'a>(
-    routes: &'a std::collections::HashMap<String, drasi_reaction_common::QueryConfig>,
-    default: Option<&'a drasi_reaction_common::QueryConfig>,
-    query: &str,
-    operation: drasi_reaction_common::OperationType,
-) -> Option<&'a drasi_reaction_common::TemplateSpec> {
-    let select = |config: &'a drasi_reaction_common::QueryConfig| {
-        use drasi_reaction_common::OperationType;
-        (match operation {
-            OperationType::Add => config.added.as_ref(),
-            OperationType::Update => config.updated.as_ref(),
-            OperationType::Delete => config.deleted.as_ref(),
-        })
-        .filter(|template| !template.template.trim().is_empty())
-    };
-    routes
-        .get(query)
-        .and_then(select)
-        .or_else(|| {
-            routes
-                .get(query.rsplit('.').next().unwrap_or(query))
-                .and_then(select)
-        })
-        .or_else(|| default.and_then(select))
-}
-
-pub fn validate_routes(
-    routes: &std::collections::HashMap<String, drasi_reaction_common::QueryConfig>,
-    queries: &[String],
-) -> Result<()> {
-    for key in routes.keys() {
-        anyhow::ensure!(
-            queries
-                .iter()
-                .any(|id| id == key || id.rsplit('.').next() == Some(key)),
-            "route key '{key}' does not match any configured query"
-        );
-    }
-    Ok(())
-}
 
 pub fn parameter(value: &Value) -> mysql_common::Value {
     use mysql_common::Value as Parameter;

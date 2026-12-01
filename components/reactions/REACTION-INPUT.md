@@ -68,8 +68,13 @@ and an alias that selects no incoming edge fails.
   is not a declared incoming edge fails. When an incoming edge or stream changes
   the graph reconstructs the sink with the new bindings; it never keeps serving
   stale ones.
-* Template `routes` are keyed by alias (a full alias takes precedence over its
-  last dotted segment).
+* Template `routes` are keyed by alias. Every templating sink chooses a
+  template by one rule (`drasi_template_common::routing`): per operation, the
+  route named by the full alias, then the route named by its last dotted
+  segment, then `defaultTemplate`. The first that configures the operation
+  wins, even with an empty template, whose meaning is the sink's (no call, or
+  its default payload). Route validation uses the same candidates, so every
+  accepted route can fire.
 
 | Sink | Incoming outputs |
 |---|---|

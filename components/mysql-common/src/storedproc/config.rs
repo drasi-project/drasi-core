@@ -265,20 +265,23 @@ impl MySqlStoredProcConfig {
     /// Checks that depend on the incoming edges: every route must name an
     /// output of this sink.
     pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
-        storedproc::validate_routes(
-            &self.routes,
-            &outputs.aliases().map(str::to_owned).collect::<Vec<_>>(),
-        )
+        drasi_template_common::routing::validate_routes(
+            self.routes.keys().map(String::as_str),
+            outputs.aliases(),
+        )?;
+        Ok(())
     }
 
-    /// The template for an output alias and operation: the alias route, then
-    /// its last dotted segment, then the default.
-    pub fn template(&self, query: &str, operation: OperationType) -> Option<&str> {
-        storedproc::resolve_template(
+    /// The template for an output alias and operation, by the shared rule:
+    /// the alias route, then its last dotted segment, then the default. The
+    /// first configured template wins, even an empty one, which calls
+    /// nothing.
+    pub fn template(&self, alias: &str, operation: OperationType) -> Option<&str> {
+        drasi_template_common::routing::select(
             &self.routes,
             self.default_template.as_ref(),
-            query,
-            operation,
+            alias,
+            |config| config.spec(operation),
         )
         .map(|template| template.template.as_str())
     }

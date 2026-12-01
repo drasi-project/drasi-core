@@ -350,6 +350,14 @@ impl MySqlStoredProcSink {
             );
             return Ok(None);
         };
+        if template.trim().is_empty() {
+            log::debug!(
+                "MySQL sink: the {:?} command for output {} is explicitly empty",
+                input.operation,
+                input.alias
+            );
+            return Ok(None);
+        }
         let rendered = commands
             .render(template, &input.context)
             .map_err(|error| anyhow::Error::new(RenderError(error)))?;
@@ -448,6 +456,10 @@ mod tests {
     const SINK_ID: &str = "e43a695e-d537-52b4-892b-117de3000c96";
 
     fn sink() -> Result<MySqlStoredProcSink> {
+        sink_with_routes(json!({}))
+    }
+
+    fn sink_with_routes(routes: serde_json::Value) -> Result<MySqlStoredProcSink> {
         let inputs = [InputBinding {
             input_port: PortId::try_new("in")?,
             output: OutputEndpoint::new(
@@ -463,6 +475,7 @@ mod tests {
                 "host": "no-connection-at-construction", "database": "d",
                 "user": "u", "password": "p",
                 "outputs": {"facilities-db": {"component": OUTPUT_COMPONENT_ID, "port": "out"}},
+                "routes": routes,
                 "defaultTemplate": {
                     "added": {"template": "CALL a({{param operation}},{{param identity.id}},{{param after.name}},{{param deliveryId}})"},
                     "updated": {"template": "CALL u({{param operation}},{{param after.name}})"},
@@ -565,6 +578,22 @@ mod tests {
             .err()
             .context("expected render failure")?;
         assert!(error.downcast_ref::<RenderError>().is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn an_explicitly_empty_route_template_calls_nothing() -> Result<()> {
+        // The route's empty delete wins over the default's delete, which
+        // the old MySQL rule fell through to (PostgreSQL and SQL Server
+        // already stopped at it).
+        let sink = sink_with_routes(json!({"facilities-db": {"deleted": {"template": ""}}}))?;
+        let effects = effects(&sink, input("facilities-db/out")?)?;
+        assert!(matches!(&effects[0], Ok(Some(effect)) if effect.sql == "CALL a(?,?,?,?)"));
+        assert!(
+            matches!(&effects[2], Ok(None)),
+            "{:?}",
+            effects[2].as_ref().err()
+        );
         Ok(())
     }
 

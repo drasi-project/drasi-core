@@ -73,9 +73,11 @@ operation identity; see [SINKS.md](../REACTION-INPUT.md)). `ADD`
 selects `added`, `REPLACE` and `PATCH` select `updated`, `DELETE` selects
 `deleted`. A scheduling control or recovery frame fails.
 
-Route precedence: the full output alias, then its last dotted segment, then
-`defaultTemplate`. No template, or a condition that renders empty SQL, still
-advances the cursor (the operation is complete with no effect).
+Route precedence (the shared rule, `drasi_template_common::routing`): the
+full output alias, then its last dotted segment, then `defaultTemplate`, per
+operation; the first that configures the operation wins, even with an empty
+template. No template, an empty one, or a condition that renders empty SQL,
+still advances the cursor (the operation is complete with no effect).
 
 ## Delivery profile
 

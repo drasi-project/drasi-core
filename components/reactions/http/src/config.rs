@@ -270,12 +270,7 @@ impl HttpSinkConfig {
             ensure!(seen.insert(*status), "duplicate successStatusCodes entry");
         }
         let reaction_config = self.reaction_config()?;
-        let routes: Vec<String> = self
-            .output_templates
-            .iter()
-            .flat_map(|templates| templates.routes.keys().cloned())
-            .collect();
-        reaction_config.validate(&routes, None)?;
+        reaction_config.validate_settings(None)?;
         if !self.url.is_empty() {
             drasi_http_common::reaction::config::resolve_http_url(
                 &reaction_config.base_url,
@@ -338,10 +333,15 @@ impl HttpSinkConfig {
     }
 
     /// Checks that depend on the incoming edges: template routes must name
-    /// an output of this sink.
+    /// an output of this sink, fully or by its last dotted segment (the rule
+    /// changes are routed with).
     pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
-        let aliases: Vec<String> = outputs.aliases().map(str::to_owned).collect();
-        self.reaction_config()?.validate(&aliases, None)
+        let routes = self
+            .output_templates
+            .iter()
+            .flat_map(|templates| templates.routes.keys().map(String::as_str));
+        drasi_template_common::routing::validate_routes(routes, outputs.aliases())?;
+        Ok(())
     }
 
     /// The shared HTTP template configuration used for validation and

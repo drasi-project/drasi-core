@@ -61,14 +61,13 @@ mode is enabled, as in every sink: a missing value is a render failure
 **No HTML escaping.** Log lines are not HTML, so `{{after.name}}` renders the
 value unchanged (the legacy reaction escaped `"`, `<`, `&` and so on).
 
-**Routing.** Each output alias is resolved to at most one route once, at
-construction, by one rule that both validation and lookup use: a route named
-exactly as the alias wins; otherwise a route `r` matches when the alias ends
-with `.r`. Two suffix routes matching one alias are rejected as ambiguous, and
-every route must be selected for at least one bound output, so a route that
-matches nothing, or that an exact route always shadows, is rejected. Per
-operation group, the route's template is used if the route defines one,
-otherwise the `defaultTemplate`'s, otherwise the configured `format`.
+**Routing.** The shared rule of every templating sink
+(`drasi_template_common::routing`), resolved once per output alias at
+construction and used by validation too. Per operation group, the first of
+the route named as the full alias, the route named as its last dotted
+segment and `defaultTemplate` that defines the operation is used; otherwise,
+or when that template is empty, the configured `format`. Every route must be
+the full alias or last dotted segment of at least one bound output.
 
 **Render failures.** A template that passes validation can still fail at render
 time (for example `{{lookup after}}` with a missing argument). The
@@ -155,7 +154,7 @@ redaction. Choose `output` and the host logger accordingly.
 | Header line per query result | Optional `includeHeader` |
 | Context: `query_id`, `query_name`, `input_alias`, `operation`, `before`, `after`, `data` | Truthful-change context (see CONFIGURATION.md) |
 | Operations `ADD`, `UPDATE`, `DELETE` | `ADD`, `REPLACE`, `PATCH`, `DELETE`; `updated` templates serve `REPLACE` and `PATCH` |
-| Dotted-suffix routes accepted by validation, never applied | Consistent resolution in validation and lookup |
+| Dotted-suffix routes accepted by validation, never applied | One shared rule (full alias, last dotted segment, default) in validation and lookup |
 | Templates parsed per message | Compiled once at construction |
 | Unknown helpers failed only at render | Rejected at construction |
 | Render error: debug log, compact fallback | `renderFailurePolicy` (`fallback` default with a warning, or `strict`) |

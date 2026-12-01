@@ -602,6 +602,47 @@ async fn unrouted_changes_are_sent_by_default_or_ignored() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn routes_fall_back_per_operation_and_validate_with_the_same_rule() -> Result<()> {
+    let server = Server::start().await?;
+    let outputs = json!({"east.rooms": {"component": OUTPUT_ID, "port": "out"}});
+    let mut routed = started(json!({
+        "baseUrl": server.url(""),
+        "outputs": outputs,
+        "outputTemplates": {
+            "routes": {
+                "east.rooms": {"added": {"url": "/full"}},
+                "rooms": {"deleted": {"url": "/segment"}}
+            },
+            "defaultTemplate": {"added": {"url": "/default"}, "deleted": {"url": "/default"}}
+        }
+    }))
+    .await?;
+    routed
+        .handle(envelope(1, &[insert("r1", "one"), delete("r1")])?)
+        .await?;
+    let paths: Vec<_> = server
+        .state
+        .requests()
+        .into_iter()
+        .map(|request| request.path)
+        .collect();
+    assert_eq!(paths, ["/full", "/segment"]);
+    for (route, accepted) in [
+        ("east.rooms", true),
+        ("rooms", true),
+        ("x.east.rooms", false),
+    ] {
+        let configuration = json!({
+            "baseUrl": server.url(""),
+            "outputs": outputs,
+            "outputTemplates": {"routes": {route: {"added": {"url": "/r"}}}}
+        });
+        assert_eq!(sink(configuration).is_ok(), accepted, "{route}");
+    }
+    Ok(())
+}
+
 fn permanent(error: &anyhow::Error) -> bool {
     drasi_contracts::delivery_failure_class(error).is_some_and(|class| class.is_permanent())
 }

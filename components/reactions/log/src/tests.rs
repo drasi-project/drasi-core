@@ -5,7 +5,7 @@ use super::*;
 use crate::component::LogSink;
 use crate::config::{LogFormat, LogLevel, LogOutput};
 use crate::output::{write_lines, Emitter, StreamWriter};
-use crate::render::{format_plain, resolve_routes};
+use crate::render::format_plain;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{ComponentId, InputBinding, InputEnvelope, OutputEndpoint, StreamId};
@@ -790,7 +790,7 @@ async fn render_failure_strict_fails_and_fallback_emits_the_format() -> Result<(
 // ------------------------------------------------------------ routing (LG-02)
 
 #[test]
-fn dotted_suffix_routes_match_in_validation_and_lookup() -> Result<()> {
+fn last_segment_routes_match_in_validation_and_lookup() -> Result<()> {
     // Reproduction: the old sink accepted this route but never applied it.
     let config = aliased(
         "source.sensor-data",
@@ -801,7 +801,7 @@ fn dotted_suffix_routes_match_in_validation_and_lookup() -> Result<()> {
 }
 
 #[test]
-fn exact_alias_routes_take_precedence_over_suffix_routes() -> Result<()> {
+fn exact_alias_routes_take_precedence_over_last_segment_routes() -> Result<()> {
     let config = json!({
         "outputs": {
             "east.orders": {"component": SOURCE, "port": "out"},
@@ -826,30 +826,41 @@ fn exact_alias_routes_take_precedence_over_suffix_routes() -> Result<()> {
 }
 
 #[test]
-fn route_resolution_rejects_ambiguity_shadowing_and_partial_names() {
-    let resolve = |routes: &[&str], aliases: &[&str]| {
-        resolve_routes(routes.iter().copied(), aliases.iter().copied())
-    };
-    assert!(
-        resolve(&["c", "b.c"], &["a.b.c"]).is_err(),
-        "two suffix matches"
-    );
-    assert_eq!(
-        resolve(&["c", "b.c", "a.b.c"], &["a.b.c", "x.c", "b.c"])
-            .map(|r| r.len())
-            .ok(),
-        Some(3)
-    );
-    assert!(
-        resolve(&["orders", "east.orders"], &["east.orders"]).is_err(),
-        "shadowed route"
-    );
-    assert!(
-        resolve(&["rders"], &["east.orders"]).is_err(),
-        "suffix must start at a dot"
-    );
-    assert!(resolve(&["orders"], &[".orders"]).is_ok());
-    assert!(resolve(&[], &["a"]).map(|r| r.is_empty()).unwrap_or(false));
+fn routes_fall_back_per_operation_and_validation_uses_the_same_rule() -> Result<()> {
+    // An exact route that lacks an operation falls through to the last
+    // segment's route, then the default; it no longer shadows them.
+    let config = json!({
+        "outputs": {"east.orders": {"component": SOURCE, "port": "out"}},
+        "routes": {
+            "east.orders": {"added": {"template": "exact {{after.id}}"}},
+            "orders": {"updated": {"template": "segment {{after.name}}"}},
+        },
+        "defaultTemplate": {"deleted": {"template": "default {{identity.id}}"}},
+    });
+    let sink = sink(config)?;
+    assert_eq!(messages(&sink, &insert(1)?)?, ["exact one"]);
+    assert_eq!(messages(&sink, &update()?)?, ["segment Bob"]);
+    assert_eq!(messages(&sink, &delete()?)?.len(), 1);
+    assert!(messages(&sink, &delete()?)?[0].starts_with("default "));
+    // Only the full alias and its last segment select a route: a deeper
+    // suffix never fires, so it is refused rather than accepted silently.
+    for (alias, route, accepted) in [
+        ("a.b.c", "c", true),
+        ("a.b.c", "a.b.c", true),
+        ("a.b.c", "b.c", false),
+        ("east.orders", "rders", false),
+        (".orders", "orders", true),
+    ] {
+        let result = sink_with(
+            aliased(
+                alias,
+                json!({"routes": {route: {"added": {"template": "x"}}}}),
+            ),
+            &inputs(),
+        );
+        assert_eq!(result.is_ok(), accepted, "{alias} {route}");
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------- formats and header

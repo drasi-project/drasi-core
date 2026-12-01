@@ -8,8 +8,8 @@
 //! (`drasi-template-common`): strict, unescaped, and checked
 //! statically against the shared helper set in every branch.
 
-use crate::config::{LogFormat, LogSinkConfig, OperationTemplates, RenderFailurePolicy};
-use anyhow::{bail, Context, Result};
+use crate::config::{LogFormat, LogSinkConfig, RenderFailurePolicy};
+use anyhow::{Context, Result};
 use drasi_contracts::DeliveryFailure;
 use drasi_contracts::{ChangeNotification, ChangeRoute, SinkOutputs};
 use drasi_template_common::{change_context, Templates};
@@ -57,14 +57,11 @@ impl Renderer {
     /// against the bound outputs.
     pub fn new(config: &LogSinkConfig, outputs: &SinkOutputs) -> Result<Self> {
         let mut renderer = Self::compile(config)?;
-        let resolved = resolve_routes(config.routes.keys().map(String::as_str), outputs.aliases())?;
+        validate_routes(config, outputs)?;
         for alias in outputs.aliases() {
-            let route = resolved
-                .get(alias)
-                .and_then(|route| config.routes.get(route));
             renderer
                 .by_alias
-                .insert(alias.to_owned(), selections(route, config));
+                .insert(alias.to_owned(), selections(Some(alias), config));
         }
         Ok(renderer)
     }
@@ -144,18 +141,25 @@ impl Renderer {
     }
 }
 
-/// Per operation group: the route's template if it defines one, otherwise
-/// the default template's, otherwise `Plain`. An empty template is `Plain`.
-fn selections(route: Option<&OperationTemplates>, config: &LogSinkConfig) -> [Selection; 3] {
-    let route_specs = route.map(OperationTemplates::specs);
-    let default_specs = config
-        .default_template
-        .as_ref()
-        .map(OperationTemplates::specs);
+/// Per operation group, by the shared rule (`drasi_template_common::routing`):
+/// the route named by the full alias, then by its last dotted segment, then
+/// the default template; the first that defines the operation wins, and
+/// none means `Plain`. An empty template is `Plain`. Without an alias only
+/// the default template applies.
+fn selections(alias: Option<&str>, config: &LogSinkConfig) -> [Selection; 3] {
     std::array::from_fn(|index| {
-        let chosen = route_specs
-            .and_then(|specs| specs[index])
-            .or_else(|| default_specs.and_then(|specs| specs[index]));
+        let chosen = match alias {
+            Some(alias) => drasi_template_common::routing::select(
+                &config.routes,
+                config.default_template.as_ref(),
+                alias,
+                |templates| templates.specs()[index],
+            ),
+            None => config
+                .default_template
+                .as_ref()
+                .and_then(|templates| templates.specs()[index]),
+        };
         match chosen {
             Some(spec) if !spec.template.is_empty() => Selection::Template(spec.template.clone()),
             _ => Selection::Plain,
@@ -163,46 +167,14 @@ fn selections(route: Option<&OperationTemplates>, config: &LogSinkConfig) -> [Se
     })
 }
 
-/// Resolves each output alias to at most one route, using the same rule for
-/// validation and lookup:
-///
-/// 1. a route named exactly as the alias wins;
-/// 2. otherwise a route `r` whose dotted suffix `.r` ends the alias matches;
-///    two or more such routes for one alias are ambiguous and rejected.
-///
-/// Every route must be selected for at least one alias, so a route that
-/// matches nothing, or is always shadowed by an exact route, is rejected.
-pub(crate) fn resolve_routes<'a>(
-    routes: impl Iterator<Item = &'a str> + Clone,
-    aliases: impl Iterator<Item = &'a str>,
-) -> Result<BTreeMap<String, String>> {
-    let mut resolved = BTreeMap::new();
-    for alias in aliases {
-        if routes.clone().any(|route| route == alias) {
-            resolved.insert(alias.to_owned(), alias.to_owned());
-            continue;
-        }
-        let mut matching = routes.clone().filter(|route| {
-            alias.len() > route.len()
-                && alias.ends_with(route)
-                && alias.as_bytes()[alias.len() - route.len() - 1] == b'.'
-        });
-        match (matching.next(), matching.next()) {
-            (None, _) => {}
-            (Some(route), None) => {
-                resolved.insert(alias.to_owned(), route.to_owned());
-            }
-            (Some(first), Some(second)) => bail!(
-                "log routes '{first}' and '{second}' both match output '{alias}' by suffix; add a route named '{alias}'"
-            ),
-        }
-    }
-    for route in routes {
-        if !resolved.values().any(|selected| selected == route) {
-            bail!("log route '{route}' does not select any incoming output");
-        }
-    }
-    Ok(resolved)
+/// Every route must select at least one incoming output, fully or by its
+/// last dotted segment: the rule changes are routed with.
+pub(crate) fn validate_routes(config: &LogSinkConfig, outputs: &SinkOutputs) -> Result<()> {
+    drasi_template_common::routing::validate_routes(
+        config.routes.keys().map(String::as_str),
+        outputs.aliases(),
+    )
+    .context("log route does not select any incoming output")
 }
 
 /// The no-template representation of one change context.

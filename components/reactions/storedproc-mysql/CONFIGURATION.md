@@ -120,8 +120,10 @@ Per-output routes and a conditional command:
 - `added` handles `ADD`; `updated` handles `REPLACE` and `PATCH`; `deleted`
   handles `DELETE`.
 - Routing: full output alias, then its last dotted segment, then
-  `defaultTemplate`. A missing or empty template, or a condition that renders
-  no SQL, completes the operation without a `CALL`.
+  `defaultTemplate`, per operation. The first that configures the operation
+  wins, even with an empty template: an explicitly empty template does not
+  fall back to `defaultTemplate`. A missing or empty template, or a condition
+  that renders no SQL, completes the operation without a `CALL`.
 - Helpers: only `{{param <path>}}` emits a value (as a bound `?`). Plain
   `{{x}}`, raw `{{{x}}}`, `{{json x}}`, partials and decorators are rejected at
   construction. `if`, `unless`, `each`, `with` are allowed.

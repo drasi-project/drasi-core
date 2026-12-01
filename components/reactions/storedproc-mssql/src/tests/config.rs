@@ -230,6 +230,39 @@ fn routes_must_name_a_bound_output() {
 }
 
 #[test]
+fn routes_fall_back_per_operation_and_an_empty_template_calls_nothing() -> Result<()> {
+    use drasi_reaction_common::OperationType::{Add, Delete, Update};
+    let config = MsSqlStoredProcConfig::parse(json!({
+        "host": "h", "database": "d", "user": "u", "password": "p",
+        "routes": {
+            "app.people": {"added": {"template": "EXEC full"}},
+            "people": {"updated": {"template": "EXEC segment"}, "deleted": {"template": ""}}
+        },
+        "defaultTemplate": {
+            "added": {"template": "EXEC default_add"},
+            "deleted": {"template": "EXEC default_delete"}
+        }
+    }))?;
+    for (alias, operation, expected) in [
+        ("app.people", Add, Some("EXEC full")),
+        ("app.people", Update, Some("EXEC segment")),
+        // The segment route's empty delete wins over the default.
+        ("app.people", Delete, Some("")),
+        ("other", Add, Some("EXEC default_add")),
+        ("other", Delete, Some("EXEC default_delete")),
+        ("other", Update, None),
+    ] {
+        assert_eq!(config.template_for(alias, operation), expected, "{alias}");
+    }
+    // A deeper dotted suffix never resolves, so validation refuses it.
+    let mut deep = super::config();
+    deep["outputs"] = json!({"app.east.q": {"component": OUTPUT_ID, "port": "out"}});
+    deep["routes"] = json!({"east.q": {"added": {"template": "EXEC dbo.p"}}});
+    assert!(sink(deep).is_err());
+    Ok(())
+}
+
+#[test]
 fn progress_tables_are_bracket_quoted_in_dbo_with_a_dead_letter_table() -> Result<()> {
     assert_eq!(
         crate::session::quoted(&ProgressTable::parse("drasi_delivery_progress")?),

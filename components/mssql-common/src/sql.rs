@@ -1,7 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SQL Server command rendering, routing and parameter binding.
+//! SQL Server command rendering and parameter binding. Routing is the
+//! shared rule of every sink, re-exported as [`routing`].
 //!
 //! The stored-procedure sink compiles a [`CommandTemplate`] once with the
 //! shared template engine and its parameter-only rule
@@ -14,34 +15,11 @@ pub use command::{
     MAX_RPC_PARAMETERS,
 };
 pub use connect::{connect, SqlClient};
+/// The shared rule that chooses a command template and checks route keys.
+pub use drasi_template_common::routing;
 
-use drasi_reaction_common::{OperationType, QueryConfig, TemplateSpec};
 use serde_json::Value;
-use std::collections::HashMap;
 use tiberius::Query;
-
-/// Resolve a command by full query ID, last dotted segment, then default.
-pub fn resolve_template<'a>(
-    routes: &'a HashMap<String, QueryConfig>,
-    default: Option<&'a QueryConfig>,
-    query_id: &str,
-    operation: OperationType,
-) -> Option<&'a TemplateSpec> {
-    let select = |config: &'a QueryConfig| match operation {
-        OperationType::Add => config.added.as_ref(),
-        OperationType::Update => config.updated.as_ref(),
-        OperationType::Delete => config.deleted.as_ref(),
-    };
-    routes
-        .get(query_id)
-        .and_then(select)
-        .or_else(|| {
-            routes
-                .get(query_id.rsplit('.').next().unwrap_or(query_id))
-                .and_then(select)
-        })
-        .or_else(|| default.and_then(select))
-}
 
 /// Bind values in the renderer's `@P1`, `@P2`, ... order.
 pub fn bind_parameters<'a>(query: &mut Query<'a>, parameters: &'a [Value]) {
@@ -71,51 +49,6 @@ pub fn bind_parameters<'a>(query: &mut Query<'a>, parameters: &'a [Value]) {
             Value::Array(_) | Value::Object(_) => {
                 query.bind(param.to_string());
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn routing_falls_back_per_operation() {
-        let routes = HashMap::from([
-            (
-                "source.query".to_owned(),
-                QueryConfig {
-                    added: Some(TemplateSpec::new("full")),
-                    ..Default::default()
-                },
-            ),
-            (
-                "query".to_owned(),
-                QueryConfig {
-                    added: Some(TemplateSpec::new("short")),
-                    updated: Some(TemplateSpec::new("update")),
-                    ..Default::default()
-                },
-            ),
-        ]);
-        let default = QueryConfig {
-            added: Some(TemplateSpec::new("default")),
-            deleted: Some(TemplateSpec::new("delete")),
-            ..Default::default()
-        };
-        for (query, operation, expected) in [
-            ("source.query", OperationType::Add, Some("full")),
-            ("other.query", OperationType::Add, Some("short")),
-            ("source.query", OperationType::Update, Some("update")),
-            ("source.query", OperationType::Delete, Some("delete")),
-            ("unmatched", OperationType::Add, Some("default")),
-            ("unmatched", OperationType::Update, None),
-        ] {
-            assert_eq!(
-                resolve_template(&routes, Some(&default), query, operation)
-                    .map(|spec| spec.template.as_str()),
-                expected
-            );
         }
     }
 }

@@ -234,10 +234,7 @@ impl SseSinkConfig {
     /// Checks that depend on the incoming edges: routes must name an output of
     /// this sink.
     pub(crate) fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
-        SseRenderer::validate_routes(
-            self.routes.keys(),
-            &outputs.aliases().map(str::to_owned).collect::<Vec<_>>(),
-        )
+        SseRenderer::validate_routes(self.routes.keys(), outputs.aliases())
     }
 
     /// Compiles every body and path template.

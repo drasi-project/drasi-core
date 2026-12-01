@@ -24,7 +24,7 @@ persistence hook).
 | `keepAliveIntervalMs` | integer | `15000` | ≥ 1, representable. `: keep-alive` comments; continue while paused. | Pause (new connections) |
 | `eventIds` | boolean | `false` | Adds `id:` with a per-path counter from 1 per activation. Volatile; `Last-Event-ID` is ignored. | Pause |
 | `broadcastCapacity` | integer | `1024` | `1..=1048576`. Frames buffered per path; a subscriber further behind is disconnected. | Stop |
-| `routes` | object | `{}` | Alias → `{added?, updated?, deleted?}`, each `{template?, path?}`. Every key must name an incoming output alias (full alias or its last dotted segment). See [Templates and paths](#templates-and-paths). | Pause |
+| `routes` | object | `{}` | Alias → `{added?, updated?, deleted?}`, each `{template?, path?}`. Every key must name an incoming output alias (full alias or its last dotted segment; a deeper dotted suffix is refused). See [Templates and paths](#templates-and-paths). | Pause |
 | `defaultTemplate` | object | none | Same shape as one route; used for outputs without a route. | Pause |
 | `maxPaths` | integer | `1024` | `1..=65536`. Static plus dynamic paths, including `ssePath`. Idle dynamic paths are pruned at the bound. | Stop |
 | `maxSubscribers` | integer | `1024` | `1..=65536`. Connected event streams across all paths; more get `503`. Lowering it disconnects no one. | Pause |
@@ -133,11 +133,14 @@ from `drasi-reaction-common`:
 }
 ```
 
-- A full output alias takes precedence over its last dotted segment, which
-  takes precedence over `defaultTemplate`.
-- `updated` covers `REPLACE` and `PATCH`. A selected route with no template for
-  an operation filters that operation out.
-- With no selected route, one frame carries the input's whole `changes` array.
+- Per operation, a full output alias takes precedence over its last dotted
+  segment, which takes precedence over `defaultTemplate` (the rule every
+  templating sink shares). A route that has no template for an operation
+  falls through to the next; an operation none of them defines is filtered
+  out.
+- `updated` covers `REPLACE` and `PATCH`.
+- With no matching route and no `defaultTemplate`, one frame carries the
+  input's whole `changes` array.
   An explicitly empty `template` uses the per-change frame
   `{output, sequence, publishedAt, change}`.
 - The template context is the change notification: `operation`, `output`,

@@ -85,19 +85,12 @@ impl SseRenderer {
     }
 
     /// Every route must select at least one output alias, by full alias or by
-    /// its last dotted segment.
+    /// its last dotted segment: the rule changes are routed with.
     pub fn validate_routes<'a>(
         routes: impl Iterator<Item = &'a String>,
-        aliases: &[String],
+        aliases: impl Iterator<Item = &'a str>,
     ) -> Result<()> {
-        for route in routes {
-            anyhow::ensure!(
-                aliases
-                    .iter()
-                    .any(|alias| alias == route || alias.ends_with(&format!(".{route}"))),
-                "Route '{route}' does not match any output. Outputs: {aliases:?}"
-            );
-        }
+        drasi_template_common::routing::validate_routes(routes.map(String::as_str), aliases)?;
         Ok(())
     }
 
@@ -122,24 +115,41 @@ impl SseRenderer {
         }
     }
 
-    fn route(&self, alias: &str) -> Option<&QueryConfig> {
-        self.routes
-            .get(alias)
-            .or_else(|| {
-                alias
-                    .rsplit_once('.')
-                    .and_then(|(_, last)| self.routes.get(last))
-            })
-            .or(self.default_template.as_ref())
+    /// Whether a route or the default template applies to `alias`.
+    fn routed(&self, alias: &str) -> bool {
+        self.default_template.is_some()
+            || drasi_template_common::routing::has_route(&self.routes, alias)
+    }
+
+    /// The template one change renders with (the shared rule: full alias,
+    /// last dotted segment, then the default, per operation).
+    fn spec(
+        &self,
+        alias: &str,
+        route: ChangeRoute,
+    ) -> Option<&drasi_reaction_common::sse::TemplateSpec> {
+        drasi_template_common::routing::select(
+            &self.routes,
+            self.default_template.as_ref(),
+            alias,
+            |config| match route {
+                ChangeRoute::Added => config.added.as_ref(),
+                ChangeRoute::Updated => config.updated.as_ref(),
+                ChangeRoute::Deleted => config.deleted.as_ref(),
+            },
+        )
     }
 
     /// Renders the ordered changes of one input from one configured output.
     ///
-    /// Without a matching route the whole input is one default frame. With
-    /// one, each change selects its `added`/`updated`/`deleted` template (an
-    /// update covers a replacement and a patch; the context's `operation`
-    /// tells them apart); a change whose operation has no template is not
-    /// broadcast. A render failure fails the whole input permanently.
+    /// Without a matching route or default template the whole input is one
+    /// default frame. Otherwise each change selects its
+    /// `added`/`updated`/`deleted` template by the shared rule (the full
+    /// alias, its last dotted segment, then the default, per operation; an
+    /// update covers a replacement and a patch, and the context's
+    /// `operation` tells them apart); a change whose operation has no
+    /// template in any of them is not broadcast. A render failure fails the
+    /// whole input permanently.
     pub fn render_changes(
         &self,
         notifications: &[ChangeNotification],
@@ -149,7 +159,7 @@ impl SseRenderer {
             return Ok(Vec::new());
         };
         let alias = first.alias();
-        let Some(config) = self.route(alias) else {
+        if !self.routed(alias) {
             let changes = notifications
                 .iter()
                 .map(|notification| notification.change().to_json())
@@ -164,16 +174,11 @@ impl SseRenderer {
                 )
                 .to_string(),
             }]);
-        };
+        }
         let mut events = Vec::new();
         for notification in notifications {
             let change = notification.change();
-            let spec = match change.route() {
-                ChangeRoute::Added => config.added.as_ref(),
-                ChangeRoute::Updated => config.updated.as_ref(),
-                ChangeRoute::Deleted => config.deleted.as_ref(),
-            };
-            let Some(spec) = spec else {
+            let Some(spec) = self.spec(alias, change.route()) else {
                 continue;
             };
             let context = change_context(notification)?;

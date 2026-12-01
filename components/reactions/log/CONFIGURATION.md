@@ -106,18 +106,20 @@ are rejected the same way.
 
 ### Routing
 
-A route name selects outputs by one rule, used for both validation and lookup:
+Routing is the rule every templating sink shares
+([`template-common`](../../template-common/README.md)), used for both
+validation and lookup. Per operation, the first of these that defines the
+operation applies:
 
-1. a route named exactly as an output alias applies to that output;
-2. otherwise a route `r` applies to every output whose alias ends with `.r`
-   (`orders` applies to `east.orders` and `west.orders`, not to `myorders`).
+1. the route named exactly as the output alias;
+2. the route named as the alias's last dotted segment (`orders` applies to
+   `east.orders` and `west.orders`, not to `myorders` or `a.orders.x`);
+3. `defaultTemplate`.
 
-Construction fails when two suffix routes match one alias (add a route named
-for that alias), and when a route applies to no bound output, including a
-suffix route that exact routes always shadow.
-
-Per operation: the matching route's template if it defines one; otherwise
-`defaultTemplate`'s; otherwise `format`.
+Otherwise, or when the chosen template is empty, the change is written in
+`format`. Construction fails when a route is neither the full alias nor the
+last dotted segment of any bound output (a deeper suffix such as `b.c` for
+`a.b.c` never applies, so it is refused).
 
 ### Render failures
 
@@ -146,7 +148,7 @@ Legacy-style output on stdout, with a header per input:
 { "output": "stdout", "format": "compact", "includeHeader": true }
 ```
 
-Per-output templates with a default and a dotted-suffix route:
+Per-output templates with a default and a last-segment route:
 
 ```json
 {
@@ -172,7 +174,7 @@ Per-output templates with a default and a dotted-suffix route:
 |---|---|
 | Any of `routes`, `defaultTemplate`, `format`, `includeHeader`, `level`, `target`, `output`, `renderFailurePolicy`; or no change | Pause (InPlace), data preserved |
 | `outputs`, `onPermanentFailure`, or the incoming bindings | Replace (Recreate) |
-| Invalid configuration: unknown field or value, syntax error, unknown helper, partial, unmatched or ambiguous route | Error (rejected) |
+| Invalid configuration: unknown field or value, syntax error, unknown helper, partial, unmatched route | Error (rejected) |
 
 An in-place update is applied inside a completed Pause and takes effect for the
 next input.
@@ -188,7 +190,7 @@ This is a breaking change; existing legacy log reactions are not migrated.
 
 | Legacy (`reactions/log`) | Plugin |
 |---|---|
-| `routes` keyed by query name | `routes` keyed by output alias (or dotted suffix); declare `outputs` aliases to keep readable names |
+| `routes` keyed by query name | `routes` keyed by output alias (or its last dotted segment); declare `outputs` aliases to keep readable names |
 | `defaultTemplate` | `defaultTemplate` (same shape; `template` is now required in each present operation) |
 | Always stdout | `output: "stdout"` |
 | Header line | `includeHeader: true` |

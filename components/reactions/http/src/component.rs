@@ -132,9 +132,13 @@ impl HttpSink {
             ChangeRoute::Updated => OperationType::Update,
             ChangeRoute::Deleted => OperationType::Delete,
         };
-        self.live
-            .routing
-            .get_template_spec(notification.alias(), operation)
+        let routing = &self.live.routing;
+        drasi_template_common::routing::select(
+            routing.routes(),
+            routing.default_template(),
+            notification.alias(),
+            |config| config.spec(operation),
+        )
     }
 
     fn default_url(&self, alias: &str) -> String {

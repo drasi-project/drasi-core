@@ -290,14 +290,10 @@ impl PostgresStoredProcConfig {
     /// Checks that depend on the incoming edges: every route must name an
     /// output of this sink.
     pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
-        for key in self.routes.keys() {
-            ensure!(
-                outputs
-                    .aliases()
-                    .any(|alias| alias == key || alias.rsplit('.').next() == Some(key.as_str())),
-                "route '{key}' does not match an output alias or its last dotted segment"
-            );
-        }
+        drasi_template_common::routing::validate_routes(
+            self.routes.keys().map(String::as_str),
+            outputs.aliases(),
+        )?;
         Ok(())
     }
 
@@ -369,23 +365,16 @@ impl Commands {
         })
     }
 
-    /// Full alias, then its last dotted segment, then the default, per
-    /// operation. The first configured spec wins, even an empty one.
+    /// The shared rule (`drasi_template_common::routing`): full alias, then
+    /// its last dotted segment, then the default, per operation. The first
+    /// configured spec wins, even an empty one, which calls nothing.
     pub(crate) fn resolve(&self, alias: &str, operation: OperationType) -> Command<'_> {
-        let spec = self
-            .routes
-            .get(alias)
-            .and_then(|route| route.select(operation))
-            .or_else(|| {
-                self.routes
-                    .get(alias.rsplit('.').next().unwrap_or(alias))
-                    .and_then(|route| route.select(operation))
-            })
-            .or_else(|| {
-                self.default
-                    .as_ref()
-                    .and_then(|route| route.select(operation))
-            });
+        let spec = drasi_template_common::routing::select(
+            &self.routes,
+            self.default.as_ref(),
+            alias,
+            |route| route.select(operation),
+        );
         match spec {
             Some(spec) if !spec.template.trim().is_empty() => self
                 .compiled

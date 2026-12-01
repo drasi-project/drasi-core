@@ -208,7 +208,7 @@ impl LogSinkConfig {
                 "routes",
                 Object,
                 false,
-                "Templates per output: route name to {added?, updated?, deleted?}, each {template: string}. A route name is an output alias, or a dotted suffix of one ('orders' matches 'east.orders'); an exact alias wins. Every route must select at least one incoming output.",
+                "Templates per output: route name to {added?, updated?, deleted?}, each {template: string}. A route name is an output alias, or its last dotted segment ('orders' matches 'east.orders'); per operation, the full alias wins, then the last segment, then defaultTemplate. Every route must select at least one incoming output.",
             )
             .constraint(constraint(json!({
                 "type": "object",

@@ -1193,6 +1193,60 @@ fn routes_must_name_an_incoming_output() -> Result<()> {
 }
 
 #[test]
+fn routes_fall_back_to_the_default_per_operation_and_validate_with_the_same_rule() -> Result<()> {
+    let config = SseSinkConfig::parse(json!({
+        "outputs": q_outputs(),
+        "routes": {"q": {"added": {"template": "route add"}}},
+        "defaultTemplate": {"deleted": {"template": "default delete"}},
+    }))?;
+    let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
+    let renderer = config.renderer()?;
+    let delete = |sequence: u64| -> Result<InputEnvelope> {
+        let mut input = input(sequence)?;
+        input.envelope = drasi_contracts::GraphChangeCodec::encode_change(
+            SourceChange::Delete {
+                metadata: ElementMetadata {
+                    reference: ElementReference::new(OUTPUT_COMPONENT_ID, "e1"),
+                    labels: Arc::from([Arc::from("Item")]),
+                    effective_from: 1,
+                },
+            },
+            StreamId::try_new("q/out")?,
+            sequence,
+            None,
+        )?;
+        Ok(input)
+    };
+    let payloads = |input: InputEnvelope| -> Result<Vec<String>> {
+        let notifications = drasi_network_common::wire::notifications(&input, &outputs)?;
+        Ok(renderer
+            .render_changes(&notifications, 0)?
+            .into_iter()
+            .map(|event| event.payload)
+            .collect())
+    };
+    assert_eq!(payloads(input(1)?)?, ["route add"]);
+    // The route has no delete: the default's delete applies (it used to be
+    // dropped because the route was chosen for every operation).
+    assert_eq!(payloads(delete(2)?)?, ["default delete"]);
+    // Validation accepts only what routing can reach: the full alias or its
+    // last dotted segment, never a deeper suffix.
+    for (route, accepted) in [("app.east.q", true), ("q", true), ("east.q", false)] {
+        let config = SseSinkConfig::parse(json!({
+            "outputs": {"app.east.q": {"component": OUTPUT_COMPONENT_ID, "port": "out"}},
+            "routes": {route: {}},
+        }))?;
+        let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
+        assert_eq!(
+            config.validate_outputs(&outputs).is_ok(),
+            accepted,
+            "{route}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn query_tokens_are_found_and_decoded() {
     use component::query_token;
     assert_eq!(

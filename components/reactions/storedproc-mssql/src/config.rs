@@ -229,15 +229,10 @@ impl MsSqlStoredProcConfig {
             outputs.aliases().count() <= 256,
             "the SQL Server sink accepts at most 256 outputs"
         );
-        for route in self.routes.keys() {
-            ensure!(
-                outputs.contains(route)
-                    || outputs
-                        .aliases()
-                        .any(|alias| alias.rsplit('.').next() == Some(route.as_str())),
-                "route {route} does not match an output alias"
-            );
-        }
+        drasi_mssql_common::sql::routing::validate_routes(
+            self.routes.keys().map(String::as_str),
+            outputs.aliases(),
+        )?;
         Ok(())
     }
 
@@ -287,14 +282,16 @@ impl MsSqlStoredProcConfig {
         templates
     }
 
-    /// The template for an output alias and operation: full alias, then the
-    /// alias's last dotted segment, then `defaultTemplate`.
+    /// The template for an output alias and operation, by the shared rule:
+    /// full alias, then the alias's last dotted segment, then
+    /// `defaultTemplate`. The first configured template wins, even an empty
+    /// one, which calls nothing.
     pub(crate) fn template_for(&self, alias: &str, operation: OperationType) -> Option<&str> {
-        drasi_mssql_common::sql::resolve_template(
+        drasi_mssql_common::sql::routing::select(
             &self.routes,
             self.default_template.as_ref(),
             alias,
-            operation,
+            |config| config.spec(operation),
         )
         .map(|spec| spec.template.as_str())
     }

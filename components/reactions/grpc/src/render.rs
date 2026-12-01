@@ -4,10 +4,11 @@
 //! Output templates, compiled once at construction by the shared native
 //! template engine (strict, unescaped, shared helper set).
 //!
-//! Routing matches the shared reaction protocol and its route validation: the
-//! output alias, then the alias's last dotted segment, then
-//! `defaultTemplate`; a route that has no template for the operation falls
-//! through to the next candidate. Unlike the legacy renderer, a render
+//! Routing is the shared rule (`drasi_template_common::routing`), which route
+//! validation also uses: the output alias, then the alias's last dotted
+//! segment, then `defaultTemplate`; a route that has no template for the
+//! operation falls through to the next candidate, and the first that
+//! configures it wins, even with an empty body. Unlike the legacy renderer, a render
 //! failure is an error for the caller's failure policy, never a silent
 //! fallback to the canonical payload (D-5).
 
@@ -109,15 +110,9 @@ impl Renderer {
     }
 
     fn resolve(&self, alias: &str, route: ChangeRoute) -> Option<&Compiled> {
-        if let Some(found) = self.routes.get(alias).and_then(|r| r.for_route(route)) {
-            return Some(found);
-        }
-        if let Some(segment) = alias.rsplit('.').next().filter(|segment| *segment != alias) {
-            if let Some(found) = self.routes.get(segment).and_then(|r| r.for_route(route)) {
-                return Some(found);
-            }
-        }
-        self.default.as_ref().and_then(|r| r.for_route(route))
+        drasi_template_common::routing::select(&self.routes, self.default.as_ref(), alias, |r| {
+            r.for_route(route)
+        })
     }
 
     /// Renders the selected templates against the change's standard context
@@ -145,5 +140,69 @@ impl Renderer {
             metadata.insert(key.clone(), value);
         }
         Ok(Rendered { body, metadata })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_contracts::{ComponentId, InputBinding, OutputEndpoint, PortId, StreamId};
+
+    #[test]
+    fn routes_fall_back_per_operation_and_validate_with_the_same_rule() -> Result<()> {
+        let config = crate::config::GrpcSinkConfig::parse(serde_json::json!({
+            "outputs": {"app.q": {"component": "63d14bfc-2827-577e-aed6-d4e1f755df25", "port": "out"}},
+            "outputTemplates": {
+                "routes": {
+                    "app.q": {"added": {"template": "{\"full\":true}"}},
+                    "q": {"updated": {"template": "{\"segment\":true}"}, "deleted": {"template": ""}}
+                },
+                "defaultTemplate": {
+                    "added": {"template": "{\"default\":true}"},
+                    "deleted": {"template": "{\"default\":true}"}
+                }
+            }
+        }))?;
+        let renderer = Renderer::new(config.output_templates.as_ref())?.context("renderer")?;
+        let body = |alias, route| {
+            renderer
+                .resolve(alias, route)
+                .map(|compiled| compiled.body.clone())
+        };
+        assert_eq!(
+            body("app.q", ChangeRoute::Added),
+            Some(Some("{\"full\":true}".into()))
+        );
+        assert_eq!(
+            body("app.q", ChangeRoute::Updated),
+            Some(Some("{\"segment\":true}".into()))
+        );
+        // The segment route's empty delete body wins over the default.
+        assert_eq!(body("app.q", ChangeRoute::Deleted), Some(None));
+        assert_eq!(
+            body("other", ChangeRoute::Added),
+            Some(Some("{\"default\":true}".into()))
+        );
+        assert_eq!(body("other", ChangeRoute::Updated), None);
+
+        let outputs = drasi_contracts::SinkOutputs::from_inputs(
+            &[InputBinding {
+                input_port: PortId::try_new("in")?,
+                output: OutputEndpoint::new(
+                    ComponentId::try_new("63d14bfc-2827-577e-aed6-d4e1f755df25")?,
+                    PortId::try_new("out")?,
+                ),
+                stream: StreamId::try_new("app.q/out")?,
+            }],
+            &config.outputs,
+        )?;
+        config.validate_outputs(&outputs)?;
+        let mut deep = config.clone();
+        if let Some(templates) = deep.output_templates.as_mut() {
+            let route = templates.routes.remove("q").context("route")?;
+            templates.routes.insert("x.app.q".into(), route);
+        }
+        assert!(deep.validate_outputs(&outputs).is_err());
+        Ok(())
     }
 }

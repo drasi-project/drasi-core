@@ -27,9 +27,11 @@
 //!
 //! [`Templates`] renders text. [`ParameterTemplate`] renders SQL in which
 //! every value is bound through `{{param …}}` and nothing else may write a
-//! value into the statement.
+//! value into the statement. [`routing`] chooses which configured template
+//! a change renders with, and checks route keys with the same rule.
 
 mod parameters;
+pub mod routing;
 mod validate;
 
 pub use parameters::{

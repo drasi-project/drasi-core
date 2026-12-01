@@ -80,7 +80,8 @@ pub struct HttpOutputTemplates {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<HttpQueryConfig>,
 
-    /// Per-query route overrides keyed by `query_id`.
+    /// Per-output route overrides keyed by output alias or its last dotted
+    /// segment.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub routes: HashMap<String, HttpQueryConfig>,
 }
@@ -238,46 +239,6 @@ impl TemplateRouting<HttpCallExt> for HttpReactionConfig {
             .as_ref()
             .and_then(|t| t.default_template.as_ref())
     }
-
-    /// Resolve the call spec for a `(query_id, operation)` pair following the
-    /// developer-guide resolution order:
-    ///
-    /// 1. per-query route keyed by the **full** query id,
-    /// 2. per-query route keyed by the **last dotted segment**,
-    /// 3. the shared `default_template`.
-    ///
-    /// Overrides the trait default (which only does steps 1 and 3) so the
-    /// public routing API matches what the reaction uses at dispatch time.
-    /// Returns `None` when no template applies — the caller then posts the
-    /// change context.
-    fn get_template_spec(&self, query_id: &str, operation: OperationType) -> Option<&HttpCallSpec> {
-        let routes = self.routes();
-
-        if let Some(spec) = routes
-            .get(query_id)
-            .and_then(|qc| Self::get_spec_from_config(qc, operation))
-        {
-            return Some(spec);
-        }
-
-        let segment = last_segment(query_id);
-        if segment != query_id {
-            if let Some(spec) = routes
-                .get(segment)
-                .and_then(|qc| Self::get_spec_from_config(qc, operation))
-            {
-                return Some(spec);
-            }
-        }
-
-        self.default_template()
-            .and_then(|qc| Self::get_spec_from_config(qc, operation))
-    }
-}
-
-/// Last dotted segment of a query id (`source.q1` → `q1`).
-fn last_segment(query_id: &str) -> &str {
-    query_id.rsplit('.').next().unwrap_or(query_id)
 }
 
 /// Check the static parts of a call spec: the method, the header names and
@@ -316,30 +277,10 @@ fn validate_query_config(qc: &HttpQueryConfig) -> anyhow::Result<()> {
 }
 
 impl HttpReactionConfig {
-    /// Validate the configuration against the subscribed `query_ids`:
-    /// [`Self::validate_settings`] plus a check that every `routes` key
-    /// matches a query id (or its last dotted segment).
-    pub fn validate(
-        &self,
-        query_ids: &[String],
-        priority_queue_capacity: Option<usize>,
-    ) -> anyhow::Result<()> {
-        self.validate_settings(priority_queue_capacity)?;
-        if let Some(templates) = &self.output_templates {
-            for key in templates.routes.keys() {
-                let matches = query_ids.iter().any(|q| q == key || last_segment(q) == key);
-                if !matches {
-                    anyhow::bail!(
-                        "output template route '{key}' does not match any subscribed query id"
-                    );
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Validate everything except route keys, which a reaction resolves to
-    /// query IDs when it starts.
+    /// Validate everything except route keys. A sink checks route keys
+    /// against its output aliases with
+    /// `drasi_template_common::routing::validate_routes`, the rule it also
+    /// routes changes with.
     ///
     /// Checks:
     /// 1. URL, timeout, adaptive, and batch-endpoint invariants.
