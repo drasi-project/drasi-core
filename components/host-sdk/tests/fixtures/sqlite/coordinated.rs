@@ -1053,22 +1053,25 @@ async fn paired_retained_provider_multi_thread_static_and_dynamic() -> Result<()
 /// Expects startup to fail and the query at `partial`, whose initialization
 /// is incomplete, not to publish a completed bootstrap.
 async fn expect_failed_initialization(graph: &Graph, partial: usize) -> Result<()> {
-    let first = graph.core.component_by_name(
-        &drasi_core_types::ComponentName::try_new("first").expect("fixture component name"),
+    // Only the query at `partial` refuses; with two subscribers, the other
+    // one may have committed nothing and start normally.
+    let refusing = graph.core.component_by_name(
+        &drasi_core_types::ComponentName::try_new(graph.names[partial])
+            .expect("fixture component name"),
     )?;
     // The paired source keeps starting while it waits for every consumer, so
     // the refusing query can report its failure before the instance start.
     let failure: anyhow::Error = tokio::select! {
         started = graph.core.start() => match started {
             Err(error) => error.into(),
-            Ok(()) => first
+            Ok(()) => refusing
                 .wait_started()
                 .await
                 .err()
                 .context("incomplete or oversized initialization was accepted")?
                 .into(),
         },
-        refused = first.wait_started() => refused
+        refused = refusing.wait_started() => refused
             .err()
             .context("incomplete or oversized initialization was accepted")?
             .into(),
