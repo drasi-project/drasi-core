@@ -5203,6 +5203,7 @@ here:
 The comment work is separate: [doc comments](#cw-129),
 [comment pruning](#cw-130) (deferred), [licence headers](#cw-131) and
 [`SAFETY` comments](#cw-132). Small repository fixes are [CW-133](#cw-133).
+The books and guides are refreshed once at the end: [CW-134](#cw-134).
 
 <a id="cw-126"></a>
 
@@ -5644,6 +5645,30 @@ The three broken links in the repository's documents are in
 
 **Done when:** `git status` is clean after a build into `target-shared`, and
 the guide's fragments build without warnings.
+
+<a id="cw-134"></a>
+
+### Refresh the books and guides after the code work settles (CW-134)
+
+**Kind:** Documentation. **Area:** Developer guide, maintainers guide,
+plugin, reaction and transformer guides, architecture documents.
+**Priority:** Medium. **Effort:** Medium.
+
+The books and guides are refreshed once, after the code work in this
+section and the plugin harness ([DX-11](#dx-11)) are done, instead of after
+each change. Until then they can describe code that has since changed, and
+the developer guide's compiled examples (`check_book.py --test`) are not
+part of the routine checks.
+
+**What remains:**
+
+- Bring the developer guide, the maintainers guide, the plugin, reaction and
+  transformer guides and the architecture documents in line with the code.
+- Run `python3 lib/docs/developer-guide/check_book.py --test` and fix every
+  example that no longer builds or behaves as described.
+- Fold in the guide parts of [CW-73](#cw-73) and [CW-133](#cw-133).
+
+**Done when:** every guide matches the code and the book check passes.
 
 ## Testing and qualification
 
