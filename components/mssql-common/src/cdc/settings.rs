@@ -82,15 +82,7 @@ pub enum StartPosition {
     Beginning,
 }
 
-/// An explicit key for a table without a primary key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TableKey {
-    /// `schema.table`, or `table` in `dbo`.
-    pub table: String,
-    /// Key columns, in key order.
-    pub key_columns: Vec<String>,
-}
+pub use drasi_contracts::TableKey;
 
 /// SQL Server CDC settings.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

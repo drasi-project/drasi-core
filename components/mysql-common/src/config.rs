@@ -14,17 +14,6 @@
 
 //! Shared configuration types for MySQL plugins.
 
-/// Table key configuration for MySQL sources and bootstrappers.
-///
-/// Maps a table name to the columns that form its primary key,
-/// used to generate deterministic element IDs.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TableKeyConfig {
-    pub table: String,
-    pub key_columns: Vec<String>,
-}
-
 /// Validates that a string is a safe SQL identifier (alphanumeric + underscore only).
 pub fn is_valid_identifier(value: &str) -> bool {
     !value.is_empty()

@@ -16,7 +16,7 @@ use drasi_contracts::{
 };
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider};
-use drasi_sqlite_common::{read_table, read_table_schemas, validate_selection, TableKeyConfig};
+use drasi_sqlite_common::{read_table, read_table_schemas, validate_selection, TableKey};
 use rusqlite::{limits::Limit, Connection, ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -39,7 +39,7 @@ pub struct SqliteBootstrapConfig {
     /// Empty selects all ordinary application tables in the main database.
     pub tables: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub table_keys: Vec<TableKeyConfig>,
+    pub table_keys: Vec<TableKey>,
     pub max_tables: NonZeroUsize,
     /// Bounds schema metadata and each emitted row independently.
     pub max_bytes: NonZeroUsize,

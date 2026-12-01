@@ -30,7 +30,7 @@ pub mod standalone_snapshot;
 mod tests;
 pub use crate::dto::SslModeDto as MySqlTlsMode;
 pub use connection::MySqlServerError;
-pub use settings::{MySqlSourceSettings, MySqlTableKey, StartFrom};
+pub use settings::{MySqlSourceSettings, StartFrom};
 pub use snapshot::MySqlSnapshot;
 pub use source::{MySqlCatchUp, MySqlSource};
 
@@ -200,7 +200,7 @@ pub struct MySqlConfig {
     pub connection: MySqlConnectionConfig,
     pub tables: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub table_keys: Vec<crate::TableKeyConfig>,
+    pub table_keys: Vec<crate::TableKey>,
     pub start: MySqlStartPosition,
     pub output: MySqlOutput,
     pub replay: Option<MySqlRetention>,

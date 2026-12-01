@@ -69,7 +69,7 @@ check does not apply to them.
 |---|---|---|---|---|
 | `path` | string | in-memory database | nonempty | unsupported |
 | `tables` | array of strings | `[]` (all ordinary tables) | no `__drasi_` names, no duplicates | unsupported |
-| `tableKeys` | array of `{"table", "keyColumns"}` | `[]` | tables must be selected | unsupported |
+| `tableKeys` | array of `{"table", "keyColumns"}` (`key_columns` is accepted as an alias) | `[]` | tables must be selected | unsupported |
 | `maxTransactionChanges` | integer | `10000` | ≥ 1 | restart (journal: increase only) |
 | `maxTransactionBytes` | integer | `16777216` (16 MiB) | 1..=2147483647 | restart (journal: increase only) |
 | `maxTransactionDurationMs` | integer | `30000` | 1..=2147483647 | restart |

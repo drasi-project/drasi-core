@@ -14,7 +14,6 @@ use drasi_lib::computation::v1::{
 };
 use drasi_mysql_common::replication::{
     settings::StartFrom, MySqlConfig, MySqlRetention, MySqlSourceSettings, MySqlStartPosition,
-    MySqlTableKey,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -65,14 +64,7 @@ pub fn configuration(settings: &MySqlConfig, stream: &str) -> Result<Value> {
     flat.server_id = Some(connection.server_id);
     flat.heartbeat_interval_ms = connection.heartbeat_interval_ms;
     flat.tables = settings.tables.clone();
-    flat.table_keys = settings
-        .table_keys
-        .iter()
-        .map(|key| MySqlTableKey {
-            table: key.table.clone(),
-            key_columns: key.key_columns.clone(),
-        })
-        .collect();
+    flat.table_keys = settings.table_keys.clone();
     match &settings.start {
         MySqlStartPosition::End => flat.start_from = StartFrom::End,
         MySqlStartPosition::Start => flat.start_from = StartFrom::Beginning,

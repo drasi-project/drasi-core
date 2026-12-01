@@ -71,16 +71,6 @@ pub enum StartFrom {
     Snapshot,
 }
 
-/// An explicit key for a table without a usable primary key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MySqlTableKey {
-    /// Table name in the configured database.
-    pub table: String,
-    /// Key columns, in key order. Positional factories use `@N` offsets.
-    pub key_columns: Vec<String>,
-}
-
 /// The shared, flat MySQL configuration.
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -124,7 +114,7 @@ pub struct MySqlSourceSettings {
     #[serde(default)]
     pub tables: Vec<String>,
     #[serde(default)]
-    pub table_keys: Vec<MySqlTableKey>,
+    pub table_keys: Vec<crate::TableKey>,
     #[serde(default)]
     pub start_from: StartFrom,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -408,14 +398,7 @@ impl MySqlSourceSettings {
                 heartbeat_interval_ms: self.heartbeat_interval_ms,
             },
             tables: self.tables.clone(),
-            table_keys: self
-                .table_keys
-                .iter()
-                .map(|key| crate::TableKeyConfig {
-                    table: key.table.clone(),
-                    key_columns: key.key_columns.clone(),
-                })
-                .collect(),
+            table_keys: self.table_keys.clone(),
             start: self.start_position()?,
             output,
             replay,

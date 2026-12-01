@@ -188,7 +188,7 @@ async fn explicit_keys_and_shadowed_physical_rowids_use_the_shared_mapper() -> R
          INSERT INTO \"quoted\"\"table\" VALUES(3);",
     )?;
     let mut config = settings(&path);
-    config.table_keys = vec![TableKeyConfig {
+    config.table_keys = vec![TableKey {
         table: "items".into(),
         key_columns: vec!["CODE".into()],
     }];
@@ -301,7 +301,7 @@ async fn invalid_files_and_schema_fail_instead_of_returning_empty_snapshots() ->
         let mut config = settings(&path);
         config.tables = vec![table.into()];
         if let Some(key) = key {
-            config.table_keys = vec![TableKeyConfig {
+            config.table_keys = vec![TableKey {
                 table: table.into(),
                 key_columns: vec![key.into()],
             }];
@@ -385,7 +385,7 @@ fn configuration_rejects_invalid_identifiers_and_unrepresentable_bounds() -> Res
             "reserved" => invalid.tables = vec!["__DRASI_private".into()],
             "duplicate" => invalid.tables = vec!["items".into(), "items".into()],
             "keys" => {
-                invalid.table_keys = vec![TableKeyConfig {
+                invalid.table_keys = vec![TableKey {
                     table: "items".into(),
                     key_columns: vec!["id".into(), "ID".into()],
                 }]

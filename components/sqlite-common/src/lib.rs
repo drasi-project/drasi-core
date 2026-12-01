@@ -17,12 +17,7 @@ pub mod execution;
 pub mod rest_api;
 pub mod schema;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TableKeyConfig {
-    pub table: String,
-    pub key_columns: Vec<String>,
-}
+pub use drasi_contracts::TableKey;
 
 /// A parameter value for parameterized SQL execution.
 #[derive(Debug, Clone)]
@@ -76,10 +71,7 @@ pub const ELEMENT_IDENTITY_SCHEME: &str = "drasi.sqlite/elements-v1";
 /// table) and each keyed table's key columns in order. A source and a file
 /// snapshot with equal bindings emit equal element identities for the same
 /// rows, so the graph compares them when the snapshot is connected.
-pub fn element_identity_binding(
-    tables: &[String],
-    table_keys: &[TableKeyConfig],
-) -> Result<String> {
+pub fn element_identity_binding(tables: &[String], table_keys: &[TableKey]) -> Result<String> {
     validate_selection(tables, table_keys)?;
     let tables: BTreeSet<&str> = tables.iter().map(String::as_str).collect();
     let keys: BTreeMap<&str, &[String]> = table_keys
@@ -92,7 +84,7 @@ pub fn element_identity_binding(
     }))?)
 }
 
-pub fn validate_selection(tables: &[String], table_keys: &[TableKeyConfig]) -> Result<()> {
+pub fn validate_selection(tables: &[String], table_keys: &[TableKey]) -> Result<()> {
     let valid_table = |table: &str| {
         !table.is_empty()
             && !table.contains('\0')
@@ -131,7 +123,7 @@ pub fn validate_selection(tables: &[String], table_keys: &[TableKeyConfig]) -> R
 pub fn read_table_schemas(
     connection: &Connection,
     selected: &[String],
-    overrides: &[TableKeyConfig],
+    overrides: &[TableKey],
     max_tables: usize,
     max_bytes: usize,
 ) -> Result<BTreeMap<String, TableSchema>> {

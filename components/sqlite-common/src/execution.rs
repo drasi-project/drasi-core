@@ -43,7 +43,7 @@ pub fn coordination_protocol() -> drasi_contracts::BootstrapProtocol {
 /// and `table_keys`, as the graph compares them.
 pub fn element_identity(
     tables: &[String],
-    table_keys: &[crate::TableKeyConfig],
+    table_keys: &[crate::TableKey],
 ) -> Result<drasi_contracts::ElementIdentity> {
     Ok(drasi_contracts::ElementIdentity {
         scheme: crate::ELEMENT_IDENTITY_SCHEME.into(),
@@ -119,7 +119,7 @@ pub struct SqliteConfig {
     pub tables: Vec<String>,
     /// Explicit element-key columns; otherwise use the primary key or rowid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub table_keys: Vec<crate::TableKeyConfig>,
+    pub table_keys: Vec<crate::TableKey>,
     pub output: SqliteOutput,
     /// Opt-in source-owned transaction journal. Requires a file and actual
     /// persistent query progress, supplied to a replayable constructor.

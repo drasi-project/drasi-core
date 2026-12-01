@@ -33,7 +33,7 @@ use drasi_core_types::models::{
 
 use crate::{
     canonicalize_json_text, enum_label, format_datetime, format_time, format_timestamp_epoch,
-    format_value_for_key, parse_timestamp_epoch_text, set_labels, TableKeyConfig,
+    format_value_for_key, parse_timestamp_epoch_text, set_labels, TableKey,
 };
 
 pub struct MySqlDecoder {
@@ -53,7 +53,7 @@ struct ColumnContext {
 }
 
 impl MySqlDecoder {
-    pub fn new(source_id: impl Into<String>, table_keys: &[TableKeyConfig]) -> Self {
+    pub fn new(source_id: impl Into<String>, table_keys: &[TableKey]) -> Self {
         let mut map = HashMap::new();
         for key in table_keys {
             map.insert(key.table.clone(), key.key_columns.clone());

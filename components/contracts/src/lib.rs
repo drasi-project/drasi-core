@@ -66,6 +66,7 @@ pub mod source_failure;
 mod source_schema;
 #[doc(hidden)]
 pub mod source_transaction;
+mod table_key;
 pub mod telemetry;
 pub mod workers;
 
@@ -105,6 +106,7 @@ pub use source_failure::{
 };
 pub use source_schema::SourceSchemaReader;
 pub use source_transaction::*;
+pub use table_key::TableKey;
 
 /// Maximum opaque source cursor size, shared by plugin and runtime validation.
 pub const MAX_SOURCE_POSITION_BYTES: usize = 65_536;

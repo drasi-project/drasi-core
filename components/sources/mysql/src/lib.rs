@@ -38,8 +38,7 @@ use std::sync::Arc;
 
 pub use component::MySqlComponent;
 pub use drasi_mysql_common::replication::{
-    MySqlOutput, MySqlProgress, MySqlRetention, MySqlSourceSettings, MySqlTableKey, MySqlTlsMode,
-    StartFrom,
+    MySqlOutput, MySqlProgress, MySqlRetention, MySqlSourceSettings, MySqlTlsMode, StartFrom,
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");

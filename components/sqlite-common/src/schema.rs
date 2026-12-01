@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::{read_table_schemas, TableKeyConfig};
+use crate::{read_table_schemas, TableKey};
 use anyhow::{Context, Result};
 use drasi_core_types::schema::{NodeSchema, PropertySchema, PropertyType, SourceSchema};
 use rusqlite::Connection;
@@ -30,7 +30,7 @@ fn hint(declared: &str) -> Option<PropertyType> {
 pub fn describe_source(
     connection: &Connection,
     selected: &[String],
-    overrides: &[TableKeyConfig],
+    overrides: &[TableKey],
     max_tables: usize,
     max_bytes: usize,
 ) -> Result<SourceSchema> {
@@ -120,7 +120,7 @@ mod tests {
              CREATE TABLE ignored(id INTEGER);
              CREATE TABLE __drasi_internal(id INTEGER);",
         )?;
-        let keys = [TableKeyConfig {
+        let keys = [TableKey {
             table: "items".into(),
             key_columns: vec!["code".into()],
         }];

@@ -10,7 +10,7 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{computation::v1::*, DrasiLib};
-use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig, TableKeyConfig};
+use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig, TableKey};
 use serde_json::{json, Value};
 use std::{
     net::TcpListener,
@@ -283,7 +283,7 @@ async fn plain_graph(
     plugins: &Plugins,
     path: &Path,
     port: u16,
-    keys: Vec<TableKeyConfig>,
+    keys: Vec<TableKey>,
 ) -> Result<Hosted> {
     let factory = plugins
         .source
@@ -765,7 +765,7 @@ async fn identity_parity() -> Result<()> {
                 (
                     "CREATE TABLE items(storage INTEGER,id TEXT NOT NULL,value TEXT);
                      INSERT INTO items VALUES(99,'old','snapshot');",
-                    vec![TableKeyConfig {
+                    vec![TableKey {
                         table: "items".into(),
                         key_columns: vec!["id".into()],
                     }],

@@ -40,7 +40,7 @@ use std::{
 
 pub use coordinated::{coordinated_factory, COORDINATED_BOOTSTRAP};
 pub use drasi_plugin_sdk::QuiescentBootstrapProvider;
-pub use drasi_sqlite_common::TableKeyConfig;
+pub use drasi_sqlite_common::TableKey;
 pub use snapshot::{SqliteBootstrapConfig, SqliteBootstrapProvider};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -70,13 +70,6 @@ fn default_shutdown_timeout_ms() -> NonZeroU64 {
     NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant")
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct TableKey {
-    table: String,
-    key_columns: Vec<String>,
-}
-
 /// The flat file-bootstrap configuration.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -99,28 +92,15 @@ struct Configuration {
 }
 
 impl Configuration {
-    fn table_keys(&self) -> Vec<TableKeyConfig> {
-        self.table_keys
-            .iter()
-            .map(|key| TableKeyConfig {
-                table: key.table.clone(),
-                key_columns: key.key_columns.clone(),
-            })
-            .collect()
+    fn table_keys(&self) -> Vec<TableKey> {
+        self.table_keys.clone()
     }
 
     fn settings(&self) -> SqliteBootstrapConfig {
         SqliteBootstrapConfig {
             path: self.path.clone(),
             tables: self.tables.clone(),
-            table_keys: self
-                .table_keys
-                .iter()
-                .map(|key| TableKeyConfig {
-                    table: key.table.clone(),
-                    key_columns: key.key_columns.clone(),
-                })
-                .collect(),
+            table_keys: self.table_keys.clone(),
             max_tables: self.max_tables,
             max_bytes: self.max_bytes,
             max_duration_ms: self.max_duration_ms,
@@ -404,7 +384,7 @@ mod tests {
         // that identifies sensors by rowid does not.
         let source = drasi_sqlite_common::execution::element_identity(
             &["sensors".into()],
-            &[TableKeyConfig {
+            &[TableKey {
                 table: "sensors".into(),
                 key_columns: vec!["serial".into()],
             }],

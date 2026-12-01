@@ -30,7 +30,8 @@ pub mod storedproc;
 pub mod types;
 
 // Re-export main types
-pub use config::{is_valid_identifier, TableKeyConfig};
+pub use config::is_valid_identifier;
+pub use drasi_contracts::TableKey;
 pub use dto::SslModeDto;
 pub use keys::{escape_identifier, format_value_for_key, quote_identifier};
 pub use types::{

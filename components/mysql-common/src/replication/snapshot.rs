@@ -179,6 +179,26 @@ pub struct MySqlSnapshot {
     activation: Option<super::ActivationCredentials>,
 }
 
+/// The table keys as the v1 snapshot scope hashes them, which persisted
+/// handovers bind: `{"table": ..., "key_columns": [...]}` per key,
+/// whatever the configuration's JSON key spelling.
+pub(super) fn hashed_table_keys(keys: &[crate::TableKey]) -> Result<Vec<u8>> {
+    #[derive(serde::Serialize)]
+    struct HashedKey<'a> {
+        table: &'a str,
+        key_columns: &'a [String],
+    }
+    Ok(serde_json::to_vec(
+        &keys
+            .iter()
+            .map(|key| HashedKey {
+                table: &key.table,
+                key_columns: &key.key_columns,
+            })
+            .collect::<Vec<_>>(),
+    )?)
+}
+
 impl MySqlSnapshot {
     pub fn new(
         source: ComponentId,
@@ -257,7 +277,7 @@ impl MySqlSnapshot {
         ))?);
         if !self.config.table_keys.is_empty() {
             hash.update(b"\0mysql-table-keys-v1\0");
-            hash.update(serde_json::to_vec(&self.config.table_keys)?);
+            hash.update(hashed_table_keys(&self.config.table_keys)?);
         }
         Ok(hash.finalize().into())
     }

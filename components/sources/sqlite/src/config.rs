@@ -16,7 +16,7 @@ use drasi_network_common::config::{SecretString, SecuritySettings};
 use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
 use drasi_sqlite_common::{
     execution::{SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteReplayConfig},
-    TableKeyConfig,
+    TableKey,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -72,14 +72,6 @@ impl Mode {
             _ => SqliteOutput::Transactions,
         }
     }
-}
-
-/// An explicit element key for a table.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TableKey {
-    pub table: String,
-    pub key_columns: Vec<String>,
 }
 
 fn default_max_transaction_changes() -> NonZeroUsize {
@@ -358,14 +350,7 @@ impl SourceConfig {
         let mut settings: Settings = serde_json::from_value(json!({}))?;
         settings.path = engine.path.clone();
         settings.tables = engine.tables.clone();
-        settings.table_keys = engine
-            .table_keys
-            .iter()
-            .map(|key| TableKey {
-                table: key.table.clone(),
-                key_columns: key.key_columns.clone(),
-            })
-            .collect();
+        settings.table_keys = engine.table_keys.clone();
         settings.max_transaction_changes = engine.transactions.max_changes;
         settings.max_transaction_bytes = engine.transactions.max_bytes;
         settings.max_transaction_duration_ms = engine.transactions.max_duration_ms;
@@ -514,14 +499,7 @@ impl SourceConfig {
         Ok(SqliteConfig {
             path: settings.path.clone(),
             tables: settings.tables.clone(),
-            table_keys: settings
-                .table_keys
-                .iter()
-                .map(|key| TableKeyConfig {
-                    table: key.table.clone(),
-                    key_columns: key.key_columns.clone(),
-                })
-                .collect(),
+            table_keys: settings.table_keys.clone(),
             output: self.mode.output(),
             replay: self.mode.journal().then_some(SqliteReplayConfig {
                 max_transactions: self.max_journal_transactions,

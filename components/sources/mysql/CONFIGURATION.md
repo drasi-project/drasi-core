@@ -69,7 +69,7 @@ fails when it returns.
 | `serverId` | integer | derived from the component ID | 1..2^32-1, unique among replicas | | restart |
 | `heartbeatIntervalMs` | integer | `30000` | ≥ 1 | | restart |
 | `tables` | array of names | `[]` (all supported base tables) | distinct, 1-64 chars | | unsupported |
-| `tableKeys` | `[{table, keyColumns}]` | `[]` | | | unsupported |
+| `tableKeys` | `[{table, keyColumns}]` (`key_columns` is accepted as an alias) | `[]` | | | unsupported |
 | `startFrom` | `end`, `beginning`, `gtid`, `position`, `snapshot` | `end` | | | restart (untracked, or before the first checkpoint) |
 | `startGtidSet` | string | none | `startFrom: gtid` | | as `startFrom` |
 | `startBinlogFile` / `startBinlogPosition` | string / integer | none | `startFrom: position`, position ≥ 4 | | as `startFrom` |

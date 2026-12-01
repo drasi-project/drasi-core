@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 
-use crate::{SqliteParam, TableKeyConfig};
+use crate::{SqliteParam, TableKey};
 
 #[async_trait::async_trait]
 pub trait SqliteRestClient: Send + Sync {
@@ -96,7 +96,7 @@ pub type Authorize = Arc<dyn Fn(Option<&str>) -> bool + Send + Sync>;
 pub struct RestOptions {
     /// Tables the routes may touch; `None` allows every application table.
     pub tables: Option<Vec<String>>,
-    pub table_keys: Vec<TableKeyConfig>,
+    pub table_keys: Vec<TableKey>,
     /// Bearer authentication for every route except `/health`; `None`
     /// admits every request.
     pub authorize: Option<Authorize>,
@@ -122,7 +122,7 @@ pub struct RestOptions {
 struct RestApiState {
     handle: Arc<dyn SqliteRestClient>,
     allowed_tables: Option<HashSet<String>>,
-    table_keys: Vec<TableKeyConfig>,
+    table_keys: Vec<TableKey>,
     page_limit: Option<usize>,
     retry_after_secs: u64,
 }

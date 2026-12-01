@@ -37,7 +37,7 @@ processing-factory list is not an empty bootstrap catalogue.
 |---|---|---|---|
 | `path` | string, required | — | existing file, opened read-only |
 | `tables` | array | `[]` (all) | must equal the served source's selection; an upper bound on what a query's labels select |
-| `tableKeys` | array of `{"table", "keyColumns"}` | `[]` | must equal the served source's keys |
+| `tableKeys` | array of `{"table", "keyColumns"}` (`key_columns` is accepted as an alias) | `[]` | must equal the served source's keys |
 | `maxTables` | integer ≥ 1 | `1024` | |
 | `maxBytes` | integer 1..=2147483647 | `16777216` | bounds schema metadata and each row |
 | `maxDurationMs` | integer 1..=2147483647 | `300000` | whole snapshot, and the busy timeout |

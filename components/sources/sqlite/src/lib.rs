@@ -45,7 +45,7 @@ pub use drasi_sqlite_common::{
         SqliteConfig, SqliteHandle, SqliteOutput, SqlitePaused, SqliteReplayConfig, SqliteRow,
         SqliteStopping, SqliteTransactionHandle,
     },
-    RestApiConfig, SqliteParam, TableKeyConfig,
+    RestApiConfig, SqliteParam, TableKey,
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -140,15 +140,7 @@ pub fn describe_configuration(
     config: &SourceConfig,
     descriptor: &drasi_contracts::ComponentDescriptor,
 ) -> Result<drasi_plugin_sdk::ComponentDescription> {
-    let keys: Vec<drasi_sqlite_common::TableKeyConfig> = config
-        .settings
-        .table_keys
-        .iter()
-        .map(|key| drasi_sqlite_common::TableKeyConfig {
-            table: key.table.clone(),
-            key_columns: key.key_columns.clone(),
-        })
-        .collect();
+    let keys: Vec<drasi_sqlite_common::TableKey> = config.settings.table_keys.clone();
     let description = describe(config.mode, descriptor).with_element_identity(
         drasi_sqlite_common::execution::element_identity(&config.settings.tables, &keys)?,
     );

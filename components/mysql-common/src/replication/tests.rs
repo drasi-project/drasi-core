@@ -42,7 +42,7 @@ fn gtids_and_manual_keys_are_validated_without_changing_existing_configuration_s
         .get("table_keys")
         .is_none());
     value.tables.clear();
-    value.table_keys.push(crate::TableKeyConfig {
+    value.table_keys.push(crate::TableKey {
         table: "later".into(),
         key_columns: vec!["tenant".into(), "key".into()],
     });
@@ -115,7 +115,7 @@ fn transaction_binding_hashes_only_the_bound_key_facts_stably() -> Result<()> {
         expected,
         "a key type change alters the binding"
     );
-    value.table_keys.push(crate::TableKeyConfig {
+    value.table_keys.push(crate::TableKey {
         table: "items".into(),
         key_columns: vec!["id".into(), "note".into()],
     });
@@ -227,4 +227,18 @@ fn checkpoint_position_bounds_are_enforced_before_decoding() -> Result<()> {
         .to_string()
         .contains("position limit"));
     Ok(())
+}
+
+#[test]
+fn snapshot_scopes_hash_table_keys_in_their_v1_encoding() {
+    // The shared TableKey serializes `keyColumns`; persisted handovers bind
+    // the earlier `key_columns` bytes.
+    let keys = [crate::TableKey {
+        table: "items".into(),
+        key_columns: vec!["id".into()],
+    }];
+    assert_eq!(
+        super::snapshot::hashed_table_keys(&keys).unwrap(),
+        br#"[{"table":"items","key_columns":["id"]}]"#
+    );
 }

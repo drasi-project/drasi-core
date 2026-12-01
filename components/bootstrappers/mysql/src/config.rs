@@ -82,7 +82,10 @@ mod tests {
         assert!(names.iter().eq(source.schema().fields.keys()));
         drasi_plugin_sdk::testing::ensure_camel_case_configuration(&published).unwrap();
         let mut nested = base();
+        // `key_columns` is the shared TableKey's alias of `keyColumns`.
         nested["tableKeys"] = json!([{"table": "items", "key_columns": ["id"]}]);
+        assert!(BootstrapConfig::from_value(&nested).is_ok());
+        nested["tableKeys"] = json!([{"table": "items", "keyColumns": ["id"], "extra": 1}]);
         assert!(BootstrapConfig::from_value(&nested).is_err());
     }
 

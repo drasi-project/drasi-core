@@ -685,7 +685,7 @@ mod tests {
         assert!(error.to_string().contains("tableKeys"), "{error:#}");
         let keyed = [column("id", false), column("code", true)];
         assert_eq!(key_columns(&config, "items", &keyed).unwrap(), ["code"]);
-        config.table_keys.push(crate::TableKeyConfig {
+        config.table_keys.push(crate::TableKey {
             table: "items".into(),
             key_columns: vec!["id".into()],
         });

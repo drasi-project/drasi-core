@@ -137,7 +137,7 @@ async fn worker_schema_is_actual_bounded_and_generation_scoped() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut settings = config(SqliteOutput::Changes);
     settings.path = Some(directory.path().join("schema.db"));
-    settings.table_keys = vec![crate::TableKeyConfig {
+    settings.table_keys = vec![crate::TableKey {
         table: "items".into(),
         key_columns: vec!["code".into()],
     }];
@@ -343,7 +343,7 @@ fn explicit_key_configuration_is_validated_without_changing_default_bindings() -
         serde_json::to_string(&("coordinated-v1", &original))?,
     );
     let mut keyed = settings.clone();
-    keyed.table_keys = vec![crate::TableKeyConfig {
+    keyed.table_keys = vec![crate::TableKey {
         table: "items".into(),
         key_columns: vec!["code".into()],
     }];
@@ -380,7 +380,7 @@ async fn configured_keys() -> Result<()> {
     for mode in [SqliteOutput::Changes, SqliteOutput::Transactions] {
         for primary_key in [false, true] {
             let mut settings = config(mode);
-            settings.table_keys = vec![crate::TableKeyConfig {
+            settings.table_keys = vec![crate::TableKey {
                 table: "items".into(),
                 key_columns: vec!["CODE".into()],
             }];
@@ -458,7 +458,7 @@ async fn all_shadowed_rowid_aliases_require_explicit_keys() -> Result<()> {
         "{error:#}"
     );
     rejected.stop(&stop_ctx()).await?;
-    settings.table_keys = vec![crate::TableKeyConfig {
+    settings.table_keys = vec![crate::TableKey {
         table: "items".into(),
         key_columns: vec!["id".into()],
     }];
@@ -545,7 +545,7 @@ async fn configured_keys_validate_actual_columns_before_admission() -> Result<()
     drop(database);
     let mut settings = config(SqliteOutput::Changes);
     settings.path = Some(path.clone());
-    settings.table_keys = vec![crate::TableKeyConfig {
+    settings.table_keys = vec![crate::TableKey {
         table: "items".into(),
         key_columns: vec!["missing".into()],
     }];
