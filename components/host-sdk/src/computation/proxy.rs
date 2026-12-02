@@ -604,6 +604,10 @@ impl RemoteComponent {
             return Err(LifecycleError::cancelled().into());
         }
         let operation = self.begin(code, &wire::encode(request)?, None)?;
+        // Not `OperationScope::run` or DrasiLib's `StartupCancellation::run`:
+        // a reply that is already complete wins the tie with cancellation,
+        // because the plugin has applied the transition and the graph must
+        // see it. The graph enforces the deadline around this call.
         let reply = tokio::select! {
             biased;
             reply = operation => reply.map_err(lifecycle_failure)?,

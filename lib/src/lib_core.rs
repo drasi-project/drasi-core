@@ -466,34 +466,46 @@ impl DrasiLib {
         let core = self.clone();
         let work_deadline = deadline.clone();
         let work_cancellation = cancellation.clone();
-        self.instance_graph.spawn_startup(tracing::Instrument::in_current_span(async move {
-            let owner = core.config.id.clone();
-            let work = async move {
-                tokio::select! {
-                    biased;
-                    _ = cancellation.cancelled() => Err(DrasiError::Internal(
-                        crate::error::PartialStartError { cause: cancellation.error() }.into(),
-                    )),
-                    result = core.start_accepted(lifecycle, work_deadline, work_cancellation) => result,
+        self.instance_graph
+            .spawn_startup(tracing::Instrument::in_current_span(async move {
+                let owner = core.config.id.clone();
+                let work = async move {
+                    cancellation
+                        .run(core.start_accepted(lifecycle, work_deadline, work_cancellation))
+                        .await
+                        .unwrap_or_else(|cause| {
+                            Err(DrasiError::Internal(
+                                crate::error::PartialStartError { cause }.into(),
+                            ))
+                        })
+                };
+                let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(work))
+                    .await
+                    .unwrap_or_else(|payload| {
+                        Err(DrasiError::Internal(
+                            crate::error::PartialStartError {
+                                cause: crate::computation::v1::GraphError::Driver {
+                                    graph: Arc::from(owner),
+                                    run_epoch: 0,
+                                    source: crate::computation::v1::ComponentPanic::new(
+                                        anyhow::anyhow!(
+                                            "startup: {}",
+                                            crate::computation::v1::bounded_panic_message(payload),
+                                        ),
+                                    )
+                                    .into(),
+                                }
+                                .into(),
+                            }
+                            .into(),
+                        ))
+                    });
+                if let Err(Err(error)) = reply.send(result) {
+                    warn!(
+                        "Owned instance startup failed after its caller stopped waiting: {error:#}"
+                    );
                 }
-            };
-            let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(work))
-                .await.unwrap_or_else(|payload| Err(DrasiError::Internal(
-                    crate::error::PartialStartError {
-                        cause: crate::computation::v1::GraphError::Driver {
-                            graph: Arc::from(owner),
-                            run_epoch: 0,
-                            source: crate::computation::v1::ComponentPanic::new(anyhow::anyhow!(
-                                "startup: {}",
-                                crate::computation::v1::bounded_panic_message(payload),
-                            )).into(),
-                        }.into(),
-                    }.into(),
-                )));
-            if let Err(Err(error)) = reply.send(result) {
-                warn!("Owned instance startup failed after its caller stopped waiting: {error:#}");
-            }
-        }))?;
+            }))?;
         deadline
             .wait("observing instance startup", true, result)
             .await

@@ -681,11 +681,7 @@ impl Management {
         if members.is_empty() {
             return self.status().await;
         }
-        let report = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => return Err(cancellation.error()),
-            result = control.start_members(members) => result?,
-        };
+        let report = cancellation.run(control.start_members(members)).await??;
         crate::computation::runtime::accept_waiting_start(report, &control.observed())?;
         self.status().await
     }
@@ -1355,11 +1351,10 @@ impl Driver {
         &mut self,
         mut cancellation: crate::computation::instance::StartupCancellation,
     ) -> Result<ManagementStatus> {
-        let result = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => Err(cancellation.error()),
-            result = self.reconcile_active() => result,
-        };
+        let result = cancellation
+            .run(self.reconcile_active())
+            .await
+            .and_then(|result| result);
         if let Err(error) = &result {
             self.status.send_modify(|status| {
                 status.reconciling = false;

@@ -686,6 +686,27 @@ impl StartupCancellation {
         }
         .into()
     }
+
+    /// DrasiLib's one race of Host-side work against cancellation: runs
+    /// `work` until it completes or a later stop supersedes this startup,
+    /// which drops `work` and returns [`Self::error`]. Cancellation wins a
+    /// tie. Lifecycle deadlines are enforced by the graph, not here.
+    ///
+    /// The Host SDK's plugin proxy (`RemoteComponent::lifecycle`) races a
+    /// plugin operation against the hook's cancellation token instead, and
+    /// deliberately lets an already completed reply win the tie, because the
+    /// plugin has then applied it. Plugin-side work uses
+    /// `OperationScope::run`, which also enforces the deadline.
+    pub(crate) async fn run<R>(
+        &mut self,
+        work: impl std::future::Future<Output = R>,
+    ) -> anyhow::Result<R> {
+        tokio::select! {
+            biased;
+            _ = self.cancelled() => Err(self.error()),
+            result = work => Ok(result),
+        }
+    }
 }
 
 pub(crate) async fn build_instance(
