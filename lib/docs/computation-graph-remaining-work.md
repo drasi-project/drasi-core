@@ -5765,7 +5765,11 @@ part of the routine checks.
 - Bring the developer guide, the maintainers guide, the plugin, reaction and
   transformer guides and the architecture documents in line with the code.
 - Run `python3 lib/docs/developer-guide/check_book.py --test` and fix every
-  example that no longer builds or behaves as described.
+  example that no longer builds or behaves as described. Its CI step in
+  `.github/workflows/test.yml` is suspended (commented out) during the
+  cleanup pass, because the renames break the guide's example code; restore
+  it. Also remove `check_code_names.py`'s exclusion of the developer guide's
+  code.
 - Fold in the guide parts of [CW-73](#cw-73) and [CW-133](#cw-133).
 - Known stale guide statements after the cleanup pass (the reports in the
   coordinator's `docs/review-2/` folder list every line):
