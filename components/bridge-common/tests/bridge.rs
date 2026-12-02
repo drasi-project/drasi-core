@@ -33,6 +33,7 @@ use drasi_lib::computation::v1::*;
 
 use drasi_bridge_common::*;
 use drasi_host_sdk::computation::{PluginComponentFactory, PluginLibrary};
+use drasi_plugin_sdk::testing::contexts;
 
 /// The bridge failure inside a sink or lifecycle error, which also carries the
 /// graph's delivery-failure or lifecycle classification.
@@ -521,35 +522,4 @@ async fn observe(
     tls: Option<Arc<TlsResource>>,
 ) -> Result<BridgeEndpointControl> {
     Ok(BridgeEndpointControl::connect(config.clone(), ComponentRole::Source, tls).await?)
-}
-
-pub(crate) mod lifecycle_ctx {
-    use drasi_plugin_sdk::lifecycle::{
-        CancellationToken, DisposeContext, DisposeReason, OperationScope, PauseContext,
-        ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
-
-    pub(crate) fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-    pub(crate) fn start() -> StartContext {
-        StartContext::new(scope(), None)
-    }
-    pub(crate) fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-    pub(crate) fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-    pub(crate) fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-    pub(crate) fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("valid dispose context")
-    }
-    pub(crate) fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("valid dispose context")
-    }
 }

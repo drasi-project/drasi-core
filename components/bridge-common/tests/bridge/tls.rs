@@ -245,8 +245,8 @@ async fn mutual_tls_uses_the_same_protocol_and_rejects_wrong_peer_pins_and_plain
     );
     let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
     let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    source.start(&mut lifecycle_ctx::start()).await?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    source.start(&mut contexts::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     let input = graph_input(77, 18)?;
     sink.handle(super::input(input.clone())).await?;
     let control = sink.control().expect("started sink control");
@@ -262,7 +262,7 @@ async fn mutual_tls_uses_the_same_protocol_and_rejects_wrong_peer_pins_and_plain
     .await?;
     assert!(observer.wait_drained(&cut, DEADLINE).await?.drained);
     drop(observer);
-    sink.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
 
     let mut plaintext = tokio::net::TcpStream::connect(data_address).await?;
     plaintext
@@ -283,15 +283,15 @@ async fn mutual_tls_uses_the_same_protocol_and_rejects_wrong_peer_pins_and_plain
         tls.peer_certificate_sha256 = pin_of([0; 32]);
     }
     let mut rejected = BridgeSink::new(wrong, GRAPH.into())?;
-    rejected.start(&mut lifecycle_ctx::start()).await?;
+    rejected.start(&mut contexts::start()).await?;
     let error = rejected
         .handle(super::input(graph_input(78, 19)?))
         .await
         .unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Incompatible);
     assert_eq!(source.status().accepted, 1);
-    rejected.stop(&lifecycle_ctx::stop()).await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    rejected.stop(&contexts::stop(StopMode::Drain)).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -315,7 +315,7 @@ async fn receiver_local_observer_observes_and_seals_but_never_sends() -> Result<
     let (source_config, sink_config, _) =
         tls_configurations(&directory, &client_recipe, &server_recipe)?;
     let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
-    source.start(&mut lifecycle_ctx::start()).await?;
+    source.start(&mut contexts::start()).await?;
 
     let mut impostor = Client::new(sink_config.clone(), Some(local.clone()));
     let error = impostor
@@ -351,13 +351,13 @@ async fn receiver_local_observer_observes_and_seals_but_never_sends() -> Result<
     assert!(observer.drain_status(&cut).await?.drained);
 
     let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     let error = sink
         .handle(super::input(graph_input(1, 1)?))
         .await
         .unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Sealed);
-    sink.stop(&lifecycle_ctx::stop()).await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }

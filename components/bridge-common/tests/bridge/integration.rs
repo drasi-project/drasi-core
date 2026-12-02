@@ -536,8 +536,8 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
     );
     let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
     let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
-    source.start(&mut lifecycle_ctx::start()).await?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    source.start(&mut contexts::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     let control = sink.control().expect("started sink control");
     let first = graph_input(5, 5)?;
     sink.handle(input(first.clone())).await?;
@@ -583,8 +583,8 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
             .code,
         ErrorCode::Expired
     );
-    sink.stop(&lifecycle_ctx::stop()).await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -605,14 +605,14 @@ async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Re
     );
     let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
     let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
-    source.start(&mut lifecycle_ctx::start()).await?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    source.start(&mut contexts::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     let control = sink.control().expect("started sink control");
     let first = graph_input(5, 5)?;
     sink.handle(input(first.clone())).await?;
     let first_receipt = sink.last_receipt().unwrap().clone();
 
-    source.pause(&lifecycle_ctx::pause()).await?;
+    source.pause(&contexts::pause()).await?;
     assert_eq!(
         control.receipt(&first_receipt.admission.session, 1).await?,
         Some(first_receipt),
@@ -623,7 +623,7 @@ async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Re
     let error = sink.handle(input(second.clone())).await.unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);
 
-    source.resume(&lifecycle_ctx::resume()).await?;
+    source.resume(&contexts::resume()).await?;
     assert_eq!(
         source.next().await?.unwrap().envelope.system().sequence(),
         1
@@ -636,8 +636,8 @@ async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Re
         resumed.changes().operations(),
         second.changes().operations()
     );
-    sink.stop(&lifecycle_ctx::stop()).await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -736,7 +736,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
         Ok::<_, anyhow::Error>(receipt)
     });
     let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     let error = sink
         .handle(input(original.clone()))
         .await
@@ -758,7 +758,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
         original.changes().operations()
     );
     wait_ack(&receiver_journal, "capture", 1).await?;
-    sink.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     receiver_journal.shutdown().await?;
     drop(sink);
@@ -778,7 +778,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
         receiver_core(link, &source_config, &directory.path().join("receiver")).await?;
     let reopened = reopened.expect("durable receiver journal");
     let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     sink.handle(input(replay_transport(&original, u64::MAX)?))
         .await?;
     assert_eq!(sink.last_receipt(), Some(&remote_receipt));
@@ -803,7 +803,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
             .code,
         ErrorCode::Conflict
     );
-    sink.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     reopened.shutdown().await?;
     Ok(())
@@ -831,7 +831,7 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
     let journal = journal.expect("durable receiver journal");
     let original = upstream_input(&directory.path().join("upstream"), &graph_input(1, 1)?).await?;
     let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     sink.handle(input(original.clone())).await?;
     tokio::time::timeout(DEADLINE, captured.recv())
         .await?
@@ -846,7 +846,7 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
             .into(),
     );
     let mut empty_sender = BridgeSink::new(lost_sender, GRAPH.into())?;
-    empty_sender.start(&mut lifecycle_ctx::start()).await?;
+    empty_sender.start(&mut contexts::start()).await?;
     assert_eq!(
         empty_sender
             .handle(input(original.clone()))
@@ -857,7 +857,7 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
             .code,
         ErrorCode::StateLost
     );
-    empty_sender.stop(&lifecycle_ctx::stop()).await?;
+    empty_sender.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     journal.shutdown().await?;
     drop(right);
@@ -879,7 +879,7 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
         ErrorCode::StateLost
     );
     assert_eq!(empty.progress().await?.accepted, 0);
-    sink.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     empty.shutdown().await?;
     Ok(())
@@ -903,7 +903,7 @@ async fn malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_contro
         PortableDelivery::Events,
     );
     let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
-    source.start(&mut lifecycle_ctx::start()).await?;
+    source.start(&mut contexts::start()).await?;
     let mut client = Client::new(sink_config.clone(), None);
     let welcome = client.connect(None).await?;
     let mut io = connect(&sink_config.transport, false, None, DEADLINE).await?;
@@ -1004,7 +1004,7 @@ async fn malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_contro
     );
     replacement.invalidate().await;
     client.invalidate().await;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -1108,8 +1108,8 @@ async fn sealed_volatile_cut_requires_actual_queue_handoff_and_revokes_old_lifet
     );
     let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
     let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    source.start(&mut lifecycle_ctx::start()).await?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    source.start(&mut contexts::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     {
         // The receiver accepts two control connections at a time; this
         // observer closes before the sender and its finishing seal connect.
@@ -1154,10 +1154,10 @@ async fn sealed_volatile_cut_requires_actual_queue_handoff_and_revokes_old_lifet
         .await?
         .expect("accepted envelope still retained");
     assert!(observer.wait_drained(&cut, DEADLINE).await?.drained);
-    sink.stop(&lifecycle_ctx::stop()).await?;
-    source.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
     assert!(observer.sealed_cut().await.is_err());
-    source.start(&mut lifecycle_ctx::start()).await?;
+    source.start(&mut contexts::start()).await?;
     assert_eq!(
         observer.drain_status(&cut).await.unwrap_err().code,
         ErrorCode::StaleGeneration,
@@ -1170,7 +1170,7 @@ async fn sealed_volatile_cut_requires_actual_queue_handoff_and_revokes_old_lifet
         ErrorCode::StaleGeneration
     );
     drop(restarted);
-    source.stop(&lifecycle_ctx::stop()).await?;
+    source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -1206,7 +1206,7 @@ async fn durable_cut_drains_through_journal_progress(link: Link) -> Result<()> {
     let journal = journal.expect("durable receiver journal");
     let original = upstream_input(&directory.path().join("upstream"), &graph_input(1, 1)?).await?;
     let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
+    sink.start(&mut contexts::start()).await?;
     sink.handle(input(original)).await?;
     tokio::time::timeout(DEADLINE, captured.recv())
         .await?
@@ -1226,7 +1226,7 @@ async fn durable_cut_drains_through_journal_progress(link: Link) -> Result<()> {
     assert!(journal.progress().await?.processed["capture"] < cut.position);
     release.notify_one();
     wait_ack(&journal, "capture", cut.position).await?;
-    sink.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     journal.shutdown().await?;
     assert!(observer.sealed_cut().await.is_err());
@@ -1262,12 +1262,22 @@ async fn durable_sender_erase_removes_its_mapping_idempotently() -> Result<()> {
     state.shutdown().await?;
     assert!(path.is_file());
     let mut sink = BridgeSink::new(config, GRAPH.into())?;
-    sink.start(&mut lifecycle_ctx::start()).await?;
-    sink.stop(&lifecycle_ctx::stop()).await?;
-    sink.dispose(&lifecycle_ctx::dispose()).await?;
+    sink.start(&mut contexts::start()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    sink.dispose(&contexts::dispose(
+        DisposeReason::Shutdown,
+        StateIntent::Preserve,
+        1,
+    )?)
+    .await?;
     assert!(path.is_file(), "a preserving dispose keeps the mapping");
     for _ in 0..2 {
-        sink.dispose(&lifecycle_ctx::erase()).await?;
+        sink.dispose(&contexts::dispose(
+            DisposeReason::Removal,
+            StateIntent::Erase,
+            1,
+        )?)
+        .await?;
         assert!(!path.exists());
     }
     Ok(())
@@ -1285,11 +1295,11 @@ async fn sender_mapping_lock_refuses_a_second_owner() -> Result<()> {
     );
     let mut first = BridgeSink::new(config.clone(), GRAPH.into())?;
     let mut second = BridgeSink::new(config, GRAPH.into())?;
-    first.start(&mut lifecycle_ctx::start()).await?;
-    let error = second.start(&mut lifecycle_ctx::start()).await.unwrap_err();
+    first.start(&mut contexts::start()).await?;
+    let error = second.start(&mut contexts::start()).await.unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);
-    first.stop(&lifecycle_ctx::stop()).await?;
-    second.start(&mut lifecycle_ctx::start()).await?;
-    second.stop(&lifecycle_ctx::stop()).await?;
+    first.stop(&contexts::stop(StopMode::Drain)).await?;
+    second.start(&mut contexts::start()).await?;
+    second.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }

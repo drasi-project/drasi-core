@@ -36,6 +36,7 @@ drasi-core = { workspace = true }
 drasi-host-sdk = { workspace = true }
 drasi-index-rocksdb = { workspace = true }
 drasi-lib = { workspace = true }
+drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
