@@ -225,13 +225,17 @@ fn loaded_http_source_configuration_and_assessment() -> Result<()> {
     let suite = http_source()?;
     let current = http_configuration();
     suite.configuration_round_trip(std::slice::from_ref(&current))?;
+    let mut batch = current.clone();
+    batch["maxBatchEvents"] = json!(7);
+    // The shared ingress settings restart the listener in every network source.
     let mut timeout = current.clone();
     timeout["timeoutMs"] = json!(5000);
     suite.assess_matrix(
         &current,
         &[
             (current.clone(), Some(UpdateBoundary::Pause)),
-            (timeout, Some(UpdateBoundary::Pause)),
+            (batch, Some(UpdateBoundary::Pause)),
+            (timeout, Some(UpdateBoundary::Stop)),
         ],
     )
 }

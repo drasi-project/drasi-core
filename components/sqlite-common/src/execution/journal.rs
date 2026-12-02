@@ -6,9 +6,9 @@ use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use drasi_contracts::{
-    ComponentId, InputPositionComparator, InputPositionPolicy, SourceProgressKey,
-    SourceFailure, SourceProgressSnapshot, SourceProgressView, SourceTransaction,
-    SourceTransactionCodec, SourceTransactionLimits, StreamId,
+    ComponentId, InputPositionComparator, InputPositionPolicy, SourceFailure, SourceProgressKey,
+    SourceProgressSnapshot, SourceProgressView, SourceTransaction, SourceTransactionCodec,
+    SourceTransactionLimits, StreamId,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
