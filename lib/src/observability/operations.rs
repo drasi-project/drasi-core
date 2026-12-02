@@ -374,17 +374,7 @@ impl ComponentObservations {
                 for (handle, phase) in dispatched.iter_mut().zip(["steady", "bootstrap"]) {
                     *handle = counter(
                         "drasi.source.events_dispatched",
-                        vec![
-                            (
-                                "source_id".into(),
-                                config
-                                    .scope()
-                                    .and_then(TelemetryScope::component_id)
-                                    .expect("component scope")
-                                    .to_string(),
-                            ),
-                            ("phase".into(), phase.into()),
-                        ],
+                        vec![("phase".into(), phase.into())],
                     )?;
                 }
             }
@@ -1368,7 +1358,6 @@ fn operation_span(
                 result_change_count = Empty,
                 completion = fields.completion, publication_mode = fields.publication_mode,
                 queue_id = fields.queue_id, handling_outcome = fields.handling_outcome,
-                query_id = scope.filter(|scope| scope.semantic_kind() == Some(drasi_contracts::ComponentSemanticKind::Query)).and_then(TelemetryScope::component_id).map(|id| id.as_str()),
                 target_count = fields.target_count.map(trace_count),
                 work_kind = fields.work_kind,
                 source_count = fields.source_count.map(trace_count),

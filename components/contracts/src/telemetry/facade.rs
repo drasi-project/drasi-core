@@ -788,10 +788,7 @@ mod tests {
                         &policy,
                         &scope("one"),
                         "drasi.query.engine.duration",
-                        [
-                            ("query_id".into(), "query".into()),
-                            ("phase".into(), "steady".into()),
-                        ],
+                        [("phase".into(), "steady".into())],
                     )
                     .unwrap()
                     .histogram()

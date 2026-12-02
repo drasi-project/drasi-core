@@ -948,13 +948,14 @@ remain absent, not fabricated zeros. Existing pipe inspection snapshots retain
 their original semantics.
 
 Query metrics use the host-owned recorder, even without tracing, sampling, or
-the optional OpenTelemetry adapter:
+the optional OpenTelemetry adapter. Like every component metric they name the
+query through the host-appended `component_id` label:
 
 | Instrument | Meaning |
 |---|---|
-| `drasi.query.events_processed{query_id,phase}` | Completed, nonduplicate data input envelopes, not source changes or timer notifications |
-| `drasi.query.results_emitted{query_id,change_kind}` | Newly published add/update/delete result-row changes before fan-out, not replayed envelopes |
-| `drasi.query.engine.duration{query_id,phase}` | Seconds per actual evaluation attempt, including failure/cancellation, excluding preparation, hooks, commit, and forwarding |
+| `drasi.query.events_processed{phase}` | Completed, nonduplicate data input envelopes, not source changes or timer notifications |
+| `drasi.query.results_emitted{change_kind}` | Newly published add/update/delete result-row changes before fan-out, not replayed envelopes |
+| `drasi.query.engine.duration{phase}` | Seconds per actual evaluation attempt, including failure/cancellation, excluding preparation, hooks, commit, and forwarding |
 
 `phase` is `bootstrap` or `steady`. Bootstrap records successful snapshot inputs
 and actual evaluation, but loading the live view does not emit result-stream
@@ -966,9 +967,9 @@ durable exactly-once totals.
 
 The Persistence profile additionally exposes:
 
-- `drasi.query.commit.duration{query_id,phase,outcome}`: real query-owned commit
+- `drasi.query.commit.duration{phase,outcome}`: real query-owned commit
   attempts in seconds, including actual bootstrap/replay bookkeeping commits.
-- `drasi.query.outbox.entries{query_id}` and `drasi.query.live_results{query_id}`:
+- `drasi.query.outbox.entries` and `drasi.query.live_results`:
   known framework retention/cardinality, including in-memory providers, not disk
   or storage-engine statistics. Removed bindings clear previously known gauges.
 A recorder may retain the last series after observations stop. Existing

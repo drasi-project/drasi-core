@@ -585,11 +585,11 @@ fn checkpoint_lag_requires_known_compatible_progress_and_tracks_both_owners() {
         sequence: 10,
     }));
     assert!(metrics
-        .matching("drasi.reaction.checkpoint_lag_events", &[])
+        .matching("drasi.reaction.checkpoint_lag", &[])
         .is_empty());
     subscription.checkpoint(7, 8).unwrap();
     assert!(metrics
-        .matching("drasi.reaction.checkpoint_lag_events", &[])
+        .matching("drasi.reaction.checkpoint_lag", &[])
         .is_empty());
     subscription.checkpoint(7, 9).unwrap();
     progress.publish(Some(QueryHead {
@@ -598,7 +598,7 @@ fn checkpoint_lag_requires_known_compatible_progress_and_tracks_both_owners() {
     }));
     subscription.checkpoint(12, 9).unwrap();
     assert_eq!(
-        metrics.gauge_samples("drasi.reaction.checkpoint_lag_events", &[]),
+        metrics.gauge_samples("drasi.reaction.checkpoint_lag", &[]),
         vec![3.0, 5.0, 0.0]
     );
     progress.publish(None);
@@ -611,7 +611,7 @@ fn checkpoint_lag_requires_known_compatible_progress_and_tracks_both_owners() {
         sequence: 20,
     }));
     assert_eq!(
-        metrics.gauge_samples("drasi.reaction.checkpoint_lag_events", &[]),
+        metrics.gauge_samples("drasi.reaction.checkpoint_lag", &[]),
         vec![3.0, 5.0, 0.0]
     );
     owner.revoke();
@@ -620,7 +620,7 @@ fn checkpoint_lag_requires_known_compatible_progress_and_tracks_both_owners() {
         sequence: 20,
     }));
     assert_eq!(
-        metrics.gauge_samples("drasi.reaction.checkpoint_lag_events", &[]),
+        metrics.gauge_samples("drasi.reaction.checkpoint_lag", &[]),
         vec![3.0, 5.0, 0.0]
     );
 }

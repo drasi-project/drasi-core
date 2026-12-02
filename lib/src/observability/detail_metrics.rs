@@ -43,12 +43,11 @@ pub(crate) struct QueryMetrics {
 
 impl QueryMetrics {
     pub(crate) fn new(config: &GraphTelemetry) -> Result<Self, TelemetryError> {
-        let query = config
+        config
             .scope()
             .and_then(super::TelemetryScope::component_id)
-            .expect("query component")
-            .to_string();
-        let labels = || vec![("query_id".into(), query.clone())];
+            .expect("query component");
+        let labels = Vec::new;
         let phase_labels = |phase: QueryPhase| {
             let mut labels = labels();
             labels.push(("phase".into(), phase.label().into()));
@@ -108,11 +107,7 @@ impl QueryMetrics {
         }
         let mut gauges = self.gauges.lock().map_err(|_| TelemetryError::Poisoned)?;
         if gauges.is_none() {
-            let query = config
-                .scope()
-                .and_then(super::TelemetryScope::component_id)
-                .expect("query component");
-            let labels = || vec![("query_id".into(), query.to_string())];
+            let labels = Vec::new;
             *gauges = Some([
                 config
                     .register("drasi.query.outbox.entries", labels())?
@@ -228,7 +223,7 @@ impl ReactionSubscriptionMetrics {
     fn observes_progress(&self) -> bool {
         self.config
             .policy()
-            .allows_metric("drasi.reaction.checkpoint_lag_events")
+            .allows_metric("drasi.reaction.checkpoint_lag")
     }
 
     #[cfg(test)]
@@ -237,14 +232,13 @@ impl ReactionSubscriptionMetrics {
         config: &GraphTelemetry,
         query: &str,
     ) -> Result<Arc<Self>, TelemetryError> {
-        let reaction = config
+        config
             .scope()
             .and_then(super::TelemetryScope::component_id)
             .ok_or_else(|| {
                 TelemetryError::Invalid("reaction metrics require a component".into())
             })?;
-        let labels =
-            vec![("reaction_id".into(), reaction.to_string()), ("query_id".into(), query.into())];
+        let labels = vec![("query_id".into(), query.into())];
         Ok(Arc::new(Self {
             owner: Arc::downgrade(owner),
             config: config.clone(),
@@ -315,7 +309,7 @@ impl ReactionSubscriptionMetrics {
         if !self
             .config
             .policy()
-            .allows_metric("drasi.reaction.checkpoint_lag_events")
+            .allows_metric("drasi.reaction.checkpoint_lag")
         {
             return Ok(());
         }
@@ -327,7 +321,7 @@ impl ReactionSubscriptionMetrics {
             if state.lag.is_none() {
                 match self
                     .config
-                    .register("drasi.reaction.checkpoint_lag_events", self.labels.clone())
+                    .register("drasi.reaction.checkpoint_lag", self.labels.clone())
                     .and_then(|metric| metric.gauge())
                 {
                     Ok(gauge) => state.lag = Some(gauge),
