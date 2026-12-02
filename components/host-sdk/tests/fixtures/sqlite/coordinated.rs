@@ -413,7 +413,7 @@ async fn graph_with_options(
             "query":"MATCH (n:items) RETURN n.id AS id,n.value AS value",
             "stream":format!("{name}/out"), "outbox_capacity":32,
             "execution":QueryExecutionSettings { source_transactions: Some(settings.transactions), ..Default::default() },
-            "recovery":match options.recovery { QueryRecoveryPolicy::Strict => "strict", QueryRecoveryPolicy::AutoReset => "auto_reset" },
+            "recovery":match options.recovery { QueryRecoveryPolicy::Strict => "strict", QueryRecoveryPolicy::AutoReset => "autoReset" },
         }))?;
         query.dependencies = BTreeMap::from([
             ("indexes".into(), vec![resource(&indexes_id)?]),

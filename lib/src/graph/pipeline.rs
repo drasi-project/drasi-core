@@ -843,7 +843,7 @@ impl PipelineBuilder {
                                 Arc::from("recovery"),
                                 ConfigurationValue::Literal(
                                     if recovery == RecoveryPolicy::AutoReset {
-                                        "auto_reset"
+                                        "autoReset"
                                     } else {
                                         "strict"
                                     }
@@ -856,7 +856,7 @@ impl PipelineBuilder {
                                     if publication == QueryPublicationMode::Atomic {
                                         "atomic"
                                     } else {
-                                        "non_atomic"
+                                        "nonAtomic"
                                     }
                                     .into(),
                                 ),

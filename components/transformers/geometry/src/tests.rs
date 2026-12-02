@@ -974,7 +974,7 @@ fn configuration_round_trips_through_create() -> Result<()> {
     // The runtime's shared options are accepted and are not geometry settings.
     let shared = with(
         move_a_wall(),
-        json!({"bootstrap": true, "recovery": "auto_reset", "outboxCapacity": 3}),
+        json!({"bootstrap": true, "recovery": "autoReset", "outboxCapacity": 3}),
     );
     metadata.configuration.validate(&shared)?;
     assert_eq!(normalized(&shared)?, normalized(&move_a_wall())?);

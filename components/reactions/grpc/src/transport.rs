@@ -28,10 +28,10 @@ pub(crate) fn endpoint(config: &GrpcReactionConfig) -> Result<Endpoint> {
     let mut endpoint = Endpoint::from_shared(destination.uri)?
         .connect_timeout(Duration::from_millis(config.connect_timeout_ms))
         .tcp_nodelay(true);
-    if config.keepalive_interval_ms > 0 {
+    if config.keep_alive_interval_ms > 0 {
         endpoint = endpoint
-            .http2_keep_alive_interval(Duration::from_millis(config.keepalive_interval_ms))
-            .keep_alive_timeout(Duration::from_millis(config.keepalive_timeout_ms))
+            .http2_keep_alive_interval(Duration::from_millis(config.keep_alive_interval_ms))
+            .keep_alive_timeout(Duration::from_millis(config.keep_alive_timeout_ms))
             .keep_alive_while_idle(false);
     }
     if destination.tls {

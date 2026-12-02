@@ -58,7 +58,7 @@ impl Graph {
     ) -> Result<Self> {
         let configuration = json!({
             "query": TEXT, "bootstrap": true, "sourceTransactions": crate::transaction_settings(limits()),
-            "recovery": if gate.is_some() { "auto_reset" } else { "strict" }
+            "recovery": if gate.is_some() { "autoReset" } else { "strict" }
         });
         Self::with_configuration(
             database,

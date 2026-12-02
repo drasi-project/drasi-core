@@ -75,7 +75,7 @@ impl Default for CorsConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "camelCase")]
 pub enum ErrorBehavior {
     #[default]
     AcceptAndLog,
@@ -131,7 +131,7 @@ pub struct SignatureConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "camelCase")]
 pub enum SignatureAlgorithm {
     HmacSha1,
     HmacSha256,

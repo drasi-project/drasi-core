@@ -19,7 +19,7 @@ use crate::{BridgeError, ErrorCode, Result, TlsResourceRecipe, TlsRole};
 /// every frame must additionally carry a current complete-source-transaction
 /// marker; the schema alone never selects atomic handling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "camelCase")]
 pub enum PortableDelivery {
     Events,
     CompleteTransactions,
@@ -32,7 +32,7 @@ impl PortableDelivery {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "camelCase")]
 pub enum Profile {
     Volatile,
     Durable,

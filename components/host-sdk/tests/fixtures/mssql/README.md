@@ -136,7 +136,7 @@ dynamic libraries under both current-thread and multi-thread Tokio runtimes:
   commit, restart it and require that it catches up from CDC history while
   the source keeps running and its sibling is unchanged; crash and rebuild
   with changes made while down; run CDC cleanup past a stopped subscriber's
-  position and require that only it resets (`auto_reset`), with the source
+  position and require that only it resets (`autoReset`), with the source
   and its sibling untouched.
 * **Catalog/recovery failure:** preserve stored cursors and require explicit
   failure after captured-column type changes, capture recreation, configured

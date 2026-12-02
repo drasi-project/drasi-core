@@ -54,7 +54,7 @@ pub(crate) struct ProjectedElement {
     pub effective_from: u64,
     pub category: ElementCategory,
     /// Lifetime from receipt; `None` lives until reconstruction.
-    pub ttl_secs: Option<u64>,
+    pub ttl_ms: Option<u64>,
     /// Elements sharing a group are admitted or dropped together.
     pub group: u32,
 }
@@ -322,14 +322,14 @@ impl ProjectionState {
             }
             // A first observation also clears an expiry left for an element
             // that is not live, such as a redelivered delete after Stop.
-            if inserted || item.ttl_secs.is_some() {
+            if inserted || item.ttl_ms.is_some() {
                 let previous = self.take_ttl(&item.id);
-                if previous.is_some() || item.ttl_secs.is_some() {
+                if previous.is_some() || item.ttl_ms.is_some() {
                     undo.ttl_previous.push((item.id.clone(), previous));
                 }
             }
-            if let Some(ttl_secs) = item.ttl_secs {
-                self.schedule_ttl(&item, ttl_secs, received_at_millis);
+            if let Some(ttl_ms) = item.ttl_ms {
+                self.schedule_ttl(&item, ttl_ms, received_at_millis);
             }
             let element = item.into_element(namespace);
             changes.push(if inserted {
@@ -478,8 +478,8 @@ impl ProjectionState {
         }
     }
 
-    fn schedule_ttl(&mut self, item: &ProjectedElement, ttl_secs: u64, received_at_millis: u64) {
-        let expires_at = received_at_millis.saturating_add(ttl_secs.saturating_mul(1000));
+    fn schedule_ttl(&mut self, item: &ProjectedElement, ttl_ms: u64, received_at_millis: u64) {
+        let expires_at = received_at_millis.saturating_add(ttl_ms);
         self.ttl_by_id.insert(item.id.clone(), expires_at);
         self.ttls.entry(expires_at).or_default().push(TtlRecord {
             id: item.id.clone(),

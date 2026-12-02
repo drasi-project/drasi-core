@@ -496,8 +496,8 @@ pub(crate) fn plan(current: &GrpcReactionConfig, proposed: &GrpcReactionConfig) 
     );
     planner.field(
         "keepalive",
-        c.keepalive_interval_ms != p.keepalive_interval_ms
-            || c.keepalive_timeout_ms != p.keepalive_timeout_ms,
+        c.keep_alive_interval_ms != p.keep_alive_interval_ms
+            || c.keep_alive_timeout_ms != p.keep_alive_timeout_ms,
         Stop,
     );
     planner.field("compression", c.compression != p.compression, Stop);

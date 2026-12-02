@@ -287,7 +287,7 @@ impl QueryConstructor for PluginQueryConstructor {
                 "volatile": construction.provider.is_volatile(),
                 "publication": match construction.options.publication {
                     QueryPublicationMode::Atomic => "atomic",
-                    QueryPublicationMode::NonAtomic => "non_atomic",
+                    QueryPublicationMode::NonAtomic => "nonAtomic",
                 },
                 "language": match construction.definition.language {
                     GraphQueryLanguage::Cypher => "cypher",
@@ -300,7 +300,7 @@ impl QueryConstructor for PluginQueryConstructor {
                 "resetConfiguration": construction.reset_configuration,
                 "recovery": match construction.options.recovery {
                     QueryRecoveryPolicy::Strict => "strict",
-                    QueryRecoveryPolicy::AutoReset => "auto_reset",
+                    QueryRecoveryPolicy::AutoReset => "autoReset",
                 },
             });
             add_execution(&mut configuration, &construction.execution)?;

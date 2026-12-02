@@ -103,7 +103,7 @@ async fn query(
             "bootstrap": true,
             "recovery": match recovery {
                 QueryRecoveryPolicy::Strict => "strict",
-                QueryRecoveryPolicy::AutoReset => "auto_reset",
+                QueryRecoveryPolicy::AutoReset => "autoReset",
             },
         }),
         drasi_plugin_sdk::Scope {

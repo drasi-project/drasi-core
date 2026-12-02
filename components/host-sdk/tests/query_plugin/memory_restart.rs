@@ -298,7 +298,7 @@ async fn reset_epochs_continue_above_the_floor() -> Result<()> {
     }]);
     let mut query = factory()?.create_component_with_processing(
         component_id()?,
-        json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
+        json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "autoReset"}),
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;

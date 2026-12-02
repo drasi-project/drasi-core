@@ -25,8 +25,8 @@ pub fn definition(role: ComponentRole) -> ConfigDefinition {
         ConfigOption::new("receiverEndpoint", ComponentId, true, "Component UUID of the bridge source."),
         ConfigOption::new("stream", String, true, "This endpoint's local stream binding."),
         ConfigOption::new("peerStream", String, true, "The other endpoint's stream binding."),
-        ConfigOption::new("delivery", String, true, "events, or complete-transactions to require a current complete-transaction marker on every frame.")
-            .allowed(["events", "complete-transactions"].map(Value::from)),
+        ConfigOption::new("delivery", String, true, "events, or completeTransactions to require a current complete-transaction marker on every frame.")
+            .allowed(["events", "completeTransactions"].map(Value::from)),
         ConfigOption::new("profile", String, true, "volatile (bounded receiver queue) or durable (receiver admission journal and sender mapping file).")
             .allowed(["volatile", "durable"].map(Value::from)),
         ConfigOption::new("failureScope", String, false, "The failure a durable link's commits survive.")

@@ -1260,8 +1260,8 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
                 ..Default::default()
             },
             // A partial initialization needs a reset; `strict` reports it
-            // to the operator, `auto_reset` re-initializes by itself.
-            "recovery":"auto_reset",
+            // to the operator, `autoReset` re-initializes by itself.
+            "recovery":"autoReset",
         }),
     )?;
     query.dependencies = BTreeMap::from([

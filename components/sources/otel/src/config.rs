@@ -24,7 +24,9 @@ pub const DEFAULT_HTTP_PORT: u16 = 4318;
 /// must fit in the queue.
 pub const MIN_INGRESS_CAPACITY: usize = 8;
 /// Upper bound on any time-to-live: one year.
-pub const MAX_TTL_SECS: u64 = 31_536_000;
+pub const MAX_TTL_MS: u64 = 31_536_000_000;
+/// The shortest lifetime, in milliseconds (one second).
+pub const MIN_TTL_MS: u64 = 1_000;
 /// Upper bound on any cardinality cap.
 pub const MAX_CARDINALITY: usize = 10_000_000;
 /// Upper bound on entries in a pattern or attribute list.
@@ -117,11 +119,11 @@ fn span_kinds() -> Vec<SpanKind> {
 fn log_min_severity() -> Severity {
     Severity::Error
 }
-fn log_event_ttl_secs() -> u64 {
-    60
+fn log_event_ttl_ms() -> u64 {
+    60_000
 }
-fn dependency_ttl_secs() -> u64 {
-    300
+fn dependency_ttl_ms() -> u64 {
+    300_000
 }
 fn max_services() -> usize {
     1000
@@ -200,12 +202,12 @@ pub struct OtelSourceConfig {
     /// When nonempty, only matching log `event_name`s become `LogEvent`s.
     #[serde(default)]
     pub log_event_name_allowlist: Vec<String>,
-    /// `LogEvent` lifetime in seconds from receipt.
-    #[serde(default = "log_event_ttl_secs")]
-    pub log_event_ttl_secs: u64,
-    /// `DEPENDS_ON` lifetime in seconds from the last refreshing span's receipt.
-    #[serde(default = "dependency_ttl_secs")]
-    pub dependency_ttl_secs: u64,
+    /// `LogEvent` lifetime in milliseconds from receipt.
+    #[serde(default = "log_event_ttl_ms")]
+    pub log_event_ttl_ms: u64,
+    /// `DEPENDS_ON` lifetime in milliseconds from the last refreshing span's receipt.
+    #[serde(default = "dependency_ttl_ms")]
+    pub dependency_ttl_ms: u64,
     /// Maximum distinct live `Service` nodes.
     #[serde(default = "max_services")]
     pub max_services: usize,
@@ -235,8 +237,8 @@ pub struct Projection {
     pub heartbeat_event_name: Option<String>,
     pub log_min_severity: i32,
     pub log_event_name_allowlist: Vec<String>,
-    pub log_event_ttl_secs: u64,
-    pub dependency_ttl_secs: u64,
+    pub log_event_ttl_ms: u64,
+    pub dependency_ttl_ms: u64,
     pub max_services: usize,
     pub max_metrics: usize,
     pub max_dependencies: usize,
@@ -275,8 +277,8 @@ impl OtelSourceConfig {
             Field::new("heartbeatEventName", String, false, "Log event_name that refreshes a service's Heartbeat node, regardless of severity."),
             Field::new("logMinSeverity", String, false, "Minimum severity of a LogEvent: TRACE, DEBUG, INFO, WARN, ERROR or FATAL.").default("ERROR"),
             list("logEventNameAllowlist", "When nonempty, only log records whose event_name matches become LogEvents. '*' is the only wildcard."),
-            Field::new("logEventTtlSecs", Integer, false, "LogEvent lifetime in seconds from receipt.").default(log_event_ttl_secs()).minimum(1).maximum(MAX_TTL_SECS),
-            Field::new("dependencyTtlSecs", Integer, false, "DEPENDS_ON lifetime in seconds from the last refreshing span's receipt.").default(dependency_ttl_secs()).minimum(1).maximum(MAX_TTL_SECS),
+            Field::new("logEventTtlMs", Integer, false, "LogEvent lifetime in milliseconds from receipt.").default(log_event_ttl_ms()).minimum(MIN_TTL_MS as i64).maximum(MAX_TTL_MS),
+            Field::new("dependencyTtlMs", Integer, false, "DEPENDS_ON lifetime in milliseconds from the last refreshing span's receipt.").default(dependency_ttl_ms()).minimum(MIN_TTL_MS as i64).maximum(MAX_TTL_MS),
             Field::new("maxServices", Integer, false, "Maximum distinct live Service nodes.").default(max_services()).minimum(1).maximum(MAX_CARDINALITY as u64),
             Field::new("maxMetrics", Integer, false, "Maximum distinct live Metric nodes.").default(max_metrics()).minimum(1).maximum(MAX_CARDINALITY as u64),
             Field::new("maxDependencies", Integer, false, "Maximum live DEPENDS_ON relations.").default(max_dependencies()).minimum(1).maximum(MAX_CARDINALITY as u64),
@@ -343,12 +345,12 @@ impl OtelSourceConfig {
             }
         }
         for (field, value) in [
-            ("logEventTtlSecs", self.log_event_ttl_secs),
-            ("dependencyTtlSecs", self.dependency_ttl_secs),
+            ("logEventTtlMs", self.log_event_ttl_ms),
+            ("dependencyTtlMs", self.dependency_ttl_ms),
         ] {
             ensure!(
-                (1..=MAX_TTL_SECS).contains(&value),
-                "{field} must be in 1..={MAX_TTL_SECS}"
+                (MIN_TTL_MS..=MAX_TTL_MS).contains(&value),
+                "{field} must be in {MIN_TTL_MS}..={MAX_TTL_MS}"
             );
         }
         for (field, value) in [
@@ -413,8 +415,8 @@ impl OtelSourceConfig {
             heartbeat_event_name: self.heartbeat_event_name.clone(),
             log_min_severity: self.log_min_severity.number(),
             log_event_name_allowlist: self.log_event_name_allowlist.clone(),
-            log_event_ttl_secs: self.log_event_ttl_secs,
-            dependency_ttl_secs: self.dependency_ttl_secs,
+            log_event_ttl_ms: self.log_event_ttl_ms,
+            dependency_ttl_ms: self.dependency_ttl_ms,
             max_services: self.max_services,
             max_metrics: self.max_metrics,
             max_dependencies: self.max_dependencies,
@@ -470,8 +472,8 @@ mod tests {
                 "allowUnauthenticated": false, "metricAllowlist": [],
                 "metricIdentityAttributes": [], "destinationAttributes": ["peer.service"],
                 "spanKinds": ["CLIENT"], "logMinSeverity": "ERROR",
-                "logEventNameAllowlist": [], "logEventTtlSecs": 60,
-                "dependencyTtlSecs": 300, "maxServices": 1000, "maxMetrics": 2000,
+                "logEventNameAllowlist": [], "logEventTtlMs": 60000,
+                "dependencyTtlMs": 300000, "maxServices": 1000, "maxMetrics": 2000,
                 "maxDependencies": 5000, "maxLogEvents": 5000, "rejectDerived": true
             })
         );
@@ -507,8 +509,9 @@ mod tests {
             json!({"heartbeatMetric": ""}),
             json!({"logMinSeverity": "WARNING"}),
             json!({"logMinSeverity": "error"}),
-            json!({"logEventTtlSecs": 0}),
-            json!({"dependencyTtlSecs": 31536001}),
+            json!({"logEventTtlMs": 999}),
+            json!({"logEventTtlSecs": 60}),
+            json!({"dependencyTtlMs": 31_536_000_001_u64}),
             json!({"maxServices": 0}),
             json!({"maxLogEvents": 10000001}),
         ] {

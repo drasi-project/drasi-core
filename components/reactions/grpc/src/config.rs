@@ -117,9 +117,9 @@ pub struct GrpcReactionConfig {
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
     #[serde(default = "keepalive_interval")]
-    pub keepalive_interval_ms: u64,
+    pub keep_alive_interval_ms: u64,
     #[serde(default = "keepalive_timeout")]
-    pub keepalive_timeout_ms: u64,
+    pub keep_alive_timeout_ms: u64,
     #[serde(default)]
     pub compression: Compression,
     #[serde(default = "batch_size")]
@@ -165,8 +165,8 @@ impl GrpcReactionConfig {
             Field::new("maxRetries", Integer, false, "Additional attempts for one request after a retryable failure.").default(retries()).minimum(0).maximum(retries_max),
             Field::new("retryBudgetMs", Integer, false, "Total time in milliseconds after the first attempt of one request within which retries may start. Also bounds connection retries at Start.").default(retry_budget()).minimum(1).maximum(MAX_RETRY_BUDGET_MS),
             Field::on_permanent_failure(),
-            Field::new("keepaliveIntervalMs", Integer, false, "HTTP/2 PING interval while a call is open, in milliseconds; 0 disables keepalive.").default(keepalive_interval()).minimum(0).maximum(MAX_KEEPALIVE_MS),
-            Field::new("keepaliveTimeoutMs", Integer, false, "Time to wait for a keepalive PING acknowledgement before closing the connection, in milliseconds.").default(keepalive_timeout()).minimum(1).maximum(MAX_KEEPALIVE_MS),
+            Field::new("keepAliveIntervalMs", Integer, false, "HTTP/2 PING interval while a call is open, in milliseconds; 0 disables keepalive.").default(keepalive_interval()).minimum(0).maximum(MAX_KEEPALIVE_MS),
+            Field::new("keepAliveTimeoutMs", Integer, false, "Time to wait for a keepalive PING acknowledgement before closing the connection, in milliseconds.").default(keepalive_timeout()).minimum(1).maximum(MAX_KEEPALIVE_MS),
             Field::new("compression", String, false, "Request compression: none or gzip.").default(json!(Compression::default())).allowed([json!(Compression::None), json!(Compression::Gzip)]),
             Field::new("batchSize", Integer, false, "Fixed batch item target; may not be combined with adaptive.").default(batch_size()).minimum(1).maximum(MAX_BATCH_SIZE as u64),
             Field::new("batchFlushTimeoutMs", Integer, false, "Host collection deadline in fixed mode; sparse batches flush without acknowledging early.").default(flush_timeout()).minimum(1).maximum(MAX_FLUSH_TIMEOUT_MS),
@@ -244,8 +244,8 @@ impl GrpcReactionConfig {
             "retryBudgetMs must be in 1..={MAX_RETRY_BUDGET_MS}"
         );
         ensure!(
-            self.keepalive_interval_ms <= MAX_KEEPALIVE_MS
-                && (1..=MAX_KEEPALIVE_MS).contains(&self.keepalive_timeout_ms),
+            self.keep_alive_interval_ms <= MAX_KEEPALIVE_MS
+                && (1..=MAX_KEEPALIVE_MS).contains(&self.keep_alive_timeout_ms),
             "keepalive settings exceed supported bounds"
         );
         ensure!(
@@ -442,7 +442,7 @@ mod tests {
                 "outputs": outputs(), "endpoint":"grpc://localhost:50052",
                 "metadata":{}, "timeoutMs":60000, "connectTimeoutMs":10000,
                 "maxRetries":5, "retryBudgetMs":120000, "onPermanentFailure":"stall",
-                "keepaliveIntervalMs":30000, "keepaliveTimeoutMs":20000,
+                "keepAliveIntervalMs":30000, "keepAliveTimeoutMs":20000,
                 "compression":"none", "batchSize":1, "batchFlushTimeoutMs":100,
                 "outputFormat":"canonicalJson", "maxBatchBytes":16777216,
                 "maxRequestBytes":4194304
@@ -536,7 +536,8 @@ mod tests {
             json!({"retryBudgetMs":0}),
             json!({"retryBudgetMs":3600001}),
             json!({"maxRetries":101}),
-            json!({"keepaliveTimeoutMs":0}),
+            json!({"keepAliveTimeoutMs":0}),
+            json!({"keepaliveIntervalMs":30000}),
             json!({"compression":"zstd"}),
             json!({"connectionRetryAttempts":1}),
             json!({"initialConnectionTimeoutMs":1}),

@@ -179,7 +179,7 @@ source's port view from the positions they save. With `startFrom: snapshot`:
   transaction it replayed. Stop closes the reader at once.
 - **History gone.** When the server no longer retains the saved cursor's
   file, the provider answers `ResetRequired`: only that query resets and
-  takes a new snapshot (`recovery: auto_reset`) or fails (`strict`). A
+  takes a new snapshot (`recovery: autoReset`) or fails (`strict`). A
   query's reset clears its completed handover (the Host keeps only an
   unfinished intent), so the new snapshot starts fresh.
 - **Stopping.** A stopped or failed subscriber is excluded from the port

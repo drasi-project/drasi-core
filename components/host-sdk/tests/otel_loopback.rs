@@ -223,7 +223,7 @@ async fn otlp_exports_reach_the_graph_through_the_loaded_library() -> Result<()>
     let mut source = source(json!({
         "stream": "otel/out", "protocols": ["grpc", "http"],
         "grpcPort": grpc_port, "httpPort": http_port, "authToken": TOKEN,
-        "metricAllowlist": ["latency_*"], "dependencyTtlSecs": 1
+        "metricAllowlist": ["latency_*"], "dependencyTtlMs": 1000
     }))?;
     source.initialize(&hooks::initialize_ctx()).await?;
     source.start(&hooks::start_ctx()).await?;
@@ -405,7 +405,7 @@ mod durable {
             json!({
                 "stream": "otel/out", "protocols": ["grpc"], "grpcPort": port,
                 "metricAllowlist": ["latency_*"],
-                "dependencyTtlSecs": 2
+                "dependencyTtlMs": 2000
             }),
         )?;
         let resource = ResourceId::try_new("journal")?;

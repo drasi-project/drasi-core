@@ -171,7 +171,7 @@ pub(crate) fn map_traces(
                     },
                     effective_from: observed,
                     category: ElementCategory::DependsOn,
-                    ttl_secs: Some(settings.dependency_ttl_secs),
+                    ttl_ms: Some(settings.dependency_ttl_ms),
                     group,
                 });
                 out.accepted += 1;
@@ -263,7 +263,7 @@ pub(crate) fn map_logs(
                     kind: ProjectedKind::Node,
                     effective_from: observed,
                     category: ElementCategory::LogEvent,
-                    ttl_secs: Some(settings.log_event_ttl_secs),
+                    ttl_ms: Some(settings.log_event_ttl_ms),
                     group,
                 });
                 out.elements.push(ProjectedElement {
@@ -276,7 +276,7 @@ pub(crate) fn map_logs(
                     },
                     effective_from: observed,
                     category: ElementCategory::Emits,
-                    ttl_secs: Some(settings.log_event_ttl_secs),
+                    ttl_ms: Some(settings.log_event_ttl_ms),
                     group,
                 });
                 out.accepted += 1;
@@ -347,7 +347,7 @@ fn project_number_metric(
         kind: ProjectedKind::Node,
         effective_from: observed,
         category: ElementCategory::Metric,
-        ttl_secs: None,
+        ttl_ms: None,
         group,
     });
     out.elements.push(ProjectedElement {
@@ -360,7 +360,7 @@ fn project_number_metric(
         },
         effective_from: observed,
         category: ElementCategory::Reports,
-        ttl_secs: None,
+        ttl_ms: None,
         group,
     });
     out.accepted += 1;
@@ -485,7 +485,7 @@ fn push_service(
         kind: ProjectedKind::Node,
         effective_from: observed,
         category: ElementCategory::Service,
-        ttl_secs: None,
+        ttl_ms: None,
         group,
     });
 }
@@ -506,7 +506,7 @@ fn push_heartbeat(
         kind: ProjectedKind::Node,
         effective_from: observed,
         category: ElementCategory::Heartbeat,
-        ttl_secs: None,
+        ttl_ms: None,
         group,
     });
     elements.push(ProjectedElement {
@@ -519,7 +519,7 @@ fn push_heartbeat(
         },
         effective_from: observed,
         category: ElementCategory::HeartbeatRel,
-        ttl_secs: None,
+        ttl_ms: None,
         group,
     });
 }

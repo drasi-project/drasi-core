@@ -18,7 +18,7 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
     "endpoints": [{
       "url": "https://api.example/rooms",
       "auth": {"type": "bearer", "token": {"kind": "Secret", "name": "room-api-token"}},
-      "pagination": {"type": "offset-limit", "pageSize": 100},
+      "pagination": {"type": "offsetLimit", "pageSize": 100},
       "response": {
         "itemsPath": "$.items",
         "mappings": [{
@@ -31,7 +31,7 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
         }]
       }
     }],
-    "timeoutSeconds": 30,
+    "timeoutMs": 30000,
     "maxRetries": 3,
     "retryDelayMs": 1000,
     "maxPages": 10000
@@ -49,8 +49,8 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
 ### Credentials, TLS, redirects and HTTP version
 
 - **Credentials** are secret values, not environment variable names:
-  `auth.token` (`bearer`), `auth.value` (`api-key`), `auth.password` (`basic`)
-  and `auth.clientSecret` (`oauth2-client-credentials`) are secret positions of
+  `auth.token` (`bearer`), `auth.value` (`apiKey`), `auth.password` (`basic`)
+  and `auth.clientSecret` (`oauth2ClientCredentials`) are secret positions of
   the published schema, so under a Host they are secret references the Host
   resolves; `username`, `clientId` and `tokenUrl` are ordinary fields. The
   former `tokenEnv`, `valueEnv`, `usernameEnv`, `passwordEnv`, `clientIdEnv`
@@ -65,7 +65,7 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
 - **Retries:** a failed request is retried up to `maxRetries` times with the
   shared jittered backoff (`drasi_contracts::reconnect`): the delay ceiling
   starts at `retryDelayMs` and doubles up to 60 s, and a 429 or 503 response's
-  `Retry-After` raises it (capped at 60 s). `timeoutSeconds` bounds each
+  `Retry-After` raises it (capped at 60 s). `timeoutMs` bounds each
   request, including OAuth2 token requests.
 
 `settings` is required. Other fields have the defaults shown, except absent

@@ -449,7 +449,7 @@ async fn bootstrap_non_ready_query_reset_reprepares_static_and_dynamic() -> anyh
                 None,
                 drasi_plugin_sdk::BootstrapSession::default(),
             )?;
-            let mut query = volatile_query(owner.clone(), bootstrap, "auto_reset")?;
+            let mut query = volatile_query(owner.clone(), bootstrap, "autoReset")?;
             query
                 .initialize(&crate::plugins::test_hooks::initialize_ctx())
                 .await?;
@@ -595,7 +595,7 @@ async fn persisted_query(
     };
     let mut query = indexed_query_factory().create_component_with_processing_resource(
         ComponentId::try_new(QUERY_ID)?,
-        configuration("auto_reset", false),
+        configuration("autoReset", false),
         scope(),
         &crate::plugins::PluginProcessingResource::new(Arc::new(RocksDbGraphIndexProvider::new(
             path,

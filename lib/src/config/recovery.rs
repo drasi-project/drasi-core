@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 /// Configured per-query via `QueryConfig::recovery_policy`. When the field is
 /// `None`, the instance's global default applies (itself defaulting to `Strict`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "camelCase")]
 pub enum RecoveryPolicy {
     /// Fail startup if the source cannot honor the requested resume position
     /// (e.g., WAL pruned past the checkpoint, replication slot invalidated).
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn json_round_trip_auto_reset() {
         let json = serde_json::to_string(&RecoveryPolicy::AutoReset).unwrap();
-        assert_eq!(json, "\"auto_reset\"");
+        assert_eq!(json, "\"autoReset\"");
         let back: RecoveryPolicy = serde_json::from_str(&json).unwrap();
         assert_eq!(back, RecoveryPolicy::AutoReset);
     }

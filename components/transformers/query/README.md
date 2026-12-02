@@ -336,7 +336,7 @@ producer identity and counters, and schedules replay before new input. A replay
 has the same logical query sequence, rows and producer epoch, but a new persisted
 transport emission number. A committed duplicate input does not run the evaluator
 again. Missing/corrupt state is never adopted as an empty result. Recovery defaults
-to `strict`. With `bootstrap: true` and a bound provider, `recovery: "auto_reset"`
+to `strict`. With `bootstrap: true` and a bound provider, `recovery: "autoReset"`
 can restart interrupted initialization, refresh a requested snapshot, or rebuild
 identified malformed rows/output, a retained-history gap or changed configuration.
 It reuses the shared typed recovery classification and ownership checks; an I/O
@@ -467,7 +467,7 @@ Scheduled-work processing remains separate work.
 ### Explicit non-atomic publication
 
 Ordinary authoring passes the selected provider/publication mode to the
-factory. A raw indexed query uses `publication: "non_atomic"` together with
+factory. A raw indexed query uses `publication: "nonAtomic"` together with
 `PluginComponentFactory::create_component_with_processing_resource` with
 `PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic)`,
 the same resource a declared graph binds.

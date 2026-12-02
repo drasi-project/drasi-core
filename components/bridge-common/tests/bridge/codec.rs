@@ -1289,7 +1289,7 @@ fn retired_query_change_selector_and_query_prefixes_reject() -> Result<()> {
     ] {
         assert!(serde_json::from_str::<PortableDelivery>(&format!("\"{retired}\"")).is_err());
     }
-    for delivery in ["events", "complete-transactions"] {
+    for delivery in ["events", "completeTransactions"] {
         assert!(serde_json::from_str::<PortableDelivery>(&format!("\"{delivery}\"")).is_ok());
     }
     assert!(serde_json::from_value::<Namespace>(serde_json::json!({

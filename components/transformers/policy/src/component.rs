@@ -262,7 +262,7 @@ impl PolicyTransformer {
         }
         ensure!(
             retained as u64 <= self.live.config.max_retained_inputs,
-            "policy transformer would retain {retained} inputs, above max_retained_inputs {}",
+            "policy transformer would retain {retained} inputs, above maxRetainedInputs {}",
             self.live.config.max_retained_inputs
         );
         Ok((touched, staged))

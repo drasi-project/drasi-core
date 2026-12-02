@@ -60,8 +60,8 @@ It also accepts the runtime's shared options:
 | --- | --- |
 | `bootstrap` | Initialize from the bound bootstrap provider or the connected input's current state |
 | `volatile` | Keep state in memory; every initialization publishes a new output epoch |
-| `publication` | `atomic` (default) or `non_atomic` |
-| `recovery` | `strict` (default) or `auto_reset` |
+| `publication` | `atomic` (default) or `nonAtomic` |
+| `recovery` | `strict` (default) or `autoReset` |
 | `resetConfiguration` | Reset retained state when the configuration changed |
 | `outboxCapacity` | Committed outputs retained for replay and restart delivery (default 1) |
 
@@ -192,7 +192,7 @@ is held in memory and each initialization publishes a new output epoch.
 With `bootstrap`, it initializes from its bound bootstrap provider or from the
 connected input's current state. `out` supports current-state,
 snapshot-and-follow and replay reads. After a gap in its input's retained
-history, `auto_reset` with a connected input rebuilds the records from that
+history, `autoReset` with a connected input rebuilds the records from that
 input's current state and publishes only the keyed difference, so a running
 dependent follows the correction without a reset. A dependent that installed
 the empty output before the first input connected receives the first input's

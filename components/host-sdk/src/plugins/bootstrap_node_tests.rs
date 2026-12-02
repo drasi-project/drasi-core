@@ -183,7 +183,7 @@ pub(crate) async fn run(
         owner.query_id().clone(),
         json!({
             "query": "MATCH (n:Item) RETURN n.value AS value", "stream": "results",
-            "outbox_capacity": 8, "recovery": "auto_reset",
+            "outbox_capacity": 8, "recovery": "autoReset",
         }),
     )?;
     query

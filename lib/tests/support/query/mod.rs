@@ -74,7 +74,7 @@ pub fn query_specification(
                 "outbox_capacity": definition.outbox_capacity.get(),
                 "publication": match publication {
                     QueryPublicationMode::Atomic => "atomic",
-                    QueryPublicationMode::NonAtomic => "non_atomic",
+                    QueryPublicationMode::NonAtomic => "nonAtomic",
                 },
             }),
         )

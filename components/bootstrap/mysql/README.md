@@ -47,7 +47,7 @@ The source serves any number of queries, and each opens its own provider:
   last transaction it replayed. Labels do not apply: a query receives whole
   transactions, as from the source. When the server no longer retains the
   saved position, or the query saved none yet, the provider answers
-  `ResetRequired`, and only that query resets (`auto_reset`) or fails
+  `ResetRequired`, and only that query resets (`autoReset`) or fails
   (`strict`). This works the same for sources started from a snapshot or a
   position.
 

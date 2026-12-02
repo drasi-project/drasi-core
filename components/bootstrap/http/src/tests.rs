@@ -55,7 +55,7 @@ fn construction_is_query_scoped_and_does_not_resolve_or_fetch_credentials() -> R
     ExportedPlugin::new(plugin()?)?;
     let mut request = request()?;
     request.configuration["settings"]["endpoints"][0]["auth"] = json!({
-        "type":"oauth2-client-credentials","tokenUrl":"https://example.invalid/token",
+        "type":"oauth2ClientCredentials","tokenUrl":"https://example.invalid/token",
         "clientId":"client","clientSecret":"not fetched at construction"
     });
     let provider = create(&request)?;
@@ -194,7 +194,7 @@ fn nested_typos_and_invalid_limits_are_rejected_before_io() -> Result<()> {
             }
             "snake-pagination" => {
                 request.configuration["settings"]["endpoints"][0]["pagination"] =
-                    json!({"type":"offset-limit","page_size":10})
+                    json!({"type":"offsetLimit","page_size":10})
             }
             _ => unreachable!(),
         }
@@ -214,23 +214,23 @@ fn camel_case_authentication_and_pagination_shapes_are_accepted() -> Result<()> 
     for (auth, pagination) in [
         (
             json!({"type":"bearer","token":"token"}),
-            json!({"type":"offset-limit","pageSize":10}),
+            json!({"type":"offsetLimit","pageSize":10}),
         ),
         (
             json!({"type":"basic","username":"user","password":"password"}),
-            json!({"type":"page-number","pageSize":10,"pageSizeParam":"per_page"}),
+            json!({"type":"pageNumber","pageSize":10,"pageSizeParam":"per_page"}),
         ),
         (
-            json!({"type":"api-key","location":"query","name":"key","value":"key"}),
+            json!({"type":"apiKey","location":"query","name":"key","value":"key"}),
             json!({"type":"cursor","cursorParam":"cursor","cursorPath":"$.cursor"}),
         ),
         (
-            json!({"type":"api-key","location":"header","name":"x-key","value":"key"}),
-            json!({"type":"link-header"}),
+            json!({"type":"apiKey","location":"header","name":"x-key","value":"key"}),
+            json!({"type":"linkHeader"}),
         ),
         (
-            json!({"type":"oauth2-client-credentials","tokenUrl":"https://example.invalid/token","clientId":"client","clientSecret":"secret"}),
-            json!({"type":"next-url","nextUrlPath":"$.next"}),
+            json!({"type":"oauth2ClientCredentials","tokenUrl":"https://example.invalid/token","clientId":"client","clientSecret":"secret"}),
+            json!({"type":"nextUrl","nextUrlPath":"$.next"}),
         ),
     ] {
         let mut request = request()?;

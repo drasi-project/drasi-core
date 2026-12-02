@@ -183,7 +183,7 @@ impl Query {
                 "query": text, "stream": output_stream, "outboxCapacity": 8,
                 "recovery": match recovery {
                     QueryRecoveryPolicy::Strict => "strict",
-                    QueryRecoveryPolicy::AutoReset => "auto_reset",
+                    QueryRecoveryPolicy::AutoReset => "autoReset",
                 },
                 "sourceTransactions": {
                     "maxChanges": limits.max_changes, "maxBytes": limits.max_bytes,
@@ -193,7 +193,7 @@ impl Query {
             initialized: false,
             rows: Vec::new(),
         };
-        // `auto_reset` requires the provider that `with_bootstrap` binds.
+        // `autoReset` requires the provider that `with_bootstrap` binds.
         if recovery == QueryRecoveryPolicy::Strict {
             query.proxy = Some(query.create()?);
         }

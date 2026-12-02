@@ -85,7 +85,7 @@ pub fn specification(
         "outbox_capacity": definition.outbox_capacity.get(),
         "publication": match bindings.publication {
             QueryPublicationMode::Atomic => "atomic",
-            QueryPublicationMode::NonAtomic => "non_atomic",
+            QueryPublicationMode::NonAtomic => "nonAtomic",
         },
     });
     for (key, value) in &bindings.configuration {

@@ -326,5 +326,5 @@ async fn scenario(policy: &str) -> Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lost_admission_input_fails_strict_and_resets_under_auto_reset() -> Result<()> {
     scenario("strict").await?;
-    scenario("auto_reset").await
+    scenario("autoReset").await
 }

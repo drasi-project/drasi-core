@@ -150,7 +150,7 @@ fn persistent_non_atomic_reconstruction_uses_the_reset_protocol() -> anyhow::Res
         json!({
             "query": "MATCH (n:Item) RETURN n.value AS value",
             "bootstrap": true,
-            "publication": "non_atomic"
+            "publication": "nonAtomic"
         }),
     )?;
     let mut proposed = current.clone();

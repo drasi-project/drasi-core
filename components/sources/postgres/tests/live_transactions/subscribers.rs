@@ -438,7 +438,7 @@ fn subscribe(
         "outbox_capacity": 1,
         "recovery": match spec.recovery {
             QueryRecoveryPolicy::Strict => "strict",
-            QueryRecoveryPolicy::AutoReset => "auto_reset",
+            QueryRecoveryPolicy::AutoReset => "autoReset",
         },
     });
     if output == Output::Transactions {

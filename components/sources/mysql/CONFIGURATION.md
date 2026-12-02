@@ -39,7 +39,7 @@ requires its paired provider (`drasi.mysql/coordinated-bootstrap`) on its
 `bootstrap` input, and each query bootstraps through the source. A stopped
 subscriber does not hold the server's binlog: keep the binlogs long enough
 for the longest planned stop (`binlog_expire_logs_seconds`, 30 days by
-default), or the returning subscriber resets (`recovery: auto_reset`) or fails
+default), or the returning subscriber resets (`recovery: autoReset`) or fails
 (`strict`) alone. The server's expiry is also the limit while every
 subscriber is stopped: the source has no history-limit setting of its own and
 never purges logs.

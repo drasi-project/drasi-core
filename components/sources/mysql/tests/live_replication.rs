@@ -755,7 +755,7 @@ impl LiveQuery {
             "bootstrap": settings.bootstrap.is_some() || settings.graph_bootstrap,
             "recovery": match settings.recovery {
                 QueryRecoveryPolicy::Strict => "strict",
-                QueryRecoveryPolicy::AutoReset => "auto_reset",
+                QueryRecoveryPolicy::AutoReset => "autoReset",
             },
         });
         if let Some(limits) = &settings.transactions {

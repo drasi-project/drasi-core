@@ -129,12 +129,12 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
             "webhooks":{"errorBehavior":"reject","cors":{"allowOrigins":["https://example.test"]},
                 "routes":[{
                     "path":"/hooks/:tenant","methods":["POST"],
-                    "auth":{"signature":{"type":"hmac-sha256","secret":"plugin-http-test-only",
+                    "auth":{"signature":{"type":"hmacSha256","secret":"plugin-http-test-only",
                         "header":"x-signature","prefix":"sha256="},
                         "bearer":{"token":"plugin-http-test-token"}},
                     "mappings":[
                         {"operation":"insert","elementType":"node",
-                         "effectiveFrom":{"value":"{{payload.time}}","format":"unix_millis"},
+                         "effectiveFrom":{"value":"{{payload.time}}","format":"unixMillis"},
                          "template":{"id":"{{payload.id}}","labels":["Room"],
                             "properties":{"value":"{{payload.value}}","tenant":"{{route.tenant}}","region":"{{query.region}}"}}},
                         {"operation":"insert","elementType":"relation",
@@ -417,9 +417,9 @@ fn snapshot_config(address: SocketAddr) -> Value {
         "maxDurationMs":5000,"settings":{"maxRetries":1,"retryDelayMs":1,"maxPages":4,
             "endpoints":[{
                 "url":format!("http://{address}/rows"),
-                "auth":{"type":"oauth2-client-credentials","tokenUrl":format!("http://{address}/token"),
+                "auth":{"type":"oauth2ClientCredentials","tokenUrl":format!("http://{address}/token"),
                     "clientId":"test-client","clientSecret":"test-only-secret"},
-                "pagination":{"type":"offset-limit","pageSize":1,"totalPath":"$.total"},
+                "pagination":{"type":"offsetLimit","pageSize":1,"totalPath":"$.total"},
                 "response":{"itemsPath":"$.items","mappings":[{"elementType":"node","template":{
                     "id":"{{item.id}}","labels":["Room"],"properties":{"value":"{{item.value}}"}
                 }}]}

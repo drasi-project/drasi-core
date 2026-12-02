@@ -93,12 +93,12 @@ next wait would pass `retryBudgetMs` (1–3600000) from the first attempt. There
 is no attempt count: the old `retryAttempts` key is refused as unknown. All other fields
 are required. `profile` is explicitly `volatile` or `durable`. Every link uses
 the **exact** standard graph schema descriptor, not just matching names or
-fingerprints. `delivery` is `events` or `complete-transactions`: it selects
+fingerprints. `delivery` is `events` or `completeTransactions`: it selects
 behavior, never a data schema. Source, query, transformer and source-transaction
 data are all ordinary graph data; there is no separate query or transaction
 schema (`query-change`, `graph-change`, `source-transaction`, the old `schema`
 field and `queryPrefixes` reject as unknown values or fields, with no alias or
-compatibility mode). `complete-transactions` requires every frame to carry its
+compatibility mode). `completeTransactions` requires every frame to carry its
 own current, valid completion marker (scoped to that frame's change set, with
 the operation count and commit position) and enforces the transaction limits and
 source namespace; `events` accepts ordinary batches and validates any marker

@@ -94,7 +94,7 @@ impl HttpSnapshotReader {
     }
     /// A reader of `config`'s endpoints through `client`. The caller builds
     /// the client (TLS, redirects, HTTP version); the reader bounds each
-    /// request by `timeoutSeconds`.
+    /// request by `timeoutMs`.
     pub fn new(config: HttpBootstrapConfig, client: Client) -> Result<Self> {
         Self::build(config, client, None)
     }
@@ -116,7 +116,7 @@ impl HttpSnapshotReader {
         client: Client,
         response_limit: Option<usize>,
     ) -> Result<Self> {
-        let timeout = Duration::from_secs(config.timeout_seconds);
+        let timeout = Duration::from_millis(config.timeout_ms);
         let mut endpoints = Vec::new();
         for endpoint in &config.endpoints {
             let auth = match &endpoint.auth {
@@ -422,7 +422,7 @@ impl HttpSnapshotReader {
             HttpMethod::Post => self.client.post(url),
             HttpMethod::Put => self.client.put(url),
         }
-        .timeout(Duration::from_secs(self.config.timeout_seconds));
+        .timeout(Duration::from_millis(self.config.timeout_ms));
 
         // Add headers
         for (key, value) in &endpoint.headers {

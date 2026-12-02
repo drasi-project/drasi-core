@@ -63,26 +63,24 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
             "type",
             String,
             true,
-            "bearer, api-key, basic or oauth2-client-credentials.",
+            "bearer, apiKey, basic or oauth2ClientCredentials.",
         )
-        .allowed(
-            ["bearer", "api-key", "basic", "oauth2-client-credentials"].map(|kind| json!(kind)),
-        ),
+        .allowed(["bearer", "apiKey", "basic", "oauth2ClientCredentials"].map(|kind| json!(kind))),
         Field::new("token", String, false, "Bearer token (bearer).").secret(),
         Field::new(
             "location",
             String,
             false,
-            "Where the API key goes (api-key): header or query.",
+            "Where the API key goes (apiKey): header or query.",
         )
         .allowed([json!("header"), json!("query")]),
         Field::new(
             "name",
             String,
             false,
-            "Header or query parameter name of the API key (api-key).",
+            "Header or query parameter name of the API key (apiKey).",
         ),
-        Field::new("value", String, false, "The API key (api-key).").secret(),
+        Field::new("value", String, false, "The API key (apiKey).").secret(),
         Field::new("username", String, false, "User name (basic)."),
         Field::new(
             "password",
@@ -95,26 +93,26 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
             "tokenUrl",
             String,
             false,
-            "Token endpoint (oauth2-client-credentials).",
+            "Token endpoint (oauth2ClientCredentials).",
         ),
         Field::new(
             "clientId",
             String,
             false,
-            "Client ID (oauth2-client-credentials).",
+            "Client ID (oauth2ClientCredentials).",
         ),
         Field::new(
             "clientSecret",
             String,
             false,
-            "Client secret (oauth2-client-credentials).",
+            "Client secret (oauth2ClientCredentials).",
         )
         .secret(),
         Field::new(
             "scopes",
             Array,
             false,
-            "Scopes requested (oauth2-client-credentials).",
+            "Scopes requested (oauth2ClientCredentials).",
         ),
     ])
     .expect("constant HTTP bootstrap authentication");
@@ -124,13 +122,13 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         Field::map("headers", false, "Request headers.", Field::item(String, "One header value.")),
         Field::new("body", Json, false, "JSON request body (POST and PUT)."),
         Field::object("auth", false, "Authentication of the endpoint's requests.", auth),
-        Field::new("pagination", Object, false, "Pagination: {type: offset-limit|page-number|cursor|link-header|next-url, ...} (see the README)."),
+        Field::new("pagination", Object, false, "Pagination: {type: offsetLimit|pageNumber|cursor|linkHeader|nextUrl, ...} (see the README)."),
         Field::new("response", Object, true, "Response parsing and element mapping: {itemsPath, contentType, mappings} (see the README)."),
     ])
     .expect("constant HTTP bootstrap endpoint");
     let settings = ConfigDefinition::try_new([
         Field::array("endpoints", true, "HTTP endpoints to read, in order.", Field::item(Object, "One endpoint.").members(endpoint)),
-        Field::new("timeoutSeconds", Integer, false, "Deadline of one request, in seconds.").default(30).minimum(1),
+        Field::new("timeoutMs", Integer, false, "Deadline of one request, in milliseconds.").default(30_000).minimum(1),
         Field::new("maxRetries", Integer, false, "Retries of a failed request.").default(3).minimum(0).maximum(100),
         Field::new("retryDelayMs", Integer, false, "First retry delay ceiling; it doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's Retry-After raises it.").default(1000).minimum(0),
         Field::new("maxPages", Integer, false, "Pages read from one endpoint at most.").default(10_000).minimum(1),
@@ -233,8 +231,8 @@ impl HttpBootstrapConfig {
                 .with_context(|| format!("{name} is not representable"))?;
         }
         Instant::now()
-            .checked_add(Duration::from_secs(self.settings.timeout_seconds))
-            .context("timeoutSeconds is not representable")?;
+            .checked_add(Duration::from_millis(self.settings.timeout_ms))
+            .context("timeoutMs is not representable")?;
         Ok(())
     }
 }

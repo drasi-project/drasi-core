@@ -313,7 +313,7 @@ impl Runtime {
                     _ => None,
                 })
                 .unwrap_or("strict");
-            let recovery = if recovery == "auto_reset" {
+            let recovery = if recovery == "autoReset" {
                 "AutoReset"
             } else {
                 "Strict"

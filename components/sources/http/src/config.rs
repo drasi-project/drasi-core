@@ -68,11 +68,10 @@ pub struct HttpSourceConfig {
 fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
     use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
     use serde_json::json;
-    let behavior =
-        || ["accept_and_log", "accept_and_skip", "reject"].map(|behavior| json!(behavior));
+    let behavior = || ["acceptAndLog", "acceptAndSkip", "reject"].map(|behavior| json!(behavior));
     let signature = ConfigDefinition::try_new([
-        Field::new("type", String, true, "hmac-sha1 or hmac-sha256.")
-            .allowed([json!("hmac-sha1"), json!("hmac-sha256")]),
+        Field::new("type", String, true, "hmacSha1 or hmacSha256.")
+            .allowed([json!("hmacSha1"), json!("hmacSha256")]),
         Field::new("secret", String, true, "The HMAC key.").secret(),
         Field::new(
             "header",
@@ -154,9 +153,9 @@ fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
             "errorBehavior",
             String,
             false,
-            "What a mapping or routing problem does: accept_and_log, accept_and_skip or reject.",
+            "What a mapping or routing problem does: acceptAndLog, acceptAndSkip or reject.",
         )
-        .default(json!("accept_and_log"))
+        .default(json!("acceptAndLog"))
         .allowed(behavior()),
         Field::new(
             "cors",
@@ -323,6 +322,7 @@ mod tests {
             json!({"tlsCertificatePem":"x"}),
             json!({"sourceId":"nested/source"}),
             json!({"unknown":true}),
+            json!({"webhooks":{"errorBehavior":"accept_and_log","routes":[]}}),
         ] {
             let mut value = json!({"stream":"events/out"});
             value

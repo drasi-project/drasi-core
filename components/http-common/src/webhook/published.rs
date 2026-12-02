@@ -266,7 +266,7 @@ mod tests {
     fn published_form_round_trips_without_internal_field_aliases() {
         let value = serde_json::json!({"webhooks":{"errorBehavior":"reject","routes":[{
             "path":"/events","mappings":[{"elementType":"node","operation":"insert",
-                "effectiveFrom":{"value":"{{payload.time}}","format":"unix_millis"},
+                "effectiveFrom":{"value":"{{payload.time}}","format":"unixMillis"},
                 "template":{"id":"{{payload.id}}","labels":["Item"]}}]
         }]}});
         let config: Configuration = serde_json::from_value(value.clone()).unwrap();

@@ -78,7 +78,7 @@ A webhook receiver:
       "mappings": [{
         "operation": "update",
         "elementType": "node",
-        "effectiveFrom": { "value": "{{payload.time}}", "format": "unix_millis" },
+        "effectiveFrom": { "value": "{{payload.time}}", "format": "unixMillis" },
         "template": {
           "id": "{{payload.id}}",
           "labels": ["Room"],
@@ -136,14 +136,14 @@ source. Error-policy values are snake_case.
 
 | Field | Meaning |
 |---|---|
-| `errorBehavior` | `accept_and_log` (default), `accept_and_skip` or `reject`. Applies to routing, parsing and mapping problems, never to authentication or capacity failures. Durable requests always reject partial mappings. |
+| `errorBehavior` | `acceptAndLog` (default), `acceptAndSkip` or `reject`. Applies to routing, parsing and mapping problems, never to authentication or capacity failures. Durable requests always reject partial mappings. |
 | `cors` | `enabled`, `allowOrigins`, `allowMethods`, `allowHeaders`, `exposeHeaders`, `allowCredentials`, `maxAge` |
 | `routes[].path` | Path with `:name` parameters. Must not be `/health` or start with `/sources/`. |
 | `routes[].methods` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` |
-| `routes[].auth.signature` | `type` (`hmac-sha1`, `hmac-sha256`), `secret` (secret), `header`, optional `prefix`, `encoding` (`hex`, `base64`) |
+| `routes[].auth.signature` | `type` (`hmacSha1`, `hmacSha256`), `secret` (secret), `header`, optional `prefix`, `encoding` (`hex`, `base64`) |
 | `routes[].auth.bearer` | `token` (secret). The `Bearer` scheme is matched case-insensitively (RFC 7235). |
 | `routes[].errorBehavior` | Per-route override |
-| `routes[].mappings[]` | `when` condition; `operation` (`insert`, `update`, `delete`), or `operationFrom` plus `operationMap` to read it from the payload; `elementType` (`node`, `relation`); `effectiveFrom` (`value`, `format`: `iso8601`, `unix_seconds`, `unix_millis`, `unix_nanos`); `template` (`id`, `labels`, `properties`, `from`, `to`) |
+| `routes[].mappings[]` | `when` condition; `operation` (`insert`, `update`, `delete`), or `operationFrom` plus `operationMap` to read it from the payload; `elementType` (`node`, `relation`); `effectiveFrom` (`value`, `format`: `iso8601`, `unixSeconds`, `unixMillis`, `unixNanos`); `template` (`id`, `labels`, `properties`, `from`, `to`) |
 
 Templates use Handlebars syntax and can reference `payload`, `route`, `query`,
 `headers`, `method`, `path` and `source_id`.

@@ -721,7 +721,7 @@ async fn composition(dynamic: bool) -> Result<()> {
                         "response": {"itemsPath": "$.items", "mappings": [{"elementType": "node", "template": {
                             "id": "{{item.id}}", "labels": ["stock_prices"],
                             "properties": {"symbol": "{{item.symbol}}", "price": "{{item.price}}"}}}]}}],
-                        "maxRetries": 0, "timeoutSeconds": 20}
+                        "maxRetries": 0, "timeoutMs": 20000}
                 }))?,
                 price_snapshot,
             )

@@ -1441,11 +1441,11 @@ impl Component for ContinuousQueryTransformer {
             "execution": self.execution,
             "recovery": match self.options.recovery {
                 QueryRecoveryPolicy::Strict => "strict",
-                QueryRecoveryPolicy::AutoReset => "auto_reset",
+                QueryRecoveryPolicy::AutoReset => "autoReset",
             },
             "publication": match self.options.publication {
                 QueryPublicationMode::Atomic => "atomic",
-                QueryPublicationMode::NonAtomic => "non_atomic",
+                QueryPublicationMode::NonAtomic => "nonAtomic",
             },
         });
         if let Some(config) = &self.api_configuration {
@@ -1501,7 +1501,7 @@ impl Component for ContinuousQueryTransformer {
         }
         anyhow::ensure!(
             self.options.recovery != QueryRecoveryPolicy::AutoReset || self.bootstrap.is_some(),
-            "auto_reset requires a bootstrap provider or a connected bootstrap input"
+            "autoReset requires a bootstrap provider or a connected bootstrap input"
         );
         self.sync_metrics()?;
         self.bind_query_observer(crate::observability::QueryPhase::Bootstrap, false)?;

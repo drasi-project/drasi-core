@@ -137,7 +137,7 @@ fn webhook_config(port: u16, auth: Value) -> Value {
     if !auth.is_null() {
         route["auth"] = auth;
     }
-    json!({"stream":"events","port":port,"webhooks":{"errorBehavior":"accept_and_log","routes":[route]}})
+    json!({"stream":"events","port":port,"webhooks":{"errorBehavior":"acceptAndLog","routes":[route]}})
 }
 
 #[test]

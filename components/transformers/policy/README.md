@@ -30,22 +30,22 @@ component exists.
 | `modules` | required | Non-empty list of `{ "name", "source" }` Rego modules. Names must be unique and non-empty; they appear in compile errors. |
 | `data` | `{}` | Static JSON object exposed as `data` alongside the policy packages. |
 | `query` | required | Entrypoint rule path, starting with `data.` (for example `data.gpu.placement.decision`). |
-| `rego_version` | `"v1"` | `"v1"` or `"v0"` Rego syntax. |
+| `regoVersion` | `"v1"` | `"v1"` or `"v0"` Rego syntax. |
 | `labels` | `[]` | Input labels to evaluate. Empty means every element. Other elements are neither retained nor evaluated. |
 | `input` | `"$properties"` | Template that builds the Rego `input` from the element document (see below). |
-| `output_label` | `"PolicyDecision"` | Label of every decision node. |
-| `output_properties` | `{"decision": "$decision"}` | Map from output property name to a template over the result document. |
-| `copy_input_properties` | `false` | Copy the input element's properties onto the decision before `output_properties` is applied. |
+| `outputLabel` | `"PolicyDecision"` | Label of every decision node. |
+| `outputProperties` | `{"decision": "$decision"}` | Map from output property name to a template over the result document. |
+| `copyInputProperties` | `false` | Copy the input element's properties onto the decision before `outputProperties` is applied. |
 | `provenance` | `true` | Add `policy_hash` and `policy_input_fingerprint`. |
-| `on_error` | `"emit"` | `"emit"` records an error decision; `"fail"` rejects the whole input batch. |
-| `strict_builtin_errors` | `false` | Make builtin errors (for example division by zero) evaluation errors instead of undefined. |
-| `timeout_ms` | `100` | Evaluation time limit, 1–60000. |
-| `timeout_check_interval` | `64` | Instructions between time checks, 1–1000000. |
-| `max_input_bytes` | 1 MiB | Maximum canonical JSON size of one `input`, up to 64 MiB. |
-| `max_decision_bytes` | 1 MiB | Maximum JSON size of one decision value, up to 64 MiB. |
-| `max_retained_inputs` | 100000 | Maximum retained input elements, up to 10000000. |
-| `max_policy_bytes` | 1 MiB | Maximum total module source size, up to 16 MiB. |
-| `max_data_bytes` | 16 MiB | Maximum canonical `data` size, up to 256 MiB. |
+| `onError` | `"emit"` | `"emit"` records an error decision; `"fail"` rejects the whole input batch. |
+| `strictBuiltinErrors` | `false` | Make builtin errors (for example division by zero) evaluation errors instead of undefined. |
+| `timeoutMs` | `100` | Evaluation time limit, 1–60000. |
+| `timeoutCheckInstructions` | `64` | Instructions between time checks, 1–1000000. |
+| `maxInputBytes` | 1 MiB | Maximum canonical JSON size of one `input`, up to 64 MiB. |
+| `maxDecisionBytes` | 1 MiB | Maximum JSON size of one decision value, up to 64 MiB. |
+| `maxRetainedInputs` | 100000 | Maximum retained input elements, up to 10000000. |
+| `maxPolicyBytes` | 1 MiB | Maximum total module source size, up to 16 MiB. |
+| `maxDataBytes` | 16 MiB | Maximum canonical `data` size, up to 256 MiB. |
 
 ### Templates
 
@@ -58,7 +58,7 @@ or `$decision.reasons.0`.
 - `input` roots are `$id`, `$namespace`, `$kind` (`"node"` or `"relation"`),
   `$labels`, `$properties`, `$in_node` and `$out_node` (relations only, each
   `{namespace, id}`). `$` alone selects that whole element document.
-- `output_properties` roots are `$decision`, `$input`, `$element` (the element
+- `outputProperties` roots are `$decision`, `$input`, `$element` (the element
   document above), `$status` and `$error`.
 
 If a selected value is missing, an object member is omitted, an array element
@@ -91,25 +91,25 @@ upstream continuous query that labels each workload/cluster pair
     "policy": "$properties.policy",
     "cluster": "$properties.cluster"
   },
-  "output_label": "PlacementEligibility",
-  "output_properties": {
+  "outputLabel": "PlacementEligibility",
+  "outputProperties": {
     "workload_id": "$input.workload.workload_id",
     "cluster_id": "$input.cluster.cluster_id",
     "allowed": "$decision.allow",
     "reasons": "$decision.reasons"
   },
-  "timeout_ms": 50
+  "timeoutMs": 50
 }
 ```
 
 ## Decisions
 
 Each retained input has exactly one decision node. The node has the input's
-`ElementReference`, the label `output_label` and the input's effective time.
+`ElementReference`, the label `outputLabel` and the input's effective time.
 Its properties are:
 
 - the copied input properties, when enabled;
-- `output_properties`;
+- `outputProperties`;
 - `policy_status`: `"decided"`, `"undefined"` (the entrypoint produced no
   value) or `"error"`;
 - `policy_error`, only for errors (runtime failures, timeouts,
@@ -138,20 +138,20 @@ progress-only envelope.
 Policies cannot read the clock, network or randomness. `time.now_ns`,
 `rand.intn`, `uuid.rfc4122`, `http.send`, `opa.runtime` and
 `net.lookup_ip_addr` are replaced by extensions that always fail evaluation,
-whatever `strict_builtin_errors` is set to. Engine `print` output is captured and discarded.
+whatever `strictBuiltinErrors` is set to. Engine `print` output is captured and discarded.
 
-`timeout_ms` uses regorus' cooperative execution timer. It checks every
-`timeout_check_interval` instructions. It bounds runaway policies, but it is
+`timeoutMs` uses regorus' cooperative execution timer. It checks every
+`timeoutCheckInstructions` instructions. It bounds runaway policies, but it is
 wall-clock time. A policy that finishes close to the limit can therefore succeed
 or time out depending on machine load. Choose a generous bound. There is no
 memory limit: regorus' allocator-based limits require a global allocator, which
-a plugin must not install. Use the byte limits and `max_retained_inputs` to
+a plugin must not install. Use the byte limits and `maxRetainedInputs` to
 bound memory instead.
 
 ## Managed updates
 
 The component supports update planning and in-place apply. Changing `stream`
-or `labels`, or lowering `max_retained_inputs` below the live input count,
+or `labels`, or lowering `maxRetainedInputs` below the live input count,
 requires `Replace`. Every other change, including modules, data, query,
 templates, output label and limits, is applied at a `Pause` boundary:
 

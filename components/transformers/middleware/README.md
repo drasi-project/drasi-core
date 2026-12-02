@@ -61,15 +61,15 @@ It accepts the runtime's shared options in addition to the pipeline:
 | --- | --- |
 | `bootstrap` | Initialize from the bound bootstrap provider or the connected input's current state |
 | `volatile` | Keep state in memory; every initialization publishes a new output epoch |
-| `publication` | `atomic` (default) or `non_atomic` |
-| `recovery` | `strict` (default) or `auto_reset` |
+| `publication` | `atomic` (default) or `nonAtomic` |
+| `recovery` | `strict` (default) or `autoReset` |
 | `resetConfiguration` | Reset retained state when the configuration changed |
 | `outboxCapacity` | Committed outputs retained for replay and restart delivery (default 1) |
 
 With a persistent processing provider the middleware keeps its rows, output
 history and input progress across restarts. On restart it replays unconfirmed
 output and continues from its committed input position. After a gap in its
-input's retained history, `auto_reset` with a connected input rebuilds the
+input's retained history, `autoReset` with a connected input rebuilds the
 state from that input's current state and publishes only the keyed difference,
 so a running dependent follows the correction without a reset. A dependent
 that installed the empty view before the first input connected receives the

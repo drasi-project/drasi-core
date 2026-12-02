@@ -108,7 +108,7 @@ fn query(
 ) -> Result<PluginComponentProxy> {
     let mut query = factory()?.create_component_with_processing(
         component_id()?,
-        json!({"query":text,"bootstrap":true,"recovery":"auto_reset"}),
+        json!({"query":text,"bootstrap":true,"recovery":"autoReset"}),
         scope(generation),
         super::super::provider(indexes)?,
     )?;

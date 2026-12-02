@@ -188,7 +188,7 @@ fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
             QueryPublicationMode::Atomic,
         ),
         "atomic" => (provider(path)?, QueryPublicationMode::Atomic),
-        "non_atomic" => (
+        "nonAtomic" => (
             Arc::new(super::non_atomic_store::SplitOutputProvider::new(path)?),
             QueryPublicationMode::NonAtomic,
         ),
@@ -198,7 +198,7 @@ fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
         component_id()?,
         json!({
             "query": QUERY, "outboxCapacity": 2, "volatile": profile == "memory",
-            "publication": if profile == "non_atomic" { "non_atomic" } else { "atomic" },
+            "publication": if profile == "nonAtomic" { "nonAtomic" } else { "atomic" },
         }),
         scope(1),
         &drasi_host_sdk::plugins::PluginProcessingResource::new(provider)
@@ -208,7 +208,7 @@ fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
 }
 
 async fn retained_consumers() -> Result<()> {
-    for profile in ["memory", "atomic", "non_atomic"] {
+    for profile in ["memory", "atomic", "nonAtomic"] {
         let directory = tempfile::tempdir()?;
         let mut query = create_profile(directory.path(), profile)?;
         query.initialize(&crate::hooks::initialize_ctx()).await?;

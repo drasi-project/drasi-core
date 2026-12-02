@@ -343,7 +343,7 @@ impl<L: TransformerLogic> Engine<L> {
             "stream": settings.stream,
         });
         if non_atomic {
-            configuration["publication"] = serde_json::json!("non_atomic");
+            configuration["publication"] = serde_json::json!("nonAtomic");
         }
         let configuration = serde_json::to_vec(&configuration)?;
         Ok(Self {

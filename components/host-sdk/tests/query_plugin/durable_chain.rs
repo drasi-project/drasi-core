@@ -313,7 +313,7 @@ impl Middle {
     }
 
     async fn child(self, graph: &Graph, indexes: Arc<dyn IndexProvider>) -> Result<Child> {
-        self.child_with(graph, indexes, BootstrapInput::Edge, "auto_reset")
+        self.child_with(graph, indexes, BootstrapInput::Edge, "autoReset")
             .await
     }
 
@@ -439,7 +439,7 @@ async fn middle_rebuild_publishes_only_net_keyed_changes_even_when_the_differenc
             &root.path().join("middle"),
             BootstrapInput::Edge,
             "MATCH (n) RETURN n.total AS total",
-            "auto_reset",
+            "autoReset",
         )
         .await?;
         middle.handle.start().await?;
@@ -538,14 +538,8 @@ async fn quiet_gap(input: BootstrapInput) -> Result<()> {
     let graph = Graph::new(&database, &root.path().join("upstream"), 1).await?;
     let exercise = tokio::time::timeout(Duration::from_secs(30), async {
         graph.start().await?;
-        let middle = Child::new(
-            &graph,
-            &root.path().join("middle"),
-            input,
-            SUM,
-            "auto_reset",
-        )
-        .await?;
+        let middle =
+            Child::new(&graph, &root.path().join("middle"), input, SUM, "autoReset").await?;
         middle.handle.start().await?;
         let catalogue = graph.core.output_catalogue()?;
         let leaf = add_leaf(&graph, &middle).await?;
@@ -849,7 +843,7 @@ async fn replay_and_gap(input: BootstrapInput) -> Result<()> {
             &directory.path().join("downstream"),
             input,
             SUM,
-            "auto_reset",
+            "autoReset",
         )
         .await?;
         child
@@ -968,7 +962,7 @@ async fn waits_for_upstream() -> Result<()> {
     sqlite::create_database(&database)?;
     let graph = Graph::new(&database, &directory.path().join("upstream"), 1).await?;
     let exercise = async {
-        let child = Child::new(&graph, &directory.path().join("downstream"), BootstrapInput::Resource, SUM, "auto_reset").await?;
+        let child = Child::new(&graph, &directory.path().join("downstream"), BootstrapInput::Resource, SUM, "autoReset").await?;
         let mut progress = child.progress.subscribe();
         let start = child.handle.start();
         tokio::pin!(start);
@@ -1176,7 +1170,7 @@ async fn stateful_in_the_middle(kind: Middle, input: BootstrapInput) -> Result<(
     let exercise = tokio::time::timeout(Duration::from_secs(30), async {
         graph.start().await?;
         let middle = kind
-            .child_with(&graph, provider(&root.path().join("middle"))?, input, "auto_reset")
+            .child_with(&graph, provider(&root.path().join("middle"))?, input, "autoReset")
             .await?;
         middle.handle.start().await?;
         let installed = middle.snapshot(&graph).await?;

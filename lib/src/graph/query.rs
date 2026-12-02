@@ -310,7 +310,7 @@ pub(super) fn options(
         .unwrap_or("strict")
     {
         "strict" => QueryRecoveryPolicy::Strict,
-        "auto_reset" => QueryRecoveryPolicy::AutoReset,
+        "autoReset" => QueryRecoveryPolicy::AutoReset,
         _ => anyhow::bail!("unsupported query recovery policy"),
     };
     let publication = match config
@@ -319,7 +319,7 @@ pub(super) fn options(
         .unwrap_or("atomic")
     {
         "atomic" => QueryPublicationMode::Atomic,
-        "non_atomic" => QueryPublicationMode::NonAtomic,
+        "nonAtomic" => QueryPublicationMode::NonAtomic,
         _ => anyhow::bail!("unsupported query publication mode"),
     };
     Ok(QueryOptions {
@@ -567,7 +567,7 @@ impl ComponentFactory for ContinuousQueryFactory {
                 }
             })
             .collect();
-        // `auto_reset` needs a bootstrap provider: a `bootstrap` resource or a
+        // `autoReset` needs a bootstrap provider: a `bootstrap` resource or a
         // connected bootstrap input, which only the graph knows; `start` checks it.
         options(&literals)?;
         let execution: QueryExecutionSettings = literals

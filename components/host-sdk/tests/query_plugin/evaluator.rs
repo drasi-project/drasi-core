@@ -304,7 +304,7 @@ async fn retained_evaluator_reused_for_prepared_bootstrap_reset() -> Result<()> 
             "query": TEXT,
             "bootstrap": true,
             "language": "cypher",
-            "recovery": "auto_reset",
+            "recovery": "autoReset",
         }),
         scope(2),
         Arc::new(ObservedProvider {

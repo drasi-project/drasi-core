@@ -271,8 +271,8 @@ fn configuration_round_trips() -> Result<()> {
                 "metricIdentityAttributes": ["region"], "destinationAttributes": ["peer.service", "server.address"],
                 "spanKinds": ["CLIENT", "PRODUCER"], "heartbeatMetric": "health.heartbeat",
                 "heartbeatEventName": "health.heartbeat", "logMinSeverity": "WARN",
-                "logEventNameAllowlist": ["payment_*"], "logEventTtlSecs": 30,
-                "dependencyTtlSecs": 600, "maxServices": 10, "maxMetrics": 20,
+                "logEventNameAllowlist": ["payment_*"], "logEventTtlMs": 30000,
+                "dependencyTtlMs": 600000, "maxServices": 10, "maxMetrics": 20,
                 "maxDependencies": 30, "maxLogEvents": 40, "rejectDerived": false
             }),
         ),
@@ -317,8 +317,8 @@ fn assessment_matrix() -> Result<()> {
             case(json!({"heartbeatEventName": "hb"}), Some(Pause)),
             case(json!({"logMinSeverity": "INFO"}), Some(Pause)),
             case(json!({"logEventNameAllowlist": ["x"]}), Some(Pause)),
-            case(json!({"logEventTtlSecs": 5}), Some(Pause)),
-            case(json!({"dependencyTtlSecs": 5}), Some(Pause)),
+            case(json!({"logEventTtlMs": 5000}), Some(Pause)),
+            case(json!({"dependencyTtlMs": 5000}), Some(Pause)),
             case(json!({"maxServices": 5}), Some(Pause)),
             case(json!({"maxMetrics": 5}), Some(Pause)),
             case(json!({"maxDependencies": 5}), Some(Pause)),
@@ -762,7 +762,7 @@ async fn projection_state_survives_stop_and_start_of_the_same_object() -> Result
 #[tokio::test(flavor = "current_thread")]
 async fn the_running_sweeper_deletes_expired_dependencies() -> Result<()> {
     let port = free_port();
-    let mut source = started(with(grpc_config(port), json!({"dependencyTtlSecs": 1}))).await?;
+    let mut source = started(with(grpc_config(port), json!({"dependencyTtlMs": 1000}))).await?;
     TraceServiceClient::new(channel(port).await?)
         .export(traces(
             resource(&[("service.name", "checkout")]),

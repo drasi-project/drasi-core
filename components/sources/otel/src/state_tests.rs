@@ -13,7 +13,12 @@ use serde_json::json;
 
 const NS: &str = "6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
-fn node(id: &str, category: ElementCategory, ttl: Option<u64>, group: u32) -> ProjectedElement {
+fn node(
+    id: &str,
+    category: ElementCategory,
+    ttl_seconds: Option<u64>,
+    group: u32,
+) -> ProjectedElement {
     let mut properties = ElementPropertyMap::new();
     properties.insert("lastSeen", ElementValue::String(Arc::from("t")));
     ProjectedElement {
@@ -23,7 +28,7 @@ fn node(id: &str, category: ElementCategory, ttl: Option<u64>, group: u32) -> Pr
         kind: ProjectedKind::Node,
         effective_from: 1,
         category,
-        ttl_secs: ttl,
+        ttl_ms: ttl_seconds.map(|seconds| seconds * 1_000),
         group,
     }
 }

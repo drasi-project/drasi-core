@@ -7,8 +7,8 @@ and projects an allowlisted subset into a live service graph on its `out` port:
 
 ```text
 (:Service)-[:REPORTS]->(:Metric)        current value of an allowlisted gauge or sum
-(:Service)-[:DEPENDS_ON]->(:Service)    from client spans; expires after dependencyTtlSecs
-(:Service)-[:EMITS]->(:LogEvent)        from error logs; expires after logEventTtlSecs
+(:Service)-[:DEPENDS_ON]->(:Service)    from client spans; expires after dependencyTtlMs
+(:Service)-[:EMITS]->(:LogEvent)        from error logs; expires after logEventTtlMs
 (:Service)-[:HEARTBEAT]->(:Heartbeat)   from a heartbeat metric or log event
 ```
 

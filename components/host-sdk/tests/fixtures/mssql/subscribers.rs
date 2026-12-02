@@ -19,7 +19,7 @@ use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 pub(crate) struct Subscriber {
     pub name: &'static str,
     pub query: &'static str,
-    /// `strict` or `auto_reset`: what the query does when its history is
+    /// `strict` or `autoReset`: what the query does when its history is
     /// gone.
     pub recovery: &'static str,
 }
@@ -33,7 +33,7 @@ impl Subscriber {
         }
     }
     pub(crate) const fn auto_reset(mut self) -> Self {
-        self.recovery = "auto_reset";
+        self.recovery = "autoReset";
         self
     }
 }

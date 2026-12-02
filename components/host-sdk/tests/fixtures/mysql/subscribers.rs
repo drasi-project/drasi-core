@@ -40,7 +40,7 @@ enum Kind {
 struct Subscriber {
     label: String,
     kind: Kind,
-    /// `auto_reset` or `strict`.
+    /// `autoReset` or `strict`.
     recovery: String,
 }
 
@@ -48,7 +48,7 @@ fn durable(label: &str) -> Subscriber {
     Subscriber {
         label: label.into(),
         kind: Kind::Durable,
-        recovery: "auto_reset".into(),
+        recovery: "autoReset".into(),
     }
 }
 
@@ -56,7 +56,7 @@ fn memory(label: &str) -> Subscriber {
     Subscriber {
         label: label.into(),
         kind: Kind::Memory,
-        recovery: "auto_reset".into(),
+        recovery: "autoReset".into(),
     }
 }
 
@@ -1207,7 +1207,7 @@ async fn sole_history_gone(dynamic: bool, subscriber: Subscriber) -> Result<()> 
     let layout = layout(&database, &directory, dynamic);
     let container = layout.container.clone();
     let label = subscriber.label.clone();
-    let auto = subscriber.recovery == "auto_reset";
+    let auto = subscriber.recovery == "autoReset";
     let mut work = Workload::new();
     let graph = build(&layout, std::slice::from_ref(&subscriber)).await?;
     let proof = async {

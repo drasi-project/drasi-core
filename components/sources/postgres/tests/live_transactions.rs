@@ -450,7 +450,7 @@ impl PluginQuery {
             "bootstrap": self.bootstrap.is_some() || self.lane,
             "recovery": match self.recovery {
                 QueryRecoveryPolicy::Strict => "strict",
-                QueryRecoveryPolicy::AutoReset => "auto_reset",
+                QueryRecoveryPolicy::AutoReset => "autoReset",
             },
         });
         if let Some(limits) = &self.transactions {

@@ -30,8 +30,8 @@ Update boundaries: **Pause** = applied in place, **Stop** = restart,
 | `maxRetries` | integer | `5` | `0..=100`. Retries of one request after a retryable failure; also connection retries at Start. | no | Pause |
 | `retryBudgetMs` | integer | `120000` | `1..=3600000`. No retry starts later than this after a request's first attempt (or Start's first connection attempt). | no | Pause |
 | `onPermanentFailure` | string | `stall` | What the graph does with an input the receiver can never accept: `stall` records a terminal failure on the reaction; `skip` logs it, counts it on the reaction and continues. Transient failures are always retried in place. See [Operations](#operations). | no | Replace |
-| `keepaliveIntervalMs` | integer | `30000` | `0..=3600000`. HTTP/2 PING interval while a call is open; `0` disables keepalive. | no | Stop |
-| `keepaliveTimeoutMs` | integer | `20000` | `1..=3600000`. PING acknowledgement timeout before the connection is closed. | no | Stop |
+| `keepAliveIntervalMs` | integer | `30000` | `0..=3600000`. HTTP/2 PING interval while a call is open; `0` disables keepalive. | no | Stop |
+| `keepAliveTimeoutMs` | integer | `20000` | `1..=3600000`. PING acknowledgement timeout before the connection is closed. | no | Stop |
 | `compression` | string | `none` | `none` or `gzip`. With `gzip`, the receiver must accept gzip requests. | no | Stop |
 | `batchSize` | integer | `1` | `1..=65536`. Fixed batching target in changes; `1` disables host batching. Not with `adaptive`. | no | Pause |
 | `batchFlushTimeoutMs` | integer | `100` | `1..=60000`. Host collection deadline in fixed mode. Not with `adaptive`. | no | Pause |
@@ -183,7 +183,7 @@ Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
 | Change | Boundary |
 |---|---|
 | `metadata`, `secretMetadata`, `timeoutMs`, `maxRetries`, `retryBudgetMs`, `requireConnectedAtStart`, `batchSize`, `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`, `outputTemplates`, `outputFormat` | Pause (in place) |
-| `endpoint`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `tlsDomainName`, `connectTimeoutMs`, `keepaliveIntervalMs`, `keepaliveTimeoutMs`, `compression`, `maxRequestBytes` | Stop (restart) |
+| `endpoint`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `tlsDomainName`, `connectTimeoutMs`, `keepAliveIntervalMs`, `keepAliveTimeoutMs`, `compression`, `maxRequestBytes` | Stop (restart) |
 | `outputs`, `onPermanentFailure`, or the bound inputs | Replace |
 | No change | Pause (nothing to do) |
 

@@ -294,7 +294,7 @@ async fn a_paused_or_stopped_source_refuses_exports_before_projecting() -> Resul
 async fn sweeping_deletes_expired_dependencies_and_defers_while_paused() -> Result<()> {
     let mut runtime = runtime(json!({}))?;
     let ingress = started(&mut runtime).await?;
-    let engine = engine(json!({"dependencyTtlSecs": 10}));
+    let engine = engine(json!({"dependencyTtlMs": 10000}));
     let request = traces(
         resource(&[("service.name", "checkout")]),
         vec![client_span(&[("peer.service", "payments")], 0)],
@@ -353,7 +353,7 @@ async fn sweeping_deletes_expired_dependencies_and_defers_while_paused() -> Resu
 async fn large_expiries_are_admitted_in_queue_sized_chunks() -> Result<()> {
     let mut runtime = runtime(json!({"ingressCapacity": 8}))?;
     let ingress = started(&mut runtime).await?;
-    let engine = engine(json!({"dependencyTtlSecs": 1}));
+    let engine = engine(json!({"dependencyTtlMs": 1000}));
     // Ten dependencies, admitted in requests that each fit the queue.
     for callee in 0..10 {
         let request = traces(
@@ -528,7 +528,7 @@ async fn inserts_discarded_by_stop_are_inserted_again_after_start() -> Result<()
 async fn an_expiry_discarded_by_stop_is_deleted_again_after_start() -> Result<()> {
     let mut runtime = runtime(json!({}))?;
     let ingress = started(&mut runtime).await?;
-    let engine = engine(json!({"dependencyTtlSecs": 10}));
+    let engine = engine(json!({"dependencyTtlMs": 10000}));
     let request = traces(
         resource(&[("service.name", "checkout")]),
         vec![client_span(&[("peer.service", "payments")], 0)],

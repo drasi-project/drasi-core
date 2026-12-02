@@ -448,12 +448,12 @@ async fn a_late_subscriber_replays_its_journal_without_bootstrapping_again_stric
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_late_subscriber_replays_its_journal_without_bootstrapping_again_auto_reset() -> Result<()>
 {
-    late_subscriber_scenario("auto_reset").await
+    late_subscriber_scenario("autoReset").await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn recovery_keeps_committed_rows_when_only_one_input_has_a_checkpoint() -> Result<()> {
-    for policy in ["strict", "auto_reset"] {
+    for policy in ["strict", "autoReset"] {
         scenario(policy)
             .await
             .with_context(|| format!("recovery policy {policy}"))?;

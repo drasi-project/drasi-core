@@ -38,7 +38,7 @@ pub(crate) const INPUT_ROOTS: &[&str] = &[
     "in_node",
     "out_node",
 ];
-/// Roots available to `output_properties` selectors.
+/// Roots available to `outputProperties` selectors.
 pub(crate) const OUTPUT_ROOTS: &[&str] = &["decision", "input", "element", "status", "error"];
 
 const MIB: u64 = 1024 * 1024;
@@ -109,7 +109,7 @@ pub(crate) enum OnError {
 
 /// The complete, normalized configuration of `drasi.standard/policy`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PolicyConfig {
     pub stream: StreamId,
     pub modules: Vec<Module>,
@@ -137,7 +137,7 @@ pub(crate) struct PolicyConfig {
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
     #[serde(default = "default_check_interval")]
-    pub timeout_check_interval: u32,
+    pub timeout_check_instructions: u32,
     #[serde(default = "default_max_input_bytes")]
     pub max_input_bytes: u64,
     #[serde(default = "default_max_decision_bytes")]
@@ -193,7 +193,7 @@ impl PolicyConfig {
                 "Rule path evaluated for every input, e.g. data.example.decision. Must name a rule in the modules.",
             ),
             ConfigOption::new(
-                "rego_version",
+                "regoVersion",
                 String,
                 false,
                 "Rego language version of all modules.",
@@ -215,24 +215,24 @@ impl PolicyConfig {
             )
             .default(default_input()),
             ConfigOption::new(
-                "output_label",
+                "outputLabel",
                 String,
                 false,
                 "Label of every decision element.",
             )
             .default(default_output_label()),
             ConfigOption::new(
-                "output_properties",
+                "outputProperties",
                 Object,
                 false,
                 "Output property name to template over decision, input, element, status and error. Unresolved selectors omit the property.",
             )
             .default(Value::Object(default_output_properties())),
             ConfigOption::new(
-                "copy_input_properties",
+                "copyInputProperties",
                 Boolean,
                 false,
-                "Copy every input element property onto its decision before output_properties are applied.",
+                "Copy every input element property onto its decision before outputProperties are applied.",
             )
             .default(false),
             ConfigOption::new(
@@ -243,7 +243,7 @@ impl PolicyConfig {
             )
             .default(true),
             ConfigOption::new(
-                "on_error",
+                "onError",
                 String,
                 false,
                 "Per-record evaluation failure: emit an error decision, or fail the input batch.",
@@ -251,14 +251,14 @@ impl PolicyConfig {
             .default("emit")
             .allowed([json!("emit"), json!("fail")]),
             ConfigOption::new(
-                "strict_builtin_errors",
+                "strictBuiltinErrors",
                 Boolean,
                 false,
                 "Builtin errors fail evaluation instead of making the expression undefined.",
             )
             .default(false),
             ConfigOption::new(
-                "timeout_ms",
+                "timeoutMs",
                 Integer,
                 false,
                 "Wall-clock budget of one evaluation in milliseconds.",
@@ -267,40 +267,40 @@ impl PolicyConfig {
             .minimum(1)
             .maximum(60_000),
             ConfigOption::new(
-                "timeout_check_interval",
+                "timeoutCheckInstructions",
                 Integer,
                 false,
-                "Interpreter work units between timeout checks.",
+                "Interpreter instructions between timeout checks.",
             )
             .default(default_check_interval())
             .minimum(1)
             .maximum(1_000_000),
             bytes(
-                "max_input_bytes",
+                "maxInputBytes",
                 default_max_input_bytes(),
                 64 * MIB,
                 "Largest canonical JSON Rego input, in bytes.",
             ),
             bytes(
-                "max_decision_bytes",
+                "maxDecisionBytes",
                 default_max_decision_bytes(),
                 64 * MIB,
                 "Largest canonical JSON decision value, in bytes.",
             ),
             bytes(
-                "max_retained_inputs",
+                "maxRetainedInputs",
                 default_max_retained_inputs(),
                 10_000_000,
                 "Most input elements retained for re-evaluation; more fails the input batch.",
             ),
             bytes(
-                "max_policy_bytes",
+                "maxPolicyBytes",
                 default_max_policy_bytes(),
                 16 * MIB,
                 "Largest total size of all module sources, in bytes.",
             ),
             bytes(
-                "max_data_bytes",
+                "maxDataBytes",
                 default_max_data_bytes(),
                 256 * MIB,
                 "Largest canonical JSON data document, in bytes.",

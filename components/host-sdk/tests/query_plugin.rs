@@ -769,7 +769,7 @@ async fn graph_query(
             "query":"MATCH (n:Item) RETURN n.value AS value",
             "stream":"query/out",
             "volatile": !persistent,
-            "publication": if publication == QueryPublicationMode::Atomic { "atomic" } else { "non_atomic" },
+            "publication": if publication == QueryPublicationMode::Atomic { "atomic" } else { "nonAtomic" },
         }),
     )?;
     let resource = ResourceId::try_new("indexes")?;

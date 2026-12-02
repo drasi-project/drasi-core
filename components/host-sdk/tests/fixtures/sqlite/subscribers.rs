@@ -77,7 +77,7 @@ enum Kind {
 struct Subscriber {
     label: String,
     kind: Kind,
-    /// `auto_reset` or `strict`.
+    /// `autoReset` or `strict`.
     recovery: String,
 }
 
@@ -85,7 +85,7 @@ fn durable(label: &str) -> Subscriber {
     Subscriber {
         label: label.into(),
         kind: Kind::Durable,
-        recovery: "auto_reset".into(),
+        recovery: "autoReset".into(),
     }
 }
 
@@ -93,7 +93,7 @@ fn memory(label: &str) -> Subscriber {
     Subscriber {
         label: label.into(),
         kind: Kind::Memory,
-        recovery: "auto_reset".into(),
+        recovery: "autoReset".into(),
     }
 }
 

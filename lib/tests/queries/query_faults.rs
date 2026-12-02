@@ -1046,7 +1046,7 @@ async fn recovery_io_failure_does_not_authorize_auto_reset_of_committed_state() 
     let unavailable = run(
         definition(false),
         injected(&base, &fault)
-            .set("recovery", serde_json::json!("auto_reset"))
+            .set("recovery", serde_json::json!("autoReset"))
             .bootstrap(Arc::new(NoBootstrap)),
         Vec::new(),
         never(),
@@ -1104,7 +1104,7 @@ async fn bootstrap_projection_and_completion_checkpoint_failures_keep_handoff_cl
             definition(false),
             plugin_query::Bindings::default()
                 .provider(base)
-                .set("recovery", serde_json::json!("auto_reset"))
+                .set("recovery", serde_json::json!("autoReset"))
                 .bootstrap(Arc::new(Bootstrap)),
             vec![input(1), input(2)],
             count(1),

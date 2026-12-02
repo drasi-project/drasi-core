@@ -836,7 +836,7 @@ async fn durable_webhooks_resume_and_dedupe_explicit_session_retries() -> Result
     let webhooks = json!({"webhooks":{"routes":[{
         "path":"/hook","methods":["POST"],
         "mappings":[{"operation":"insert","elementType":"node",
-            "effectiveFrom":{"value":"{{payload.time}}","format":"unix_millis"},
+            "effectiveFrom":{"value":"{{payload.time}}","format":"unixMillis"},
             "template":{"id":"row-{{payload.value}}","labels":["Room"],"properties":{"value":"{{payload.value}}"}}}]
     }]}});
     async fn deliver(

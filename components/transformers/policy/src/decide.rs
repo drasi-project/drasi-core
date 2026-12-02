@@ -49,7 +49,7 @@ impl Live {
     }
 
     /// Evaluates the policy for one retained input. Errors are returned only
-    /// when `on_error` is `fail`; otherwise they become error decisions.
+    /// when `onError` is `fail`; otherwise they become error decisions.
     pub(crate) fn decide(&self, element: &Element, effective_from: u64) -> Result<Element> {
         let reference = element.get_reference();
         let document = element_document(element);

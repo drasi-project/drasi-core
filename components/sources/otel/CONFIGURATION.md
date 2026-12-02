@@ -41,8 +41,8 @@ Lists hold at most 1024 entries; each entry, and each name, is 1–256 bytes.
 | `heartbeatEventName` | string | unset | | Pause | Log `event_name` that refreshes the `Heartbeat`, regardless of severity or log allowlist. |
 | `logMinSeverity` | string | `ERROR` | `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL` | Pause | Minimum severity of a `LogEvent` (compared with the OTLP `severity_number`). |
 | `logEventNameAllowlist` | array of strings | `[]` | `*` wildcard | Pause | When nonempty, only matching `event_name`s become `LogEvent`s. |
-| `logEventTtlSecs` | integer | `60` | 1–31536000 | Pause | `LogEvent` and `EMITS` lifetime from receipt. |
-| `dependencyTtlSecs` | integer | `300` | 1–31536000 | Pause | `DEPENDS_ON` lifetime from the last refreshing span's receipt. |
+| `logEventTtlMs` | integer | `60000` | 1000–31536000000 | Pause | `LogEvent` and `EMITS` lifetime from receipt. |
+| `dependencyTtlMs` | integer | `300000` | 1000–31536000000 | Pause | `DEPENDS_ON` lifetime from the last refreshing span's receipt. |
 | `maxServices` | integer | `1000` | 1–10000000 | Pause | Live `Service` nodes. |
 | `maxMetrics` | integer | `2000` | 1–10000000 | Pause | Live `Metric` nodes. |
 | `maxDependencies` | integer | `5000` | 1–10000000 | Pause | Live `DEPENDS_ON` relations. |
@@ -79,8 +79,8 @@ are host secret references):
   "destinationAttributes": ["peer.service", "server.address"],
   "logMinSeverity": "WARN",
   "logEventNameAllowlist": ["payment_*"],
-  "dependencyTtlSecs": 300,
-  "logEventTtlSecs": 60
+  "dependencyTtlMs": 300000,
+  "logEventTtlMs": 60000
 }
 ```
 
@@ -174,7 +174,7 @@ idempotent; nothing outside the process is touched.
 | Exporter: repeated `UNAVAILABLE` / 503 | The source is paused, or the graph is not consuming and the queue is full; check downstream progress and `ingressCapacity`. |
 | Metric never appears | Its name matches `metricAllowlist` (empty admits none); the metric is a gauge or sum; the resource has `service.name`; check `partial_success`. |
 | No `DEPENDS_ON` | The span kind is in `spanKinds`; a `destinationAttributes` key is present and nonempty. |
-| `DEPENDS_ON` disappears | No refreshing span arrived within `dependencyTtlSecs` of receipt. |
+| `DEPENDS_ON` disappears | No refreshing span arrived within `dependencyTtlMs` of receipt. |
 | New services or metrics stop appearing | A cap was reached; the Stop log reports `dropped`. Raise the cap or narrow the allowlist. |
 | Duplicate-looking Metric nodes | Points differ in a `metricIdentityAttributes` attribute; that is intended. |
 | Graph keeps elements after a source restart | A reconstructed source starts with empty state and a new producer identity; downstream handling of volatile producer epochs applies. |

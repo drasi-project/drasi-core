@@ -17,7 +17,7 @@ fn split_query(
         component_id()?,
         json!({
             "query": super::bootstrap::TEXT,
-            "publication": "non_atomic",
+            "publication": "nonAtomic",
             "bootstrap": true,
             "recovery": recovery,
         }),
@@ -51,7 +51,7 @@ fn live_input() -> Result<InputEnvelope> {
 fn query(path: &Path, generation: u64) -> Result<PluginComponentProxy> {
     factory()?.create_component_with_processing_resource(
         component_id()?,
-        json!({"query": QUERY, "publication": "non_atomic"}),
+        json!({"query": QUERY, "publication": "nonAtomic"}),
         scope(generation),
         &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(path)?)
             .with_publication(QueryPublicationMode::NonAtomic),
@@ -240,7 +240,7 @@ async fn independent_output_recovery() -> Result<()> {
     strict.stop(&crate::hooks::stop_ctx()).await?;
     drop(strict);
 
-    let mut recovered = create(3, "auto_reset")?;
+    let mut recovered = create(3, "autoReset")?;
     recovered
         .initialize(&crate::hooks::initialize_ctx())
         .await?;
@@ -264,7 +264,7 @@ async fn independent_output_recovery() -> Result<()> {
     recovered.stop(&crate::hooks::stop_ctx()).await?;
     drop(recovered);
 
-    let mut reopened = create(4, "auto_reset")?;
+    let mut reopened = create(4, "autoReset")?;
     reopened.initialize(&crate::hooks::initialize_ctx()).await?;
     reopened.start(&crate::hooks::start_ctx()).await?;
     let readers = reopened.output_readers();
@@ -317,7 +317,7 @@ pub(super) async fn exit_child(root: &Path, phase: &str) -> Result<()> {
         }
         "reset" => {
             provider.exit_after_output_clear();
-            let mut query = split_query(&database, provider, 2, "auto_reset")?;
+            let mut query = split_query(&database, provider, 2, "autoReset")?;
             query.initialize(&crate::hooks::initialize_ctx()).await?;
             query.start(&crate::hooks::start_ctx()).await?;
         }
@@ -362,7 +362,7 @@ async fn process_exit_recovery() -> Result<()> {
     }
     for generation in 4..=5 {
         let provider = Arc::new(SplitOutputProvider::new(&directory.path().join("query"))?);
-        let mut recovered = split_query(&database, provider, generation, "auto_reset")?;
+        let mut recovered = split_query(&database, provider, generation, "autoReset")?;
         recovered
             .initialize(&crate::hooks::initialize_ctx())
             .await?;

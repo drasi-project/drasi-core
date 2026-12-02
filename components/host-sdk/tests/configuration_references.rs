@@ -189,7 +189,7 @@ async fn http_webhook_and_bootstrap_secrets_resolve_from_secret_references() -> 
         (
             &source,
             route(json!({"bearer": {"token": secret},
-                "signature": {"type": "hmac-sha256", "secret": secret, "header": "X-Signature"}})),
+                "signature": {"type": "hmacSha256", "secret": secret, "header": "X-Signature"}})),
             ["webhooks", "routes"],
         ),
         (

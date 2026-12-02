@@ -458,8 +458,8 @@ implicitly eligible.
 | Policy | Query source recovery | Reaction output recovery |
 |---|---|---|
 | `Strict` (`strict`) | Fail when saved progress cannot be honoured | Fail when missing output cannot be recovered |
-| `AutoReset` (`auto_reset`) | Clear incompatible state and rebuild using supported bootstrap | Rebuild from a supported snapshot |
-| `AutoSkipGap` (`auto_skip_gap`) | Not a `RecoveryPolicy` option for queries | Deliberately skip an unrecoverable gap; data can be lost |
+| `AutoReset` (`autoReset`) | Clear incompatible state and rebuild using supported bootstrap | Rebuild from a supported snapshot |
+| `AutoSkipGap` (`autoSkipGap`) | Not a `RecoveryPolicy` option for queries | Deliberately skip an unrecoverable gap; data can be lost |
 
 Query policy comes from `with_recovery_policy` or the instance default.
 A reaction's policy is the `ConsumerRecoveryPolicy` of its consumer recovery; it is

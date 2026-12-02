@@ -220,7 +220,7 @@ fn an_allowlisted_gauge_projects_service_metric_and_reports_in_one_group() {
         Some("2023-11-14T22:15:00+00:00")
     );
     assert_eq!(metric.effective_from, OBSERVED);
-    assert_eq!(metric.ttl_secs, None);
+    assert_eq!(metric.ttl_ms, None);
     assert_eq!(
         element(&out, "reports:metric:svc:shop/checkout:latency_p99_ms").kind,
         ProjectedKind::Relation {
@@ -488,7 +488,7 @@ fn client_spans_project_depends_on_with_a_ttl() {
             checkout(),
             vec![client_span(&[("peer.service", "payments")], OBSERVED_NANOS)],
         ),
-        &settings(json!({"dependencyTtlSecs": 120})),
+        &settings(json!({"dependencyTtlMs": 120000})),
         RECEIVED,
     );
     assert_eq!((out.accepted, out.rejected), (1, 0));
@@ -502,7 +502,7 @@ fn client_spans_project_depends_on_with_a_ttl() {
     );
     let dependency = element(&out, "dep:svc:checkout:svc:payments");
     assert_eq!(dependency.labels, vec!["DEPENDS_ON"]);
-    assert_eq!(dependency.ttl_secs, Some(120));
+    assert_eq!(dependency.ttl_ms, Some(120_000));
     assert_eq!(dependency.category, ElementCategory::DependsOn);
     assert_eq!(dependency.effective_from, OBSERVED);
     assert_eq!(
@@ -653,20 +653,20 @@ fn logs_at_or_above_the_minimum_severity_become_expiring_log_events() {
     );
     let out = map_logs(
         &request,
-        &settings(json!({"logEventTtlSecs": 30})),
+        &settings(json!({"logEventTtlMs": 30000})),
         RECEIVED,
     );
     assert_eq!((out.accepted, out.rejected), (2, 1));
     let id = format!("log:svc:checkout:payment_failed:{OBSERVED_NANOS}");
     let event = element(&out, &id);
     assert_eq!(event.labels, vec!["LogEvent"]);
-    assert_eq!(event.ttl_secs, Some(30));
+    assert_eq!(event.ttl_ms, Some(30_000));
     assert_eq!(text(event, "body").as_deref(), Some("card declined"));
     assert_eq!(text(event, "severity").as_deref(), Some("ERROR"));
     assert_eq!(text(event, "eventName").as_deref(), Some("payment_failed"));
     assert_eq!(text(event, "service").as_deref(), Some("checkout"));
     let emits = element(&out, &format!("emits:{id}"));
-    assert_eq!(emits.ttl_secs, Some(30));
+    assert_eq!(emits.ttl_ms, Some(30_000));
     assert_eq!(
         emits.kind,
         ProjectedKind::Relation {

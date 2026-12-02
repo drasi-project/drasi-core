@@ -72,7 +72,7 @@ async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Res
         component_id()?,
         json!({
             "query": TEMPORAL,
-            "publication": if publication == QueryPublicationMode::Atomic { "atomic" } else { "non_atomic" },
+            "publication": if publication == QueryPublicationMode::Atomic { "atomic" } else { "nonAtomic" },
         }),
         scope(generation), &drasi_host_sdk::plugins::PluginProcessingResource::new(storage.clone()).with_publication(publication),
         None)

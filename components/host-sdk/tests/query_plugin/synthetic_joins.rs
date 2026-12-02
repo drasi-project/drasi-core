@@ -390,7 +390,7 @@ async fn synthetic_join_auto_reset_takes_a_new_coordinated_snapshot() -> Result<
             None,
             json!({
                 "query":JOIN_QUERY, "bootstrap":true, "language":"cypher",
-                "joins":changed, "sourceTransactions": crate::transaction_settings(limits()), "recovery":"auto_reset",
+                "joins":changed, "sourceTransactions": crate::transaction_settings(limits()), "recovery":"autoReset",
             }),
             vec!["orders".into(), "customers".into()],
         )
@@ -483,7 +483,7 @@ async fn synthetic_join_changed_settings_auto_reset_rebuilds_from_file() -> Resu
         component_id()?,
         json!({
             "query":JOIN_QUERY, "bootstrap":true,
-            "joins":changed, "recovery":"auto_reset",
+            "joins":changed, "recovery":"autoReset",
         }),
         scope(2),
         provider(&indexes)?,

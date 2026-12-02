@@ -215,7 +215,7 @@ receiver that is down is visible as failing deliveries and warning logs.
   `outputFormat`, and `requireConnectedAtStart` (read only by the next Start).
   These are read per delivery and are swapped as one set.
 - **Stop (restart):** `endpoint`, TLS fields, `connectTimeoutMs`,
-  `keepaliveIntervalMs`, `keepaliveTimeoutMs`, `compression`,
+  `keepAliveIntervalMs`, `keepAliveTimeoutMs`, `compression`,
   `maxRequestBytes`. These are bound into the channel and client at Start.
 - **Replace:** `outputs` aliases, `onPermanentFailure`, and any change to the bound inputs
   (`update::inputs_changed`; live rebinding is a host decision, CW-94).

@@ -29,7 +29,7 @@ fn query(
         component_id()?,
         json!({
             "query": super::bootstrap::TEXT, "bootstrap": true, "outboxCapacity": 4,
-            "recovery": recovery, "publication": if non_atomic { "non_atomic" } else { "atomic" },
+            "recovery": recovery, "publication": if non_atomic { "nonAtomic" } else { "atomic" },
         }),
         scope(generation),
         &drasi_host_sdk::plugins::PluginProcessingResource::new(provider).with_publication(
@@ -225,7 +225,7 @@ async fn corrupted_state_recovery() -> Result<()> {
             assert!(snapshot_reader(&strict)?.snapshot().await.is_err());
             strict.stop(&crate::hooks::stop_ctx()).await?;
             drop(strict);
-            let mut repaired = query(&database, provider.clone(), 3, non_atomic, "auto_reset")?;
+            let mut repaired = query(&database, provider.clone(), 3, non_atomic, "autoReset")?;
             repaired.initialize(&crate::hooks::initialize_ctx()).await?;
             if matches!(damage, Damage::ForeignOutputAndInvalidRow) {
                 let error = repaired

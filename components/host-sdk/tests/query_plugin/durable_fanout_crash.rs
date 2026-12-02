@@ -110,7 +110,7 @@ async fn partial_fanout() -> Result<()> {
         component_id()?,
         json!({
             "query": "MATCH (n:Item) RETURN sum(n.value * 2) AS total",
-            "stream": format!("{COMPONENT}/out"), "bootstrap": true, "recovery": "auto_reset"
+            "stream": format!("{COMPONENT}/out"), "bootstrap": true, "recovery": "autoReset"
         }),
         scope(2),
         provider(&root.join("query"))?,

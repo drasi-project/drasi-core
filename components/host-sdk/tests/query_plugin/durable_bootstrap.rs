@@ -210,7 +210,7 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
     ));
     let mut query = factory()?.create_component_with_processing(
         component_id()?,
-        json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
+        json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "autoReset"}),
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
@@ -255,7 +255,7 @@ async fn memory_file_query(
     let provider = file_provider(database, 1)?;
     let mut component = factory()?.create_component_with_processing(
         component_id()?,
-        json!({"query": query, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
+        json!({"query": query, "bootstrap": true, "volatile": true, "recovery": "autoReset"}),
         scope(1),
         Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;

@@ -108,7 +108,7 @@ pub enum EffectiveFromConfig {
 
 /// Timestamp format for effective_from
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "camelCase")]
 pub enum TimestampFormat {
     /// ISO 8601 datetime string
     Iso8601,
@@ -207,7 +207,7 @@ mod tests {
                 "elementType": "node",
                 "operationFrom": "payload.action",
                 "operationMap": {"created": "insert", "deleted": "delete"},
-                "effectiveFrom": {"value": "{{payload.timestamp}}", "format": "unix_millis"},
+                "effectiveFrom": {"value": "{{payload.timestamp}}", "format": "unixMillis"},
                 "template": {"id": "{{key}}", "labels": ["Order"]}
             }"#,
         )

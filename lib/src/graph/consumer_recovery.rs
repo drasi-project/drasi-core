@@ -1404,10 +1404,7 @@ impl super::ComponentFactory for QueryReplayFactory {
         }
         if let Some(super::ConfigurationValue::Literal(value)) = spec.configuration.get("recovery")
         {
-            if !matches!(
-                value.as_str(),
-                Some("strict" | "auto_reset" | "auto_skip_gap")
-            ) {
+            if !matches!(value.as_str(), Some("strict" | "autoReset" | "autoSkipGap")) {
                 anyhow::bail!("unknown consumer recovery policy");
             }
         }
@@ -1452,8 +1449,8 @@ impl super::ComponentFactory for QueryReplayFactory {
             .unwrap_or("strict")
         {
             "strict" => ConsumerRecoveryPolicy::Strict,
-            "auto_reset" => ConsumerRecoveryPolicy::AutoReset,
-            "auto_skip_gap" => ConsumerRecoveryPolicy::AutoSkipGap,
+            "autoReset" => ConsumerRecoveryPolicy::AutoReset,
+            "autoSkipGap" => ConsumerRecoveryPolicy::AutoSkipGap,
             _ => {
                 return Err(super::ComponentCreationError::terminal(anyhow::anyhow!(
                     "unknown consumer recovery policy"

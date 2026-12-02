@@ -305,16 +305,16 @@ impl Options {
         let non_atomic = match configuration.get("publication") {
             None => false,
             Some(serde_json::Value::String(value)) if value == "atomic" => false,
-            Some(serde_json::Value::String(value)) if value == "non_atomic" => true,
-            _ => anyhow::bail!("publication must be 'atomic' or 'non_atomic'"),
+            Some(serde_json::Value::String(value)) if value == "nonAtomic" => true,
+            _ => anyhow::bail!("publication must be 'atomic' or 'nonAtomic'"),
         };
         let recovery = match configuration.get("recovery") {
             None => RecoveryPolicy::Strict,
             Some(serde_json::Value::String(value)) if value == "strict" => RecoveryPolicy::Strict,
-            Some(serde_json::Value::String(value)) if value == "auto_reset" => {
+            Some(serde_json::Value::String(value)) if value == "autoReset" => {
                 RecoveryPolicy::AutoReset
             }
-            _ => anyhow::bail!("recovery must be 'strict' or 'auto_reset'"),
+            _ => anyhow::bail!("recovery must be 'strict' or 'autoReset'"),
         };
         Ok(Self {
             bootstrap: flag("bootstrap")?,
@@ -357,13 +357,13 @@ pub fn configuration_options() -> [ConfigOption; 6] {
             "publication",
             ConfigType::String,
             false,
-            "Publication of state, output and input progress: atomic (default) or non_atomic.",
+            "Publication of state, output and input progress: atomic (default) or nonAtomic.",
         ),
         ConfigOption::new(
             "recovery",
             ConfigType::String,
             false,
-            "Recovery policy for retained state that cannot be reused: strict (default) or auto_reset.",
+            "Recovery policy for retained state that cannot be reused: strict (default) or autoReset.",
         ),
         ConfigOption::new(
             "resetConfiguration",

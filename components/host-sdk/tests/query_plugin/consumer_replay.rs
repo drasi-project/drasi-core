@@ -575,7 +575,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
         component_id()?,
         json!({
             "query": TEXT, "stream": format!("{COMPONENT}/out"), "outboxCapacity": 2,
-            "volatile": true, "bootstrap": true, "recovery": "auto_reset",
+            "volatile": true, "bootstrap": true, "recovery": "autoReset",
         }),
         scope(1),
         Arc::new(InMemoryIndexProvider),

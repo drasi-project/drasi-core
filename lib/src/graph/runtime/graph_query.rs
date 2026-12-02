@@ -640,7 +640,7 @@ impl Runtime {
                 .resource(&indexes_id)?
                 .get::<QueryIndexProviderResource>()?;
             let publication_mode = match original.configuration.get("publication") {
-                Some(ConfigurationValue::Literal(value)) if value == "non_atomic" => {
+                Some(ConfigurationValue::Literal(value)) if value == "nonAtomic" => {
                     QueryPublicationMode::NonAtomic
                 }
                 _ => QueryPublicationMode::Atomic,

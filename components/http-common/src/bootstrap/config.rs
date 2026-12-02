@@ -26,8 +26,8 @@ pub struct HttpBootstrapConfig {
     pub endpoints: Vec<EndpointConfig>,
 
     /// HTTP request timeout in seconds (default: 30).
-    #[serde(default = "default_timeout_seconds")]
-    pub timeout_seconds: u64,
+    #[serde(default = "default_timeout_ms")]
+    pub timeout_ms: u64,
 
     /// Maximum number of retries on failure (default: 3).
     #[serde(default = "default_max_retries")]
@@ -43,8 +43,8 @@ pub struct HttpBootstrapConfig {
     pub max_pages: Option<u64>,
 }
 
-fn default_timeout_seconds() -> u64 {
-    30
+fn default_timeout_ms() -> u64 {
+    30_000
 }
 
 fn default_max_retries() -> u32 {
@@ -105,7 +105,7 @@ pub enum HttpMethod {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(
     tag = "type",
-    rename_all = "kebab-case",
+    rename_all = "camelCase",
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
@@ -133,7 +133,7 @@ pub enum AuthConfig {
         password: Option<SecretString>,
     },
     /// OAuth2 Client Credentials flow.
-    #[serde(rename = "oauth2-client-credentials")]
+    #[serde(rename = "oauth2ClientCredentials")]
     OAuth2ClientCredentials {
         /// Token endpoint URL.
         token_url: String,
@@ -149,7 +149,7 @@ pub enum AuthConfig {
 
 /// Where to place an API key.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "camelCase")]
 pub enum ApiKeyLocation {
     Header,
     Query,
@@ -159,7 +159,7 @@ pub enum ApiKeyLocation {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(
     tag = "type",
-    rename_all = "kebab-case",
+    rename_all = "camelCase",
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
@@ -235,9 +235,9 @@ impl HttpBootstrapConfig {
                 "Validation error: at least one endpoint must be configured"
             ));
         }
-        if self.timeout_seconds == 0 {
+        if self.timeout_ms == 0 {
             return Err(anyhow::anyhow!(
-                "Validation error: timeoutSeconds must be greater than 0"
+                "Validation error: timeoutMs must be greater than 0"
             ));
         }
         for (i, endpoint) in self.endpoints.iter().enumerate() {
@@ -466,7 +466,7 @@ mod tests {
                     "token": "api-token"
                 },
                 "pagination": {
-                    "type": "offset-limit",
+                    "type": "offsetLimit",
                     "offsetParam": "offset",
                     "limitParam": "limit",
                     "pageSize": 100
@@ -485,14 +485,14 @@ mod tests {
                     }]
                 }
             }],
-            "timeoutSeconds": 30,
+            "timeoutMs": 30000,
             "maxRetries": 3,
             "retryDelayMs": 1000
         }"#;
 
         let config: HttpBootstrapConfig = serde_json::from_str(json).unwrap();
         assert_eq!(config.endpoints.len(), 1);
-        assert_eq!(config.timeout_seconds, 30);
+        assert_eq!(config.timeout_ms, 30_000);
         assert_eq!(config.endpoints[0].url, "https://api.example.com/users");
 
         // Backward compat: missing "operation" field should default to Update
@@ -532,7 +532,7 @@ mod tests {
     #[test]
     fn test_deserialize_oauth2_auth() {
         let json = r#"{
-            "type": "oauth2-client-credentials",
+            "type": "oauth2ClientCredentials",
             "tokenUrl": "https://auth.example.com/token",
             "clientId": "client-id",
             "clientSecret": "client-secret",
@@ -554,7 +554,7 @@ mod tests {
     #[test]
     fn test_deserialize_next_url_pagination() {
         let json = r#"{
-            "type": "next-url",
+            "type": "nextUrl",
             "nextUrlPath": "$.nextRecordsUrl",
             "baseUrl": "https://instance.salesforce.com"
         }"#;
@@ -590,7 +590,7 @@ mod tests {
         let template = serde_json::json!({"id": "{{item.id}}", "labels": ["User"]});
         let good = endpoint(
             serde_json::json!({"type": "bearer", "token": "token"}),
-            serde_json::json!({"type": "offset-limit", "offsetParam": "o", "pageSize": 10}),
+            serde_json::json!({"type": "offsetLimit", "offsetParam": "o", "pageSize": 10}),
             template.clone(),
         );
         serde_json::from_value::<HttpBootstrapConfig>(good).unwrap();
@@ -608,7 +608,7 @@ mod tests {
             ),
             (
                 serde_json::Value::Null,
-                serde_json::json!({"type": "offset-limit", "page_size": 10}),
+                serde_json::json!({"type": "offsetLimit", "page_size": 10}),
                 template.clone(),
             ),
             (
@@ -623,7 +623,9 @@ mod tests {
         let mut misspelled = endpoint(serde_json::Value::Null, serde_json::Value::Null, template);
         misspelled["endpoints"][0]["response"]["itemPath"] = serde_json::json!("$");
         assert!(serde_json::from_value::<HttpBootstrapConfig>(misspelled).is_err());
-        misspelled = serde_json::json!({"endpoints": [], "timeout_seconds": 1});
+        misspelled = serde_json::json!({"endpoints": [], "timeout_ms": 1});
+        assert!(serde_json::from_value::<HttpBootstrapConfig>(misspelled).is_err());
+        misspelled = serde_json::json!({"endpoints": [], "timeoutSeconds": 30});
         assert!(serde_json::from_value::<HttpBootstrapConfig>(misspelled).is_err());
     }
 
@@ -652,7 +654,7 @@ mod tests {
                     }],
                 },
             }],
-            timeout_seconds: 30,
+            timeout_ms: 30_000,
             max_retries: 3,
             retry_delay_ms: 1000,
             max_pages: None,
@@ -705,11 +707,9 @@ mod tests {
     #[test]
     fn test_validate_zero_timeout() {
         let mut config = make_valid_config();
-        config.timeout_seconds = 0;
+        config.timeout_ms = 0;
         let err = config.validate().unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("timeoutSeconds must be greater than 0"));
+        assert!(err.to_string().contains("timeoutMs must be greater than 0"));
     }
 
     #[test]

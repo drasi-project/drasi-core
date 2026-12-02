@@ -67,7 +67,7 @@ fn base(extra: Value) -> Value {
         "data": {"limit": 10},
         "query": "data.t.big",
         "labels": ["Item"],
-        "output_properties": {"big": "$decision", "n": "$input.n"},
+        "outputProperties": {"big": "$decision", "n": "$input.n"},
         "input": {"n": "$properties.n"},
     });
     let (Value::Object(base), Value::Object(extra)) = (&mut value, extra) else {
@@ -233,6 +233,7 @@ fn plugin_exports_and_constructs_through_the_factory() -> Result<()> {
     ExportedPlugin::new(crate::plugin()?)?;
     let metadata = PolicyTransformerFactory.metadata();
     assert_eq!(&*metadata.implementation.name, "drasi.standard/policy");
+    drasi_plugin_sdk::configuration::ensure_camel_case_configuration(&metadata.configuration)?;
     assert!(metadata.capabilities.management && metadata.capabilities.continuations);
     assert!(PolicyTransformerFactory.update_planner().is_some());
     let request = drasi_plugin_sdk::testing::create_request(
@@ -269,24 +270,27 @@ fn configuration_is_validated_up_front_and_normalized() -> Result<()> {
         base(json!({"modules": [{"name": "t.rego", "source": "package t\nbig { true }"}]})),
         base(json!({"query": "data.t.missing"})),
         base(json!({"query": "t.big"})),
-        base(json!({"rego_version": "v2"})),
-        base(json!({"on_error": "ignore"})),
-        base(json!({"timeout_ms": 0})),
-        base(json!({"timeout_ms": 60001})),
+        base(json!({"regoVersion": "v2"})),
+        base(json!({"onError": "ignore"})),
+        base(json!({"timeoutMs": 0})),
+        base(json!({"timeoutMs": 60001})),
         base(json!({"input": "$nope"})),
-        base(json!({"output_properties": {"x": "$"}})),
-        base(json!({"output_properties": {"x": "$properties.n"}})),
-        base(json!({"output_properties": {"policy_status": "$status"}})),
-        base(json!({"output_label": ""})),
+        base(json!({"outputProperties": {"x": "$"}})),
+        base(json!({"outputProperties": {"x": "$properties.n"}})),
+        base(json!({"outputProperties": {"policy_status": "$status"}})),
+        base(json!({"outputLabel": ""})),
         base(json!({"labels": [""]})),
-        base(json!({"max_policy_bytes": 8})),
-        base(json!({"max_data_bytes": 4})),
+        base(json!({"maxPolicyBytes": 8})),
+        base(json!({"maxDataBytes": 4})),
         base(json!({"modules": "package t"})),
+        // The snake_case keys were renamed; the old ones are refused.
+        base(json!({"rego_version": "v1"})),
+        base(json!({"timeout_check_interval": 64})),
     ] {
         assert!(create(invalid.clone()).is_err(), "{invalid}");
     }
     let rego_v0 = base(json!({
-        "rego_version": "v0",
+        "regoVersion": "v0",
         "modules": [{"name": "t.rego", "source": "package t\nbig { input.n > data.limit }"}],
     }));
     create(rego_v0)?;
@@ -298,14 +302,14 @@ fn configuration_is_validated_up_front_and_normalized() -> Result<()> {
     }))?;
     let normalized = policy.configuration()?;
     assert_eq!(normalized["input"], json!("$properties"));
-    assert_eq!(normalized["output_label"], json!("PolicyDecision"));
+    assert_eq!(normalized["outputLabel"], json!("PolicyDecision"));
     assert_eq!(
-        normalized["output_properties"],
+        normalized["outputProperties"],
         json!({"decision": "$decision"})
     );
-    assert_eq!(normalized["on_error"], json!("emit"));
-    assert_eq!(normalized["rego_version"], json!("v1"));
-    assert_eq!(normalized["timeout_ms"], json!(100));
+    assert_eq!(normalized["onError"], json!("emit"));
+    assert_eq!(normalized["regoVersion"], json!("v1"));
+    assert_eq!(normalized["timeoutMs"], json!(100));
     assert_eq!(create(normalized.clone())?.configuration()?, normalized);
     Ok(())
 }
@@ -443,9 +447,9 @@ async fn element_documents_copy_properties_and_relations() -> Result<()> {
         "labels": [],
         "modules": [{"name": "t.rego", "source": "package t\nimport rego.v1\nbig := input\n"}],
         "input": "$",
-        "output_label": "Echo",
-        "output_properties": {"kind": "$decision.kind", "out": "$element.out_node.id", "status": "$status", "literal": "$$decision"},
-        "copy_input_properties": true,
+        "outputLabel": "Echo",
+        "outputProperties": {"kind": "$decision.kind", "out": "$element.out_node.id", "status": "$status", "literal": "$$decision"},
+        "copyInputProperties": true,
         "provenance": false,
     })))
     .await?;
@@ -476,8 +480,8 @@ async fn element_documents_copy_properties_and_relations() -> Result<()> {
 async fn evaluation_errors_emit_or_fail_as_configured() -> Result<()> {
     let failing = json!({
         "modules": [{"name": "t.rego", "source": "package t\nimport rego.v1\nbig := 10 / input.n\n"}],
-        "strict_builtin_errors": true,
-        "output_properties": {"big": "$decision", "error": "$error"},
+        "strictBuiltinErrors": true,
+        "outputProperties": {"big": "$decision", "error": "$error"},
     });
     let mut emitting = start(base(failing.clone())).await?;
     let changes = emit(
@@ -494,7 +498,7 @@ async fn evaluation_errors_emit_or_fail_as_configured() -> Result<()> {
     assert_eq!(property(element(&changes[1]), "big"), json!(2));
 
     let mut config = failing;
-    config["on_error"] = json!("fail");
+    config["onError"] = json!("fail");
     let mut strict = start(base(config)).await?;
     assert!(strict
         .transform(input(
@@ -514,8 +518,8 @@ async fn limits_bound_inputs_decisions_time_and_retention() -> Result<()> {
     let mut limited = start(base(json!({
         "modules": [{"name": "t.rego", "source": "package t\nimport rego.v1\nbig := input\n"}],
         "input": "$properties",
-        "max_input_bytes": 16,
-        "max_retained_inputs": 2,
+        "maxInputBytes": 16,
+        "maxRetainedInputs": 2,
     })))
     .await?;
     let changes = emit(
@@ -530,7 +534,7 @@ async fn limits_bound_inputs_decisions_time_and_retention() -> Result<()> {
     .await?;
     assert!(property(element(&changes[0]), "policy_error")
         .as_str()
-        .is_some_and(|m| m.contains("max_input_bytes")));
+        .is_some_and(|m| m.contains("maxInputBytes")));
     emit(&mut limited, &[insert(item("b", 1, 1))]).await?;
     assert!(limited
         .transform(input(&[insert(item("c", 1, 1))], 3)?)
@@ -549,8 +553,8 @@ async fn limits_bound_inputs_decisions_time_and_retention() -> Result<()> {
 
     let mut slow = start(base(json!({
         "modules": [{"name": "t.rego", "source": "package t\nimport rego.v1\nbig := count([x | some x in numbers.range(1, 100000000)])\n"}],
-        "timeout_ms": 5,
-        "timeout_check_interval": 1,
+        "timeoutMs": 5,
+        "timeoutCheckInstructions": 1,
     })))
     .await?;
     let changes = emit(&mut slow, &[insert(item("a", 1, 1))]).await?;
@@ -647,9 +651,9 @@ fn assessment_classifies_changes() -> Result<()> {
     for in_place in [
         json!({"data": {"limit": 1}}),
         json!({"modules": [{"name": "t.rego", "source": "package t\nimport rego.v1\nbig := input.n > 1\n"}]}),
-        json!({"output_label": "X"}),
-        json!({"on_error": "fail"}),
-        json!({"timeout_ms": 7}),
+        json!({"outputLabel": "X"}),
+        json!({"onError": "fail"}),
+        json!({"timeoutMs": 7}),
         json!({"input": {"n": "$properties.m"}}),
     ] {
         assert_eq!(
@@ -738,7 +742,7 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
     // An input that touches a pending row supersedes the re-evaluation.
     policy.pause(&contexts::pause()).await?;
     let relabelled =
-        base(json!({"provenance": false, "data": {"limit": 20}, "output_label": "Big"}));
+        base(json!({"provenance": false, "data": {"limit": 20}, "outputLabel": "Big"}));
     apply(&mut policy, proposed, relabelled.clone()).await?;
     assert_eq!(policy.pending.len(), 3);
     policy.resume(&contexts::resume()).await?;
@@ -754,11 +758,11 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
         .iter()
         .all(|change| element(change).get_effective_from() == 4));
 
-    // A failing re-evaluation under on_error=fail leaves the transformer unchanged.
+    // A failing re-evaluation under onError: fail leaves the transformer unchanged.
     policy.pause(&contexts::pause()).await?;
     let failing = base(json!({
-        "provenance": false, "data": {"limit": 20}, "output_label": "Big", "on_error": "fail",
-        "strict_builtin_errors": true,
+        "provenance": false, "data": {"limit": 20}, "outputLabel": "Big", "onError": "fail",
+        "strictBuiltinErrors": true,
         "modules": [{"name": "t.rego", "source": "package t\nimport rego.v1\nbig := 1 / (input.n - 5)\n"}],
     }));
     assert!(matches!(
@@ -777,7 +781,7 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
         &ComponentId::try_new(ID)?,
         relabelled.clone(),
         base(
-            json!({"provenance": false, "data": {"limit": 20}, "output_label": "Big", "max_retained_inputs": 1}),
+            json!({"provenance": false, "data": {"limit": 20}, "outputLabel": "Big", "maxRetainedInputs": 1}),
         ),
     );
     assert_eq!(
@@ -941,17 +945,17 @@ async fn gpu_lab_placement_policy_runs_from_configuration() -> Result<()> {
         "query": "data.gpu.placement.decision",
         "labels": ["PlacementPair"],
         "input": placement_input(),
-        "output_label": "PlacementEligibility",
-        "output_properties": {
+        "outputLabel": "PlacementEligibility",
+        "outputProperties": {
             "workload_id": "$input.workload.workload_id",
             "cluster_id": "$input.cluster.cluster_id",
             "region": "$input.cluster.region",
             "allowed": "$decision.allow",
             "reasons": "$decision.reasons"
         },
-        "timeout_ms": 50,
-        "timeout_check_interval": 64,
-        "on_error": "emit"
+        "timeoutMs": 50,
+        "timeoutCheckInstructions": 64,
+        "onError": "emit"
     }))
     .await?;
     let decisions = by_id(&emit(&mut policy, &placement_pairs()).await?);
@@ -1028,15 +1032,15 @@ async fn gpu_lab_eligibility_with_managed_policy_updates() -> Result<()> {
             "query": "data.gpu.eligibility.result",
             "labels": ["PlacementPair"],
             "input": placement_input(),
-            "output_label": "PlacementEligibility",
-            "output_properties": {
+            "outputLabel": "PlacementEligibility",
+            "outputProperties": {
                 "workload_id": "$input.workload.workload_id",
                 "cluster_id": "$input.cluster.cluster_id",
                 "authorization": "$decision.authorization",
                 "reasons": "$decision.reasons"
             },
             "provenance": false,
-            "timeout_ms": 50
+            "timeoutMs": 50
         })
     };
     let current = configuration(json!(["customer-support", "demo"]));

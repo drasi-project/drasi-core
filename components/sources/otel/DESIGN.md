@@ -131,8 +131,8 @@ category, and an expiry schedule:
   `maxDependencies` or `maxLogEvents` is dropped whole and counted. Existing
   elements keep updating at the cap. Lowering a cap below the current count
   admits no new elements until enough expire.
-- **TTL.** `DEPENDS_ON` lives `dependencyTtlSecs` and `LogEvent`/`EMITS`
-  live `logEventTtlSecs`, measured from **receipt**, never from the OTLP
+- **TTL.** `DEPENDS_ON` lives `dependencyTtlMs` and `LogEvent`/`EMITS`
+  live `logEventTtlMs`, measured from **receipt**, never from the OTLP
   event time, so a late batch cannot expire on arrival. Each refresh moves
   the expiry. The sweeper runs every second and emits a delete, effective at
   the sweep time, for each expired element. Services, Metrics and Heartbeats
@@ -200,7 +200,7 @@ field wins.
 
 | Boundary | Fields |
 |---|---|
-| Pause (in place) | `authToken`, `authTokenSecondary`, `allowUnauthenticated`, `rateLimitPerSecond`, `rateLimitBurst`, `metricAllowlist`, `destinationAttributes`, `spanKinds`, `heartbeatMetric`, `heartbeatEventName`, `logMinSeverity`, `logEventNameAllowlist`, `logEventTtlSecs`, `dependencyTtlSecs`, the four caps, `rejectDerived` |
+| Pause (in place) | `authToken`, `authTokenSecondary`, `allowUnauthenticated`, `rateLimitPerSecond`, `rateLimitBurst`, `metricAllowlist`, `destinationAttributes`, `spanKinds`, `heartbeatMetric`, `heartbeatEventName`, `logMinSeverity`, `logEventNameAllowlist`, `logEventTtlMs`, `dependencyTtlMs`, the four caps, `rejectDerived` |
 | Stop (restart) | `host`, `protocols`, `grpcPort`, `httpPort`, `timeoutMs`, `ingressCapacity`, `maxMessageBytes`, `maxConnections`, `headerReadTimeoutMs`, TLS fields |
 | Replace | `stream`; `metricIdentityAttributes`, which changes every Metric's identity |
 

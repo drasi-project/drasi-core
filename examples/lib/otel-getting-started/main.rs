@@ -58,7 +58,7 @@ async fn main() -> Result<()> {
             "allowUnauthenticated": true,
             "metricAllowlist": ["latency_p99_ms"],
             "heartbeatMetric": "health.heartbeat",
-            "dependencyTtlSecs": 60
+            "dependencyTtlMs": 60000
         }),
     )?;
     let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);

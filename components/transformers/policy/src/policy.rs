@@ -66,7 +66,7 @@ impl CompiledPolicy {
         let data = canonical(&Value::Object(config.data.clone()));
         anyhow::ensure!(
             data.len() as u64 <= config.max_data_bytes,
-            "policy data is {} bytes, above max_data_bytes {}",
+            "policy data is {} bytes, above maxDataBytes {}",
             data.len(),
             config.max_data_bytes
         );
@@ -76,13 +76,13 @@ impl CompiledPolicy {
         engine.set_gather_prints(true);
         engine.set_execution_timer_config(ExecutionTimerConfig {
             limit: Duration::from_millis(config.timeout_ms),
-            check_interval: NonZeroU32::new(config.timeout_check_interval)
-                .context("timeout_check_interval must be positive")?,
+            check_interval: NonZeroU32::new(config.timeout_check_instructions)
+                .context("timeoutCheckInstructions must be positive")?,
         });
         let max_file_bytes = usize::try_from(config.max_policy_bytes)
             .ok()
             .and_then(NonZeroUsize::new)
-            .context("max_policy_bytes must be positive")?;
+            .context("maxPolicyBytes must be positive")?;
         engine.set_policy_length_config(PolicyLengthConfig {
             max_col: NonZeroU32::new(1 << 20).expect("constant"),
             max_file_bytes,
@@ -111,7 +111,7 @@ impl CompiledPolicy {
             .with_context(|| format!("invalid policy query `{}`", config.query))?;
         let hash = sha256_hex(
             canonical(&json!({
-                "rego_version": config.rego_version,
+                "regoVersion": config.rego_version,
                 "modules": config.modules,
                 "query": config.query,
                 "data": config.data,
@@ -136,7 +136,7 @@ impl CompiledPolicy {
     pub(crate) fn evaluate(&self, input: &str) -> Outcome {
         if input.len() as u64 > self.max_input_bytes {
             return Outcome::Error(format!(
-                "policy input is {} bytes, above max_input_bytes {}",
+                "policy input is {} bytes, above maxInputBytes {}",
                 input.len(),
                 self.max_input_bytes
             ));
@@ -146,7 +146,7 @@ impl CompiledPolicy {
                 let size = canonical(&decision).len() as u64;
                 if size > self.max_decision_bytes {
                     Outcome::Error(format!(
-                        "policy decision is {size} bytes, above max_decision_bytes {}",
+                        "policy decision is {size} bytes, above maxDecisionBytes {}",
                         self.max_decision_bytes
                     ))
                 } else {
@@ -233,7 +233,7 @@ mod tests {
         assert!(CompiledPolicy::compile(&config(
             "package t\nallow { true }",
             "data.t.allow",
-            json!({"rego_version": "v0"})
+            json!({"regoVersion": "v0"})
         )?)
         .is_ok());
         Ok(())
@@ -248,7 +248,7 @@ mod tests {
             let policy = CompiledPolicy::compile(&config(
                 &format!("package t\n{expression}"),
                 query,
-                json!({"strict_builtin_errors": true}),
+                json!({"strictBuiltinErrors": true}),
             )?)?;
             match policy.evaluate("{}") {
                 Outcome::Error(message) => assert!(message.contains("deterministic"), "{message}"),
@@ -271,24 +271,24 @@ mod tests {
         let policy = CompiledPolicy::compile(&config(
             "package t\nspin := count([x | some x in numbers.range(1, 100000000)])",
             "data.t.spin",
-            json!({"timeout_ms": 5, "timeout_check_interval": 1}),
+            json!({"timeoutMs": 5, "timeoutCheckInstructions": 1}),
         )?)?;
         assert!(matches!(policy.evaluate("{}"), Outcome::Error(_)));
         let small = CompiledPolicy::compile(&config(
             "package t\necho := input",
             "data.t.echo",
-            json!({"max_input_bytes": 16, "max_decision_bytes": 8}),
+            json!({"maxInputBytes": 16, "maxDecisionBytes": 8}),
         )?)?;
         assert!(
-            matches!(small.evaluate(r#"{"x":"0123456789abcdef"}"#), Outcome::Error(m) if m.contains("max_input_bytes"))
+            matches!(small.evaluate(r#"{"x":"0123456789abcdef"}"#), Outcome::Error(m) if m.contains("maxInputBytes"))
         );
         assert!(
-            matches!(small.evaluate(r#"{"x":"0123456"}"#), Outcome::Error(m) if m.contains("max_decision_bytes"))
+            matches!(small.evaluate(r#"{"x":"0123456"}"#), Outcome::Error(m) if m.contains("maxDecisionBytes"))
         );
         assert!(config(
             "package t\necho := input",
             "data.t.echo",
-            json!({"max_policy_bytes": 10}),
+            json!({"maxPolicyBytes": 10}),
         )
         .is_err());
         Ok(())

@@ -286,7 +286,7 @@ async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
             "outboxCapacity": 8,
             "recovery": match options.recovery {
                 QueryRecoveryPolicy::Strict => "strict",
-                QueryRecoveryPolicy::AutoReset => "auto_reset",
+                QueryRecoveryPolicy::AutoReset => "autoReset",
             },
             // AutoReset rebuilds from the bound bootstrap provider.
             "bootstrap": options.recovery == QueryRecoveryPolicy::AutoReset,

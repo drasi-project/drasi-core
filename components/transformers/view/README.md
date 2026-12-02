@@ -107,8 +107,8 @@ The view also accepts the runtime's shared options:
 | --- | --- |
 | `bootstrap` | Initialize from the bound bootstrap provider or the connected input's current state |
 | `volatile` | Keep state in memory; every initialization publishes a new output epoch |
-| `publication` | `atomic` (default) or `non_atomic` |
-| `recovery` | `strict` (default) or `auto_reset` |
+| `publication` | `atomic` (default) or `nonAtomic` |
+| `recovery` | `strict` (default) or `autoReset` |
 | `resetConfiguration` | Reset retained state when the configuration changed |
 | `outboxCapacity` | Committed outputs retained for replay and restart delivery (default 1) |
 
@@ -176,7 +176,7 @@ before sending patches for them.
 `out` supports current-state, snapshot-and-follow and replay reads. A current
 state is the view of the inputs this instance observed; it does not fetch or
 certify an upstream dataset. After a gap in its input's retained history,
-`auto_reset` with a connected input rebuilds the view from that input's
+`autoReset` with a connected input rebuilds the view from that input's
 current state and publishes only the keyed difference, so a running dependent
 follows the correction without a reset. A dependent that installed the empty
 view before the first input connected receives the first input's rows the same
