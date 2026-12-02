@@ -9,9 +9,16 @@ every other ABI version and any unknown wire version.
 ## Authoring
 
 A plugin exports configuration-only factories for this SDK's `PluginSource`,
-`PluginTransformer`, `PluginReaction` and `PluginService` interfaces. Shared messages,
-schemas and codecs come from `drasi-contracts`; graph and result
-values come from `drasi-core-types`. None requires the graph runtime, query
+`PluginTransformer`, `PluginReaction` and `PluginService` interfaces. A plugin
+depends on this SDK alone: shared messages, schemas and codecs are
+`drasi_plugin_sdk::contracts` (the `drasi-contracts` crate), and graph and
+result values are `drasi_plugin_sdk::types` (`drasi-core-types`). Each item
+has one path: the authoring API and the Host services at the crate root, the
+configuration schema in `config`, lifecycle contexts in `lifecycle`, the
+create/update/describe requests in `wire`, and conformance helpers in
+`testing` (feature `test-support`). `use drasi_plugin_sdk::prelude::*;`
+imports the items most plugins use. The `__host` module is the Host SDK's
+internal marshalling, not plugin API. None requires the graph runtime, query
 evaluator, query parsers or legacy plugin SDK.
 
 1. Implement `PluginComponent` and the appropriate processing trait, including
@@ -69,7 +76,7 @@ evaluator, query parsers or legacy plugin SDK.
 ```rust,ignore
 use std::sync::Arc;
 use drasi_plugin_sdk::{PluginDefinition, export_plugin};
-use drasi_contracts::GraphChangeCodec;
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 
 fn definition() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
@@ -86,7 +93,7 @@ export_plugin!(definition());
 
 ### Runtime-independent implementations
 
-Replace runtime-only imports with `drasi-contracts` data types and
+Replace runtime-only imports with `contracts` data types and
 the SDK's `PluginComponent`/processing traits. A source receives only a
 `SourceProgressView`, not the host's `QuerySourceProgress` owner. It declares
 `replay_retention()` separately when needed; the SDK still verifies the exact
@@ -296,7 +303,7 @@ queue and run against a nonblocking, nonrecursive host recorder.
 
 Submission reports accepted/full/invalid/closed; accepted does not mean exported.
 Host rejection is not counted again by the SDK. Local SDK loss snapshots are
-available through `telemetry_bridge::plugin_telemetry_losses()`; bound host
+available through `telemetry::plugin_telemetry_losses()`; bound host
 diagnostics and collector losses remain readable without metric export.
 Stop/join producers before collector shutdown, drain accepted records, then shut
 down the host provider. Timed-out/cancelled cleanup retains its owner for retry.
@@ -1161,7 +1168,7 @@ not classified as a panic.
 
 A panic inside an owned worker is different: it unwinds only that task, not an
 operation of the instance. Register workers with
-`drasi_contracts::workers::spawn_owned_component_worker` (or
+`contracts::workers::spawn_owned_component_worker` (or
 `spawn_owned_scoped_worker` and their blocking variants) from inside a
 component operation (`start`, `handle`, ...), or from a worker registered that
 way. Each such worker reports its panic to the instance when it happens, and
@@ -1928,7 +1935,7 @@ configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
 - Requests run concurrently up to `max_concurrency`; a panic damages the
   provider and every later request fails PANICKED.
 - Index providers are static-only: they need the `indexes` feature (which links
-  `drasi-core`) and `ExportedPlugin::new` refuses them. Hosts link them with
+  `drasi-core`) and the ABI export refuses them. Hosts link them with
   `PluginLibrary::from_definition`, which takes them out with
   `PluginDefinition::split_index_providers`. Because the Host constructs the
   factory, it may hold Host objects such as a shared memory budget.

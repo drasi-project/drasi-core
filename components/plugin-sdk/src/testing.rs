@@ -44,7 +44,6 @@ use serde_json::Value;
 use std::time::Duration;
 
 use crate::config::ensure_camel_case;
-#[path = "testing_providers.rs"]
 mod providers;
 pub use providers::{identity_conformance, secret_store_conformance, ProviderUnderTest};
 

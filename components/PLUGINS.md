@@ -7,8 +7,9 @@ uses; there is no standard or network bundle.
 Each dynamic library owns its configuration, factory, implementation and export.
 Shared crates contain helpers, not additional registered components.
 
-The dynamic plugins use the lightweight `drasi-contracts` and
-`drasi-core-types` packages, not `drasi-lib`. Only the query transformer depends
+The dynamic plugins depend on `drasi-plugin-sdk` alone and reach the
+lightweight `drasi-contracts` and `drasi-core-types` packages through its
+`contracts` and `types` re-exports, not `drasi-lib`. Only the query transformer depends
 on the query engine and parsers. The SDK exposes
 only supported plugin operations and borrowed host services. Reactions accept the standard graph-change schema from any source,
 transformer or query ([reaction input contract](reactions/REACTION-INPUT.md)); a query-result
