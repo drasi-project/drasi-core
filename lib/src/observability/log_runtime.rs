@@ -555,7 +555,8 @@ pub fn default_log_level() -> LoggingResult<Option<log::LevelFilter>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::observability::{ComponentLogKey, ComponentLogType};
+    use crate::observability::ComponentLogKey;
+    use crate::ComponentSemanticKind;
     use tracing_subscriber::filter::filter_fn;
 
     fn component() -> crate::graph::ComponentId {
@@ -589,8 +590,8 @@ mod tests {
         );
         info.flush().await.unwrap();
         warn.flush().await.unwrap();
-        let one = ComponentLogKey::new("one", ComponentLogType::Source, component());
-        let two = ComponentLogKey::new("two", ComponentLogType::Source, component());
+        let one = ComponentLogKey::new("one", ComponentSemanticKind::Source, component());
+        let two = ComponentLogKey::new("two", ComponentSemanticKind::Source, component());
         assert_eq!(info.registry().log_count_by_key(&one).await, 2);
         assert_eq!(info.registry().log_count_by_key(&two).await, 0);
         assert_eq!(warn.registry().log_count_by_key(&one).await, 0);
@@ -615,7 +616,7 @@ mod tests {
         );
         capture.flush().await.unwrap();
         assert_eq!(capture.registry().log_level(), Some(log::LevelFilter::Off));
-        let key = ComponentLogKey::new("off", ComponentLogType::Source, component());
+        let key = ComponentLogKey::new("off", ComponentSemanticKind::Source, component());
         assert_eq!(capture.registry().log_count_by_key(&key).await, 0);
         capture.shutdown(Duration::from_secs(2)).await.unwrap();
     }

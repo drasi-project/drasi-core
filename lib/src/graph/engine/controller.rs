@@ -5065,7 +5065,7 @@ impl Operations {
         let span = tracing::info_span!("graph_component",
             instance_id = %graph.execution_scope,
             component_id = %node.descriptor.id(),
-            component_type = crate::observability::ComponentLogType::for_component(
+            component_type = crate::graph::ComponentSemanticKind::declared_or_role(
                 node.role, node.descriptor.semantic_kind()).as_str(),
             generation = generation.0);
         let execution_scope = crate::observability::ExecutionScope::new(

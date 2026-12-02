@@ -1197,7 +1197,7 @@ impl ConstructionContext {
                 registry: logging.registry(),
                 key: crate::observability::ComponentLogKey::new(
                     self.instance_id.as_ref(),
-                    crate::observability::ComponentLogType::for_component(
+                    crate::graph::ComponentSemanticKind::declared_or_role(
                         self.specification.role,
                         self.specification.descriptor.semantic_kind(),
                     ),

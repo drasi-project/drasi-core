@@ -613,7 +613,7 @@ impl Capabilities {
 pub enum ProviderCategory {
     SecretStore,
     Identity,
-    Indexes,
+    Index,
 }
 
 impl ProviderCategory {
@@ -622,7 +622,7 @@ impl ProviderCategory {
         match self {
             Self::SecretStore => abi::secret_store::PROTOCOL_VERSION,
             Self::Identity => abi::identity::PROTOCOL_VERSION,
-            Self::Indexes => 1,
+            Self::Index => 1,
         }
     }
 
@@ -631,7 +631,7 @@ impl ProviderCategory {
         match self {
             Self::SecretStore => Some(abi::providers::category::SECRET_STORE),
             Self::Identity => Some(abi::providers::category::IDENTITY),
-            Self::Indexes => None,
+            Self::Index => None,
         }
     }
 
@@ -639,7 +639,7 @@ impl ProviderCategory {
         match self {
             Self::SecretStore => "secretStore",
             Self::Identity => "identity",
-            Self::Indexes => "indexes",
+            Self::Index => "index",
         }
     }
 }
@@ -723,7 +723,7 @@ impl ProviderFactoryMetadata {
             "provider concurrency must be 1..={MAX_PROVIDER_CONCURRENCY}"
         );
         anyhow::ensure!(
-            !self.volatile || self.category == ProviderCategory::Indexes,
+            !self.volatile || self.category == ProviderCategory::Index,
             "only index providers declare volatile storage"
         );
         self.configuration.validate_definition()?;
@@ -1002,8 +1002,7 @@ impl FactoryMetadata {
                         ComponentSemanticKind::Query
                             | ComponentSemanticKind::Source
                             | ComponentSemanticKind::Reaction
-                            | ComponentSemanticKind::Sink
-                    ) | (ComponentRole::Sink, ComponentSemanticKind::Reaction)
+                    )
                 ) || kind == ComponentSemanticKind::from(self.role),
                 "factory declares semantic kind {kind:?} that its {:?} role cannot carry",
                 self.role

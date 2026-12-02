@@ -63,7 +63,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
         .iter()
         .find(|kind| kind.kind == drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP)
         .expect("bootstrap kind listed");
-    assert_eq!(bootstrap.category, PluginCategory::Bootstrap);
+    assert_eq!(bootstrap.category, PluginCategory::BootstrapProvider);
     assert_eq!(bootstrap.config_version, "1");
     assert_eq!(bootstrap.display_name.as_deref(), Some("Presented HTTP"));
     assert_eq!(
@@ -140,7 +140,7 @@ fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
     let kinds = registry.register_plugin(plugin)?;
     assert!(kinds
         .iter()
-        .any(|kind| kind.category == PluginCategory::Bootstrap
+        .any(|kind| kind.category == PluginCategory::BootstrapProvider
             && kind.kind == "drasi.standard/mock-bootstrap"));
     assert!(kinds.iter().any(
         |kind| kind.category == PluginCategory::Component && kind.kind == "drasi.standard/mock"

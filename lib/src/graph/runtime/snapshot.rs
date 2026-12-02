@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use super::*;
-use crate::component_graph::{ComponentKind, ComponentNode, GraphEdge, RelationshipKind};
+use crate::component_graph::{ComponentNode, GraphEdge, RelationshipKind};
 
 impl Runtime {
     pub(crate) async fn graph_snapshot(
@@ -25,7 +25,7 @@ impl Runtime {
             nodes: vec![ComponentNode {
                 id: GraphEntityId::Instance(self.config.id.clone()),
                 name: None,
-                kind: ComponentKind::Instance,
+                kind: None,
                 status: instance_status,
                 metadata: HashMap::new(),
             }],
@@ -39,19 +39,19 @@ impl Runtime {
             .desired
             .nodes
             .iter()
-            .filter(|node| Self::public_component_kind(&publication.desired, node).is_some())
+            .filter(|node| Self::public_semantic_kind(&publication.desired, node).is_some())
         {
             let id = node.descriptor.id();
-            let kind = Self::public_component_kind(&publication.desired, node)
+            let kind = Self::public_semantic_kind(&publication.desired, node)
                 .expect("filtered component kind");
-            let state = self.component_observation_at(&publication, id, kind)?;
+            let state = self.component_observation_at(&publication, id, kind.as_str())?;
             let mut metadata = HashMap::from([(
                 "autoStart".into(),
                 publication.desired.lifecycle_policies[id]
                     .auto_start
                     .to_string(),
             )]);
-            if kind == "query" {
+            if kind == ComponentSemanticKind::Query {
                 metadata.insert(
                     "query".into(),
                     self.graph_query_configuration_at(&publication, id)?.query,
@@ -63,11 +63,7 @@ impl Runtime {
             snapshot.nodes.push(ComponentNode {
                 id: GraphEntityId::Component(id.clone()),
                 name: Some(node.name.clone()),
-                kind: match kind {
-                    "source" => ComponentKind::Source,
-                    "query" => ComponentKind::Query,
-                    _ => ComponentKind::Reaction,
-                },
+                kind: Some(kind),
                 status: events::observed_status(state, ComponentStatus::Added),
                 metadata,
             });

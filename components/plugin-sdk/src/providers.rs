@@ -264,7 +264,7 @@ impl ProviderFactory {
             Self::SecretStore(_) => ProviderCategory::SecretStore,
             Self::Identity(_) => ProviderCategory::Identity,
             #[cfg(feature = "indexes")]
-            Self::Indexes(_) => ProviderCategory::Indexes,
+            Self::Indexes(_) => ProviderCategory::Index,
         }
     }
 }

@@ -3,21 +3,10 @@
 
 //! Component lifecycle status and the events that report its changes.
 
+use drasi_contracts::ComponentSemanticKind;
 use drasi_core_types::ComponentId;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
-
-/// Type of Drasi component
-///
-/// Used for identifying component types in events and monitoring.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum ComponentType {
-    Source,
-    Query,
-    Reaction,
-    BootstrapProvider,
-    IdentityProvider,
-}
 
 /// Execution status of a Drasi component
 ///
@@ -164,7 +153,7 @@ pub enum ComponentStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentEvent {
     pub component_id: ComponentId,
-    pub component_type: ComponentType,
+    pub semantic_kind: ComponentSemanticKind,
     pub status: ComponentStatus,
     pub timestamp: chrono::DateTime<chrono::Utc>,
     pub message: Option<String>,

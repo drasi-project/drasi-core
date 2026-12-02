@@ -102,7 +102,7 @@ impl IndexProviderFactory for GarnetIndexFactory {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(GARNET_INDEXES, "1")
                 .expect("valid Garnet index provider identity"),
-            ProviderCategory::Indexes,
+            ProviderCategory::Index,
             CONFIGURATION_VERSION,
             &configuration().expect("valid Garnet index configuration"),
         )

@@ -180,8 +180,8 @@ impl DrasiLib {
 
 #[cfg(test)]
 mod tests {
-    use crate::component_graph::ComponentKind;
     use crate::test_helpers::creation::BuilderFixtures;
+    use crate::ComponentSemanticKind;
     use crate::{DrasiLib, Query};
 
     // ========================================================================
@@ -204,20 +204,20 @@ mod tests {
         // Instance root must be present
         assert!(snapshot.nodes.iter().any(|n| n.id
             == crate::graph::GraphEntityId::Instance("empty-graph".into())
-            && n.kind == ComponentKind::Instance));
+            && n.kind.is_none()));
         // No user-added sources, queries, or reactions
         assert!(!snapshot
             .nodes
             .iter()
-            .any(|n| n.kind == ComponentKind::Source));
+            .any(|n| n.kind == Some(ComponentSemanticKind::Source)));
         assert!(!snapshot
             .nodes
             .iter()
-            .any(|n| n.kind == ComponentKind::Query));
+            .any(|n| n.kind == Some(ComponentSemanticKind::Query)));
         assert!(!snapshot
             .nodes
             .iter()
-            .any(|n| n.kind == ComponentKind::Reaction));
+            .any(|n| n.kind == Some(ComponentSemanticKind::Reaction)));
         core.shutdown().await.unwrap();
     }
 
@@ -251,9 +251,9 @@ mod tests {
         assert!(snapshot.nodes.len() >= 3);
 
         let kinds: Vec<_> = snapshot.nodes.iter().map(|n| &n.kind).collect();
-        assert!(kinds.contains(&&ComponentKind::Instance));
-        assert!(kinds.contains(&&ComponentKind::Source));
-        assert!(kinds.contains(&&ComponentKind::Query));
+        assert!(kinds.contains(&&None));
+        assert!(kinds.contains(&&Some(ComponentSemanticKind::Source)));
+        assert!(kinds.contains(&&Some(ComponentSemanticKind::Query)));
 
         // There should be edges connecting the components
         assert!(!snapshot.edges.is_empty());
@@ -307,7 +307,7 @@ mod tests {
                 .clone()
             )
         );
-        assert_eq!(dependents[0].kind, ComponentKind::Query);
+        assert_eq!(dependents[0].kind, Some(ComponentSemanticKind::Query));
     }
 
     #[tokio::test]
@@ -391,7 +391,7 @@ mod tests {
                 .clone()
             )
         );
-        assert_eq!(deps[0].kind, ComponentKind::Source);
+        assert_eq!(deps[0].kind, Some(ComponentSemanticKind::Source));
     }
 
     #[tokio::test]

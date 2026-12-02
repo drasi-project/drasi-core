@@ -170,8 +170,8 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         .map(|kind| (kind.kind.as_str(), kind.category))
         .collect();
     assert_eq!(categories[FILE_SECRET_STORE], PluginCategory::SecretStore);
-    assert_eq!(categories[TEST_IDENTITY], PluginCategory::IdentityProvider);
-    assert_eq!(categories[ROCKSDB_INDEXES], PluginCategory::IndexProvider);
+    assert_eq!(categories[TEST_IDENTITY], PluginCategory::Identity);
+    assert_eq!(categories[ROCKSDB_INDEXES], PluginCategory::Index);
     let metadata = registry.provider_metadata();
     assert_eq!(metadata.len(), 3);
     let schema = registry.provider_configuration_schema(

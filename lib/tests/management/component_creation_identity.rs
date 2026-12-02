@@ -84,7 +84,7 @@ async fn graph_inspection_and_events_work_without_an_observer_source() -> anyhow
     let node = snapshot
         .get_component_by_id(source.id())
         .expect("component creation identity fixture");
-    assert_eq!(node.kind, drasi_lib::ComponentKind::Source);
+    assert_eq!(node.kind, Some(drasi_lib::ComponentSemanticKind::Source));
     assert_eq!(
         node.name.as_ref().map(ComponentName::as_str),
         Some("purchases")
@@ -126,7 +126,7 @@ async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Resu
     assert!(core.snapshot_configuration().await?.sources.is_empty());
     let snapshot = core.get_graph().await?;
     assert_eq!(snapshot.nodes.len(), 1);
-    assert_eq!(snapshot.nodes[0].kind, drasi_lib::ComponentKind::Instance);
+    assert_eq!(snapshot.nodes[0].kind, None);
     assert!(snapshot.edges.is_empty());
 
     core.start().await?;

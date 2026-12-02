@@ -140,7 +140,7 @@ async fn log_metadata_preserves_original_time_target_fields_and_scope() -> anyho
         .registry()
         .get_history_by_key(&ComponentLogKey::new(
             "logs",
-            ComponentLogType::Service,
+            ComponentSemanticKind::Service,
             ComponentId::try_new(PROBE_ID)?,
         ))
         .await;

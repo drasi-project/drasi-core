@@ -164,7 +164,7 @@ impl IndexProviderFactory for RocksDbIndexFactory {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(ROCKSDB_INDEXES, "1")
                 .expect("valid RocksDB index provider identity"),
-            ProviderCategory::Indexes,
+            ProviderCategory::Index,
             CONFIGURATION_VERSION,
             &configuration().expect("valid RocksDB index configuration"),
         )
@@ -242,7 +242,7 @@ mod tests {
         let providers = definition.split_index_providers();
         assert_eq!(providers.len(), 1);
         let (metadata, factory) = &providers[0];
-        assert_eq!(metadata.category, ProviderCategory::Indexes);
+        assert_eq!(metadata.category, ProviderCategory::Index);
         assert!(!metadata.volatile);
         let directory = tempfile::tempdir()?;
         let provider = factory

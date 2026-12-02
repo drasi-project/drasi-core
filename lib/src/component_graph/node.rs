@@ -16,43 +16,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::component_events::ComponentStatus;
-use crate::{graph::GraphEntityId, ComponentName};
+use crate::{graph::GraphEntityId, ComponentName, ComponentSemanticKind};
 
 // ============================================================================
 // Graph Type Definitions
 // ============================================================================
-
-/// Type of component in the graph
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum ComponentKind {
-    /// The DrasiLib instance itself (root node)
-    Instance,
-    /// A data source
-    Source,
-    /// A continuous query
-    Query,
-    /// A reaction/output
-    Reaction,
-    /// A bootstrap provider
-    BootstrapProvider,
-    /// An identity provider
-    IdentityProvider,
-}
-
-impl std::fmt::Display for ComponentKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ComponentKind::Instance => write!(f, "instance"),
-            ComponentKind::Source => write!(f, "source"),
-            ComponentKind::Query => write!(f, "query"),
-            ComponentKind::Reaction => write!(f, "reaction"),
-            ComponentKind::BootstrapProvider => write!(f, "bootstrap_provider"),
-            ComponentKind::IdentityProvider => write!(f, "identity_provider"),
-        }
-    }
-}
-
-impl ComponentKind {}
 
 /// Type of relationship between components (bidirectional pairs)
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -113,8 +81,9 @@ pub struct ComponentNode {
     pub id: GraphEntityId,
     /// Present for graph-owned components, absent for inspection-only entities.
     pub name: Option<ComponentName>,
-    /// Type of component
-    pub kind: ComponentKind,
+    /// The component's kind; `None` for the instance root, which is not a
+    /// component.
+    pub kind: Option<ComponentSemanticKind>,
     /// Current lifecycle status
     pub status: ComponentStatus,
     /// Optional metadata (e.g., source_type, query_language, reaction_type)

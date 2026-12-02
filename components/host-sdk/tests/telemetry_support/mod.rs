@@ -187,7 +187,7 @@ pub async fn metrics_contract() -> Result<()> {
     logging.flush().await?;
     let key = ComponentLogKey::new(
         "plugin-metrics",
-        ComponentLogType::Service,
+        ComponentSemanticKind::Service,
         ComponentId::try_new(PROBE_ID)?,
     );
     assert!(logging.registry().log_count_by_key(&key).await >= 7);

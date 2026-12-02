@@ -509,7 +509,7 @@ impl InspectionAPI {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
             self.runtime
-                .events(Some(crate::ComponentType::Source))
+                .events(Some(crate::ComponentSemanticKind::Source))
                 .await,
         ))
     }
@@ -535,7 +535,9 @@ impl InspectionAPI {
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
-            self.runtime.events(Some(crate::ComponentType::Query)).await,
+            self.runtime
+                .events(Some(crate::ComponentSemanticKind::Query))
+                .await,
         ))
     }
 
@@ -561,7 +563,7 @@ impl InspectionAPI {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
             self.runtime
-                .events(Some(crate::ComponentType::Reaction))
+                .events(Some(crate::ComponentSemanticKind::Reaction))
                 .await,
         ))
     }

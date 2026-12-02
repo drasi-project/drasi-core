@@ -265,7 +265,7 @@ fn kind_entries(
         .chain(plugin.bootstrap_factories().iter().map(|factory| {
             let metadata = factory.metadata();
             entry(
-                PluginCategory::Bootstrap,
+                PluginCategory::BootstrapProvider,
                 &metadata.implementation,
                 metadata.configuration_version.to_string(),
             )

@@ -216,13 +216,16 @@ pub use config::RecoveryPolicy;
 pub use component_events::ComponentStatus;
 
 /// Component event for tracking lifecycle changes
-pub use component_events::{ComponentEvent, ComponentType};
+pub use component_events::ComponentEvent;
+
+/// The public component kind reported in events, logs and the graph view
+pub use drasi_contracts::ComponentSemanticKind;
 
 /// Dispatch mode for configuring event routing (Broadcast or Channel)
 pub use config::DispatchMode;
 
 /// Log level and log message types for component log streaming
-pub use observability::{ComponentLogType, LogLevel, LogMessage};
+pub use observability::{LogLevel, LogMessage};
 
 pub use observability::{
     get_or_init_global_registry, init_component_logging, init_default_subscriber,
@@ -269,5 +272,5 @@ pub use builder::Query;
 pub use component_graph::{wait_for_status_by_id, wait_for_status_by_name};
 /// Read-only component inspection types derived from ComputationGraph
 pub use component_graph::{
-    ComponentGraphView, ComponentKind, ComponentNode, GraphEdge, GraphSnapshot, RelationshipKind,
+    ComponentGraphView, ComponentNode, GraphEdge, GraphSnapshot, RelationshipKind,
 };

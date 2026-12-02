@@ -194,7 +194,7 @@ impl ProviderSelector {
                         )?))
                     }
                     ProviderCategory::Identity => InstanceResource::Identity(provider),
-                    ProviderCategory::Indexes => {
+                    ProviderCategory::Index => {
                         anyhow::bail!("index providers are in-process only")
                     }
                 }
@@ -277,7 +277,7 @@ impl ProviderInstance {
         match &self.resource {
             InstanceResource::SecretStore(_) => ProviderCategory::SecretStore,
             InstanceResource::Identity(_) => ProviderCategory::Identity,
-            InstanceResource::Indexes { .. } => ProviderCategory::Indexes,
+            InstanceResource::Indexes { .. } => ProviderCategory::Index,
         }
     }
 

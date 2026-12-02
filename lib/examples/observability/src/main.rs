@@ -12,11 +12,12 @@ use async_trait::async_trait;
 use drasi_core::graph::InMemoryIndexProvider;
 use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_lib::application::ApplicationReaction;
+use drasi_lib::ComponentSemanticKind;
 use drasi_lib::{
     graph::*,
     error::OperationFailures,
     observability::{
-        ComponentLogRuntime, ComponentLogType, ExecutionContext, ExecutionScope, LogLevel,
+        ComponentLogRuntime, ExecutionContext, ExecutionScope, LogLevel,
         LogMessage, LogMetadata, LogPolicy, MetricRegistrationContext, PluginSpanCollector,
         OpenTelemetryContextAdapter, OpenTelemetrySpanProcessor, TelemetryAttribute,
         TelemetryOptions, TELEMETRY_TARGET,
@@ -438,7 +439,7 @@ async fn run(
                                     .component_id()
                                     .context("handling log has no component identity")?
                                     .clone(),
-                                ComponentLogType::Sink,
+                                ComponentSemanticKind::Reaction,
                             );
                             message.metadata = Some(LogMetadata {
                                 graph_id: owner.identity.graph_id().into(),

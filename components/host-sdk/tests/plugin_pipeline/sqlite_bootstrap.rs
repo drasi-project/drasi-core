@@ -108,9 +108,9 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         .context("bootstrap-only metadata discovery")?;
     let mut registry = PluginRegistry::new();
     let kinds = registry.register_plugin(sqlite_library.clone())?;
-    assert!(kinds
-        .iter()
-        .all(|kind| kind.category == drasi_host_sdk::plugin_types::PluginCategory::Bootstrap));
+    assert!(kinds.iter().all(
+        |kind| kind.category == drasi_host_sdk::plugin_types::PluginCategory::BootstrapProvider
+    ));
     assert_eq!(
         kinds
             .iter()

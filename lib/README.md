@@ -593,7 +593,7 @@ while let Ok(event) = rx.recv().await {
 ```rust
 pub struct ComponentEvent {
     pub component_id: ComponentId,
-    pub component_type: ComponentType,  // Source, Query, Reaction, ...
+    pub semantic_kind: ComponentSemanticKind, // Source, Query, Reaction, ...
     pub status: ComponentStatus,
     pub timestamp: DateTime<Utc>,
     pub message: Option<String>,
@@ -840,7 +840,7 @@ pub struct LogMessage {
     pub message: String,
     pub instance_id: String,          // DrasiLib instance that owns the component
     pub component_id: ComponentId,    // The component's UUID
-    pub component_type: ComponentLogType, // Includes native execution roles
+    pub semantic_kind: ComponentSemanticKind, // Source, Transformer, Query, Reaction, ...
     pub metadata: Option<LogMetadata>, // Native log details, when supplied
 }
 ```

@@ -569,7 +569,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
     snapshot.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_helpers::component_id(999)),
         name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
-        kind: crate::component_graph::ComponentKind::Query,
+        kind: Some(crate::ComponentSemanticKind::Query),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -634,7 +634,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
     detached.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_helpers::component_id(998)),
         name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
-        kind: crate::component_graph::ComponentKind::Query,
+        kind: Some(crate::ComponentSemanticKind::Query),
         status: ComponentStatus::Running,
         metadata: HashMap::new(),
     });
@@ -651,7 +651,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
             .get_component_by_id(&component_id_by_name(&core, "source"))
             .unwrap()
             .kind,
-        crate::component_graph::ComponentKind::Source,
+        Some(crate::ComponentSemanticKind::Source),
     );
     let source_id = component_id_by_name(&core, "source");
     assert!(runtime

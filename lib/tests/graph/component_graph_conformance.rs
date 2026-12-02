@@ -19,9 +19,8 @@ use crate::support as fixture_support;
 use crate::support::query as query_support;
 
 use drasi_lib::{
-    component_graph::{ComponentKind, RelationshipKind},
-    graph::GraphEntityId,
-    ComponentGraphView, ComponentStatus, DrasiLib, Query,
+    component_graph::RelationshipKind, graph::GraphEntityId, ComponentGraphView, ComponentStatus,
+    DrasiLib, Query,
 };
 use std::time::Duration;
 use tokio::time::timeout;
@@ -93,7 +92,7 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
                 .get_entity(&GraphEntityId::Instance("inspection-contract".into()))
                 .unwrap()
                 .kind,
-            ComponentKind::Instance
+            None
         );
         let absent =
             drasi_core_types::ComponentName::try_new("absent").expect("fixture component name");
@@ -342,18 +341,21 @@ async fn full_pipeline_preserves_main_ownership_subscription_and_removal_results
                     }
                     other => panic!("unexpected inspection entity: {other:?}"),
                 };
-                format!("{name}:{:?}", node.kind)
+                format!(
+                    "{name}:{}",
+                    node.kind.map_or("instance", |kind| kind.as_str())
+                )
             })
             .collect();
         assert_eq!(
             kinds,
             BTreeSet::from([
-                "test-instance:Instance".into(),
-                "source-1:Source".into(),
-                "source-2:Source".into(),
-                "query-1:Query".into(),
-                "query-2:Query".into(),
-                "reaction-1:Reaction".into(),
+                "test-instance:instance".into(),
+                "source-1:source".into(),
+                "source-2:source".into(),
+                "query-1:query".into(),
+                "query-2:query".into(),
+                "reaction-1:reaction".into(),
             ])
         );
         let label = |entity: &GraphEntityId| match entity {

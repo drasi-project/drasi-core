@@ -55,9 +55,9 @@ use tracing_subscriber::layer::{Context, Filter};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{EnvFilter, Layer};
 
-use crate::ComponentId;
+use crate::{ComponentId, ComponentSemanticKind};
 
-use super::{ComponentLogRuntime, ComponentLogType, LogLevel, LogMessage, PLUGIN_LOG_TARGET};
+use super::{ComponentLogRuntime, LogLevel, LogMessage, PLUGIN_LOG_TARGET};
 
 /// Tracing layer that routes log events to component-specific streams.
 ///
@@ -171,7 +171,7 @@ where
                 Some(ComponentInfo {
                     instance_id: identity.instance_id().into(),
                     component_id: identity.component_id()?.clone(),
-                    component_type: ComponentLogType::for_component(
+                    semantic_kind: ComponentSemanticKind::declared_or_role(
                         identity.role()?,
                         identity.semantic_kind(),
                     ),
@@ -204,7 +204,7 @@ where
                 message,
                 info.instance_id,
                 info.component_id,
-                info.component_type,
+                info.semantic_kind,
             );
 
             self.runtime.try_log(log_message);
@@ -217,7 +217,7 @@ where
 struct ComponentInfo {
     instance_id: String,
     component_id: ComponentId,
-    component_type: ComponentLogType,
+    semantic_kind: ComponentSemanticKind,
 }
 
 #[derive(Clone)]
@@ -275,10 +275,10 @@ impl Visit for ComponentInfoVisitor {
 impl ComponentInfoVisitor {
     fn into_component_info(self) -> Option<ComponentSpanContext> {
         let component_id = self.component_id?;
-        let component_type = self
+        let semantic_kind = self
             .component_type
             .as_deref()
-            .and_then(parse_component_type)?;
+            .and_then(ComponentSemanticKind::parse)?;
         let component_id = match ComponentId::try_new(component_id) {
             Ok(id) => id,
             Err(error) => {
@@ -291,14 +291,9 @@ impl ComponentInfoVisitor {
         Some(ComponentSpanContext::Bound(ComponentInfo {
             instance_id: self.instance_id.unwrap_or_default(),
             component_id,
-            component_type,
+            semantic_kind,
         }))
     }
-}
-
-/// Parse a log category without changing the lifecycle-event type contract.
-fn parse_component_type(s: &str) -> Option<ComponentLogType> {
-    ComponentLogType::parse(s)
 }
 
 /// Visitor for extracting the message from an event.
@@ -357,34 +352,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_component_type() {
+    fn span_component_types_parse_case_insensitively() {
         assert_eq!(
-            parse_component_type("source"),
-            Some(ComponentLogType::Source)
+            ComponentSemanticKind::parse("source"),
+            Some(ComponentSemanticKind::Source)
         );
         assert_eq!(
-            parse_component_type("Source"),
-            Some(ComponentLogType::Source)
+            ComponentSemanticKind::parse("Source"),
+            Some(ComponentSemanticKind::Source)
         );
         assert_eq!(
-            parse_component_type("SOURCE"),
-            Some(ComponentLogType::Source)
-        );
-        assert_eq!(parse_component_type("query"), Some(ComponentLogType::Query));
-        assert_eq!(
-            parse_component_type("reaction"),
-            Some(ComponentLogType::Reaction)
+            ComponentSemanticKind::parse("SOURCE"),
+            Some(ComponentSemanticKind::Source)
         );
         assert_eq!(
-            parse_component_type("transformer"),
-            Some(ComponentLogType::Transformer)
+            ComponentSemanticKind::parse("query"),
+            Some(ComponentSemanticKind::Query)
         );
-        assert_eq!(parse_component_type("SINK"), Some(ComponentLogType::Sink));
         assert_eq!(
-            parse_component_type("Service"),
-            Some(ComponentLogType::Service)
+            ComponentSemanticKind::parse("reaction"),
+            Some(ComponentSemanticKind::Reaction)
         );
-        assert_eq!(parse_component_type("unknown"), None);
+        assert_eq!(
+            ComponentSemanticKind::parse("transformer"),
+            Some(ComponentSemanticKind::Transformer)
+        );
+        assert_eq!(
+            ComponentSemanticKind::parse("Service"),
+            Some(ComponentSemanticKind::Service)
+        );
+        assert_eq!(ComponentSemanticKind::parse("unknown"), None);
     }
 
     #[test]

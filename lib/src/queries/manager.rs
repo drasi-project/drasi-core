@@ -18,10 +18,11 @@ use crate::{ComponentId, ComponentName};
 use anyhow::Result;
 
 use crate::{
-    channels::{ComponentEvent, ComponentStatus, ComponentType},
+    channels::{ComponentEvent, ComponentStatus},
     config::{QueryConfig, QueryRuntime},
     graph::runtime::Runtime,
     observability::LogMessage,
+    ComponentSemanticKind,
 };
 
 // Keep the plugin-facing trait import path stable.
@@ -119,7 +120,9 @@ impl QueryManager {
     }
 
     pub async fn get_all_events(&self) -> Vec<ComponentEvent> {
-        self.runtime.events(Some(ComponentType::Query)).await
+        self.runtime
+            .events(Some(ComponentSemanticKind::Query))
+            .await
     }
 
     pub async fn subscribe_logs_by_id(

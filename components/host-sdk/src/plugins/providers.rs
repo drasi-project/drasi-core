@@ -41,7 +41,7 @@ pub fn category_role(category: ProviderCategory) -> ResourceRole {
     match category {
         ProviderCategory::SecretStore => ResourceRole::SecretStore,
         ProviderCategory::Identity => ResourceRole::Identity,
-        ProviderCategory::Indexes => ResourceRole::IndexBackend,
+        ProviderCategory::Index => ResourceRole::IndexBackend,
     }
 }
 
@@ -50,7 +50,7 @@ pub fn role_category(role: ResourceRole) -> Option<ProviderCategory> {
     match role {
         ResourceRole::SecretStore => Some(ProviderCategory::SecretStore),
         ResourceRole::Identity => Some(ProviderCategory::Identity),
-        ResourceRole::IndexBackend => Some(ProviderCategory::Indexes),
+        ResourceRole::IndexBackend => Some(ProviderCategory::Index),
         _ => None,
     }
 }
@@ -306,7 +306,7 @@ impl ProviderProxy {
                 abi::identity::MAX_REQUEST_BYTES,
                 abi::identity::MAX_CREDENTIAL_PAYLOAD_BYTES,
             ),
-            ProviderCategory::Indexes => {
+            ProviderCategory::Index => {
                 return Err(Failure::protocol("index providers have no requests"))
             }
         };
@@ -679,7 +679,7 @@ mod tests {
         for category in [
             ProviderCategory::SecretStore,
             ProviderCategory::Identity,
-            ProviderCategory::Indexes,
+            ProviderCategory::Index,
         ] {
             assert_eq!(role_category(category_role(category)), Some(category));
         }

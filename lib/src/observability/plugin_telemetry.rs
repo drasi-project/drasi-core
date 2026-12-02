@@ -236,7 +236,7 @@ impl PluginTelemetryBackend for RuntimePluginTelemetry {
                     .component_id()
                     .ok_or_else(|| TelemetryError::Invalid("log needs component identity".into()))?
                     .clone(),
-                ComponentLogType::for_component(
+                drasi_contracts::ComponentSemanticKind::declared_or_role(
                     scope.role().ok_or_else(|| {
                         TelemetryError::Invalid("log needs component role".into())
                     })?,

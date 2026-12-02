@@ -6,11 +6,12 @@
 use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
+use drasi_lib::ComponentSemanticKind;
 use drasi_lib::{
     graph::*,
     observability::{
-        ComponentLogKey, ComponentLogRuntime, ComponentLogType, ExecutionScope, LogPolicy,
-        TelemetryOptions, TelemetryProfile, TelemetrySettings, TraceContextV1,
+        ComponentLogKey, ComponentLogRuntime, ExecutionScope, LogPolicy, TelemetryOptions,
+        TelemetryProfile, TelemetrySettings, TraceContextV1,
     },
 };
 use graph_support::*;
@@ -370,7 +371,7 @@ async fn graph_scenario(instance: &str, seed: u8) {
         }
     }
     logging.flush().await.unwrap();
-    let kind = ComponentLogType::Transformer;
+    let kind = ComponentSemanticKind::Transformer;
     let logs = logging
         .registry()
         .get_history_by_key(&ComponentLogKey::new(&runtime_instance, kind, id("middle")))

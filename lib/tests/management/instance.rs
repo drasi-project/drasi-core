@@ -243,7 +243,7 @@ async fn instance_lifecycle() {
         drasi_core_types::ComponentName::try_new("plugin-source").expect("fixture component name");
     let (_, mut logs) = drasi
         .subscribe_component_logs_by_name(
-            drasi_lib::channels::ComponentType::Source,
+            drasi_lib::ComponentSemanticKind::Source,
             &graph_source_name,
         )
         .await
@@ -377,10 +377,8 @@ impl Service for RoleLogger {
 }
 
 async fn role_logs(instance_id: &str) {
-    use drasi_lib::observability::{
-        get_or_init_global_registry, ComponentLogKey, ComponentLogType,
-    };
-    use drasi_lib::ComponentType;
+    use drasi_lib::observability::{get_or_init_global_registry, ComponentLogKey};
+    use drasi_lib::ComponentSemanticKind;
 
     let batch = ComponentBatch::builder()
         .source(
@@ -496,11 +494,11 @@ async fn role_logs(instance_id: &str) {
         .await
         .unwrap();
     let categories = [
-        ("source", ComponentLogType::Source),
-        ("transformer", ComponentLogType::Transformer),
-        ("query", ComponentLogType::Query),
-        ("sink", ComponentLogType::Sink),
-        ("service", ComponentLogType::Service),
+        ("source", ComponentSemanticKind::Source),
+        ("transformer", ComponentSemanticKind::Transformer),
+        ("query", ComponentSemanticKind::Query),
+        ("sink", ComponentSemanticKind::Reaction),
+        ("service", ComponentSemanticKind::Service),
     ];
     let mut receivers = Vec::new();
     for (id, category) in categories.clone() {
@@ -512,23 +510,27 @@ async fn role_logs(instance_id: &str) {
             .unwrap();
         receivers.push((component_id, category, receiver));
     }
-    for (id, role, former_category) in [
-        (
-            "transformer",
-            ComponentRole::Transformer,
-            ComponentType::Query,
-        ),
-        ("sink", ComponentRole::Sink, ComponentType::Reaction),
-        ("service", ComponentRole::Service, ComponentType::Query),
+    for (id, role) in [
+        ("transformer", ComponentRole::Transformer),
+        ("sink", ComponentRole::Sink),
+        ("service", ComponentRole::Service),
     ] {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
         let component_id = core.component_by_name(&name).unwrap().id().clone();
         let (_, receiver) = core
-            .subscribe_component_logs_by_name(former_category, &name)
+            .subscribe_component_logs_by_name(role, &name)
             .await
             .unwrap();
-        receivers.push((component_id, ComponentLogType::from(role), receiver));
+        receivers.push((component_id, ComponentSemanticKind::from(role), receiver));
     }
+    assert!(core
+        .subscribe_component_logs_by_name(
+            ComponentSemanticKind::Query,
+            &drasi_core_types::ComponentName::try_new("transformer")
+                .expect("fixture component name"),
+        )
+        .await
+        .is_err());
     let (_, reaction_api) = core
         .subscribe_reaction_logs_by_name(
             &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),
@@ -542,7 +544,7 @@ async fn role_logs(instance_id: &str) {
         .unwrap()
         .id()
         .clone(),
-        ComponentLogType::Sink,
+        ComponentSemanticKind::Reaction,
         reaction_api,
     ));
     assert!(core
@@ -565,7 +567,7 @@ async fn role_logs(instance_id: &str) {
             .unwrap();
         assert_eq!(message.instance_id, instance_id);
         assert_eq!(message.component_id, id);
-        assert_eq!(message.component_type, category);
+        assert_eq!(message.semantic_kind, category);
         assert_eq!(message.message, "role started");
     }
     for (id, category) in categories {
@@ -575,7 +577,7 @@ async fn role_logs(instance_id: &str) {
             .await
             .unwrap();
         assert_eq!(history.len(), 1);
-        assert_eq!(history[0].component_type, category);
+        assert_eq!(history[0].semantic_kind, category);
     }
     core.remove_reaction_by_name(
         &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),

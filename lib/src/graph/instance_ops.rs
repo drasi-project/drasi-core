@@ -422,14 +422,12 @@ impl DrasiLib {
     }
     /// Read and subscribe to the instance's component log registry.
     ///
-    /// Pass a native [`super::ComponentRole`] or an explicit
-    /// [`crate::observability::ComponentLogType`]. Older `ComponentType` arguments
-    /// remain accepted, including Query for transformers/services and Reaction
-    /// for sinks, but returned messages report the actual role.
-    /// A category unrelated to the component is rejected.
+    /// Pass the component's [`super::ComponentSemanticKind`], or a
+    /// [`super::ComponentRole`] whose kind it is. A kind other than the
+    /// component's is rejected.
     pub async fn subscribe_component_logs_by_id(
         &self,
-        component_type: impl Into<crate::observability::ComponentLogType>,
+        semantic_kind: impl Into<super::ComponentSemanticKind>,
         component_id: &ComponentId,
     ) -> Result<(
         Vec<crate::observability::LogMessage>,
@@ -440,13 +438,11 @@ impl DrasiLib {
         let key = self
             .graph_runtime
             .component_log_key(&publication, component_id)?;
-        let requested = component_type.into();
-        if requested != key.component_type
-            && requested != key.component_type.component_type_category()
-        {
+        let requested = semantic_kind.into();
+        if requested != key.semantic_kind {
             return Err(DrasiError::invalid_config(format!(
                 "component '{component_id}' logs use '{}', not '{}'",
-                key.component_type.as_str(),
+                key.semantic_kind.as_str(),
                 requested.as_str()
             )));
         }
@@ -455,14 +451,14 @@ impl DrasiLib {
 
     pub async fn subscribe_component_logs_by_name(
         &self,
-        component_type: impl Into<crate::observability::ComponentLogType>,
+        semantic_kind: impl Into<super::ComponentSemanticKind>,
         name: &ComponentName,
     ) -> Result<(
         Vec<crate::observability::LogMessage>,
         tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
     )> {
         let id = self.resolve_any_component_name(name)?;
-        self.subscribe_component_logs_by_id(component_type, &id)
+        self.subscribe_component_logs_by_id(semantic_kind, &id)
             .await
     }
     pub async fn graph_info(&self) -> Result<GraphInfo> {

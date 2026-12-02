@@ -691,7 +691,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     );
                     self.validate_provider(
                         resource,
-                        crate::plugins::ProviderCategory::Indexes,
+                        crate::plugins::ProviderCategory::Index,
                         &provider,
                         &dependencies,
                     )?
@@ -840,7 +840,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .resolve_provider(
                         (instance, graph),
                         specification,
-                        crate::plugins::ProviderCategory::Indexes,
+                        crate::plugins::ProviderCategory::Index,
                         provider,
                         &BTreeMap::new(),
                         dependencies,

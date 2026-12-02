@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::{
-    component_events::{ComponentEvent, ComponentEventBroadcastSender, ComponentType},
+    component_events::{ComponentEvent, ComponentEventBroadcastSender},
     observability::ComponentEventHistory,
 };
 use std::sync::Mutex as SyncMutex;
@@ -29,7 +29,7 @@ pub(super) struct Events {
 
 struct ComponentKinds {
     desired: Arc<GraphSnapshot>,
-    values: BTreeMap<ComponentId, ComponentType>,
+    values: BTreeMap<ComponentId, ComponentSemanticKind>,
 }
 
 impl ComponentKinds {
@@ -38,13 +38,8 @@ impl ComponentKinds {
             .nodes
             .iter()
             .filter_map(|node| {
-                let kind = match Runtime::public_component_kind(&desired, node) {
-                    Some("source") => ComponentType::Source,
-                    Some("query") => ComponentType::Query,
-                    Some("reaction") => ComponentType::Reaction,
-                    _ => return None,
-                };
-                Some((node.descriptor.id().clone(), kind))
+                Runtime::public_semantic_kind(&desired, node)
+                    .map(|kind| (node.descriptor.id().clone(), kind))
             })
             .collect();
         Self { desired, values }
@@ -197,7 +192,7 @@ impl PublicationObserver for Events {
             let emit = |status, message| {
                 self.record(ComponentEvent {
                     component_id: id.clone(),
-                    component_type: kind.clone(),
+                    semantic_kind: *kind,
                     status,
                     timestamp: current.timestamp,
                     message,
@@ -250,7 +245,7 @@ impl PublicationObserver for Events {
             if let Some(kind) = previous_kinds.values.get(id) {
                 self.record(ComponentEvent {
                     component_id: id.clone(),
-                    component_type: kind.clone(),
+                    semantic_kind: *kind,
                     status: ComponentStatus::Removed,
                     timestamp: current.timestamp,
                     message: Some("Component removed".into()),

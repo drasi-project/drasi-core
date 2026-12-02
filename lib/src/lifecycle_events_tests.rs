@@ -26,8 +26,9 @@ mod tests {
     use tokio::sync::broadcast;
 
     use crate::builder::Query;
-    use crate::channels::{ComponentEvent, ComponentStatus, ComponentType};
+    use crate::channels::{ComponentEvent, ComponentStatus};
     use crate::lib_core::DrasiLib;
+    use crate::ComponentSemanticKind;
 
     /// Default timeout for waiting on events.
     const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -91,7 +92,7 @@ mod tests {
     fn assert_event_sequence(
         events: &[ComponentEvent],
         component_id: drasi_core_types::ComponentId,
-        component_type: ComponentType,
+        semantic_kind: ComponentSemanticKind,
         expected: &[(ComponentStatus, &str)],
     ) {
         assert_eq!(
@@ -114,8 +115,8 @@ mod tests {
                 "Event {i}: wrong component_id"
             );
             assert_eq!(
-                event.component_type, component_type,
-                "Event {i}: wrong component_type for '{component_id}'"
+                event.semantic_kind, semantic_kind,
+                "Event {i}: wrong semantic_kind for '{component_id}'"
             );
             assert_eq!(
                 event.status, *expected_status,
@@ -161,7 +162,7 @@ mod tests {
         assert_event_sequence(
             &events,
             source_id.clone(),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             &[(ComponentStatus::Added, "added")],
         );
 
@@ -234,7 +235,7 @@ mod tests {
         assert_event_sequence(
             &events,
             source_id,
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             &[(ComponentStatus::Removed, "removed")],
         );
         core.shutdown().await.unwrap();
@@ -285,7 +286,7 @@ mod tests {
         assert_event_sequence(
             &events,
             query_id.clone(),
-            ComponentType::Query,
+            ComponentSemanticKind::Query,
             &[(ComponentStatus::Added, "added")],
         );
 
@@ -358,7 +359,7 @@ mod tests {
         assert_event_sequence(
             &events,
             query_id,
-            ComponentType::Query,
+            ComponentSemanticKind::Query,
             &[(ComponentStatus::Removed, "removed")],
         );
         core.shutdown().await.unwrap();
@@ -414,7 +415,7 @@ mod tests {
         assert_event_sequence(
             &events,
             reaction_id.clone(),
-            ComponentType::Reaction,
+            ComponentSemanticKind::Reaction,
             &[(ComponentStatus::Added, "added")],
         );
         core.start_query_by_name(
@@ -492,7 +493,7 @@ mod tests {
         assert_event_sequence(
             &events,
             reaction_id,
-            ComponentType::Reaction,
+            ComponentSemanticKind::Reaction,
             &[(ComponentStatus::Removed, "removed")],
         );
         core.shutdown().await.unwrap();
@@ -518,7 +519,7 @@ mod tests {
             EVENT_TIMEOUT,
         )
         .await;
-        assert_eq!(src_added[0].component_type, ComponentType::Source);
+        assert_eq!(src_added[0].semantic_kind, ComponentSemanticKind::Source);
         assert_eq!(src_added[0].status, ComponentStatus::Added);
 
         // Add query (depends on source)
@@ -547,7 +548,7 @@ mod tests {
             EVENT_TIMEOUT,
         )
         .await;
-        assert_eq!(qry_added[0].component_type, ComponentType::Query);
+        assert_eq!(qry_added[0].semantic_kind, ComponentSemanticKind::Query);
         assert_eq!(qry_added[0].status, ComponentStatus::Added);
 
         // Add reaction (depends on query)
@@ -563,7 +564,7 @@ mod tests {
             EVENT_TIMEOUT,
         )
         .await;
-        assert_eq!(rxn_added[0].component_type, ComponentType::Reaction);
+        assert_eq!(rxn_added[0].semantic_kind, ComponentSemanticKind::Reaction);
         assert_eq!(rxn_added[0].status, ComponentStatus::Added);
 
         // --- Start in dependency order: source → query → reaction ---

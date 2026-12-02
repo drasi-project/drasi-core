@@ -181,7 +181,7 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
             Ok(Arc::new(drasi_core::graph::InMemoryIndexProvider))
         }
     }
-    let mut declaration = metadata("test/indexes", ProviderCategory::Indexes);
+    let mut declaration = metadata("test/indexes", ProviderCategory::Index);
     declaration.volatile = true;
     let indexes = || ProviderFactory::Indexes(Arc::new(Indexes(declaration.clone())));
     let error = ExportedPlugin::new(definition(vec![indexes(), store("test/store")])?)
@@ -191,7 +191,7 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
     let mut mixed = definition(vec![indexes(), store("test/store")])?;
     let split = mixed.split_index_providers();
     assert_eq!(split.len(), 1);
-    assert_eq!(split[0].0.category, ProviderCategory::Indexes);
+    assert_eq!(split[0].0.category, ProviderCategory::Index);
     assert_eq!(mixed.provider_metadata().len(), 1);
     ExportedPlugin::new(mixed)?;
     let mut only = definition(vec![indexes()])?;

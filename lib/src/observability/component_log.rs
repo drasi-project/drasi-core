@@ -67,104 +67,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, RwLock};
 
-use crate::component_events::ComponentType;
-use crate::graph::{ComponentRole, ComponentSemanticKind};
+use crate::graph::ComponentSemanticKind;
 use crate::ComponentId;
-
-/// Component categories in logs, including processing roles.
-///
-/// Lifecycle events keep their separate [`ComponentType`] contract. The first
-/// five variants retain the existing log categories' serialized identities.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
-#[serde(rename = "ComponentType")]
-pub enum ComponentLogType {
-    Source,
-    Query,
-    Reaction,
-    BootstrapProvider,
-    IdentityProvider,
-    Transformer,
-    Sink,
-    Service,
-}
-
-impl ComponentLogType {
-    /// Canonical spelling used by tracing spans and scoped log keys.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Source => "source",
-            Self::Query => "query",
-            Self::Reaction => "reaction",
-            Self::BootstrapProvider => "bootstrap_provider",
-            Self::IdentityProvider => "identity_provider",
-            Self::Transformer => "transformer",
-            Self::Sink => "sink",
-            Self::Service => "service",
-        }
-    }
-
-    /// Parse a span or log-key category; unknown categories are not component logs.
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.to_ascii_lowercase().as_str() {
-            "source" => Some(Self::Source),
-            "query" => Some(Self::Query),
-            "reaction" => Some(Self::Reaction),
-            "bootstrap_provider" => Some(Self::BootstrapProvider),
-            "identity_provider" => Some(Self::IdentityProvider),
-            "transformer" => Some(Self::Transformer),
-            "sink" => Some(Self::Sink),
-            "service" => Some(Self::Service),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn for_component(
-        role: ComponentRole,
-        semantic_kind: Option<ComponentSemanticKind>,
-    ) -> Self {
-        // Ordinary API adapters execute as services, and continuous queries as
-        // transformers, but both keep their public category.
-        match (role, semantic_kind) {
-            (ComponentRole::Transformer, Some(ComponentSemanticKind::Query)) => Self::Query,
-            (ComponentRole::Service, Some(ComponentSemanticKind::Source)) => Self::Source,
-            (ComponentRole::Service, Some(ComponentSemanticKind::Query)) => Self::Query,
-            (ComponentRole::Service, Some(ComponentSemanticKind::Reaction)) => Self::Reaction,
-            _ => role.into(),
-        }
-    }
-
-    pub(crate) fn component_type_category(&self) -> Self {
-        match self {
-            Self::Transformer | Self::Service => Self::Query,
-            Self::Sink => Self::Reaction,
-            _ => self.clone(),
-        }
-    }
-}
-
-impl From<ComponentType> for ComponentLogType {
-    fn from(value: ComponentType) -> Self {
-        match value {
-            ComponentType::Source => Self::Source,
-            ComponentType::Query => Self::Query,
-            ComponentType::Reaction => Self::Reaction,
-            ComponentType::BootstrapProvider => Self::BootstrapProvider,
-            ComponentType::IdentityProvider => Self::IdentityProvider,
-        }
-    }
-}
-
-impl From<ComponentRole> for ComponentLogType {
-    fn from(value: ComponentRole) -> Self {
-        match value {
-            ComponentRole::Source => Self::Source,
-            ComponentRole::Transformer => Self::Transformer,
-            ComponentRole::Sink => Self::Sink,
-            ComponentRole::Service => Self::Service,
-            ComponentRole::BootstrapProvider => Self::BootstrapProvider,
-        }
-    }
-}
 
 /// Default maximum number of log messages to retain per component.
 pub const DEFAULT_MAX_LOGS_PER_COMPONENT: usize = 100;
@@ -178,7 +82,7 @@ pub struct ComponentLogKey {
     /// The DrasiLib instance scope, empty for an explicitly unscoped log.
     pub instance_id: String,
     /// The component's log category, including its processing role.
-    pub component_type: ComponentLogType,
+    pub semantic_kind: ComponentSemanticKind,
     /// The component's ID within its DrasiLib instance
     pub component_id: ComponentId,
 }
@@ -187,12 +91,12 @@ impl ComponentLogKey {
     /// Create a new composite key.
     pub fn new(
         instance_id: impl Into<String>,
-        component_type: impl Into<ComponentLogType>,
+        semantic_kind: impl Into<ComponentSemanticKind>,
         component_id: ComponentId,
     ) -> Self {
         Self {
             instance_id: instance_id.into(),
-            component_type: component_type.into(),
+            semantic_kind: semantic_kind.into(),
             component_id,
         }
     }
@@ -204,7 +108,7 @@ impl std::fmt::Display for ComponentLogKey {
             f,
             "{}:{}:{}",
             self.instance_id,
-            self.component_type.as_str(),
+            self.semantic_kind.as_str(),
             self.component_id
         )
     }
@@ -270,7 +174,7 @@ pub struct LogMessage {
     /// ID of the component that emitted the log
     pub component_id: ComponentId,
     /// The component's log category, including its processing role.
-    pub component_type: ComponentLogType,
+    pub semantic_kind: ComponentSemanticKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<LogMetadata>,
 }
@@ -281,9 +185,9 @@ impl LogMessage {
         level: LogLevel,
         message: impl Into<String>,
         component_id: ComponentId,
-        component_type: impl Into<ComponentLogType>,
+        semantic_kind: impl Into<ComponentSemanticKind>,
     ) -> Self {
-        Self::with_instance(level, message, "", component_id, component_type)
+        Self::with_instance(level, message, "", component_id, semantic_kind)
     }
 
     /// Create a new log message with instance ID.
@@ -292,7 +196,7 @@ impl LogMessage {
         message: impl Into<String>,
         instance_id: impl Into<String>,
         component_id: ComponentId,
-        component_type: impl Into<ComponentLogType>,
+        semantic_kind: impl Into<ComponentSemanticKind>,
     ) -> Self {
         Self {
             timestamp: Utc::now(),
@@ -300,7 +204,7 @@ impl LogMessage {
             message: message.into(),
             instance_id: instance_id.into(),
             component_id,
-            component_type: component_type.into(),
+            semantic_kind: semantic_kind.into(),
             metadata: None,
         }
     }
@@ -309,7 +213,7 @@ impl LogMessage {
     pub fn key(&self) -> ComponentLogKey {
         ComponentLogKey::new(
             self.instance_id.clone(),
-            self.component_type.clone(),
+            self.semantic_kind.clone(),
             self.component_id.clone(),
         )
     }
@@ -528,6 +432,7 @@ impl ComponentLogRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::ComponentRole;
 
     async fn drain_ownership(cancel_waiter: bool) {
         use crate::observability::{ComponentLogRuntime, LogPolicy};
@@ -545,7 +450,7 @@ mod tests {
                 format!("message {index}"),
                 "instance",
                 crate::test_helpers::named_component_id("component"),
-                ComponentLogType::Source,
+                ComponentSemanticKind::Source,
             )));
         }
         assert!((1..=2).contains(&accepted));
@@ -561,7 +466,7 @@ mod tests {
         runtime.shutdown(Duration::from_secs(2)).await.unwrap();
         let key = ComponentLogKey::new(
             "instance",
-            ComponentLogType::Source,
+            ComponentSemanticKind::Source,
             crate::test_helpers::named_component_id("component"),
         );
         assert_eq!(registry.log_count_by_key(&key).await, accepted);
@@ -570,7 +475,7 @@ mod tests {
             "late",
             "instance",
             crate::test_helpers::named_component_id("component"),
-            ComponentLogType::Source,
+            ComponentSemanticKind::Source,
         )));
         assert_eq!(runtime.losses().closed, 1);
         runtime.shutdown(Duration::from_secs(2)).await.unwrap();
@@ -598,7 +503,7 @@ mod tests {
         let registry = runtime.registry();
         let key = ComponentLogKey::new(
             "instance",
-            ComponentLogType::Source,
+            ComponentSemanticKind::Source,
             crate::test_helpers::named_component_id("component"),
         );
         for _ in 0..32 {
@@ -607,7 +512,7 @@ mod tests {
                 "stopping",
                 "instance",
                 crate::test_helpers::named_component_id("component"),
-                ComponentLogType::Source,
+                ComponentSemanticKind::Source,
             )));
         }
         registry.remove_component_by_key(&key).await.unwrap();
@@ -623,10 +528,10 @@ mod tests {
     use std::sync::Arc;
     fn make_key(
         instance: &str,
-        component_type: ComponentType,
+        semantic_kind: ComponentSemanticKind,
         component: drasi_core_types::ComponentId,
     ) -> ComponentLogKey {
-        ComponentLogKey::new(instance, component_type, component)
+        ComponentLogKey::new(instance, semantic_kind, component)
     }
 
     #[tokio::test]
@@ -639,7 +544,7 @@ mod tests {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
         );
         let msg2 = LogMessage::with_instance(
             LogLevel::Error,
@@ -647,7 +552,7 @@ mod tests {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
         );
 
         registry.log(msg1).await;
@@ -655,7 +560,7 @@ mod tests {
 
         let key = make_key(
             "instance1",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
         );
@@ -677,14 +582,14 @@ mod tests {
                 "instance1",
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                     .expect("fixture UUID"),
-                ComponentType::Source,
+                ComponentSemanticKind::Source,
             );
             registry.log(msg).await;
         }
 
         let key = make_key(
             "instance1",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
         );
@@ -706,14 +611,14 @@ mod tests {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
         );
         registry.log(msg1).await;
 
         // Subscribe
         let key = make_key(
             "instance1",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
         );
@@ -731,7 +636,7 @@ mod tests {
                 "instance1",
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                     .expect("fixture UUID"),
-                ComponentType::Source,
+                ComponentSemanticKind::Source,
             );
             registry_clone.log(msg2).await;
         });
@@ -751,13 +656,13 @@ mod tests {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
         );
         registry.log(msg).await;
 
         let key = make_key(
             "instance1",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
         );
@@ -778,7 +683,7 @@ mod tests {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
         );
         let msg2 = LogMessage::with_instance(
             LogLevel::Info,
@@ -786,7 +691,7 @@ mod tests {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000052")
                 .expect("fixture UUID"),
-            ComponentType::Query,
+            ComponentSemanticKind::Query,
         );
 
         registry.log(msg1).await;
@@ -794,13 +699,13 @@ mod tests {
 
         let source_key = make_key(
             "instance1",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001e8")
                 .expect("fixture UUID"),
         );
         let query_key = make_key(
             "instance1",
-            ComponentType::Query,
+            ComponentSemanticKind::Query,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000052")
                 .expect("fixture UUID"),
         );
@@ -810,8 +715,11 @@ mod tests {
 
         assert_eq!(source_history.len(), 1);
         assert_eq!(query_history.len(), 1);
-        assert_eq!(source_history[0].component_type, ComponentLogType::Source);
-        assert_eq!(query_history[0].component_type, ComponentLogType::Query);
+        assert_eq!(
+            source_history[0].semantic_kind,
+            ComponentSemanticKind::Source
+        );
+        assert_eq!(query_history[0].semantic_kind, ComponentSemanticKind::Query);
     }
 
     #[tokio::test]
@@ -826,7 +734,7 @@ mod tests {
             "instance1",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
                 .expect("fixture UUID"),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
         );
         let msg2 = LogMessage::with_instance(
             LogLevel::Info,
@@ -834,7 +742,7 @@ mod tests {
             "instance2",
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
                 .expect("fixture UUID"),
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
         );
 
         registry.log(msg1).await;
@@ -842,13 +750,13 @@ mod tests {
 
         let key1 = make_key(
             "instance1",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
                 .expect("fixture UUID"),
         );
         let key2 = make_key(
             "instance2",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
                 .expect("fixture UUID"),
         );
@@ -867,7 +775,7 @@ mod tests {
     fn test_component_log_key() {
         let key = ComponentLogKey::new(
             "my-instance",
-            ComponentType::Source,
+            ComponentSemanticKind::Source,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
                 .expect("fixture UUID"),
         );
@@ -876,7 +784,7 @@ mod tests {
             "my-instance:source:00000000-0000-0000-0000-000000000030"
         );
         assert_eq!(key.instance_id, "my-instance");
-        assert_eq!(key.component_type, ComponentLogType::Source);
+        assert_eq!(key.semantic_kind, ComponentSemanticKind::Source);
         assert_eq!(
             key.component_id,
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000030")
@@ -887,14 +795,12 @@ mod tests {
     #[test]
     fn all_log_categories_render_through_scoped_keys() {
         for category in [
-            ComponentLogType::Source,
-            ComponentLogType::Query,
-            ComponentLogType::Reaction,
-            ComponentLogType::BootstrapProvider,
-            ComponentLogType::IdentityProvider,
-            ComponentLogType::Transformer,
-            ComponentLogType::Sink,
-            ComponentLogType::Service,
+            ComponentSemanticKind::Source,
+            ComponentSemanticKind::Query,
+            ComponentSemanticKind::Reaction,
+            ComponentSemanticKind::BootstrapProvider,
+            ComponentSemanticKind::Transformer,
+            ComponentSemanticKind::Service,
         ] {
             let key = ComponentLogKey::new(
                 "instance",
@@ -910,120 +816,9 @@ mod tests {
                 )
             );
             assert_eq!(
-                ComponentLogType::parse(&category.as_str().to_ascii_uppercase()),
+                ComponentSemanticKind::parse(&category.as_str().to_ascii_uppercase()),
                 Some(category)
             );
-        }
-    }
-
-    #[test]
-    fn component_roles_and_service_adapters_have_distinct_log_categories() {
-        for role in [
-            ComponentRole::Source,
-            ComponentRole::Transformer,
-            ComponentRole::Sink,
-            ComponentRole::Service,
-        ] {
-            assert_eq!(
-                ComponentLogType::for_component(role, None),
-                ComponentLogType::from(role)
-            );
-        }
-        for (kind, expected) in [
-            (ComponentSemanticKind::Source, ComponentLogType::Source),
-            (ComponentSemanticKind::Query, ComponentLogType::Query),
-            (ComponentSemanticKind::Reaction, ComponentLogType::Reaction),
-        ] {
-            assert_eq!(
-                ComponentLogType::for_component(ComponentRole::Service, Some(kind)),
-                expected
-            );
-        }
-        assert_eq!(
-            ComponentLogType::for_component(
-                ComponentRole::Sink,
-                Some(ComponentSemanticKind::Reaction)
-            ),
-            ComponentLogType::Sink
-        );
-        assert_eq!(
-            ComponentLogType::for_component(
-                ComponentRole::Transformer,
-                Some(ComponentSemanticKind::Query)
-            ),
-            ComponentLogType::Query
-        );
-        assert_eq!(
-            ComponentLogType::for_component(
-                ComponentRole::Transformer,
-                Some(ComponentSemanticKind::Transformer)
-            ),
-            ComponentLogType::Transformer
-        );
-    }
-
-    #[test]
-    fn log_message_serialization_matches_the_component_type_shape() {
-        #[derive(Serialize, Deserialize)]
-        #[serde(rename = "LogMessage")]
-        struct ComponentTypeLogMessage {
-            timestamp: DateTime<Utc>,
-            level: LogLevel,
-            message: String,
-            instance_id: String,
-            component_id: String,
-            component_type: ComponentType,
-        }
-
-        for category in [
-            ComponentType::Source,
-            ComponentType::Query,
-            ComponentType::Reaction,
-            ComponentType::BootstrapProvider,
-            ComponentType::IdentityProvider,
-        ] {
-            let message = LogMessage::with_instance(
-                LogLevel::Info,
-                "retained message",
-                "instance",
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000033")
-                    .expect("fixture UUID"),
-                category.clone(),
-            );
-            let component_type_message = ComponentTypeLogMessage {
-                timestamp: message.timestamp,
-                level: message.level,
-                message: message.message.clone(),
-                instance_id: message.instance_id.clone(),
-                component_id: message.component_id.to_string(),
-                component_type: category,
-            };
-            assert_eq!(
-                serde_json::to_vec(&message).unwrap(),
-                serde_json::to_vec(&component_type_message).unwrap()
-            );
-            assert_eq!(
-                rmp_serde::to_vec(&message).unwrap(),
-                rmp_serde::to_vec(&component_type_message).unwrap()
-            );
-            assert_eq!(
-                rmp_serde::to_vec_named(&message).unwrap(),
-                rmp_serde::to_vec_named(&component_type_message).unwrap()
-            );
-            assert_eq!(
-                bincode::serialize(&message).unwrap(),
-                bincode::serialize(&component_type_message).unwrap()
-            );
-            let decoded: ComponentTypeLogMessage =
-                rmp_serde::from_slice(&rmp_serde::to_vec_named(&message).unwrap()).unwrap();
-            assert_eq!(
-                decoded.component_type,
-                component_type_message.component_type
-            );
-            let decoded: LogMessage =
-                rmp_serde::from_slice(&rmp_serde::to_vec(&component_type_message).unwrap())
-                    .unwrap();
-            assert_eq!(decoded.component_type, message.component_type);
         }
     }
 
@@ -1031,14 +826,11 @@ mod tests {
     async fn roles_keep_separate_history_live_streams_and_cleanup() {
         let registry = ComponentLogRegistry::new();
         let categories = [
-            ComponentLogType::for_component(ComponentRole::Source, None),
-            ComponentLogType::for_component(ComponentRole::Transformer, None),
-            ComponentLogType::for_component(
-                ComponentRole::Transformer,
-                Some(ComponentSemanticKind::Query),
-            ),
-            ComponentLogType::for_component(ComponentRole::Sink, None),
-            ComponentLogType::for_component(ComponentRole::Service, None),
+            ComponentSemanticKind::Source,
+            ComponentSemanticKind::Transformer,
+            ComponentSemanticKind::Query,
+            ComponentSemanticKind::Reaction,
+            ComponentSemanticKind::Service,
         ];
         for category in categories.clone() {
             let key = ComponentLogKey::new(
@@ -1051,14 +843,14 @@ mod tests {
             assert!(history.is_empty());
             assert!(registry.try_log(LogMessage::with_instance(
                 LogLevel::Info,
-                key.component_type.as_str(),
+                key.semantic_kind.as_str(),
                 "instance",
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000284")
                     .expect("fixture UUID"),
                 category.clone(),
             )));
             let message = live.try_recv().unwrap();
-            assert_eq!(message.component_type, category);
+            assert_eq!(message.semantic_kind, category);
             assert_eq!(registry.get_history_by_key(&key).await.len(), 1);
         }
         let transformer = ComponentLogKey::new(
@@ -1074,7 +866,7 @@ mod tests {
         assert_eq!(registry.log_count_by_key(&transformer).await, 0);
         for category in categories
             .into_iter()
-            .filter(|category| *category != ComponentLogType::Transformer)
+            .filter(|category| *category != ComponentSemanticKind::Transformer)
         {
             let key = ComponentLogKey::new(
                 "instance",

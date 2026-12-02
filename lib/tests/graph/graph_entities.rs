@@ -600,7 +600,6 @@ fn descriptor_semantic_metadata_is_optional_and_part_of_descriptor_equality() {
             (ComponentSemanticKind::Source, "Source"),
             (ComponentSemanticKind::Transformer, "Transformer"),
             (ComponentSemanticKind::Query, "Query"),
-            (ComponentSemanticKind::Sink, "Sink"),
             (ComponentSemanticKind::Reaction, "Reaction"),
             (ComponentSemanticKind::Service, "Service"),
         ] {
@@ -1658,7 +1657,7 @@ fn semantic_kinds_follow_declared_execution_roles() {
             ComponentRole::Transformer,
             ComponentSemanticKind::Query,
         ),
-        ("sink", ComponentRole::Sink, ComponentSemanticKind::Sink),
+        ("sink", ComponentRole::Sink, ComponentSemanticKind::Reaction),
         (
             "service",
             ComponentRole::Service,

@@ -232,7 +232,7 @@ async fn real_library_span_overflow_never_drops_metrics_logs_or_propagated_conte
         .registry()
         .get_history_by_key(&ComponentLogKey::new(
             "saturation",
-            ComponentLogType::Service,
+            ComponentSemanticKind::Service,
             ComponentId::try_new(PROBE_ID)?,
         ))
         .await;

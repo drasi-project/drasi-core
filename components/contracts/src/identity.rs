@@ -68,14 +68,16 @@ impl ComponentRole {
     }
 }
 
-/// A component's semantic category, separate from its port/lifecycle execution
-/// role. Hosts can annotate wrappers through [`ComponentDescriptor::with_semantic_kind`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// A component's public kind, separate from its port/lifecycle execution
+/// role. This is the one kind DrasiLib reports in events, logs, inspection and
+/// its graph view. A descriptor may declare it through
+/// [`ComponentDescriptor::with_semantic_kind`]; otherwise it follows the role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ComponentSemanticKind {
     Source,
     Transformer,
+    /// A continuous query; it executes as a [`ComponentRole::Transformer`].
     Query,
-    Sink,
     Reaction,
     Service,
     BootstrapProvider,
@@ -86,7 +88,7 @@ impl From<ComponentRole> for ComponentSemanticKind {
         match role {
             ComponentRole::Source => Self::Source,
             ComponentRole::Transformer => Self::Transformer,
-            ComponentRole::Sink => Self::Sink,
+            ComponentRole::Sink => Self::Reaction,
             ComponentRole::Service => Self::Service,
             ComponentRole::BootstrapProvider => Self::BootstrapProvider,
         }
@@ -99,14 +101,32 @@ impl ComponentSemanticKind {
             Self::Source => "source",
             Self::Transformer => "transformer",
             Self::Query => "query",
-            Self::Sink => "sink",
             Self::Reaction => "reaction",
             Self::Service => "service",
             Self::BootstrapProvider => "bootstrap_provider",
         }
     }
 
+    /// Parse [`Self::as_str`]'s spelling, ignoring ASCII case.
+    pub fn parse(value: &str) -> Option<Self> {
+        [
+            Self::Source,
+            Self::Transformer,
+            Self::Query,
+            Self::Reaction,
+            Self::Service,
+            Self::BootstrapProvider,
+        ]
+        .into_iter()
+        .find(|kind| kind.as_str().eq_ignore_ascii_case(value))
+    }
+
+    /// The declared kind, or the role's kind when none is declared.
+    pub fn declared_or_role(role: ComponentRole, declared: Option<Self>) -> Self {
+        declared.unwrap_or_else(|| role.into())
+    }
+
     pub fn for_component(role: ComponentRole, descriptor: &ComponentDescriptor) -> Self {
-        descriptor.semantic_kind().unwrap_or_else(|| role.into())
+        Self::declared_or_role(role, descriptor.semantic_kind())
     }
 }

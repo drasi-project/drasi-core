@@ -17,14 +17,16 @@
 
 use std::path::PathBuf;
 
-/// Category of a plugin descriptor.
+/// Category of a plugin descriptor. The provider categories use
+/// [`drasi_plugin_sdk::ProviderCategory`]'s names and spellings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum PluginCategory {
-    Bootstrap,
-    IdentityProvider,
-    SecretStore,
     Component,
-    IndexProvider,
+    BootstrapProvider,
+    SecretStore,
+    Identity,
+    Index,
 }
 
 impl From<drasi_plugin_sdk::ProviderCategory> for PluginCategory {
@@ -32,21 +34,28 @@ impl From<drasi_plugin_sdk::ProviderCategory> for PluginCategory {
         use drasi_plugin_sdk::ProviderCategory;
         match category {
             ProviderCategory::SecretStore => Self::SecretStore,
-            ProviderCategory::Identity => Self::IdentityProvider,
-            ProviderCategory::Indexes => Self::IndexProvider,
+            ProviderCategory::Identity => Self::Identity,
+            ProviderCategory::Index => Self::Index,
+        }
+    }
+}
+
+impl PluginCategory {
+    /// The serialized spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Component => "component",
+            Self::BootstrapProvider => "bootstrapProvider",
+            Self::SecretStore => "secretStore",
+            Self::Identity => "identity",
+            Self::Index => "index",
         }
     }
 }
 
 impl std::fmt::Display for PluginCategory {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            PluginCategory::Bootstrap => write!(f, "bootstrap"),
-            PluginCategory::IdentityProvider => write!(f, "identity-provider"),
-            PluginCategory::SecretStore => write!(f, "secret_store"),
-            PluginCategory::Component => write!(f, "component"),
-            PluginCategory::IndexProvider => write!(f, "index-provider"),
-        }
+        f.write_str(self.as_str())
     }
 }
 
@@ -120,14 +129,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plugin_category_display() {
-        assert_eq!(PluginCategory::Component.to_string(), "component");
-        assert_eq!(PluginCategory::Bootstrap.to_string(), "bootstrap");
-        assert_eq!(
-            PluginCategory::IdentityProvider.to_string(),
-            "identity-provider"
-        );
-        assert_eq!(PluginCategory::SecretStore.to_string(), "secret_store");
+    fn plugin_category_display_matches_its_serialized_form() {
+        for category in [
+            PluginCategory::Component,
+            PluginCategory::BootstrapProvider,
+            PluginCategory::SecretStore,
+            PluginCategory::Identity,
+            PluginCategory::Index,
+        ] {
+            assert_eq!(
+                serde_json::to_value(category).unwrap(),
+                serde_json::Value::String(category.to_string())
+            );
+        }
+        for provider in [
+            drasi_plugin_sdk::ProviderCategory::SecretStore,
+            drasi_plugin_sdk::ProviderCategory::Identity,
+            drasi_plugin_sdk::ProviderCategory::Index,
+        ] {
+            assert_eq!(PluginCategory::from(provider).as_str(), provider.as_str());
+        }
     }
 
     #[test]

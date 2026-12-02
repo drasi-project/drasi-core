@@ -14,9 +14,9 @@
 
 use super::*;
 use crate::{
-    component_events::{ComponentEvent, ComponentType},
+    component_events::ComponentEvent,
     config::{QueryRuntime, ReactionRuntime, SourceRuntime},
-    observability::{ComponentLogKey, ComponentLogType, LogMessage},
+    observability::{ComponentLogKey, LogMessage},
 };
 
 #[cfg(test)]
@@ -127,27 +127,40 @@ impl Runtime {
             .collect()
     }
 
-    pub(crate) fn public_component_kind(
+    /// The kind DrasiLib's source, query and reaction APIs report for a
+    /// node; `None` for components those APIs do not expose.
+    pub(crate) fn public_semantic_kind(
         snapshot: &GraphSnapshot,
         node: &NodeSnapshot,
-    ) -> Option<&'static str> {
-        let kind = node
-            .descriptor
-            .semantic_kind()
-            .unwrap_or_else(|| node.role.into());
+    ) -> Option<ComponentSemanticKind> {
+        let kind = ComponentSemanticKind::for_component(node.role, &node.descriptor);
         if node.descriptor.semantic_kind().is_none() {
             if let Some(spec) = snapshot.specifications.get(node.descriptor.id()) {
-                if spec.implementation.name.as_ref() == "drasi.lib/query-scheduled-source" {
+                // A query's own scheduled source and results outlet are part of
+                // the query, not components of their own.
+                if matches!(
+                    spec.implementation.name.as_ref(),
+                    "drasi.lib/query-scheduled-source" | "drasi.lib/query-results-outlet"
+                ) {
                     return None;
                 }
             }
         }
-        match kind {
-            ComponentSemanticKind::Source => Some("source"),
-            ComponentSemanticKind::Query => Some("query"),
-            ComponentSemanticKind::Reaction => Some("reaction"),
-            _ => None,
-        }
+        matches!(
+            kind,
+            ComponentSemanticKind::Source
+                | ComponentSemanticKind::Query
+                | ComponentSemanticKind::Reaction
+        )
+        .then_some(kind)
+    }
+
+    /// [`Self::public_semantic_kind`]'s spelling.
+    pub(crate) fn public_component_kind(
+        snapshot: &GraphSnapshot,
+        node: &NodeSnapshot,
+    ) -> Option<&'static str> {
+        Self::public_semantic_kind(snapshot, node).map(ComponentSemanticKind::as_str)
     }
 
     pub(super) fn component_observation_at<'a>(
@@ -283,17 +296,19 @@ impl Runtime {
         self.events.component(id)
     }
 
-    pub(crate) async fn events(&self, kind: Option<ComponentType>) -> Vec<ComponentEvent> {
+    pub(crate) async fn events(&self, kind: Option<ComponentSemanticKind>) -> Vec<ComponentEvent> {
         self.events
             .all()
             .into_iter()
             .filter(|event| {
                 matches!(
-                    event.component_type,
-                    ComponentType::Source | ComponentType::Query | ComponentType::Reaction
+                    event.semantic_kind,
+                    ComponentSemanticKind::Source
+                        | ComponentSemanticKind::Query
+                        | ComponentSemanticKind::Reaction
                 ) && kind
                     .as_ref()
-                    .is_none_or(|kind| kind == &event.component_type)
+                    .is_none_or(|kind| kind == &event.semantic_kind)
             })
             .collect()
     }
@@ -730,7 +745,7 @@ impl Runtime {
             .ok_or_else(|| crate::error::ComponentNotFoundError::new("component", id.clone()))?;
         Ok(ComponentLogKey::new(
             &self.config.id,
-            ComponentLogType::for_component(node.role, node.descriptor.semantic_kind()),
+            ComponentSemanticKind::declared_or_role(node.role, node.descriptor.semantic_kind()),
             id.clone(),
         ))
     }

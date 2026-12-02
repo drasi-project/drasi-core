@@ -224,7 +224,7 @@ impl ComponentEventHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::component_events::ComponentType;
+    use crate::ComponentSemanticKind;
     use chrono::Utc;
 
     fn create_test_event(
@@ -234,7 +234,7 @@ mod tests {
     ) -> ComponentEvent {
         ComponentEvent {
             component_id,
-            component_type: ComponentType::Source,
+            semantic_kind: ComponentSemanticKind::Source,
             status,
             timestamp: Utc::now(),
             message: message.map(|s| s.to_string()),

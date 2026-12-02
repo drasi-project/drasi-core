@@ -22,12 +22,12 @@ use std::sync::Arc;
 use anyhow::Result;
 
 use crate::{
-    component_events::{ComponentEvent, ComponentStatus, ComponentType},
+    component_events::{ComponentEvent, ComponentStatus},
     config::{ReactionRuntime, SourceRuntime},
     graph::runtime::Runtime,
     observability::LogMessage,
     schema::SourceSchema,
-    ComponentId, ComponentName,
+    ComponentId, ComponentName, ComponentSemanticKind,
 };
 
 /// Source operations on the instance's sole ComputationGraph.
@@ -84,7 +84,9 @@ impl SourceManager {
     }
 
     pub async fn get_all_events(&self) -> Vec<ComponentEvent> {
-        self.runtime.events(Some(ComponentType::Source)).await
+        self.runtime
+            .events(Some(ComponentSemanticKind::Source))
+            .await
     }
 
     pub async fn subscribe_logs_by_id(
@@ -209,7 +211,9 @@ impl ReactionManager {
     }
 
     pub async fn get_all_events(&self) -> Vec<ComponentEvent> {
-        self.runtime.events(Some(ComponentType::Reaction)).await
+        self.runtime
+            .events(Some(ComponentSemanticKind::Reaction))
+            .await
     }
 
     pub async fn subscribe_logs_by_id(
