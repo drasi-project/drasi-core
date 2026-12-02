@@ -37,7 +37,6 @@ use drasi_plugin_sdk::{
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::time::Duration;
 
 pub(crate) type SharedSchema = Arc<Live<Option<SourceSchema>>>;
 
@@ -100,28 +99,11 @@ pub(crate) fn plan(current: &HttpSourceConfig, proposed: &HttpSourceConfig) -> A
     let mut planner = BoundaryPlanner::default();
     let (c, p) = (current, proposed);
     planner.field("stream", c.stream != p.stream, Replace);
-    planner.field("host", c.host != p.host, Stop);
+    c.listener.plan(&p.listener, &mut planner);
     planner.field("port", c.port != p.port, Stop);
     planner.field(
         "ingressCapacity",
         c.ingress_capacity != p.ingress_capacity,
-        Stop,
-    );
-    planner.field(
-        "maxConnections",
-        c.max_connections != p.max_connections,
-        Stop,
-    );
-    planner.field(
-        "headerReadTimeoutMs",
-        c.header_read_timeout_ms != p.header_read_timeout_ms,
-        Stop,
-    );
-    planner.field(
-        "tls",
-        c.tls_certificate_pem != p.tls_certificate_pem
-            || c.tls_private_key_pem != p.tls_private_key_pem
-            || c.tls_client_ca_pem != p.tls_client_ca_pem,
         Stop,
     );
     planner.field("adaptive", c.adaptive != p.adaptive, Stop);
@@ -141,22 +123,6 @@ pub(crate) fn plan(current: &HttpSourceConfig, proposed: &HttpSourceConfig) -> A
     planner.field(
         "maxBatchEvents",
         c.max_batch_events != p.max_batch_events,
-        Pause,
-    );
-    planner.field(
-        "authToken",
-        c.auth_token != p.auth_token || c.auth_token_secondary != p.auth_token_secondary,
-        Pause,
-    );
-    planner.field(
-        "allowUnauthenticated",
-        c.allow_unauthenticated != p.allow_unauthenticated,
-        Pause,
-    );
-    planner.field(
-        "rateLimit",
-        c.rate_limit_per_second != p.rate_limit_per_second
-            || c.rate_limit_burst != p.rate_limit_burst,
         Pause,
     );
     planner.assessment()
@@ -205,8 +171,8 @@ impl PluginComponent for HttpSource {
             .transpose()?;
         let options = ServerOptions {
             tls,
-            max_connections: self.config.max_connections,
-            header_read_timeout: Duration::from_millis(self.config.header_read_timeout_ms),
+            max_connections: self.config.listener.max_connections,
+            header_read_timeout: self.config.listener.header_read_timeout(),
         };
         let http = self.http.clone();
         let webhook_mode = self.config.webhook_mode();

@@ -11,7 +11,7 @@
 
 use anyhow::{ensure, Result};
 use drasi_contracts::StreamId;
-use drasi_network_common::config::{self as shared, IngressConfig, SecretString, SecuritySettings};
+use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -108,9 +108,6 @@ fn http_port() -> u16 {
 fn message_bytes() -> usize {
     4 * 1024 * 1024
 }
-fn header_read_timeout_ms() -> u64 {
-    10_000
-}
 fn destination_attributes() -> Vec<String> {
     vec!["peer.service".into()]
 }
@@ -152,8 +149,6 @@ pub struct OtelSourceConfig {
     /// Output stream identifier.
     pub stream: StreamId,
     /// Literal IP address both listeners bind.
-    #[serde(default = "shared::host")]
-    pub host: String,
     /// OTLP transports to serve; at least one, without duplicates.
     #[serde(default = "protocols")]
     pub protocols: Vec<Protocol>,
@@ -173,28 +168,12 @@ pub struct OtelSourceConfig {
     #[serde(default = "message_bytes")]
     pub max_message_bytes: usize,
     /// Maximum simultaneously open client connections, per listener.
-    #[serde(default = "shared::max_connections")]
-    pub max_connections: usize,
     /// Deadline for a client to finish TLS and send its first request headers
     /// (HTTP) or the HTTP/2 connection preface (gRPC).
-    #[serde(default = "header_read_timeout_ms")]
-    pub header_read_timeout_ms: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth_token: Option<SecretString>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth_token_secondary: Option<SecretString>,
-    #[serde(default)]
-    pub allow_unauthenticated: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_second: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit_burst: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_certificate_pem: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_private_key_pem: Option<SecretString>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_ca_pem: Option<String>,
+    /// Address, connection limit, header deadline, tokens, rate limit and
+    /// TLS (top-level keys).
+    #[serde(flatten)]
+    pub listener: ListenerSettings,
 
     /// Metric names that become `Metric` nodes; `*` is the only wildcard.
     /// Empty admits no metric.
@@ -275,6 +254,7 @@ impl OtelSourceConfig {
             0,
             message_bytes(),
             "Maximum export request size in bytes, before and after gzip decompression.",
+            "Deadline in milliseconds for a client to finish the TLS handshake and send its request headers or HTTP/2 preface.",
         )
         .into_iter()
         .filter(|field| !matches!(field.name(), "port" | "ingressCapacity"))
@@ -287,7 +267,6 @@ impl OtelSourceConfig {
             Field::new("protocols", Array, false, "OTLP transports to serve: \"grpc\" and/or \"http\" (binary protobuf). At least one, without duplicates.").default(serde_json::json!(["grpc"])),
             Field::new("grpcPort", Integer, false, "OTLP/gRPC port, used when protocols contains grpc. Zero requests an available port.").default(grpc_port()).minimum(0).maximum(u16::MAX as u64),
             Field::new("httpPort", Integer, false, "OTLP/HTTP port, used when protocols contains http. Zero requests an available port.").default(http_port()).minimum(0).maximum(u16::MAX as u64),
-            Field::new("headerReadTimeoutMs", Integer, false, "Deadline in milliseconds for a client to finish the TLS handshake and send its request headers or HTTP/2 preface.").default(header_read_timeout_ms()).minimum(1).maximum(600_000),
             list("metricAllowlist", "Metric names that become Metric nodes. '*' is the only wildcard; an empty list admits no metric."),
             list("metricIdentityAttributes", "Data-point attribute keys appended to a Metric's identity, so each combination of their values is its own node."),
             Field::new("destinationAttributes", Array, false, "Span attribute keys tried in order to name a span's callee; the first nonempty value wins. Empty disables DEPENDS_ON.").default(destination_attributes()),
@@ -317,6 +296,7 @@ impl OtelSourceConfig {
 
     /// Checks every domain constraint the schema cannot express.
     pub fn validate(&self) -> Result<()> {
+        self.listener.validate()?;
         self.ingress()?.validate()?;
         ensure!(
             self.ingress_capacity >= MIN_INGRESS_CAPACITY,
@@ -340,10 +320,6 @@ impl OtelSourceConfig {
                 "grpcPort and httpPort must differ"
             );
         }
-        ensure!(
-            (1..=600_000).contains(&self.header_read_timeout_ms),
-            "headerReadTimeoutMs must be in 1..=600000"
-        );
         names("metricAllowlist", &self.metric_allowlist)?;
         names("metricIdentityAttributes", &self.metric_identity_attributes)?;
         names("destinationAttributes", &self.destination_attributes)?;
@@ -408,33 +384,22 @@ impl OtelSourceConfig {
     /// The shared listener settings. `port` is the first protocol's port;
     /// the source binds every protocol's port itself.
     pub fn ingress(&self) -> Result<IngressConfig> {
-        let security = SecuritySettings {
-            auth_token: self.auth_token.as_ref(),
-            auth_token_secondary: self.auth_token_secondary.as_ref(),
-            allow_unauthenticated: self.allow_unauthenticated,
-            rate_limit_per_second: self.rate_limit_per_second,
-            rate_limit_burst: self.rate_limit_burst,
-            tls_certificate_pem: self.tls_certificate_pem.as_deref(),
-            tls_private_key_pem: self.tls_private_key_pem.as_ref(),
-            tls_client_ca_pem: self.tls_client_ca_pem.as_deref(),
-        }
-        .build()?;
         Ok(IngressConfig {
             stream: self.stream.clone(),
-            host: self.host.clone(),
+            host: self.listener.host.clone(),
             port: self.ports().first().copied().unwrap_or(self.grpc_port),
             timeout_ms: self.timeout_ms,
             ingress_capacity: self.ingress_capacity,
             max_message_bytes: self.max_message_bytes,
-            max_connections: self.max_connections,
-            security,
+            max_connections: self.listener.max_connections,
+            security: self.listener.security()?,
         })
     }
 
     /// Refuses an unauthenticated listener on a non-loopback address. Every
     /// OTLP export admits data, so every route is token-protected.
     pub fn validate_exposure(&self) -> Result<()> {
-        self.ingress()?.validate_exposure(true)
+        self.listener.validate_exposure(true)
     }
 
     /// The projection settings.

@@ -53,6 +53,16 @@ pub fn max_connections() -> usize {
     1024
 }
 
+/// Default deadline for a client to send complete request headers.
+#[cfg(feature = "listener")]
+pub fn header_read_timeout_ms() -> u64 {
+    10_000
+}
+
+/// Upper bound on `headerReadTimeoutMs`.
+#[cfg(feature = "listener")]
+pub const MAX_HEADER_READ_TIMEOUT_MS: u64 = 600_000;
+
 /// A configuration string, such as a token or private key, that is never
 /// printed by `Debug` (the shared contracts type).
 pub use drasi_contracts::SecretString;
@@ -169,6 +179,201 @@ impl SecuritySettings<'_> {
     }
 }
 
+/// Listener and access-control settings shared by every network listener:
+/// the HTTP, gRPC and OTel sources and the SSE sink. Each component
+/// flattens it into its own configuration (`#[serde(flatten)]`), so the keys
+/// stay at the top level; the component's `deny_unknown_fields` still
+/// refuses any key neither declares. The port is the component's own, because
+/// defaults (and OTel's two ports) differ.
+///
+/// Secret fields (`authToken`, `authTokenSecondary`, `tlsPrivateKeyPem`) are
+/// host secret references and never printed by `Debug`.
+#[cfg(feature = "listener")]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenerSettings {
+    /// Literal IP address to listen on.
+    #[serde(default = "host")]
+    pub host: String,
+    /// Maximum simultaneously open connections.
+    #[serde(default = "max_connections")]
+    pub max_connections: usize,
+    /// Deadline for a client to finish a TLS handshake and send its request
+    /// headers (or HTTP/2 preface).
+    #[serde(default = "header_read_timeout_ms")]
+    pub header_read_timeout_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_token: Option<SecretString>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_token_secondary: Option<SecretString>,
+    #[serde(default)]
+    pub allow_unauthenticated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit_per_second: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit_burst: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_certificate_pem: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_private_key_pem: Option<SecretString>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_client_ca_pem: Option<String>,
+}
+
+#[cfg(feature = "listener")]
+impl Default for ListenerSettings {
+    fn default() -> Self {
+        Self {
+            host: host(),
+            max_connections: max_connections(),
+            header_read_timeout_ms: header_read_timeout_ms(),
+            auth_token: None,
+            auth_token_secondary: None,
+            allow_unauthenticated: false,
+            rate_limit_per_second: None,
+            rate_limit_burst: None,
+            tls_certificate_pem: None,
+            tls_private_key_pem: None,
+            tls_client_ca_pem: None,
+        }
+    }
+}
+
+/// The descriptions that differ between listeners, for
+/// [`ListenerSettings::options`].
+#[cfg(feature = "listener")]
+pub struct ListenerDescriptions<'a> {
+    /// `authToken`: which routes the token protects and how it is sent.
+    pub auth_token: &'a str,
+    /// `rateLimitPerSecond`: what the per-client rate limit counts.
+    pub rate_limit: &'a str,
+    /// `headerReadTimeoutMs`: what the header deadline bounds.
+    pub header_read_timeout: &'a str,
+}
+
+#[cfg(feature = "listener")]
+impl ListenerSettings {
+    /// Checks every field and returns the validated access-control settings.
+    pub fn validate(&self) -> Result<IngressSecurity> {
+        self.ip()?;
+        ensure!(
+            (1..=MAX_CONNECTIONS).contains(&self.max_connections),
+            "maxConnections must be in 1..=65536"
+        );
+        ensure!(
+            (1..=MAX_HEADER_READ_TIMEOUT_MS).contains(&self.header_read_timeout_ms),
+            "headerReadTimeoutMs must be in 1..=600000"
+        );
+        self.security()
+    }
+
+    pub fn ip(&self) -> Result<std::net::IpAddr> {
+        self.host
+            .parse()
+            .map_err(|_| anyhow::anyhow!("host must be a literal IP address"))
+    }
+
+    pub fn header_read_timeout(&self) -> Duration {
+        Duration::from_millis(self.header_read_timeout_ms)
+    }
+
+    /// The validated tokens, rate limit and TLS material.
+    pub fn security(&self) -> Result<IngressSecurity> {
+        SecuritySettings {
+            auth_token: self.auth_token.as_ref(),
+            auth_token_secondary: self.auth_token_secondary.as_ref(),
+            allow_unauthenticated: self.allow_unauthenticated,
+            rate_limit_per_second: self.rate_limit_per_second,
+            rate_limit_burst: self.rate_limit_burst,
+            tls_certificate_pem: self.tls_certificate_pem.as_deref(),
+            tls_private_key_pem: self.tls_private_key_pem.as_ref(),
+            tls_client_ca_pem: self.tls_client_ca_pem.as_deref(),
+        }
+        .build()
+    }
+
+    /// Refuses an unauthenticated listener on a non-loopback address unless
+    /// `allowUnauthenticated` is explicit. `token_protected` states whether
+    /// the routes that admit data (or serve it) rely on the shared bearer
+    /// token.
+    pub fn validate_exposure(&self, token_protected: bool) -> Result<()> {
+        if self.ip()?.is_loopback() || self.allow_unauthenticated {
+            return Ok(());
+        }
+        ensure!(
+            !token_protected || self.auth_token.is_some(),
+            "listening on non-loopback address {} requires authToken, or allowUnauthenticated: true behind an authenticating proxy",
+            self.host
+        );
+        Ok(())
+    }
+
+    /// Classifies changed listener fields: the address, connection limit,
+    /// header deadline and TLS material are bound when the listener starts
+    /// (Stop); tokens, the unauthenticated opt-in and rate limits are read
+    /// per request (Pause).
+    pub fn plan(
+        &self,
+        proposed: &Self,
+        planner: &mut drasi_plugin_sdk::update_planning::BoundaryPlanner,
+    ) {
+        use drasi_plugin_sdk::lifecycle::UpdateBoundary::{Pause, Stop};
+        let (c, p) = (self, proposed);
+        planner.field("host", c.host != p.host, Stop);
+        planner.field(
+            "maxConnections",
+            c.max_connections != p.max_connections,
+            Stop,
+        );
+        planner.field(
+            "headerReadTimeoutMs",
+            c.header_read_timeout_ms != p.header_read_timeout_ms,
+            Stop,
+        );
+        planner.field(
+            "tls",
+            c.tls_certificate_pem != p.tls_certificate_pem
+                || c.tls_private_key_pem != p.tls_private_key_pem
+                || c.tls_client_ca_pem != p.tls_client_ca_pem,
+            Stop,
+        );
+        planner.field(
+            "authToken",
+            c.auth_token != p.auth_token || c.auth_token_secondary != p.auth_token_secondary,
+            Pause,
+        );
+        planner.field(
+            "allowUnauthenticated",
+            c.allow_unauthenticated != p.allow_unauthenticated,
+            Pause,
+        );
+        planner.field(
+            "rateLimit",
+            c.rate_limit_per_second != p.rate_limit_per_second
+                || c.rate_limit_burst != p.rate_limit_burst,
+            Pause,
+        );
+    }
+
+    /// Published field descriptions and defaults of these settings.
+    pub fn options(descriptions: ListenerDescriptions<'_>) -> Vec<drasi_plugin_sdk::ConfigOption> {
+        use drasi_plugin_sdk::{ConfigOption as Field, ConfigType::*};
+        vec![
+            Field::new("host", String, false, "Literal IP address to listen on. A non-loopback address requires authToken, or allowUnauthenticated: true.").default(host()),
+            Field::new("maxConnections", Integer, false, "Maximum simultaneously open client connections; further connections are closed immediately.").default(max_connections()).minimum(1).maximum(MAX_CONNECTIONS as u64),
+            Field::new("headerReadTimeoutMs", Integer, false, descriptions.header_read_timeout).default(header_read_timeout_ms()).minimum(1).maximum(MAX_HEADER_READ_TIMEOUT_MS),
+            Field::new("authToken", String, false, descriptions.auth_token).secret(),
+            Field::new("authTokenSecondary", String, false, "Second accepted bearer token, for rotation without downtime. Requires authToken.").secret(),
+            Field::new("allowUnauthenticated", Boolean, false, "Permit a non-loopback listener without authToken, for deployments behind an authenticating proxy.").default(false),
+            Field::new("rateLimitPerSecond", Integer, false, descriptions.rate_limit).minimum(1).maximum(MAX_RATE_LIMIT as u64),
+            Field::new("rateLimitBurst", Integer, false, "Per-client-address burst allowance. Defaults to rateLimitPerSecond.").minimum(1).maximum(MAX_RATE_LIMIT as u64),
+            Field::new("tlsCertificatePem", String, false, "PEM certificate chain served by the TLS listener. Requires tlsPrivateKeyPem."),
+            Field::new("tlsPrivateKeyPem", String, false, "PEM private key for tlsCertificatePem.").secret(),
+            Field::new("tlsClientCaPem", String, false, "PEM CA bundle; when set, clients must present a certificate issued by it (mutual TLS)."),
+        ]
+    }
+}
+
 /// Validated connection and admission settings, without protocol-specific options.
 #[cfg(feature = "ingress")]
 #[derive(Clone, Debug)]
@@ -215,49 +420,59 @@ impl IngressConfig {
     pub fn timeout(&self) -> Duration {
         Duration::from_millis(self.timeout_ms)
     }
-
-    /// Refuses an unauthenticated listener on a non-loopback address unless
-    /// `allowUnauthenticated` is explicit. `token_protected` states whether the
-    /// routes that admit data in this mode rely on the shared bearer token.
-    pub fn validate_exposure(&self, token_protected: bool) -> Result<()> {
-        if self.ip()?.is_loopback() || self.security.allow_unauthenticated {
-            return Ok(());
-        }
-        ensure!(
-            !token_protected || !self.security.auth_tokens.is_empty(),
-            "listening on non-loopback address {} requires authToken, or allowUnauthenticated: true behind an authenticating proxy",
-            self.host
-        );
-        Ok(())
-    }
 }
 
-/// Field descriptions shared by both source listeners. The caller supplies
-/// its protocol's default port and message-size limit.
+/// Field descriptions shared by the source listeners: the admission fields
+/// and [`ListenerSettings::options`]. The caller supplies its protocol's
+/// default port and message-size limit and what its header deadline bounds.
 #[cfg(feature = "ingress")]
 pub fn ingress_options(
     default_port: u16,
     default_message_bytes: usize,
     message_bytes_description: &str,
+    header_read_timeout_description: &str,
 ) -> Vec<drasi_plugin_sdk::ConfigOption> {
     use drasi_plugin_sdk::{ConfigOption as Field, ConfigType::*};
-    vec![
-        Field::new("stream", String, true, "Nonempty output stream identifier.").default_description("Required; no default."),
-        Field::new("host", String, false, "Literal IP address to listen on. A non-loopback address requires authToken, or allowUnauthenticated: true.").default(host()),
-        Field::new("port", Integer, false, "TCP port; zero requests an available local port.").default(default_port).minimum(0).maximum(u16::MAX as u64),
-        Field::new("timeoutMs", Integer, false, "Request-body and admission deadline in milliseconds.").default(timeout_ms()).minimum(1),
-        Field::new("ingressCapacity", Integer, false, "Maximum simultaneous requests being admitted; also bounds the volatile ingress queue.").default(ingress_capacity()).minimum(1).maximum(MAX_INGRESS_CAPACITY as u64),
-        Field::new("maxMessageBytes", Integer, false, message_bytes_description).default(default_message_bytes).minimum(1).maximum(MAX_MESSAGE_BYTES as u64),
-        Field::new("maxConnections", Integer, false, "Maximum simultaneously open client connections; further connections are closed immediately.").default(max_connections()).minimum(1).maximum(MAX_CONNECTIONS as u64),
-        Field::new("authToken", String, false, "Bearer token required on data and admission routes (Authorization: Bearer <token>). At least 16 visible ASCII characters.").secret(),
-        Field::new("authTokenSecondary", String, false, "Second accepted bearer token, for rotation without downtime. Requires authToken.").secret(),
-        Field::new("allowUnauthenticated", Boolean, false, "Permit a non-loopback listener without authToken, for deployments behind an authenticating proxy.").default(false),
-        Field::new("rateLimitPerSecond", Integer, false, "Per-client-address request rate limit; streamed messages count individually. Unset disables rate limiting.").minimum(1).maximum(MAX_RATE_LIMIT as u64),
-        Field::new("rateLimitBurst", Integer, false, "Per-client-address burst allowance. Defaults to rateLimitPerSecond.").minimum(1).maximum(MAX_RATE_LIMIT as u64),
-        Field::new("tlsCertificatePem", String, false, "PEM certificate chain served by the TLS listener. Requires tlsPrivateKeyPem."),
-        Field::new("tlsPrivateKeyPem", String, false, "PEM private key for tlsCertificatePem.").secret(),
-        Field::new("tlsClientCaPem", String, false, "PEM CA bundle; when set, clients must present a certificate issued by it (mutual TLS)."),
-    ]
+    let mut fields = vec![
+        Field::new("stream", String, true, "Nonempty output stream identifier.")
+            .default_description("Required; no default."),
+        Field::new(
+            "port",
+            Integer,
+            false,
+            "TCP port; zero requests an available local port.",
+        )
+        .default(default_port)
+        .minimum(0)
+        .maximum(u16::MAX as u64),
+        Field::new(
+            "timeoutMs",
+            Integer,
+            false,
+            "Request-body and admission deadline in milliseconds.",
+        )
+        .default(timeout_ms())
+        .minimum(1),
+        Field::new(
+            "ingressCapacity",
+            Integer,
+            false,
+            "Maximum simultaneous requests being admitted; also bounds the volatile ingress queue.",
+        )
+        .default(ingress_capacity())
+        .minimum(1)
+        .maximum(MAX_INGRESS_CAPACITY as u64),
+        Field::new("maxMessageBytes", Integer, false, message_bytes_description)
+            .default(default_message_bytes)
+            .minimum(1)
+            .maximum(MAX_MESSAGE_BYTES as u64),
+    ];
+    fields.extend(ListenerSettings::options(ListenerDescriptions {
+        auth_token: "Bearer token required on data and admission routes (Authorization: Bearer <token>). At least 16 visible ASCII characters.",
+        rate_limit: "Per-client-address request rate limit; streamed messages count individually. Unset disables rate limiting.",
+        header_read_timeout: header_read_timeout_description,
+    }));
+    fields
 }
 
 /// Upper bound on one logged field, so logs never carry whole bodies.
@@ -463,54 +678,67 @@ mod tests {
         .is_err());
     }
 
-    fn config(host: &str, security: IngressSecurity) -> IngressConfig {
-        IngressConfig {
-            stream: StreamId::try_new("events").expect("stream"),
-            host: host.into(),
-            port: 0,
-            timeout_ms: 1000,
-            ingress_capacity: 8,
-            max_message_bytes: 1024,
-            max_connections: 8,
-            security,
-        }
+    fn listener(value: serde_json::Value) -> ListenerSettings {
+        serde_json::from_value(value).expect("listener settings")
     }
 
     #[test]
     fn non_loopback_exposure_requires_a_token_or_explicit_opt_in() {
-        assert!(config("127.0.0.1", IngressSecurity::default())
+        use serde_json::json;
+        assert!(listener(json!({})).validate_exposure(true).is_ok());
+        assert!(listener(json!({"host": "::1"}))
             .validate_exposure(true)
             .is_ok());
-        assert!(config("::1", IngressSecurity::default())
-            .validate_exposure(true)
-            .is_ok());
-        assert!(config("0.0.0.0", IngressSecurity::default())
+        assert!(listener(json!({"host": "0.0.0.0"}))
             .validate_exposure(true)
             .is_err());
-        assert!(config("0.0.0.0", IngressSecurity::default())
+        assert!(listener(json!({"host": "0.0.0.0"}))
             .validate_exposure(false)
             .is_ok());
-        assert!(config(
-            "0.0.0.0",
-            IngressSecurity {
-                auth_tokens: vec![token("0123456789abcdef")],
-                ..Default::default()
-            }
+        assert!(
+            listener(json!({"host": "0.0.0.0", "authToken": "0123456789abcdef"}))
+                .validate_exposure(true)
+                .is_ok()
+        );
+        assert!(
+            listener(json!({"host": "0.0.0.0", "allowUnauthenticated": true}))
+                .validate_exposure(true)
+                .is_ok()
+        );
+        assert!(listener(json!({"host": "localhost"})).validate().is_err());
+    }
+
+    /// The listener keys stay top-level, and the flattening component still
+    /// refuses a key that neither declares.
+    #[test]
+    fn flattened_settings_keep_unknown_keys_refused() {
+        #[derive(serde::Deserialize, serde::Serialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Component {
+            port: u16,
+            #[serde(flatten)]
+            listener: ListenerSettings,
+        }
+        use serde_json::json;
+        let parsed: Component = serde_json::from_value(
+            json!({"port": 1, "host": "0.0.0.0", "maxConnections": 2, "rateLimitPerSecond": 3}),
         )
-        .validate_exposure(true)
-        .is_ok());
-        assert!(config(
-            "0.0.0.0",
-            IngressSecurity {
-                allow_unauthenticated: true,
-                ..Default::default()
-            }
-        )
-        .validate_exposure(true)
-        .is_ok());
-        assert!(config("localhost", IngressSecurity::default())
-            .validate()
-            .is_err());
+        .expect("flattened keys");
+        assert_eq!(parsed.listener.host, "0.0.0.0");
+        assert_eq!(parsed.listener.max_connections, 2);
+        assert_eq!(parsed.listener.rate_limit_per_second, Some(3));
+        assert_eq!(parsed.listener.header_read_timeout_ms, 10_000);
+        assert_eq!(
+            serde_json::to_value(&parsed).expect("serialize"),
+            json!({"port": 1, "host": "0.0.0.0", "maxConnections": 2, "headerReadTimeoutMs": 10000,
+                   "allowUnauthenticated": false, "rateLimitPerSecond": 3})
+        );
+        for unknown in [
+            json!({"port": 1, "unknown": true}),
+            json!({"port": 1, "listener": {}}),
+        ] {
+            assert!(serde_json::from_value::<Component>(unknown).is_err());
+        }
     }
 }
 

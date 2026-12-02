@@ -5,7 +5,7 @@
 
 use anyhow::{ensure, Result};
 use drasi_contracts::StreamId;
-use drasi_network_common::config::{self as shared, IngressConfig, SecretString, SecuritySettings};
+use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -24,9 +24,6 @@ fn max_concurrent_streams() -> usize {
 fn stream_idle_timeout_ms() -> u64 {
     300_000
 }
-fn header_read_timeout_ms() -> u64 {
-    10_000
-}
 
 /// Settings for one gRPC source.
 ///
@@ -38,8 +35,6 @@ pub struct GrpcSourceConfig {
     /// Output stream identifier.
     pub stream: StreamId,
     /// Literal IP address to listen on.
-    #[serde(default = "shared::host")]
-    pub host: String,
     /// TCP port; zero requests an available port.
     #[serde(default = "port")]
     pub port: u16,
@@ -53,8 +48,6 @@ pub struct GrpcSourceConfig {
     #[serde(default = "message_bytes")]
     pub max_message_bytes: usize,
     /// Maximum simultaneously open client connections.
-    #[serde(default = "shared::max_connections")]
-    pub max_connections: usize,
     /// Maximum simultaneously open streaming RPCs, separate from unary slots.
     #[serde(default = "max_concurrent_streams")]
     pub max_concurrent_streams: usize,
@@ -63,24 +56,10 @@ pub struct GrpcSourceConfig {
     pub stream_idle_timeout_ms: u64,
     /// Deadline for a client to finish the TLS handshake and send the HTTP/2
     /// connection preface; named and bounded like the HTTP source's setting.
-    #[serde(default = "header_read_timeout_ms")]
-    pub header_read_timeout_ms: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth_token: Option<SecretString>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth_token_secondary: Option<SecretString>,
-    #[serde(default)]
-    pub allow_unauthenticated: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_second: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit_burst: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_certificate_pem: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_private_key_pem: Option<SecretString>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_ca_pem: Option<String>,
+    /// Address, connection limit, header deadline, tokens, rate limit and
+    /// TLS (top-level keys).
+    #[serde(flatten)]
+    pub listener: ListenerSettings,
 }
 
 impl GrpcSourceConfig {
@@ -90,11 +69,11 @@ impl GrpcSourceConfig {
             port(),
             message_bytes(),
             "Maximum decoded gRPC message size in bytes.",
+            "Deadline in milliseconds for a client to finish the TLS handshake and send the HTTP/2 connection preface; bounds idle connections holding maxConnections slots.",
         );
         fields.extend([
             Field::new("maxConcurrentStreams", Integer, false, "Maximum simultaneously open streaming RPCs (StreamEvents), separate from unary request slots.").default(max_concurrent_streams()).minimum(1).maximum(MAX_CONCURRENT_STREAMS as u64),
             Field::new("streamIdleTimeoutMs", Integer, false, "A streaming RPC that sends no message for this many milliseconds is closed.").default(stream_idle_timeout_ms()).minimum(1),
-            Field::new("headerReadTimeoutMs", Integer, false, "Deadline in milliseconds for a client to finish the TLS handshake and send the HTTP/2 connection preface; bounds idle connections holding maxConnections slots.").default(header_read_timeout_ms()).minimum(1).maximum(600_000),
         ]);
         ConfigDefinition::try_new(fields)
             .unwrap_or_else(|error| unreachable!("constant gRPC source configuration: {error}"))
@@ -107,47 +86,31 @@ impl GrpcSourceConfig {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.listener.validate()?;
         self.ingress()?.validate()?;
         ensure!(
             (1..=MAX_CONCURRENT_STREAMS).contains(&self.max_concurrent_streams),
             "maxConcurrentStreams must be in 1..=65536"
         );
         shared::duration(self.stream_idle_timeout_ms, "streamIdleTimeoutMs")?;
-        ensure!(
-            (1..=600_000).contains(&self.header_read_timeout_ms),
-            "headerReadTimeoutMs must be in 1..=600000"
-        );
         Ok(())
     }
 
     pub fn ingress(&self) -> Result<IngressConfig> {
-        let security = SecuritySettings {
-            auth_token: self.auth_token.as_ref(),
-            auth_token_secondary: self.auth_token_secondary.as_ref(),
-            allow_unauthenticated: self.allow_unauthenticated,
-            rate_limit_per_second: self.rate_limit_per_second,
-            rate_limit_burst: self.rate_limit_burst,
-            tls_certificate_pem: self.tls_certificate_pem.as_deref(),
-            tls_private_key_pem: self.tls_private_key_pem.as_ref(),
-            tls_client_ca_pem: self.tls_client_ca_pem.as_deref(),
-        }
-        .build()?;
         Ok(IngressConfig {
             stream: self.stream.clone(),
-            host: self.host.clone(),
+            host: self.listener.host.clone(),
             port: self.port,
             timeout_ms: self.timeout_ms,
             ingress_capacity: self.ingress_capacity,
             max_message_bytes: self.max_message_bytes,
-            max_connections: self.max_connections,
-            security,
+            max_connections: self.listener.max_connections,
+            security: self.listener.security()?,
         })
     }
 
-    /// Refuses an unauthenticated listener on a non-loopback address. Every
-    /// gRPC service admits data or producer metadata, so all are token-protected.
     pub fn validate_exposure(&self) -> Result<()> {
-        self.ingress()?.validate_exposure(true)
+        self.listener.validate_exposure(true)
     }
 }
 

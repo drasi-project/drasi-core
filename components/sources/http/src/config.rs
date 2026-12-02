@@ -7,7 +7,7 @@ use anyhow::{ensure, Result};
 use drasi_contracts::StreamId;
 pub use drasi_http_common::webhook::config::WebhookConfig;
 use drasi_network_common::batching::{AdaptiveBatchSettings, BatchLimit};
-use drasi_network_common::config::{self as shared, IngressConfig, SecretString, SecuritySettings};
+use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -22,9 +22,6 @@ fn message_bytes() -> usize {
 fn batch_events() -> usize {
     1024
 }
-fn header_read_timeout_ms() -> u64 {
-    10_000
-}
 
 /// Settings for one HTTP source.
 ///
@@ -35,9 +32,6 @@ fn header_read_timeout_ms() -> u64 {
 pub struct HttpSourceConfig {
     /// Output stream identifier.
     pub stream: StreamId,
-    /// Literal IP address to listen on.
-    #[serde(default = "shared::host")]
-    pub host: String,
     /// TCP port; zero requests an available port.
     #[serde(default = "port")]
     pub port: u16,
@@ -53,28 +47,10 @@ pub struct HttpSourceConfig {
     /// Maximum events in one batch request.
     #[serde(default = "batch_events")]
     pub max_batch_events: usize,
-    /// Maximum simultaneously open connections.
-    #[serde(default = "shared::max_connections")]
-    pub max_connections: usize,
-    /// Deadline for a client to send complete request headers.
-    #[serde(default = "header_read_timeout_ms")]
-    pub header_read_timeout_ms: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth_token: Option<SecretString>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth_token_secondary: Option<SecretString>,
-    #[serde(default)]
-    pub allow_unauthenticated: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit_per_second: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_limit_burst: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_certificate_pem: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_private_key_pem: Option<SecretString>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_ca_pem: Option<String>,
+    /// Address, connection limits, header deadline, tokens, rate limit and
+    /// TLS (top-level keys).
+    #[serde(flatten)]
+    pub listener: ListenerSettings,
     /// Bounded volatile prefetch; absent disables it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,
@@ -211,10 +187,10 @@ impl HttpSourceConfig {
             port(),
             message_bytes(),
             "Maximum HTTP request-body size in bytes.",
+            "Deadline in milliseconds for a client to send complete request headers; bounds slow clients and graceful shutdown.",
         );
         fields.extend([
             Field::new("maxBatchEvents", Integer, false, "Maximum events in one batch request.").default(batch_events()).minimum(1).maximum(MAX_BATCH_EVENTS as u64),
-            Field::new("headerReadTimeoutMs", Integer, false, "Deadline in milliseconds for a client to send complete request headers; bounds slow clients and graceful shutdown.").default(header_read_timeout_ms()).minimum(1).maximum(600_000),
             Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Bounded prefetch in volatile mode using throughput tiers; each event remains a separate graph envelope. Not allowed with durable admission.", "ingressCapacity")),
             webhooks_option(),
         ]);
@@ -229,15 +205,12 @@ impl HttpSourceConfig {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.listener.validate()?;
         self.ingress()?.validate()?;
         self.adaptive_settings()?;
         ensure!(
             (1..=MAX_BATCH_EVENTS).contains(&self.max_batch_events),
             "maxBatchEvents must be in 1..=1048576"
-        );
-        ensure!(
-            (1..=600_000).contains(&self.header_read_timeout_ms),
-            "headerReadTimeoutMs must be in 1..=600000"
         );
         if let Some(webhooks) = &self.webhooks {
             webhooks.validate()?;
@@ -265,26 +238,15 @@ impl HttpSourceConfig {
     }
 
     pub fn ingress(&self) -> Result<IngressConfig> {
-        let security = SecuritySettings {
-            auth_token: self.auth_token.as_ref(),
-            auth_token_secondary: self.auth_token_secondary.as_ref(),
-            allow_unauthenticated: self.allow_unauthenticated,
-            rate_limit_per_second: self.rate_limit_per_second,
-            rate_limit_burst: self.rate_limit_burst,
-            tls_certificate_pem: self.tls_certificate_pem.as_deref(),
-            tls_private_key_pem: self.tls_private_key_pem.as_ref(),
-            tls_client_ca_pem: self.tls_client_ca_pem.as_deref(),
-        }
-        .build()?;
         Ok(IngressConfig {
             stream: self.stream.clone(),
-            host: self.host.clone(),
+            host: self.listener.host.clone(),
             port: self.port,
             timeout_ms: self.timeout_ms,
             ingress_capacity: self.ingress_capacity,
             max_message_bytes: self.max_message_bytes,
-            max_connections: self.max_connections,
-            security,
+            max_connections: self.listener.max_connections,
+            security: self.listener.security()?,
         })
     }
 
@@ -292,10 +254,10 @@ impl HttpSourceConfig {
     /// states whether the source has a durable admission binding, in which
     /// case the token-protected admission routes also admit data.
     pub fn validate_exposure(&self, durable: bool) -> Result<()> {
-        let ingress = self.ingress()?;
-        ingress.validate_exposure(!self.webhook_mode() || durable)?;
+        self.listener
+            .validate_exposure(!self.webhook_mode() || durable)?;
         if let Some(webhooks) = &self.webhooks {
-            if !ingress.ip()?.is_loopback() && !self.allow_unauthenticated {
+            if !self.listener.ip()?.is_loopback() && !self.listener.allow_unauthenticated {
                 for route in &webhooks.routes {
                     ensure!(
                         route

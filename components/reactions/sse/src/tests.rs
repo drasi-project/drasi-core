@@ -1163,7 +1163,10 @@ fn configuration_rejects_invalid_unsafe_and_unsupported_options() {
         assert!(SseSinkConfig::parse(value.clone()).is_ok(), "{value}");
     }
     assert_eq!(
-        SseSinkConfig::parse(json!({})).expect("defaults").host,
+        SseSinkConfig::parse(json!({}))
+            .expect("defaults")
+            .listener
+            .host,
         "127.0.0.1"
     );
 }

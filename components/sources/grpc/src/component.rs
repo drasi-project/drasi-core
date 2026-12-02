@@ -73,7 +73,7 @@ pub(crate) fn plan(current: &GrpcSourceConfig, proposed: &GrpcSourceConfig) -> A
     let mut planner = BoundaryPlanner::default();
     let (c, p) = (current, proposed);
     planner.field("stream", c.stream != p.stream, Replace);
-    planner.field("host", c.host != p.host, Stop);
+    c.listener.plan(&p.listener, &mut planner);
     planner.field("port", c.port != p.port, Stop);
     planner.field("timeoutMs", c.timeout_ms != p.timeout_ms, Stop);
     planner.field(
@@ -87,46 +87,13 @@ pub(crate) fn plan(current: &GrpcSourceConfig, proposed: &GrpcSourceConfig) -> A
         Stop,
     );
     planner.field(
-        "maxConnections",
-        c.max_connections != p.max_connections,
-        Stop,
-    );
-    planner.field(
-        "headerReadTimeoutMs",
-        c.header_read_timeout_ms != p.header_read_timeout_ms,
-        Stop,
-    );
-    planner.field(
         "maxConcurrentStreams",
         c.max_concurrent_streams != p.max_concurrent_streams,
         Stop,
     );
     planner.field(
-        "tls",
-        c.tls_certificate_pem != p.tls_certificate_pem
-            || c.tls_private_key_pem != p.tls_private_key_pem
-            || c.tls_client_ca_pem != p.tls_client_ca_pem,
-        Stop,
-    );
-    planner.field(
         "streamIdleTimeoutMs",
         c.stream_idle_timeout_ms != p.stream_idle_timeout_ms,
-        Pause,
-    );
-    planner.field(
-        "authToken",
-        c.auth_token != p.auth_token || c.auth_token_secondary != p.auth_token_secondary,
-        Pause,
-    );
-    planner.field(
-        "allowUnauthenticated",
-        c.allow_unauthenticated != p.allow_unauthenticated,
-        Pause,
-    );
-    planner.field(
-        "rateLimit",
-        c.rate_limit_per_second != p.rate_limit_per_second
-            || c.rate_limit_burst != p.rate_limit_burst,
         Pause,
     );
     planner.assessment()
@@ -181,8 +148,8 @@ impl PluginComponent for GrpcSource {
         let options = ServeOptions {
             incoming: drasi_network_common::grpc_incoming::IncomingOptions {
                 tls,
-                max_connections: self.config.max_connections,
-                header_read_timeout: Duration::from_millis(self.config.header_read_timeout_ms),
+                max_connections: self.config.listener.max_connections,
+                header_read_timeout: self.config.listener.header_read_timeout(),
             },
             max_concurrent_streams: self.config.max_concurrent_streams,
             timeout: transport_timeout(ingress.timeout()),

@@ -196,7 +196,7 @@ pub(crate) struct Settings {
 
 impl Settings {
     fn from_config(config: &SseSinkConfig) -> Result<Self> {
-        let security = config.security()?;
+        let security = config.listener.security()?;
         Ok(Self {
             authenticator: Authenticator::new(security.auth_tokens),
             allow_query_token: config.allow_query_token,
@@ -396,13 +396,13 @@ impl PluginComponent for SseSink {
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
         }
-        let security = self.config.security()?;
+        let security = self.config.listener.security()?;
         let tls = security
             .tls
             .as_ref()
             .map(|tls| tls.server_config(vec![b"h2".to_vec(), b"http/1.1".to_vec()]))
             .transpose()?;
-        let address = SocketAddr::new(self.config.ip()?, self.config.port);
+        let address = SocketAddr::new(self.config.listener.ip()?, self.config.port);
         let listener = ctx
             .scope()
             .run(async {
@@ -431,8 +431,8 @@ impl PluginComponent for SseSink {
         });
         let options = ServerOptions {
             tls,
-            max_connections: self.config.max_connections,
-            header_read_timeout: Duration::from_millis(self.config.header_read_timeout_ms),
+            max_connections: self.config.listener.max_connections,
+            header_read_timeout: self.config.listener.header_read_timeout(),
         };
         let router = router(activation.clone());
         let component = self.descriptor.id().clone();
