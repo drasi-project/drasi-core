@@ -14,7 +14,7 @@
 
 use crate::decode_text_to_postgres_value;
 use crate::parse_bytea_text;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use byteorder::{BigEndian, ReadBytesExt};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use log::{debug, warn};
@@ -563,7 +563,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<i16>()
-                        .map_err(|e| anyhow!("Failed to parse int2 from '{text}': {e}"))?;
+                        .with_context(|| format!("Failed to parse int2 from '{text}'"))?;
                     Ok(PostgresValue::Int2(value))
                 } else if data.len() == 2 {
                     let mut cursor = Cursor::new(data);
@@ -573,7 +573,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<i16>()
-                        .map_err(|e| anyhow!("Failed to parse int2 from '{text}': {e}"))?;
+                        .with_context(|| format!("Failed to parse int2 from '{text}'"))?;
                     Ok(PostgresValue::Int2(value))
                 }
             }
@@ -584,7 +584,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<i32>()
-                        .map_err(|e| anyhow!("Failed to parse int4 from '{text}': {e}"))?;
+                        .with_context(|| format!("Failed to parse int4 from '{text}'"))?;
                     Ok(PostgresValue::Int4(value))
                 } else if data.len() == 4 {
                     let mut cursor = Cursor::new(data);
@@ -594,7 +594,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<i32>()
-                        .map_err(|e| anyhow!("Failed to parse int4 from '{text}': {e}"))?;
+                        .with_context(|| format!("Failed to parse int4 from '{text}'"))?;
                     Ok(PostgresValue::Int4(value))
                 }
             }
@@ -605,7 +605,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<i64>()
-                        .map_err(|e| anyhow!("Failed to parse int8 from '{text}': {e}"))?;
+                        .with_context(|| format!("Failed to parse int8 from '{text}'"))?;
                     Ok(PostgresValue::Int8(value))
                 } else if data.len() == 8 {
                     let mut cursor = Cursor::new(data);
@@ -615,7 +615,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<i64>()
-                        .map_err(|e| anyhow!("Failed to parse int8 from '{text}': {e}"))?;
+                        .with_context(|| format!("Failed to parse int8 from '{text}'"))?;
                     Ok(PostgresValue::Int8(value))
                 }
             }
@@ -627,7 +627,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<f32>()
-                        .map_err(|e| anyhow!("Failed to parse float4 (OID 700): {e}"))?;
+                        .context("Failed to parse float4 (OID 700)")?;
                     Ok(PostgresValue::Float4(value))
                 } else if data.len() == 4 {
                     let mut cursor = Cursor::new(data);
@@ -637,7 +637,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<f32>()
-                        .map_err(|e| anyhow!("Failed to parse float4 (OID 700): {e}"))?;
+                        .context("Failed to parse float4 (OID 700)")?;
                     Ok(PostgresValue::Float4(value))
                 }
             }
@@ -648,7 +648,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<f64>()
-                        .map_err(|e| anyhow!("Failed to parse float8 (OID 701): {e}"))?;
+                        .context("Failed to parse float8 (OID 701)")?;
                     Ok(PostgresValue::Float8(value))
                 } else if data.len() == 8 {
                     let mut cursor = Cursor::new(data);
@@ -658,7 +658,7 @@ impl PgOutputDecoder {
                     let value = text
                         .trim()
                         .parse::<f64>()
-                        .map_err(|e| anyhow!("Failed to parse float8 (OID 701): {e}"))?;
+                        .context("Failed to parse float8 (OID 701)")?;
                     Ok(PostgresValue::Float8(value))
                 }
             }
@@ -672,7 +672,7 @@ impl PgOutputDecoder {
                     // Text format - parse as string
                     let text = String::from_utf8_lossy(data);
                     let value = Decimal::from_str_exact(text.trim())
-                        .map_err(|e| anyhow!("Failed to parse numeric from '{text}': {e}"))?;
+                        .with_context(|| format!("Failed to parse numeric from '{text}'"))?;
                     Ok(PostgresValue::Numeric(value))
                 } else {
                     // Binary format
@@ -708,7 +708,7 @@ impl PgOutputDecoder {
                             .or_else(|_| {
                                 NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S")
                             })
-                            .map_err(|e| anyhow!("Failed to parse timestamp from '{text}': {e}"))?;
+                            .with_context(|| format!("Failed to parse timestamp from '{text}'"))?;
                     Ok(PostgresValue::Timestamp(timestamp))
                 } else if data.len() == 8 {
                     let mut cursor = Cursor::new(data);
@@ -722,7 +722,7 @@ impl PgOutputDecoder {
                             .or_else(|_| {
                                 NaiveDateTime::parse_from_str(text.trim(), "%Y-%m-%d %H:%M:%S")
                             })
-                            .map_err(|e| anyhow!("Failed to parse timestamp from '{text}': {e}"))?;
+                            .with_context(|| format!("Failed to parse timestamp from '{text}'"))?;
                     Ok(PostgresValue::Timestamp(timestamp))
                 }
             }
@@ -740,7 +740,7 @@ impl PgOutputDecoder {
                     let timestamp = DateTime::parse_from_rfc3339(trimmed)
                         .or_else(|_| DateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S%.f%#z"))
                         .or_else(|_| DateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S%#z"))
-                        .map_err(|e| anyhow!("Failed to parse timestamptz from '{text}': {e}"))?
+                        .with_context(|| format!("Failed to parse timestamptz from '{text}'"))?
                         .with_timezone(&Utc);
                     Ok(PostgresValue::TimestampTz(timestamp))
                 } else if data.len() == 8 {
@@ -754,7 +754,7 @@ impl PgOutputDecoder {
                     let timestamp = DateTime::parse_from_rfc3339(trimmed)
                         .or_else(|_| DateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S%.f%#z"))
                         .or_else(|_| DateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S%#z"))
-                        .map_err(|e| anyhow!("Failed to parse timestamptz from '{text}': {e}"))?
+                        .with_context(|| format!("Failed to parse timestamptz from '{text}'"))?
                         .with_timezone(&Utc);
                     Ok(PostgresValue::TimestampTz(timestamp))
                 }

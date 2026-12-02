@@ -14,6 +14,7 @@
 
 //! Canonical PostgreSQL value representation and ElementValue conversion.
 
+use anyhow::Context;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use drasi_core_types::models::ElementValue;
 use ordered_float::OrderedFloat;
@@ -185,8 +186,7 @@ pub fn parse_bytea_text(text: &str) -> anyhow::Result<Vec<u8>> {
         }
         let mut out = Vec::with_capacity(hex.len() / 2);
         for i in (0..hex.len()).step_by(2) {
-            let byte = u8::from_str_radix(&hex[i..i + 2], 16)
-                .map_err(|e| anyhow::anyhow!("Invalid bytea hex: {e}"))?;
+            let byte = u8::from_str_radix(&hex[i..i + 2], 16).context("Invalid bytea hex")?;
             out.push(byte);
         }
         return Ok(out);

@@ -14,7 +14,7 @@
 
 //! Pagination strategies for HTTP bootstrap requests.
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use reqwest::header::HeaderMap;
 use serde_json::Value as JsonValue;
 use url::Url;
@@ -49,7 +49,7 @@ pub trait Paginator: Send + Sync {
 /// original endpoint URL (SSRF prevention).
 fn validate_pagination_url(next_url: &str, origin_host: &str) -> Result<String> {
     let parsed =
-        Url::parse(next_url).map_err(|e| anyhow!("Invalid pagination URL '{next_url}': {e}"))?;
+        Url::parse(next_url).with_context(|| format!("Invalid pagination URL '{next_url}'"))?;
 
     let scheme = parsed.scheme();
     if scheme != "http" && scheme != "https" {

@@ -17,7 +17,7 @@
 //! Only the variables differ: a webhook renders against a [`WebhookContext`]
 //! and a bootstrap item against a [`BootstrapItemContext`].
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use drasi_core_types::models::ElementValue;
 #[cfg(feature = "webhook")]
 use drasi_core_types::models::SourceChange;
@@ -150,7 +150,7 @@ impl TemplateEngine {
 }
 
 fn context_to_json(context: &impl Serialize) -> Result<JsonValue> {
-    serde_json::to_value(context).map_err(|error| anyhow!("template context: {error}"))
+    serde_json::to_value(context).context("template context")
 }
 
 #[cfg(all(test, feature = "webhook"))]

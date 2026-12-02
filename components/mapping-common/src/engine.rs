@@ -57,7 +57,7 @@ impl SourceMappingEngine {
     pub fn render_string(&self, template: &str, context: &JsonValue) -> Result<String> {
         self.handlebars
             .render_template(template, context)
-            .map_err(|e| anyhow!("Template render error: {e}"))
+            .context("Template render error")
     }
 
     /// Render a template and preserve the JSON value type
@@ -558,31 +558,22 @@ fn parse_with_format(value: &str, format: &TimestampFormat) -> Result<u64> {
     match format {
         TimestampFormat::Iso8601 => {
             let dt = chrono::DateTime::parse_from_rfc3339(value.trim())
-                .map_err(|e| anyhow!("Invalid ISO 8601 timestamp: {e}"))?;
+                .context("Invalid ISO 8601 timestamp")?;
             Ok(dt.timestamp_millis() as u64)
         }
         TimestampFormat::UnixSeconds => {
-            let secs: i64 = value
-                .trim()
-                .parse()
-                .map_err(|e| anyhow!("Invalid Unix seconds: {e}"))?;
+            let secs: i64 = value.trim().parse().context("Invalid Unix seconds")?;
             if secs < 0 {
                 return Err(anyhow!("Negative Unix timestamp not supported: {secs}"));
             }
             Ok((secs as u64) * 1000)
         }
         TimestampFormat::UnixMillis => {
-            let millis: u64 = value
-                .trim()
-                .parse()
-                .map_err(|e| anyhow!("Invalid Unix milliseconds: {e}"))?;
+            let millis: u64 = value.trim().parse().context("Invalid Unix milliseconds")?;
             Ok(millis)
         }
         TimestampFormat::UnixNanos => {
-            let nanos: u64 = value
-                .trim()
-                .parse()
-                .map_err(|e| anyhow!("Invalid Unix nanoseconds: {e}"))?;
+            let nanos: u64 = value.trim().parse().context("Invalid Unix nanoseconds")?;
             Ok(nanos / 1_000_000)
         }
     }

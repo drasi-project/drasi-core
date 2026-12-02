@@ -99,7 +99,7 @@ impl StreamWriter {
     ) -> Result<&'static Self> {
         cell.get_or_init(|| Self::spawn(name, stream))
             .as_ref()
-            .map_err(|error| anyhow::anyhow!("cannot start the {name} writer thread: {error}"))
+            .with_context(|| format!("cannot start the {name} writer thread"))
     }
 
     pub(crate) fn spawn(name: &str, stream: fn() -> Box<dyn Write>) -> std::io::Result<Self> {

@@ -19,7 +19,7 @@
 //! - Conversion to/from hex strings (for config and SQL queries)
 //! - Ordering comparison
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use std::cmp::Ordering;
 
 /// MS SQL Log Sequence Number (LSN)
@@ -60,10 +60,8 @@ impl Lsn {
         // Decode hex to bytes
         let mut bytes = [0u8; 10];
         for (i, chunk) in hex_clean.as_bytes().chunks(2).enumerate() {
-            let hex_byte = std::str::from_utf8(chunk)
-                .map_err(|e| anyhow!("Invalid UTF-8 in hex string: {e}"))?;
-            bytes[i] = u8::from_str_radix(hex_byte, 16)
-                .map_err(|e| anyhow!("Invalid hex character: {e}"))?;
+            let hex_byte = std::str::from_utf8(chunk).context("Invalid UTF-8 in hex string")?;
+            bytes[i] = u8::from_str_radix(hex_byte, 16).context("Invalid hex character")?;
         }
 
         Ok(Lsn(bytes))

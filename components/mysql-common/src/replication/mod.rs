@@ -360,7 +360,7 @@ pub fn parse_gtid_set(value: &str) -> Result<Vec<mysql_common::packets::Sid<'sta
         .filter(|entry| !entry.is_empty())
         .map(|entry| {
             mysql_common::packets::Sid::from_str(entry)
-                .map_err(|error| anyhow::anyhow!("Invalid GTID set entry '{entry}': {error}"))
+                .with_context(|| format!("Invalid GTID set entry '{entry}'"))
         })
         .collect::<Result<Vec<_>>>()?;
     anyhow::ensure!(

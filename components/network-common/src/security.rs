@@ -160,25 +160,23 @@ mod signature {
                 None => value,
             };
             let received = match self.encoding {
-                SignatureEncoding::Hex => {
-                    hex::decode(value).map_err(|error| anyhow!("Invalid hex signature: {error}"))?
-                }
+                SignatureEncoding::Hex => hex::decode(value).context("Invalid hex signature")?,
                 SignatureEncoding::Base64 => {
                     base64::Engine::decode(&base64::engine::general_purpose::STANDARD, value)
-                        .map_err(|error| anyhow!("Invalid base64 signature: {error}"))?
+                        .context("Invalid base64 signature")?
                 }
             };
             let key = self.secret.expose().as_bytes();
             let expected = match self.algorithm {
                 SignatureAlgorithm::HmacSha1 => {
-                    let mut mac = Hmac::<sha1::Sha1>::new_from_slice(key)
-                        .map_err(|error| anyhow!("HMAC-SHA1 key error: {error}"))?;
+                    let mut mac =
+                        Hmac::<sha1::Sha1>::new_from_slice(key).context("HMAC-SHA1 key error")?;
                     mac.update(body);
                     mac.finalize().into_bytes().to_vec()
                 }
                 SignatureAlgorithm::HmacSha256 => {
                     let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key)
-                        .map_err(|error| anyhow!("HMAC-SHA256 key error: {error}"))?;
+                        .context("HMAC-SHA256 key error")?;
                     mac.update(body);
                     mac.finalize().into_bytes().to_vec()
                 }

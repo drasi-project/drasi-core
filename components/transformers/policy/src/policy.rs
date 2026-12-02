@@ -3,7 +3,7 @@
 
 //! Compilation and bounded, deterministic evaluation of the configured Rego.
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use regorus::{
     utils::limits::ExecutionTimerConfig, Engine, PolicyLengthConfig, Rc as RegoRc, Value as Rego,
 };
@@ -161,9 +161,7 @@ impl CompiledPolicy {
     fn try_evaluate(&self, input: &str) -> Result<Option<Value>> {
         let mut engine = self.engine.clone();
         engine.set_input(Rego::from_json_str(input).context("invalid policy input")?);
-        let decision = engine
-            .eval_rule(self.query.clone())
-            .map_err(|error| anyhow!("{error:#}"))?;
+        let decision = engine.eval_rule(self.query.clone())?;
         if decision == Rego::Undefined {
             return Ok(None);
         }

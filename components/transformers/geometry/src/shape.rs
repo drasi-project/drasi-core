@@ -3,7 +3,7 @@
 
 //! Reading and validating planar geometries from element properties.
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use drasi_core_types::models::{ElementPropertyMap, ElementValue};
 use geo::{
     BoundingRect, Coord, Geometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point,
@@ -77,9 +77,7 @@ pub(crate) fn extract(
             .geo_json(&json(properties, property)?)
             .with_context(|| format!("GeoJSON property '{property}'"))?,
     };
-    geometry
-        .check_validation()
-        .map_err(|error| anyhow!("invalid geometry: {error}"))?;
+    geometry.check_validation().context("invalid geometry")?;
     let bounds = geometry.bounding_rect().context("geometry has no extent")?;
     Ok(Shape { geometry, bounds })
 }

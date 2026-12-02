@@ -4,6 +4,7 @@
 //! The HTTP source's `webhooks` configuration: camelCase keys, and an
 //! unknown key at any level is refused.
 
+use anyhow::Context;
 use drasi_contracts::SecretString;
 use serde::{Deserialize, Serialize};
 
@@ -167,7 +168,7 @@ impl WebhookConfig {
         for (idx, route) in self.routes.iter().enumerate() {
             route
                 .validate()
-                .map_err(|e| anyhow::anyhow!("Validation error in route[{idx}]: {e}"))?;
+                .with_context(|| format!("Validation error in route[{idx}]"))?;
         }
         if let Some(cors) = self.cors.as_ref().filter(|cors| cors.enabled) {
             let _ = super::cors::build_cors_layer(cors)?;
@@ -199,7 +200,7 @@ impl WebhookRoute {
         for (idx, mapping) in self.mappings.iter().enumerate() {
             mapping
                 .validate()
-                .map_err(|e| anyhow::anyhow!("mappings[{idx}]: {e}"))?;
+                .with_context(|| format!("mappings[{idx}]"))?;
         }
         Ok(())
     }

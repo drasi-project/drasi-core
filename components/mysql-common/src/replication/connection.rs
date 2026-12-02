@@ -433,7 +433,7 @@ impl Connection {
             let mut bytes = [0; 16];
             rsa::rand_core::OsRng
                 .try_fill_bytes(&mut bytes)
-                .map_err(|error| anyhow::anyhow!("MySQL session identity entropy: {error}"))?;
+                .context("MySQL session identity entropy")?;
             flags |= CapabilityFlags::CLIENT_CONNECT_ATTRS;
             Some(
                 bytes
