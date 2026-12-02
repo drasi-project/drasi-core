@@ -4,7 +4,7 @@
 //! The gRPC sink component: lifecycle, management and delivery.
 
 use crate::{
-    config::{ascii_metadata, GrpcReactionConfig, GrpcSinkConfig, OutputFormat},
+    config::{ascii_metadata, GrpcSinkConfig, OutputFormat},
     proto::reaction,
     render::Renderer,
     transport::{self, ChangeClient, Failure},
@@ -46,11 +46,10 @@ use tonic::{
 /// Settings read per delivery. Rebuilt as a whole at an in-place update, so a
 /// delivery never sees a mix of old and new settings.
 struct Live {
-    /// Change projection without templates, in the configured output format.
-    projection: GrpcReactionConfig,
-    /// Change projection for a templated body: the canonical payload is
-    /// replaced, so it is not built.
-    templated: GrpcReactionConfig,
+    /// Payload format of a change without a templated body. A templated body
+    /// replaces the canonical payload, so such a change is built as
+    /// [`OutputFormat::Proto`].
+    output_format: OutputFormat,
     renderer: Option<Renderer>,
     adaptive: Option<AdaptivePolicy>,
     fixed_batch_size: usize,
@@ -68,14 +67,6 @@ struct Live {
 
 impl Live {
     fn new(config: &GrpcSinkConfig) -> Result<Self> {
-        let projection = GrpcReactionConfig {
-            output_templates: None,
-            ..config.reaction_config()
-        };
-        let templated = GrpcReactionConfig {
-            output_format: OutputFormat::Proto,
-            ..projection.clone()
-        };
         let adaptive = config
             .adaptive
             .as_ref()
@@ -92,8 +83,7 @@ impl Live {
             secret.insert(key, value);
         }
         Ok(Self {
-            projection,
-            templated,
+            output_format: config.output_format,
             renderer: Renderer::new(config.output_templates.as_ref())?,
             adaptive,
             fixed_batch_size,
@@ -262,12 +252,12 @@ impl GrpcSink {
             Some(renderer) => renderer.render(notification)?,
             None => Default::default(),
         };
-        let projection = if rendered.body.is_some() {
-            &self.live.templated
+        let format = if rendered.body.is_some() {
+            OutputFormat::Proto
         } else {
-            &self.live.projection
+            self.live.output_format
         };
-        let mut change = build_proto_change(projection, notification)?;
+        let mut change = build_proto_change(format, notification)?;
         if let Some(body) = &rendered.body {
             change.payload = Some(convert_json_to_proto_struct(body));
         }

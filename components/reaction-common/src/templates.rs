@@ -19,7 +19,6 @@
 //! Handlebars template syntax for formatting outputs based on operation types.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// Specification for template-based output.
 ///
@@ -254,55 +253,6 @@ pub fn input_aliases(inputs: &[drasi_contracts::ComponentReference]) -> Vec<Stri
             drasi_contracts::ComponentReference::Id { id } => id.to_string(),
         })
         .collect()
-}
-
-/// Template routing configuration for reactions.
-///
-/// Provides a way to configure templates at two levels:
-/// 1. **Default template**: Applied to every output unless overridden
-/// 2. **Per-output templates**: Override the default for specific output
-///    aliases (or their last dotted segment)
-///
-/// The trait only exposes the configuration. Every sink chooses a template
-/// with `drasi_template_common::routing::select` and checks route keys with
-/// `drasi_template_common::routing::validate_routes`, so one rule applies
-/// everywhere.
-///
-/// # Type Parameter
-///
-/// - `T` - Optional extension type for reaction-specific fields. Use `()` (default) if no extensions needed.
-///
-/// # Example
-///
-/// ```rust
-/// use std::collections::HashMap;
-/// use drasi_reaction_common::{TemplateRouting, QueryConfig, TemplateSpec};
-///
-/// #[derive(Debug, Clone)]
-/// struct MyReactionConfig {
-///     routes: HashMap<String, QueryConfig>,
-///     default_template: Option<QueryConfig>,
-/// }
-///
-/// impl TemplateRouting for MyReactionConfig {
-///     fn routes(&self) -> &HashMap<String, QueryConfig> {
-///         &self.routes
-///     }
-///
-///     fn default_template(&self) -> Option<&QueryConfig> {
-///         self.default_template.as_ref()
-///     }
-/// }
-/// ```
-pub trait TemplateRouting<T = ()>
-where
-    T: Default,
-{
-    /// Get the query-specific template routes
-    fn routes(&self) -> &HashMap<String, QueryConfig<T>>;
-
-    /// Get the default template configuration
-    fn default_template(&self) -> Option<&QueryConfig<T>>;
 }
 
 /// Operation type for query results

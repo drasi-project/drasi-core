@@ -26,7 +26,7 @@ use prost::Message;
 use serde_json::Value;
 
 use crate::convert_json_to_proto_struct;
-use crate::output::config::{GrpcReactionConfig, OutputFormat};
+use crate::output::config::OutputFormat;
 use crate::reaction::{
     element_shape::Kind, Change as ProtoChange, ChangeBatch, ChangeOperation as ProtoOperation,
     ElementIdentity, ElementShape, OutputIdentity, ProcessChangesRequest,
@@ -62,11 +62,11 @@ fn shape(notification: &ChangeNotification) -> Option<ElementShape> {
 /// Build one `ChangeService` item. The canonical payload, carried only with
 /// [`OutputFormat::CanonicalJson`], is the change notification object.
 pub fn build_proto_change(
-    config: &GrpcReactionConfig,
+    format: OutputFormat,
     notification: &ChangeNotification,
 ) -> Result<ProtoChange> {
     let change = notification.change();
-    let payload = match config.output_format {
+    let payload = match format {
         OutputFormat::CanonicalJson => Some(convert_json_to_proto_struct(&notification.to_json()?)),
         OutputFormat::Proto => None,
     };
@@ -261,10 +261,11 @@ mod tests {
 
     #[test]
     fn changes_state_operation_identity_and_only_known_images() {
-        let config = GrpcReactionConfig::default();
         let built: Vec<_> = notifications()
             .iter()
-            .map(|notification| build_proto_change(&config, notification).unwrap())
+            .map(|notification| {
+                build_proto_change(OutputFormat::CanonicalJson, notification).unwrap()
+            })
             .collect();
         let operations: Vec<_> = built.iter().map(|built| built.operation).collect();
         assert_eq!(
@@ -313,7 +314,7 @@ mod tests {
         let built: Vec<_> = notifications
             .iter()
             .map(|notification| {
-                build_proto_change(&GrpcReactionConfig::default(), notification).unwrap()
+                build_proto_change(OutputFormat::CanonicalJson, notification).unwrap()
             })
             .collect();
         let mut pending = PendingChanges::new(key.clone(), built[0].clone());

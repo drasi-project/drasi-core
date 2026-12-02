@@ -7,7 +7,7 @@
 use anyhow::{ensure, Context, Result};
 pub use drasi_contracts::PermanentFailurePolicy;
 use drasi_contracts::{OutputAliases, SinkOutputs};
-pub use drasi_http_common::reaction::config::{HttpOutputTemplates, HttpReactionConfig};
+pub use drasi_http_common::reaction::config::HttpOutputTemplates;
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
 use drasi_network_common::{
@@ -269,17 +269,17 @@ impl HttpSinkConfig {
             );
             ensure!(seen.insert(*status), "duplicate successStatusCodes entry");
         }
-        let reaction_config = self.reaction_config()?;
-        reaction_config.validate_settings(None)?;
+        let base_url = self.base_url()?;
+        drasi_http_common::reaction::config::validate_base_url(&base_url).context("baseUrl")?;
+        if let Some(templates) = &self.output_templates {
+            templates.validate()?;
+        }
         if !self.url.is_empty() {
-            drasi_http_common::reaction::config::resolve_http_url(
-                &reaction_config.base_url,
-                &self.url,
-            )
-            .context("url")?;
+            drasi_http_common::reaction::config::resolve_http_url(&base_url, &self.url)
+                .context("url")?;
         }
         self.validate_batching()?;
-        self.validate_template_destinations(&reaction_config.base_url)?;
+        self.validate_template_destinations(&base_url)?;
         self.client_tls().validate()?;
         Ok(())
     }
@@ -344,24 +344,15 @@ impl HttpSinkConfig {
         Ok(())
     }
 
-    /// The shared HTTP template configuration used for validation and
-    /// template routing. It never carries the token.
-    pub fn reaction_config(&self) -> Result<HttpReactionConfig> {
-        let base_url = match &self.base_url {
+    /// The base of the default destination, template URLs and
+    /// `batchEndpoint`: `baseUrl` without a trailing `/`, or the origin of
+    /// `url`.
+    pub fn base_url(&self) -> Result<String> {
+        Ok(match &self.base_url {
             Some(base) => base.trim_end_matches('/').to_owned(),
             None => reqwest::Url::parse(&self.url)?
                 .origin()
                 .ascii_serialization(),
-        };
-        Ok(HttpReactionConfig {
-            base_url,
-            token: None,
-            timeout_ms: self.timeout_ms,
-            output_templates: self.output_templates.clone(),
-            // Batching is validated natively (`validate_batching`); the
-            // shared configuration only routes templates.
-            adaptive: None,
-            batch_endpoint: None,
         })
     }
 

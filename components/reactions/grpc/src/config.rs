@@ -10,9 +10,7 @@
 use anyhow::{ensure, Context, Result};
 pub use drasi_contracts::PermanentFailurePolicy;
 use drasi_contracts::{OutputAliases, SinkOutputs};
-pub use drasi_grpc_common::output::config::{
-    BatchingConfig, GrpcQueryConfig, GrpcReactionConfig, OutputFormat, OutputTemplates,
-};
+pub use drasi_grpc_common::output::config::{GrpcQueryConfig, OutputFormat, OutputTemplates};
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
 use drasi_network_common::client_tls::ClientTls;
@@ -216,6 +214,8 @@ impl GrpcSinkConfig {
     pub fn validate(&self) -> Result<()> {
         self.outputs.validate()?;
         let destination = self.destination()?;
+        tonic::transport::Endpoint::from_shared(destination.uri.clone())
+            .context("invalid endpoint")?;
         let tls = self.client_tls();
         ensure!(
             destination.tls || (!tls.is_configured() && self.tls_domain_name.is_none()),
@@ -270,7 +270,6 @@ impl GrpcSinkConfig {
                 "secretMetadata name {name} repeats a metadata or template metadata name"
             );
         }
-        self.reaction_config().validate_settings()?;
         crate::render::Renderer::new(self.output_templates.as_ref())?;
         if let Some(adaptive) = &self.adaptive {
             adaptive.validate(BatchLimit::SINK)?;
@@ -385,34 +384,6 @@ impl GrpcSinkConfig {
             }
         }
         Ok(names)
-    }
-
-    /// The shared reaction-protocol view used for template validation and
-    /// change projection. Connection fields are irrelevant to that use.
-    pub fn reaction_config(&self) -> GrpcReactionConfig {
-        GrpcReactionConfig {
-            endpoint: self
-                .destination()
-                .map(|destination| destination.uri)
-                .unwrap_or_else(|_| self.endpoint.clone()),
-            timeout_ms: self.timeout_ms,
-            max_retries: self.max_retries,
-            metadata: self.metadata.clone().into_iter().collect(),
-            batching: self.batching_config(),
-            output_format: self.output_format,
-            output_templates: self.output_templates.clone(),
-            ..GrpcReactionConfig::default()
-        }
-    }
-
-    /// The shared reaction-protocol batching view. Native batching is the
-    /// host's (see `component`); the shared protocol only sees the fixed
-    /// bounds, which `validate` has already checked.
-    pub fn batching_config(&self) -> BatchingConfig {
-        BatchingConfig::Fixed {
-            batch_size: self.batch_size,
-            batch_flush_timeout_ms: self.batch_flush_timeout_ms,
-        }
     }
 }
 

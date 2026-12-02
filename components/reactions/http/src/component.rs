@@ -18,8 +18,7 @@ use drasi_contracts::{
 };
 use drasi_http_common::reaction::{
     config::{
-        parse_http_method, resolve_http_url, HttpCallSpec, HttpReactionConfig, OperationType,
-        TemplateRouting,
+        parse_http_method, resolve_http_url, HttpCallSpec, HttpOutputTemplates, OperationType,
     },
     output::BatchEnvelope,
 };
@@ -47,7 +46,9 @@ pub(crate) const BATCH_ENVELOPE_OVERHEAD: usize = r#"{"batch":[]}"#.len();
 
 /// State read per delivery; replaced atomically by an in-place update.
 struct Live {
-    routing: HttpReactionConfig,
+    /// See [`HttpSinkConfig::base_url`].
+    base_url: String,
+    templates: HttpOutputTemplates,
     renderer: Renderer,
     /// Content type, configured and secret headers, and authorization.
     headers: HeaderMap,
@@ -71,7 +72,8 @@ impl Live {
             headers.insert(AUTHORIZATION, value);
         }
         Ok(Self {
-            routing: config.reaction_config()?,
+            base_url: config.base_url()?,
+            templates: config.output_templates.clone().unwrap_or_default(),
             renderer: Renderer::new(config.output_templates.as_ref())?,
             headers,
         })
@@ -132,10 +134,10 @@ impl HttpSink {
             ChangeRoute::Updated => OperationType::Update,
             ChangeRoute::Deleted => OperationType::Delete,
         };
-        let routing = &self.live.routing;
+        let templates = &self.live.templates;
         drasi_template_common::routing::select(
-            routing.routes(),
-            routing.default_template(),
+            &templates.routes,
+            templates.default_template.as_ref(),
             notification.alias(),
             |config| config.spec(operation),
         )
@@ -143,7 +145,7 @@ impl HttpSink {
 
     fn default_url(&self, alias: &str) -> String {
         if self.config.url.is_empty() {
-            format!("{}/changes/{alias}", self.live.routing.base_url)
+            format!("{}/changes/{alias}", self.live.base_url)
         } else {
             self.config.url.clone()
         }
@@ -158,8 +160,7 @@ impl HttpSink {
         let url = match spec.map(|spec| spec.extension.url.as_str()) {
             Some(url) if !url.is_empty() => {
                 let rendered = self.live.renderer.render(url, &context)?;
-                resolve_http_url(&self.live.routing.base_url, &rendered)
-                    .context("rendered URL rejected")?
+                resolve_http_url(&self.live.base_url, &rendered).context("rendered URL rejected")?
             }
             _ => self.default_url(notification.alias()),
         };
@@ -227,7 +228,7 @@ impl HttpSink {
             method: reqwest::Method::POST,
             url: format!(
                 "{}{}",
-                self.live.routing.base_url,
+                self.live.base_url,
                 self.config
                     .batch_endpoint
                     .as_deref()

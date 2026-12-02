@@ -12,13 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Configuration types for the HTTP reaction.
+//! Template configuration of the HTTP sink.
 //!
-//! The HTTP reaction layers reaction-specific fields (URL, method, headers)
-//! on top of the shared template primitives in
-//! [`drasi_reaction_common::templates`]. The `template` field
-//! inherited from [`TemplateSpec`] is the HTTP request body; `url`,
-//! `method`, and `headers` come from the flattened [`HttpCallExt`].
+//! The HTTP sink layers its fields (URL, method, headers) on top of the
+//! shared template primitives in [`drasi_reaction_common::templates`]. The
+//! `template` field inherited from [`TemplateSpec`] is the HTTP request body;
+//! `url`, `method`, and `headers` come from the flattened [`HttpCallExt`].
 
 use anyhow::Context;
 use reqwest::{
@@ -28,17 +27,7 @@ use reqwest::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub use drasi_reaction_common::{
-    AdaptiveBatchConfig, OperationType, QueryConfig, TemplateRouting, TemplateSpec,
-};
-
-fn default_base_url() -> String {
-    "http://localhost".to_string()
-}
-
-fn default_timeout_ms() -> u64 {
-    5000
-}
+pub use drasi_reaction_common::{OperationType, QueryConfig, TemplateSpec};
 
 /// HTTP-specific extension flattened next to the shared [`TemplateSpec`]'s
 /// `template` (request body) field.
@@ -67,16 +56,13 @@ pub type HttpCallSpec = TemplateSpec<HttpCallExt>;
 /// Per-query configuration: separate [`HttpCallSpec`] for each operation.
 pub type HttpQueryConfig = QueryConfig<HttpCallExt>;
 
-/// Optional output-template overrides for the HTTP reaction.
-///
-/// Grouped under `outputTemplates` for symmetry with the gRPC reaction
-/// and the [`TemplateRouting`] trait shape.
+/// The HTTP sink's `outputTemplates`: per-output routes and a default.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct HttpOutputTemplates {
-    /// Fallback template used when no per-query route matches.
-    /// When neither this nor a matching `routes` entry exists, the
-    /// reaction posts the change context to `POST {baseUrl}/changes/{queryId}`.
+    /// Fallback template used when no per-output route matches. When neither
+    /// this nor a matching `routes` entry exists, the sink handles the change
+    /// as configured by its `unroutedChanges`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<HttpQueryConfig>,
 
@@ -84,161 +70,6 @@ pub struct HttpOutputTemplates {
     /// segment.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub routes: HashMap<String, HttpQueryConfig>,
-}
-
-/// HTTP reaction configuration.
-///
-/// Drives either the standard (per-result) runtime path or the adaptive
-/// coalesced batch path. Setting [`HttpReactionConfig::adaptive`] to
-/// `Some(...)` enables adaptive batching and requires
-/// [`HttpReactionConfig::batch_endpoint`] so every adaptive batch has one
-/// downstream POST target.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct HttpReactionConfig {
-    /// Base URL for HTTP requests.
-    #[serde(default = "default_base_url")]
-    pub base_url: String,
-
-    /// Optional authentication token (sent as `Authorization: Bearer …`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<String>,
-
-    /// Per-request timeout in milliseconds.
-    #[serde(default = "default_timeout_ms")]
-    pub timeout_ms: u64,
-
-    /// Optional per-query and default-template overrides.
-    ///
-    /// In standard (per-result) mode the `url`, `method`, `headers`, and body
-    /// `template` all apply. In adaptive (batch) mode only the body `template`
-    /// is used to render each item placed in the
-    /// [`crate::reaction::output::BatchEnvelope`]; `url`/`method`/`headers` do not apply
-    /// because a batch is a single POST to `batch_endpoint`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_templates: Option<HttpOutputTemplates>,
-
-    /// When `Some`, the reaction batches diffs through the adaptive
-    /// batcher. When `None`, behaves as per-result delivery.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "adaptive_config_serde"
-    )]
-    pub adaptive: Option<AdaptiveBatchConfig>,
-
-    /// Path appended to `base_url` for coalesced batch POSTs.
-    ///
-    /// Requires `adaptive` to be `Some(...)`; adaptive mode also requires
-    /// this field so batched delivery is an explicit HTTP contract.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub batch_endpoint: Option<String>,
-}
-
-pub mod adaptive_config_serde {
-    use super::AdaptiveBatchConfig;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    #[derive(Serialize, Deserialize)]
-    #[serde(deny_unknown_fields, rename_all = "camelCase")]
-    struct AdaptiveBatchConfigWire {
-        #[serde(default)]
-        adaptive_min_batch_size: Option<usize>,
-        #[serde(default)]
-        adaptive_max_batch_size: Option<usize>,
-        #[serde(default)]
-        adaptive_window_size: Option<usize>,
-        #[serde(default)]
-        adaptive_batch_timeout_ms: Option<u64>,
-    }
-
-    impl From<&AdaptiveBatchConfig> for AdaptiveBatchConfigWire {
-        fn from(value: &AdaptiveBatchConfig) -> Self {
-            Self {
-                adaptive_min_batch_size: Some(value.adaptive_min_batch_size),
-                adaptive_max_batch_size: Some(value.adaptive_max_batch_size),
-                adaptive_window_size: Some(value.adaptive_window_size),
-                adaptive_batch_timeout_ms: Some(value.adaptive_batch_timeout_ms),
-            }
-        }
-    }
-
-    impl From<AdaptiveBatchConfigWire> for AdaptiveBatchConfig {
-        fn from(value: AdaptiveBatchConfigWire) -> Self {
-            let defaults = AdaptiveBatchConfig::default();
-            Self {
-                adaptive_min_batch_size: value
-                    .adaptive_min_batch_size
-                    .unwrap_or(defaults.adaptive_min_batch_size),
-                adaptive_max_batch_size: value
-                    .adaptive_max_batch_size
-                    .unwrap_or(defaults.adaptive_max_batch_size),
-                adaptive_window_size: value
-                    .adaptive_window_size
-                    .unwrap_or(defaults.adaptive_window_size),
-                adaptive_batch_timeout_ms: value
-                    .adaptive_batch_timeout_ms
-                    .unwrap_or(defaults.adaptive_batch_timeout_ms),
-            }
-        }
-    }
-
-    pub fn serialize<S>(
-        value: &Option<AdaptiveBatchConfig>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        value
-            .as_ref()
-            .map(AdaptiveBatchConfigWire::from)
-            .serialize(serializer)
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<AdaptiveBatchConfig>, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        Option::<AdaptiveBatchConfigWire>::deserialize(deserializer)
-            .map(|value| value.map(AdaptiveBatchConfig::from))
-    }
-}
-
-impl Default for HttpReactionConfig {
-    fn default() -> Self {
-        Self {
-            base_url: default_base_url(),
-            token: None,
-            timeout_ms: default_timeout_ms(),
-            output_templates: None,
-            adaptive: None,
-            batch_endpoint: None,
-        }
-    }
-}
-
-// Empty-routes singleton returned by the `TemplateRouting` impl when no
-// `output_templates` are configured.
-fn empty_routes() -> &'static HashMap<String, HttpQueryConfig> {
-    use std::sync::OnceLock;
-    static EMPTY: OnceLock<HashMap<String, HttpQueryConfig>> = OnceLock::new();
-    EMPTY.get_or_init(HashMap::new)
-}
-
-impl TemplateRouting<HttpCallExt> for HttpReactionConfig {
-    fn routes(&self) -> &HashMap<String, HttpQueryConfig> {
-        self.output_templates
-            .as_ref()
-            .map(|t| &t.routes)
-            .unwrap_or_else(|| empty_routes())
-    }
-
-    fn default_template(&self) -> Option<&HttpQueryConfig> {
-        self.output_templates
-            .as_ref()
-            .and_then(|t| t.default_template.as_ref())
-    }
 }
 
 /// Check the static parts of a call spec: the method, the header names and
@@ -276,68 +107,26 @@ fn validate_query_config(qc: &HttpQueryConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
-impl HttpReactionConfig {
-    /// Validate everything except route keys. A sink checks route keys
-    /// against its output aliases with
-    /// `drasi_template_common::routing::validate_routes`, the rule it also
-    /// routes changes with.
-    ///
-    /// Checks:
-    /// 1. URL, timeout, adaptive, and batch-endpoint invariants.
-    /// 2. Every static HTTP method and header is valid.
-    ///
-    /// Template syntax is not checked here: the sink compiles every template
-    /// with `drasi-template-common`, so a template is accepted at
-    /// configuration exactly when it can render.
-    pub fn validate_settings(&self, priority_queue_capacity: Option<usize>) -> anyhow::Result<()> {
-        validate_base_url(&self.base_url).context("baseUrl")?;
-
-        if self.timeout_ms == 0 {
-            anyhow::bail!("`timeoutMs` must be greater than 0");
+impl HttpOutputTemplates {
+    /// Check the static parts of every template: each HTTP method, header
+    /// name and untemplated header value. Route keys are checked against the
+    /// sink's outputs with `drasi_template_common::routing::validate_routes`,
+    /// and template syntax by compiling every template with
+    /// `drasi-template-common`, the engine that renders them.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        if let Some(default) = &self.default_template {
+            validate_query_config(default).context("default template")?;
         }
-
-        if matches!(priority_queue_capacity, Some(0)) {
-            anyhow::bail!("`priorityQueueCapacity` must be greater than 0");
+        for (key, qc) in &self.routes {
+            validate_query_config(qc).with_context(|| format!("route '{key}'"))?;
         }
-
-        match (&self.adaptive, &self.batch_endpoint) {
-            (None, Some(_)) => {
-                anyhow::bail!(
-                    "`batchEndpoint` requires `adaptive` (coalesced batch) mode; \
-                     set `adaptive` to enable batch delivery"
-                );
-            }
-            (Some(_), None) => {
-                anyhow::bail!(
-                    "`adaptive` mode requires `batchEndpoint`; HTTP adaptive delivery \
-                     sends coalesced batches to a single endpoint"
-                );
-            }
-            _ => {}
-        }
-
-        if let Some(batch_endpoint) = &self.batch_endpoint {
-            validate_batch_endpoint(batch_endpoint).context("batchEndpoint")?;
-        }
-
-        if let Some(adaptive) = &self.adaptive {
-            validate_adaptive(adaptive).context("adaptive")?;
-        }
-
-        if let Some(templates) = &self.output_templates {
-            if let Some(default) = &templates.default_template {
-                validate_query_config(default).context("default template")?;
-            }
-            for (key, qc) in &templates.routes {
-                validate_query_config(qc).with_context(|| format!("route '{key}'"))?;
-            }
-        }
-
         Ok(())
     }
 }
 
-fn validate_base_url(base_url: &str) -> anyhow::Result<()> {
+/// The rule for an HTTP base URL: http or https, with a host, and without a
+/// query string or fragment.
+pub fn validate_base_url(base_url: &str) -> anyhow::Result<()> {
     let url = Url::parse(base_url).context("invalid URL")?;
     match url.scheme() {
         "http" | "https" => {}
@@ -365,25 +154,6 @@ pub fn validate_batch_endpoint(endpoint: &str) -> anyhow::Result<()> {
     }
     if endpoint.contains("{{") {
         anyhow::bail!("does not support Handlebars templates");
-    }
-    Ok(())
-}
-
-fn validate_adaptive(adaptive: &AdaptiveBatchConfig) -> anyhow::Result<()> {
-    if adaptive.adaptive_min_batch_size == 0 {
-        anyhow::bail!("`adaptiveMinBatchSize` must be greater than 0");
-    }
-    if adaptive.adaptive_max_batch_size == 0 {
-        anyhow::bail!("`adaptiveMaxBatchSize` must be greater than 0");
-    }
-    if adaptive.adaptive_min_batch_size > adaptive.adaptive_max_batch_size {
-        anyhow::bail!("`adaptiveMinBatchSize` must be <= `adaptiveMaxBatchSize`");
-    }
-    if !(1..=255).contains(&adaptive.adaptive_window_size) {
-        anyhow::bail!("`adaptiveWindowSize` must be in the range 1..=255");
-    }
-    if adaptive.adaptive_batch_timeout_ms == 0 {
-        anyhow::bail!("`adaptiveBatchTimeoutMs` must be greater than 0");
     }
     Ok(())
 }
