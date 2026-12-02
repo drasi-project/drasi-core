@@ -512,6 +512,31 @@ impl Model {
                         reject_type_tokens(template)?;
                         continue;
                     }
+                    if matches!(
+                        macro_name.as_str(),
+                        "extremum_function" | "unary_float_function"
+                    ) {
+                        // Each invocation declares one empty `pub struct`: its
+                        // attributes and name lead the arguments.
+                        let (attrs, name) = (|input: syn::parse::ParseStream| {
+                            let attrs = syn::Attribute::parse_outer(input)?;
+                            let name: syn::Ident = input.parse()?;
+                            let _: proc_macro2::TokenStream = input.parse()?;
+                            Ok((attrs, name))
+                        })
+                        .parse2(value.mac.tokens.clone())?;
+                        let generated: syn::ItemStruct =
+                            syn::parse_quote!(#(#attrs)* pub struct #name {});
+                        let generated_condition = conditions(&generated.attrs, &condition);
+                        self.definition(
+                            &Item::Struct(generated),
+                            module,
+                            file,
+                            &generated_condition,
+                            Some(value.span().start().line),
+                        )?;
+                        continue;
+                    }
                     if matches!(macro_name.as_str(), "lazy_static" | "thread_local") {
                         // These declare static values, not nominal source types.
                         // Reject nested type declarations instead of hiding them.
