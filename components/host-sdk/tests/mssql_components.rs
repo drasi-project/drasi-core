@@ -157,7 +157,7 @@ fn bootstrap_provider(
         plugins::PluginSourceBootstrapProgress::Single(view),
         None,
     )?;
-    bootstrap.create_paired_query_provider(query, json!({}), scope, owner, coordinator, None)
+    bootstrap.create_paired_subscriber_provider(query, json!({}), scope, owner, coordinator, None)
 }
 
 fn provider_config(settings: &Value, own: Value) -> Value {

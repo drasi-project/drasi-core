@@ -239,37 +239,39 @@ pub struct SourceBootstrapOpen {
     pub catch_up_after: Option<drasi_contracts::SourceCatchUp>,
 }
 
-/// The query a bootstrap provider serves: the instance and graph of the
-/// query's scope and the query's ID. A provider refuses every other query
-/// with [`QueryScope::validate`] from its `validate_query_scope` hook.
+/// The subscriber a bootstrap provider serves: the instance and graph of the
+/// subscriber's scope and the subscriber's ID. The subscriber is any component
+/// that bootstraps from the provider (a query, transformer or reaction). A
+/// provider refuses every other subscriber with [`SubscriberScope::validate`]
+/// from its `validate_subscriber_scope` hook.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QueryScope {
+pub struct SubscriberScope {
     pub instance_id: String,
     pub graph_id: String,
-    pub query: ComponentId,
+    pub subscriber: ComponentId,
 }
 
-impl QueryScope {
+impl SubscriberScope {
     pub fn new(
         instance_id: impl Into<String>,
         graph_id: impl Into<String>,
-        query: ComponentId,
+        subscriber: ComponentId,
     ) -> Self {
         Self {
             instance_id: instance_id.into(),
             graph_id: graph_id.into(),
-            query,
+            subscriber,
         }
     }
 
-    /// The query a provider's create request is for: the request's scope
+    /// The subscriber a provider's create request is for: the request's scope
     /// and ID. Refused when the request has no scope or an invalid scope
     /// identifier; `provider` names the provider in the error.
     pub fn of_request(request: &CreateRequest, provider: &str) -> anyhow::Result<Self> {
         let scope = request
             .scope
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("{provider} requires query scope"))?;
+            .ok_or_else(|| anyhow::anyhow!("{provider} requires subscriber scope"))?;
         drasi_contracts::validate_identifier("instance", &scope.instance_id)?;
         drasi_contracts::validate_identifier("graph", &scope.graph_id)?;
         Ok(Self::new(
@@ -296,36 +298,39 @@ impl QueryScope {
         ))
     }
 
-    /// Refuses use by any query but this one; `provider` names the provider
-    /// in the error.
+    /// Refuses use by any subscriber but this one; `provider` names the
+    /// provider in the error.
     pub fn validate(
         &self,
         instance_id: &str,
         graph_id: &str,
-        query: &ComponentId,
+        subscriber: &ComponentId,
         provider: &str,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
-            self.instance_id == instance_id && self.graph_id == graph_id && &self.query == query,
-            "{provider} belongs to another query"
+            self.instance_id == instance_id
+                && self.graph_id == graph_id
+                && &self.subscriber == subscriber,
+            "{provider} belongs to another subscriber"
         );
         Ok(())
     }
 }
 
-/// [`QueryScope::validate`] for a provider that may have been constructed
+/// [`SubscriberScope::validate`] for a provider that may have been constructed
 /// without a scope, outside its factory. Every factory binds its provider to
-/// the requesting query; an unbound provider serves no particular query and
-/// accepts any, as the Host does for a provider it created without a scope.
-pub fn validate_query_scope(
-    scope: Option<&QueryScope>,
+/// the requesting subscriber; an unbound provider serves no particular
+/// subscriber and accepts any, as the Host does for a provider it created
+/// without a scope.
+pub fn validate_subscriber_scope(
+    scope: Option<&SubscriberScope>,
     instance_id: &str,
     graph_id: &str,
-    query: &ComponentId,
+    subscriber: &ComponentId,
     provider: &str,
 ) -> anyhow::Result<()> {
     match scope {
-        Some(scope) => scope.validate(instance_id, graph_id, query, provider),
+        Some(scope) => scope.validate(instance_id, graph_id, subscriber, provider),
         None => Ok(()),
     }
 }
@@ -336,7 +341,7 @@ pub fn validate_query_scope(
 pub trait QuiescentBootstrapProvider: Send + Sync {
     /// Reject use by any query other than the one the provider was created
     /// for.
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
@@ -355,7 +360,7 @@ pub trait QuiescentBootstrapProvider: Send + Sync {
 /// compile error rather than an empty handover.
 #[async_trait]
 pub trait DurableBootstrapProvider: Send + Sync {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
@@ -406,7 +411,7 @@ impl PluginBootstrapProvider {
         }
     }
 
-    pub fn validate_query_scope(
+    pub fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
@@ -414,10 +419,10 @@ impl PluginBootstrapProvider {
     ) -> anyhow::Result<()> {
         match self {
             Self::Quiescent(provider) => {
-                provider.validate_query_scope(instance_id, graph_id, component_id)
+                provider.validate_subscriber_scope(instance_id, graph_id, component_id)
             }
             Self::Durable(provider) => {
-                provider.validate_query_scope(instance_id, graph_id, component_id)
+                provider.validate_subscriber_scope(instance_id, graph_id, component_id)
             }
         }
     }
@@ -446,7 +451,7 @@ pub trait BootstrapFactory: Send + Sync + 'static {
         &self,
         _request: &CreateRequest,
         _source: crate::SourceBootstrapPairing,
-    ) -> anyhow::Result<crate::LinkedBootstrapProvider> {
+    ) -> anyhow::Result<crate::PairedBootstrapProvider> {
         anyhow::bail!("bootstrap factory does not implement source pairing")
     }
     /// Configuration only. A progress binding, when declared, is the actual
@@ -512,7 +517,7 @@ impl BootstrapFactory for PairedBootstrapFactory {
         &self,
         request: &CreateRequest,
         source: crate::SourceBootstrapPairing,
-    ) -> anyhow::Result<crate::LinkedBootstrapProvider> {
+    ) -> anyhow::Result<crate::PairedBootstrapProvider> {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
@@ -1092,7 +1097,12 @@ mod tests {
     }
     #[async_trait]
     impl DurableBootstrapProvider for RetryPreparation {
-        fn validate_query_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
+        fn validate_subscriber_scope(
+            &self,
+            _: &str,
+            _: &str,
+            _: &ComponentId,
+        ) -> anyhow::Result<()> {
             Ok(())
         }
         fn recovery_reader(&self) -> Option<SourceProgressView> {
@@ -1135,7 +1145,12 @@ mod tests {
     struct LeakingWatermark;
     #[async_trait]
     impl QuiescentBootstrapProvider for LeakingWatermark {
-        fn validate_query_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
+        fn validate_subscriber_scope(
+            &self,
+            _: &str,
+            _: &str,
+            _: &ComponentId,
+        ) -> anyhow::Result<()> {
             Ok(())
         }
         async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {

@@ -28,8 +28,13 @@ impl SubscriberBootstrapProvider for GatedProvider {
     fn freeze_for_retirement(&self) -> Result<Box<dyn BootstrapRetirement>> {
         self.inner.freeze_for_retirement()
     }
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        self.inner.validate_query_scope(instance, graph, query)
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
+        self.inner.validate_subscriber_scope(instance, graph, query)
     }
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         self.inner.recovery_reader()
@@ -183,7 +188,7 @@ impl ComponentFactory for PairedProviderNode {
                 .owner_for(&origin)
                 .context("source has no progress for the consumer")?;
             if supersede_stopped {
-                let previous = bootstrap.create_paired_query_provider(
+                let previous = bootstrap.create_paired_subscriber_provider(
                     origin.clone(),
                     configuration.clone(),
                     scope.clone(),
@@ -199,7 +204,7 @@ impl ComponentFactory for PairedProviderNode {
                     .map_err(|_| anyhow::anyhow!("superseded providers poisoned"))?
                     .push(previous);
             }
-            let inner = bootstrap.create_paired_query_provider(
+            let inner = bootstrap.create_paired_subscriber_provider(
                 origin.clone(),
                 configuration.clone(),
                 scope.clone(),
@@ -719,7 +724,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
         )?);
         anyhow::ensure!(
             bootstrap
-                .create_paired_query_provider(
+                .create_paired_subscriber_provider(
                     id("first"),
                     json!({}),
                     scope(),
@@ -736,7 +741,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
         ] {
             anyhow::ensure!(
                 bootstrap
-                    .create_paired_query_provider(
+                    .create_paired_subscriber_provider(
                         id("first"),
                         configuration,
                         scope(),
@@ -748,7 +753,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
                 "a paired provider takes no source or stream configuration"
             );
         }
-        let provider = bootstrap.create_paired_query_provider(
+        let provider = bootstrap.create_paired_subscriber_provider(
             id("first"),
             json!({}),
             scope(),
@@ -758,7 +763,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
         )?;
         anyhow::ensure!(
             bootstrap
-                .create_paired_query_provider(
+                .create_paired_subscriber_provider(
                     id("first"),
                     json!({}),
                     scope(),
@@ -867,7 +872,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
         drop(provider);
         anyhow::ensure!(
             bootstrap
-                .create_paired_query_provider(
+                .create_paired_subscriber_provider(
                     id("first"),
                     json!({}),
                     scope(),
@@ -897,7 +902,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
         );
         anyhow::ensure!(
             bootstrap
-                .create_paired_query_provider(
+                .create_paired_subscriber_provider(
                     id("first"),
                     json!({}),
                     scope(),

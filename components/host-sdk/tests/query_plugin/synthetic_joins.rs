@@ -418,7 +418,7 @@ fn file_bootstrap(database: &Path, generation: u64) -> Result<Arc<PluginBootstra
         .context("missing file bootstrap factory")?;
     let mut configuration = sqlite::provider_configuration(database);
     configuration["tables"] = json!(["orders", "customers"]);
-    factory.create_query_provider(
+    factory.create_subscriber_provider(
         component_id()?,
         configuration,
         scope(generation),

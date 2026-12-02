@@ -30,7 +30,7 @@ scope and completion criteria.
 
 [Glossary](./glossary.md): the words for components and their roles (source,
 bootstrap provider, transformer, query, reaction, delivery reaction,
-subscriber).
+subscriber) and for position, progress, checkpoint and cursor.
 
 [Identifier grammar](./identifiers.md): the form of factory kinds, protocol
 identifiers, schema IDs and contract IDs, and when a stored identifier may change.

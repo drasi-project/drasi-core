@@ -122,9 +122,9 @@ fn configuration_definition() -> ConfigDefinition {
 }
 
 /// Middleware that maintains the transformed current state of its input.
-pub struct StatefulMiddlewareFactory;
+pub struct StatefulMiddlewareTransformerFactory;
 
-impl Factory for StatefulMiddlewareFactory {
+impl Factory for StatefulMiddlewareTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

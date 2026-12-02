@@ -19,8 +19,8 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, QueryScope, SourceBootstrapLiveProgress,
-    SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    SubscriberScope,
 };
 use std::sync::{Arc, Mutex};
 
@@ -168,7 +168,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             )?));
         }
         let labels = labels.cloned();
-        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let snapshot = match self.mode {
             Mode::Transactions => PostgresSnapshot::new(source, stream, settings, progress)?,
             Mode::Rows => PostgresSnapshot::rows(source, stream, settings, progress)?,
@@ -200,7 +200,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "PostgreSQL catch-up requires the actual progress of a subscriber of the source"
         );
-        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         Ok(Arc::new(PostgresCatchUp::new(
             self.request.id.clone(),
             self.stream()?,

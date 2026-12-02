@@ -21,6 +21,7 @@ use std::collections::HashMap;
 ///
 /// Defines how to transform an incoming payload into a `SourceChange`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct SourceMapping {
     /// Optional condition for when this mapping applies
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,7 +155,7 @@ impl SourceMapping {
         // If using operation_from, should have operation_map
         if self.operation_from.is_some() && self.operation_map.is_none() {
             return Err(anyhow::anyhow!(
-                "'operation_map' is required when using 'operation_from'"
+                "'operationMap' is required when using 'operationFrom'"
             ));
         }
 
@@ -191,5 +192,39 @@ impl ElementTemplate {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn published_mappings_use_camel_case_keys() {
+        let mapping: SourceMapping = serde_json::from_str(
+            r#"{
+                "when": {"field": "payload.type", "equals": "order"},
+                "elementType": "node",
+                "operationFrom": "payload.action",
+                "operationMap": {"created": "insert", "deleted": "delete"},
+                "effectiveFrom": {"value": "{{payload.timestamp}}", "format": "unix_millis"},
+                "template": {"id": "{{key}}", "labels": ["Order"]}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(mapping.element_type, ElementType::Node);
+        assert_eq!(mapping.operation_from.as_deref(), Some("payload.action"));
+        assert_eq!(
+            mapping
+                .when
+                .and_then(|condition| condition.equals)
+                .as_deref(),
+            Some("order")
+        );
+        assert!(serde_json::from_value::<SourceMapping>(serde_json::json!({
+            "element_type": "node",
+            "template": {"id": "{{key}}", "labels": ["Order"]}
+        }))
+        .is_err());
     }
 }

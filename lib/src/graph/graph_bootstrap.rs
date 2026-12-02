@@ -1580,7 +1580,7 @@ async fn open_reader(
 
 #[async_trait]
 impl SubscriberBootstrapProvider for PipeBootstrapProvider {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         _: &str,
         graph: &str,

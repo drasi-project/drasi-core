@@ -214,14 +214,14 @@ impl Provider {
 
 #[async_trait]
 impl crate::DurableBootstrapProvider for Provider {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance: &str,
         graph: &str,
         query: &ComponentId,
     ) -> anyhow::Result<()> {
         self.active()?;
-        self.inner.validate_query_scope(instance, graph, query)
+        self.inner.validate_subscriber_scope(instance, graph, query)
     }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         self.inner.recovery_reader()
@@ -525,7 +525,7 @@ unsafe extern "C" fn open(
                     .is_some_and(|actual| actual.same_owner(&reader)),
                 "paired bootstrap did not retain its actual member reader"
             );
-            inner.validate_query_scope(&scope.instance_id, &scope.graph_id, &query)?;
+            inner.validate_subscriber_scope(&scope.instance_id, &scope.graph_id, &query)?;
             Ok(inner)
         })?;
         let state = Arc::new(ProviderState {

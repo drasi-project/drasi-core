@@ -4,7 +4,7 @@ This library contains the existing reaction template/configuration types and
 protocol rendering reused by the reaction plugins. It owns no graph,
 query evaluator, plugin registry, processing worker or output queue.
 
-`TemplateSpec` and `QueryConfig` were extracted from the removed
+`TemplateSpec` and `RouteTemplates` were extracted from the removed
 `drasi-lib::reactions::common` module. Reactions choose a template with
 `drasi_template_common::routing::select`. The optional `sse`
 feature provides the SSE reaction's template configuration types; the reaction

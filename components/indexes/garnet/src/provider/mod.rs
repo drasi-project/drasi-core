@@ -20,7 +20,7 @@
 mod checkpoint;
 mod factory;
 
-pub use factory::{plugin, GarnetIndexFactory, CONFIGURATION_VERSION, GARNET_INDEXES};
+pub use factory::{plugin, GarnetIndexesFactory, CONFIGURATION_VERSION, GARNET_INDEXES};
 
 use std::sync::Arc;
 

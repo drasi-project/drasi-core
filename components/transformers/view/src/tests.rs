@@ -35,7 +35,7 @@ use tokio::sync::Notify;
 use crate::{
     logic::{self, Configuration},
     mapping::Mapper,
-    state, ViewFactory,
+    state, ViewTransformerFactory,
 };
 
 fn identity_configuration() -> Value {
@@ -1079,7 +1079,7 @@ async fn unknown_ports_and_excessive_lineage_do_not_publish_state() -> Result<()
 
 #[tokio::test]
 async fn metadata_advertises_the_shared_stateful_transformer_runtime() -> Result<()> {
-    let metadata = ViewFactory.metadata();
+    let metadata = ViewTransformerFactory.metadata();
     let input = PortId::try_new("in")?;
     let output = PortId::try_new("out")?;
     assert!(metadata.capabilities.durable_output);
@@ -1105,7 +1105,7 @@ async fn metadata_advertises_the_shared_stateful_transformer_runtime() -> Result
         update_directive: None,
     };
     let Err(error) =
-        ViewFactory.create(&request, ControlSender::default(), ServiceBindings::none())
+        ViewTransformerFactory.create(&request, ControlSender::default(), ServiceBindings::none())
     else {
         anyhow::bail!("a view without host-owned processing must not be created");
     };

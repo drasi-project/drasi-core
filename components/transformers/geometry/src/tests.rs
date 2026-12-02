@@ -43,8 +43,11 @@ fn create(configuration: Value) -> Result<Harness> {
 }
 
 fn open(configuration: Value) -> Result<(GeometryLogic, Mutex<State>)> {
-    let request =
-        testing::create_request(&GeometryFactory, &ComponentId::try_new(ID)?, configuration);
+    let request = testing::create_request(
+        &GeometryTransformerFactory,
+        &ComponentId::try_new(ID)?,
+        configuration,
+    );
     let (logic, _) = GeometryLogic::create(&request)?;
     let sets = logic.engine()?.config.sets.len();
     Ok((logic, Mutex::new(State::new(sets))))
@@ -950,7 +953,7 @@ async fn patches_without_a_retained_image_fail_only_for_relevant_elements() -> R
 #[test]
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
-    let metadata = GeometryFactory.metadata();
+    let metadata = GeometryTransformerFactory.metadata();
     assert_eq!(&*metadata.implementation.name, STANDARD_GEOMETRY);
     assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
     Ok(())
@@ -965,8 +968,8 @@ fn normalized(configuration: &Value) -> Result<Value> {
 
 #[test]
 fn configuration_round_trips_through_create() -> Result<()> {
-    let metadata = GeometryFactory.metadata();
-    let details = GeometryFactory.configuration_details();
+    let metadata = GeometryTransformerFactory.metadata();
+    let details = GeometryTransformerFactory.configuration_details();
     details.validate_schema(&metadata.configuration)?;
     // The runtime's shared options are accepted and are not geometry settings.
     let shared = with(
@@ -1101,7 +1104,7 @@ async fn a_restart_reopens_the_stored_memberships_and_records_exactly() -> Resul
 
 fn request(current: Value, proposed: Value) -> Result<drasi_plugin_sdk::UpdateRequest> {
     Ok(update_request(
-        &GeometryFactory,
+        &GeometryTransformerFactory,
         &ComponentId::try_new(ID)?,
         current,
         proposed,
@@ -1148,7 +1151,9 @@ fn assessment_matrix() -> Result<()> {
         ),
     ] {
         assert_eq!(
-            boundary(GeometryFactory.assess(&request(current.clone(), proposed.clone())?)),
+            boundary(
+                GeometryTransformerFactory.assess(&request(current.clone(), proposed.clone())?)
+            ),
             expected,
             "{proposed}"
         );
@@ -1166,7 +1171,7 @@ fn assessment_matrix() -> Result<()> {
     ] {
         let current = with(move_a_wall(), json!({"bootstrap": bootstrap}));
         let proposed = with(current.clone(), json!({"epsilon": 0.01}));
-        let plan = GeometryFactory
+        let plan = GeometryTransformerFactory
             .assess(&request(current, proposed)?)?
             .plan()
             .context("plan")?;

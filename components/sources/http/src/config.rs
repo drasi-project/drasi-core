@@ -57,7 +57,7 @@ pub struct HttpSourceConfig {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        with = "drasi_http_common::webhook::dto::optional"
+        with = "drasi_http_common::webhook::published::optional"
     )]
     pub webhooks: Option<WebhookConfig>,
 }

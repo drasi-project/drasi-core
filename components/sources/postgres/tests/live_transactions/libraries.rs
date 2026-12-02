@@ -845,8 +845,13 @@ impl SubscriberBootstrapProvider for PausedBootstrap {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         self.inner.recovery_reader()
     }
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        self.inner.validate_query_scope(instance, graph, query)
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
+        self.inner.validate_subscriber_scope(instance, graph, query)
     }
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.inner.prepare_with_state(state).await

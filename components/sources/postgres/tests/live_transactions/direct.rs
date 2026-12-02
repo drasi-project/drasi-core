@@ -217,14 +217,14 @@ impl SubscriberBootstrapProvider for PostgresSnapshot {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         Some(self.progress.clone())
     }
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
         self.inner
-            .validate_query_scope(instance_id, graph_id, component_id)
+            .validate_subscriber_scope(instance_id, graph_id, component_id)
     }
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.inner.prepare(Some(state)).await

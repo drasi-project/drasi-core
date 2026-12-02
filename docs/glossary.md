@@ -50,3 +50,30 @@ query, reaction, service, bootstrap provider). It is the descriptor's declared
 kind, otherwise its execution role's. Not to be confused with a **factory
 kind**, the implementation identifier `drasi.<family>/<name>`
 ([identifier grammar](identifiers.md)).
+
+## Positions and progress
+
+**Position.** A location in a source's own change history: a PostgreSQL LSN,
+a MySQL binlog file and offset, a SQL Server LSN, a SQLite journal sequence.
+A source stamps its outputs with positions (`DeliveryPosition` on a
+delivery). A position says where data came from, not that anyone has
+processed it.
+
+**Progress.** An acknowledged, persisted position: how far a subscriber or a
+reaction has durably handled its input. A source reads its subscribers'
+progress to resume and to prune history (`SourceProgressSnapshot`); a
+delivery reaction's progress is kept by the Host (`DeliveryProgressStore`).
+
+**Checkpoint.** An index-store commit point: the processing state of a query
+or transformer committed together with the input position it reflects
+(`SourceCheckpoint`, `QueryPublicationCheckpoint`). Recovery resumes from the
+last checkpoint.
+
+**Cursor.** A read-pagination token for reading a bounded output or snapshot
+in pages (`OutputCursor`, `WireCursor`). A cursor is not stored as progress.
+
+Names that do not yet follow these definitions: the stored-procedure
+reactions' "destination cursor" (`storedproc-common::cursor`, its `Position`)
+is delivery progress kept in the destination database; MySQL's
+`replication::connection::Cursor` and SQL Server's `cdc::Cursor` are
+positions; `ConsumerCheckpoint` is a reaction's progress.

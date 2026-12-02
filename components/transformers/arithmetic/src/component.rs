@@ -307,7 +307,7 @@ mod tests {
     use drasi_plugin_sdk::Factory;
 
     fn subject() -> Arithmetic {
-        let descriptor = crate::ArithmeticFactory
+        let descriptor = crate::ArithmeticTransformerFactory
             .metadata()
             .descriptor(ComponentId::try_new("6cb6262b-fc60-423f-9659-12125cb0d388").unwrap())
             .unwrap();

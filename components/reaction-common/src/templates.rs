@@ -153,7 +153,7 @@ impl<T: Default> Default for TemplateSpec<T> {
     }
 }
 
-/// Configuration for query-specific template-based output.
+/// The templates of one route: the output of one query, or the default route.
 ///
 /// Defines different template specifications for each operation type (added, updated, deleted).
 /// Each operation type can have its own formatting template.
@@ -165,9 +165,9 @@ impl<T: Default> Default for TemplateSpec<T> {
 /// # Example
 ///
 /// ```rust
-/// use drasi_reaction_common::{QueryConfig, TemplateSpec};
+/// use drasi_reaction_common::{RouteTemplates, TemplateSpec};
 ///
-/// let config: QueryConfig = QueryConfig {
+/// let config: RouteTemplates = RouteTemplates {
 ///     added: Some(TemplateSpec {
 ///         template: "[ADD] {{after.id}}".to_string(),
 ///         extension: (),
@@ -186,17 +186,17 @@ impl<T: Default> Default for TemplateSpec<T> {
 /// # Example (Omitting fields with Default)
 ///
 /// ```rust
-/// use drasi_reaction_common::{QueryConfig, TemplateSpec};
+/// use drasi_reaction_common::{RouteTemplates, TemplateSpec};
 ///
 /// // Only specify the added operation, others will be None
-/// let config: QueryConfig = QueryConfig {
+/// let config: RouteTemplates = RouteTemplates {
 ///     added: Some(TemplateSpec::new("[ADD] {{after.id}}")),
 ///     ..Default::default()
 /// };
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(bound(deserialize = "T: Deserialize<'de> + Default"))]
-pub struct QueryConfig<T = ()>
+pub struct RouteTemplates<T = ()>
 where
     T: Default,
 {
@@ -213,7 +213,7 @@ where
     pub deleted: Option<TemplateSpec<T>>,
 }
 
-impl<T: Default> Default for QueryConfig<T> {
+impl<T: Default> Default for RouteTemplates<T> {
     fn default() -> Self {
         Self {
             added: None,
@@ -223,7 +223,7 @@ impl<T: Default> Default for QueryConfig<T> {
     }
 }
 
-impl<T: Default> QueryConfig<T> {
+impl<T: Default> RouteTemplates<T> {
     /// The template configured for one operation, if any. Choosing between
     /// routes and the default is `drasi_template_common::routing::select`.
     pub fn spec(&self, operation: OperationType) -> Option<&TemplateSpec<T>> {
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn test_query_config_serialization() {
-        let config: QueryConfig = QueryConfig {
+        let config: RouteTemplates = RouteTemplates {
             added: Some(TemplateSpec {
                 template: "[ADD] {{after.id}}".to_string(),
                 extension: (),
@@ -340,13 +340,13 @@ mod tests {
         };
 
         let json = serde_json::to_string(&config).unwrap();
-        let deserialized: QueryConfig = serde_json::from_str(&json).unwrap();
+        let deserialized: RouteTemplates = serde_json::from_str(&json).unwrap();
         assert_eq!(config, deserialized);
     }
 
     #[test]
     fn spec_selects_the_operation() {
-        let config: QueryConfig = QueryConfig {
+        let config: RouteTemplates = RouteTemplates {
             added: Some(TemplateSpec::new("add")),
             updated: None,
             deleted: Some(TemplateSpec::new("")),

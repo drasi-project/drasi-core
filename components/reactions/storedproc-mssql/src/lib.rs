@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 pub use backend::MsSql;
 pub use config::{Encryption, MsSqlStoredProcConfig, ProgressTable};
-pub use drasi_reaction_common::{OperationType, QueryConfig, TemplateSpec};
+pub use drasi_reaction_common::{OperationType, RouteTemplates, TemplateSpec};
 pub use drasi_storedproc_common::{owner, RenderError};
 pub use session::{create_table_sql, Authentication};
 

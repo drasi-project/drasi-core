@@ -10,7 +10,7 @@
 use anyhow::{ensure, Context, Result};
 pub use drasi_contracts::PermanentFailurePolicy;
 use drasi_contracts::{OutputAliases, ReactionOutputs};
-pub use drasi_grpc_common::output::config::{GrpcQueryConfig, OutputFormat, OutputTemplates};
+pub use drasi_grpc_common::output::config::{GrpcRoute, GrpcRouting, OutputFormat};
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
 use drasi_network_common::client_tls::ClientTls;
@@ -131,7 +131,7 @@ pub struct GrpcReactionConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_templates: Option<OutputTemplates>,
+    pub output_templates: Option<GrpcRouting>,
     #[serde(default = "batch_bytes")]
     pub max_batch_bytes: usize,
     #[serde(default = "request_bytes")]

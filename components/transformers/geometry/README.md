@@ -12,7 +12,7 @@ cargo build -p drasi-transformer-geometry --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /
-`GeometryFactory` for plugin SDK registration. It depends only on the
+`GeometryTransformerFactory` for plugin SDK registration. It depends only on the
 plugin SDK, the contracts and [`geo`](https://docs.rs/geo).
 
 Geometry is a stateful transformer. It runs on the same runtime as the

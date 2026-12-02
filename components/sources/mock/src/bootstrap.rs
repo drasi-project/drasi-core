@@ -16,8 +16,8 @@ use drasi_core_types::models::{
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, CreateRequest,
-    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, QueryScope,
-    QuiescentBootstrapProvider, ServedSource,
+    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, QuiescentBootstrapProvider,
+    ServedSource, SubscriberScope,
 };
 use std::sync::Arc;
 
@@ -71,10 +71,10 @@ impl BootstrapFactory for MockBootstrapFactory {
             MockBootstrapProvider {
                 served: session.served()?.clone(),
                 labels: session.labels.clone(),
-                query_scope: request
+                subscriber_scope: request
                     .scope
                     .is_some()
-                    .then(|| QueryScope::of_request(request, "mock bootstrap"))
+                    .then(|| SubscriberScope::of_request(request, "mock bootstrap"))
                     .transpose()?,
             },
         )))
@@ -86,7 +86,7 @@ impl BootstrapFactory for MockBootstrapFactory {
 pub struct MockBootstrapProvider {
     served: ServedSource,
     labels: Option<BootstrapLabels>,
-    query_scope: Option<QueryScope>,
+    subscriber_scope: Option<SubscriberScope>,
 }
 
 /// The bootstrap changes for `source`, in order.
@@ -116,14 +116,14 @@ pub fn bootstrap_changes(source: &ComponentId) -> Vec<SourceChange> {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for MockBootstrapProvider {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        drasi_plugin_sdk::bootstrap::validate_query_scope(
-            self.query_scope.as_ref(),
+        drasi_plugin_sdk::bootstrap::validate_subscriber_scope(
+            self.subscriber_scope.as_ref(),
             instance_id,
             graph_id,
             component_id,

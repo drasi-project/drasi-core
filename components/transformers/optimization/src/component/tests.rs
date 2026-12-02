@@ -16,7 +16,7 @@ use drasi_plugin_sdk::{
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-use crate::{plugin, OptimizationFactory};
+use crate::{plugin, OptimizationTransformerFactory};
 
 const ID: &str = "0d6f4c1e-8a3b-4f0e-9c55-2f1b7a9e6d10";
 const STEP: Duration = Duration::from_secs(20);
@@ -25,7 +25,7 @@ type Snapshot = BTreeMap<String, (String, Value)>;
 
 fn create(configuration: Value) -> Result<Optimization> {
     Optimization::new(
-        OptimizationFactory
+        OptimizationTransformerFactory
             .metadata()
             .descriptor(ComponentId::try_new(ID)?)?,
         OptimizationConfig::parse(configuration)?,
@@ -476,7 +476,7 @@ async fn stop_restart_and_erase() -> Result<()> {
 #[test]
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
-    let metadata = OptimizationFactory.metadata();
+    let metadata = OptimizationTransformerFactory.metadata();
     assert_eq!(&*metadata.implementation.name, crate::STANDARD_OPTIMIZATION);
     assert_eq!(metadata.role, ComponentRole::Transformer);
     let capabilities = &metadata.capabilities;
@@ -486,7 +486,7 @@ fn metadata_is_valid() -> Result<()> {
         capabilities.update_modes,
         [ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate]
     );
-    let details = OptimizationFactory.configuration_details();
+    let details = OptimizationTransformerFactory.configuration_details();
     details.validate_schema(&metadata.configuration)?;
     metadata.configuration.validate(&knapsack(10.0))?;
     Ok(())
@@ -495,8 +495,8 @@ fn metadata_is_valid() -> Result<()> {
 #[test]
 fn factory_creates_and_round_trips_configuration() -> Result<()> {
     let id = ComponentId::try_new(ID)?;
-    let created = OptimizationFactory.create(
-        &testing::create_request(&OptimizationFactory, &id, knapsack(10.0)),
+    let created = OptimizationTransformerFactory.create(
+        &testing::create_request(&OptimizationTransformerFactory, &id, knapsack(10.0)),
         drasi_plugin_sdk::ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),
     );
@@ -504,9 +504,9 @@ fn factory_creates_and_round_trips_configuration() -> Result<()> {
         anyhow::bail!("expected a transformer");
     };
     assert!(transformer.wakeup_source().is_some());
-    assert!(OptimizationFactory
+    assert!(OptimizationTransformerFactory
         .create(
-            &testing::create_request(&OptimizationFactory, &id, json!({"stream": "s"})),
+            &testing::create_request(&OptimizationTransformerFactory, &id, json!({"stream": "s"})),
             drasi_plugin_sdk::ControlSender::default(),
             drasi_plugin_sdk::ServiceBindings::none(),
         )
@@ -551,7 +551,7 @@ fn configuration_is_validated() {
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
     let id = ComponentId::try_new(ID)?;
-    let factory = OptimizationFactory;
+    let factory = OptimizationTransformerFactory;
     let request =
         |current: Value, proposed: Value| testing::update_request(&factory, &id, current, proposed);
     let pause = factory.assess(&request(knapsack(10.0), knapsack(4.0)))?;

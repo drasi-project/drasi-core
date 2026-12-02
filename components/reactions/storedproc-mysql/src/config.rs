@@ -15,7 +15,7 @@ use drasi_contracts::{
 use drasi_mysql_common::storedproc::delivery;
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
-use drasi_reaction_common::{OperationType, QueryConfig};
+use drasi_reaction_common::{OperationType, RouteTemplates};
 use drasi_storedproc_common::settings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -100,9 +100,9 @@ pub struct MySqlStoredProcConfig {
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub routes: HashMap<String, QueryConfig>,
+    pub routes: HashMap<String, RouteTemplates>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_template: Option<QueryConfig>,
+    pub default_template: Option<RouteTemplates>,
     /// Destination cursor table in `database`.
     #[serde(default = "progress_table")]
     pub progress_table: String,
@@ -130,7 +130,7 @@ pub struct MySqlStoredProcConfig {
 /// Template keys accepted inside `routes.<alias>` and `defaultTemplate`.
 const OPERATIONS: [&str; 3] = ["added", "updated", "deleted"];
 
-/// `QueryConfig` flattens an extension and so accepts unknown keys; reject
+/// `RouteTemplates` flattens an extension and so accepts unknown keys; reject
 /// misspellings (`adedd`, `templat`) before deserializing.
 fn validate_template_shape(value: &Value) -> Result<()> {
     let check = |config: &Value, location: &str| -> Result<()> {

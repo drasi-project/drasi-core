@@ -62,7 +62,7 @@ impl BootstrapBinding {
     ) -> anyhow::Result<Self> {
         resource
             .0
-            .validate_query_scope(&scope.instance_id, &scope.graph_id, component)?;
+            .validate_subscriber_scope(&scope.instance_id, &scope.graph_id, component)?;
         let mode = match profile {
             BootstrapAcceptance::Durable => {
                 let processing = processing.ok_or_else(|| {

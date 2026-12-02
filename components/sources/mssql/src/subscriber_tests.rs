@@ -166,7 +166,7 @@ async fn subscribed() -> Subscribed {
     f.progress = view.clone();
     f.source = restarted(&f, json!({"barrierTable": "dbo.DrasiBarrier"}));
     let mut request = drasi_plugin_sdk::testing::create_request(
-        &crate::MsSqlSourceFactory,
+        &crate::MsSqlChangesFactory,
         &source_id(),
         f.source.configuration().unwrap(),
     );

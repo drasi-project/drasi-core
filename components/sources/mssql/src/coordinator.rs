@@ -32,8 +32,8 @@ use drasi_mssql_common::cdc::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, QueryScope, SourceBootstrapLiveProgress,
-    SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    SubscriberScope,
 };
 use std::sync::{Arc, Mutex};
 
@@ -181,7 +181,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
                 progress,
             )?));
         }
-        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let credentials = self.credential_source()?;
         let inner = SnapshotProvider::coordinated(
             self.request.id.clone(),
@@ -212,7 +212,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQL Server catch-up requires the actual progress of a subscriber of the source"
         );
-        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         Ok(Arc::new(
             CatchUp::new(
                 self.request.id.clone(),
@@ -235,13 +235,18 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
 }
 
 struct Provider {
-    scope: QueryScope,
+    scope: SubscriberScope,
     inner: SnapshotProvider,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for Provider {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         self.scope
             .validate(instance, graph, query, "SQL Server bootstrap")
     }
@@ -296,7 +301,7 @@ mod tests {
     async fn without_a_barrier_a_new_subscriber_starts_with_the_live_stream() -> Result<()> {
         let source = ComponentId::generate();
         let mut request = drasi_plugin_sdk::testing::create_request(
-            &crate::MsSqlSourceFactory,
+            &crate::MsSqlChangesFactory,
             &source,
             serde_json::json!({
                 "stream": "items/out", "host": "h", "database": "d", "user": "u",
@@ -317,7 +322,7 @@ mod tests {
         )?;
         let query = ComponentId::generate();
         let provider = coordinator.open(&query, reader(&query), None)?;
-        provider.validate_query_scope("instance", "graph", &query)?;
+        provider.validate_subscriber_scope("instance", "graph", &query)?;
         assert!(matches!(
             provider.prepare(None).await?,
             BootstrapPreparation::Ready
@@ -351,7 +356,7 @@ mod tests {
     fn the_coordinator_serves_the_sources_subscribers() -> Result<()> {
         let source = ComponentId::generate();
         let mut request = drasi_plugin_sdk::testing::create_request(
-            &crate::MsSqlSourceFactory,
+            &crate::MsSqlChangesFactory,
             &source,
             serde_json::json!({
                 "stream": "items/out", "host": "h", "database": "d", "user": "u",

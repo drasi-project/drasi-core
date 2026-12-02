@@ -42,7 +42,7 @@ pub const NETWORK_HTTP_DELIVERY: &str = "drasi.network/http-delivery";
 pub struct HttpReactionFactory;
 
 /// Factory for `drasi.network/http-delivery`.
-pub struct HttpDeliveryFactory;
+pub struct HttpDeliveryReactionFactory;
 
 /// The plugin definition exported by the dynamic library. The HTTP reaction is
 /// the first factory.
@@ -50,7 +50,10 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(HttpReactionFactory), Arc::new(HttpDeliveryFactory)],
+        vec![
+            Arc::new(HttpReactionFactory),
+            Arc::new(HttpDeliveryReactionFactory),
+        ],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -126,7 +129,7 @@ impl drasi_plugin_sdk::UpdatePlanner for HttpReactionFactory {
     }
 }
 
-impl Factory for HttpDeliveryFactory {
+impl Factory for HttpDeliveryReactionFactory {
     /// A consumer that delivers exactly once, keyed on durable producer identity.
     fn describe(
         &self,
@@ -177,7 +180,7 @@ impl Factory for HttpDeliveryFactory {
     }
 }
 
-impl drasi_plugin_sdk::UpdatePlanner for HttpDeliveryFactory {
+impl drasi_plugin_sdk::UpdatePlanner for HttpDeliveryReactionFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         delivery_reaction::assess(request)
     }

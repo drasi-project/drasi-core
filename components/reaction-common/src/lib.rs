@@ -9,4 +9,4 @@ pub mod templates;
 #[cfg(feature = "sse")]
 pub mod sse;
 
-pub use templates::{input_alias, input_aliases, OperationType, QueryConfig, TemplateSpec};
+pub use templates::{input_alias, input_aliases, OperationType, RouteTemplates, TemplateSpec};

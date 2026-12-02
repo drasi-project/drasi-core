@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::{plugin, HttpDeliveryFactory, HttpReactionFactory};
+use crate::{plugin, HttpDeliveryReactionFactory, HttpReactionFactory};
 use async_trait::async_trait;
 use drasi_network_common::config::{SecretString, TlsMaterial};
 use drasi_plugin_sdk::lifecycle::{ApplyError, LifecycleErrorKind, StopMode, UpdateBoundary};
@@ -77,9 +77,9 @@ fn metadata_is_valid() -> Result<()> {
     }
     let headers = &reaction.configuration.fields["secretHeaders"];
     assert!(!headers.secret && headers.items.as_ref().is_some_and(|value| value.secret));
-    let consumer = HttpDeliveryFactory.metadata();
+    let consumer = HttpDeliveryReactionFactory.metadata();
     assert_eq!(
-        HttpDeliveryFactory
+        HttpDeliveryReactionFactory
             .metadata()
             .capabilities
             .services

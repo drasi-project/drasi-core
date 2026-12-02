@@ -13,4 +13,4 @@ pub struct SseExtension {
 }
 
 pub type TemplateSpec = crate::TemplateSpec<SseExtension>;
-pub type QueryConfig = crate::QueryConfig<SseExtension>;
+pub type SseRoute = crate::RouteTemplates<SseExtension>;

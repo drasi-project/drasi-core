@@ -593,7 +593,7 @@ fn update(
 ) -> ApplyUpdateRequest {
     let id = ComponentId::try_new(SOURCE_ID).unwrap();
     let request = drasi_plugin_sdk::testing::update_request(
-        &crate::MsSqlSourceFactory,
+        &crate::MsSqlChangesFactory,
         &id,
         current.to_value().unwrap(),
         proposed.to_value().unwrap(),

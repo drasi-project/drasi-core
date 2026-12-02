@@ -43,16 +43,16 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const POSTGRES_TRANSACTIONS: &str = "drasi.postgres/transactions";
 pub const POSTGRES_CHANGES: &str = "drasi.postgres/changes";
 
-pub struct PostgresSourceFactory;
-pub struct PostgresRowsFactory;
+pub struct PostgresTransactionsFactory;
+pub struct PostgresChangesFactory;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
         vec![
-            Arc::new(PostgresSourceFactory),
-            Arc::new(PostgresRowsFactory),
+            Arc::new(PostgresTransactionsFactory),
+            Arc::new(PostgresChangesFactory),
         ],
         vec![drasi_contracts::GraphChangeCodec::schema()],
     )
@@ -199,8 +199,8 @@ macro_rules! postgres_factory {
     };
 }
 
-postgres_factory!(PostgresSourceFactory, Mode::Transactions);
-postgres_factory!(PostgresRowsFactory, Mode::Rows);
+postgres_factory!(PostgresTransactionsFactory, Mode::Transactions);
+postgres_factory!(PostgresChangesFactory, Mode::Rows);
 
 /// Constructs a `mode` source from its bound single-owner progress.
 fn create(
@@ -252,12 +252,12 @@ mod tests {
         for (name, metadata, ports) in [
             (
                 POSTGRES_TRANSACTIONS,
-                PostgresSourceFactory.metadata(),
+                PostgresTransactionsFactory.metadata(),
                 PostgresTransactionSource::transaction_ports(),
             ),
             (
                 POSTGRES_CHANGES,
-                PostgresRowsFactory.metadata(),
+                PostgresChangesFactory.metadata(),
                 PostgresTransactionSource::row_ports(),
             ),
         ] {
@@ -287,12 +287,15 @@ mod tests {
         assert_eq!(transaction.id(), &transaction_id);
         assert_eq!(
             transaction.ports(),
-            PostgresSourceFactory.metadata().ports.as_slice()
+            PostgresTransactionsFactory.metadata().ports.as_slice()
         );
         let row_id = drasi_contracts::ComponentId::generate();
         let row = PostgresTransactionSource::describe_rows(row_id.clone())?;
         assert_eq!(row.id(), &row_id);
-        assert_eq!(row.ports(), PostgresRowsFactory.metadata().ports.as_slice());
+        assert_eq!(
+            row.ports(),
+            PostgresChangesFactory.metadata().ports.as_slice()
+        );
         Ok(())
     }
 }

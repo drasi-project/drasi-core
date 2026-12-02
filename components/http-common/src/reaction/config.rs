@@ -27,7 +27,7 @@ use reqwest::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub use drasi_reaction_common::{OperationType, QueryConfig, TemplateSpec};
+pub use drasi_reaction_common::{OperationType, RouteTemplates, TemplateSpec};
 
 /// HTTP-specific extension flattened next to the shared [`TemplateSpec`]'s
 /// `template` (request body) field.
@@ -54,22 +54,22 @@ pub struct HttpCallExt {
 pub type HttpCallSpec = TemplateSpec<HttpCallExt>;
 
 /// Per-query configuration: separate [`HttpCallSpec`] for each operation.
-pub type HttpQueryConfig = QueryConfig<HttpCallExt>;
+pub type HttpRoute = RouteTemplates<HttpCallExt>;
 
 /// The HTTP reaction's `outputTemplates`: per-output routes and a default.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct HttpOutputTemplates {
+pub struct HttpRouting {
     /// Fallback template used when no per-output route matches. When neither
     /// this nor a matching `routes` entry exists, the reaction handles the change
     /// as configured by its `unroutedChanges`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_template: Option<HttpQueryConfig>,
+    pub default_template: Option<HttpRoute>,
 
     /// Per-output route overrides keyed by output alias or its last dotted
     /// segment.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub routes: HashMap<String, HttpQueryConfig>,
+    pub routes: HashMap<String, HttpRoute>,
 }
 
 /// Check the static parts of a call spec: the method, the header names and
@@ -94,7 +94,7 @@ fn validate_call_spec(spec: &HttpCallSpec) -> anyhow::Result<()> {
 }
 
 /// Check the static parts of every call spec in a per-query config.
-fn validate_query_config(qc: &HttpQueryConfig) -> anyhow::Result<()> {
+fn validate_route(qc: &HttpRoute) -> anyhow::Result<()> {
     if let Some(spec) = &qc.added {
         validate_call_spec(spec).context("'added' template")?;
     }
@@ -107,7 +107,7 @@ fn validate_query_config(qc: &HttpQueryConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
-impl HttpOutputTemplates {
+impl HttpRouting {
     /// Check the static parts of every template: each HTTP method, header
     /// name and untemplated header value. Route keys are checked against the
     /// reaction's outputs with `drasi_template_common::routing::validate_routes`,
@@ -115,10 +115,10 @@ impl HttpOutputTemplates {
     /// `drasi-template-common`, the engine that renders them.
     pub fn validate(&self) -> anyhow::Result<()> {
         if let Some(default) = &self.default_template {
-            validate_query_config(default).context("default template")?;
+            validate_route(default).context("default template")?;
         }
         for (key, qc) in &self.routes {
-            validate_query_config(qc).with_context(|| format!("route '{key}'"))?;
+            validate_route(qc).with_context(|| format!("route '{key}'"))?;
         }
         Ok(())
     }

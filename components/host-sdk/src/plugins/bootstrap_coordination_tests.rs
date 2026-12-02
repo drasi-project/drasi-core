@@ -309,7 +309,7 @@ struct Provider(SourceProgressView, Arc<ProviderStop>, bool);
 
 #[async_trait]
 impl sdk::DurableBootstrapProvider for Provider {
-    fn validate_query_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
+    fn validate_subscriber_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
         anyhow::ensure!(!self.2, "provider scope mismatch");
         Ok(())
     }
@@ -386,7 +386,7 @@ impl sdk::BootstrapFactory for PairedFactory {
         &self,
         _: &CreateRequest,
         source: sdk::SourceBootstrapPairing,
-    ) -> anyhow::Result<sdk::LinkedBootstrapProvider> {
+    ) -> anyhow::Result<sdk::PairedBootstrapProvider> {
         anyhow::ensure!(
             source.metadata().source
                 == ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?
@@ -457,7 +457,7 @@ async fn other_subscriber_is_independent(
     coordinator: &Arc<PluginSourceBootstrapResource>,
 ) -> anyhow::Result<()> {
     let other = owner("other");
-    let provider = paired.bootstrap_factories()[0].create_paired_query_provider(
+    let provider = paired.bootstrap_factories()[0].create_paired_subscriber_provider(
         other.component_id().clone(),
         json!({}),
         scope(0),
@@ -582,7 +582,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         )
         .is_err());
     assert!(paired_factory
-        .create_paired_query_provider(
+        .create_paired_subscriber_provider(
             query.component_id().clone(),
             json!({}),
             scope(0),
@@ -592,7 +592,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         )
         .is_err());
     assert!(paired_factory
-        .create_paired_query_provider(
+        .create_paired_subscriber_provider(
             other.component_id().clone(),
             json!({}),
             scope(0),
@@ -601,7 +601,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
             None,
         )
         .is_err());
-    let provider = paired_factory.create_paired_query_provider(
+    let provider = paired_factory.create_paired_subscriber_provider(
         query.component_id().clone(),
         json!({}),
         scope(0),
@@ -611,7 +611,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
     )?;
     assert!(
         paired_factory
-            .create_paired_query_provider(
+            .create_paired_subscriber_provider(
                 query.component_id().clone(),
                 json!({}),
                 scope(0),
@@ -731,7 +731,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         )
         .is_err());
     assert!(paired_factory
-        .create_paired_query_provider(
+        .create_paired_subscriber_provider(
             query.component_id().clone(),
             json!({}),
             scope(0),
@@ -818,7 +818,7 @@ async fn only_a_catch_up_capable_coordinator_receives_catch_up_requests() -> any
                     .contains("does not answer catch-up requests"),
                 "{refused:#}"
             );
-            let provider = paired.bootstrap_factories()[0].create_paired_query_provider(
+            let provider = paired.bootstrap_factories()[0].create_paired_subscriber_provider(
                 query.component_id().clone(),
                 json!({}),
                 scope(0),
@@ -876,7 +876,7 @@ async fn replacement_matrix(shared: bool) -> anyhow::Result<()> {
         None,
     )?;
     let open = || {
-        paired.bootstrap_factories()[0].create_paired_query_provider(
+        paired.bootstrap_factories()[0].create_paired_subscriber_provider(
             query.component_id().clone(),
             json!({}),
             scope(0),
@@ -983,7 +983,7 @@ async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fen
             None,
         )?;
         let open = || {
-            paired.bootstrap_factories()[0].create_paired_query_provider(
+            paired.bootstrap_factories()[0].create_paired_subscriber_provider(
                 query.component_id().clone(),
                 json!({}),
                 scope(0),
@@ -1154,7 +1154,7 @@ async fn rejected_replacement_matrix(shared: bool) -> anyhow::Result<()> {
         None,
     )?;
     let open = || {
-        paired.bootstrap_factories()[0].create_paired_query_provider(
+        paired.bootstrap_factories()[0].create_paired_subscriber_provider(
             query.component_id().clone(),
             json!({}),
             scope(0),
@@ -1325,7 +1325,7 @@ async fn bootstrap_coordination_shared_queries_keep_independent_provider_leases(
         ),
     );
     let open = |owner: &Arc<QuerySourceProgress>| {
-        paired.bootstrap_factories()[0].create_paired_query_provider(
+        paired.bootstrap_factories()[0].create_paired_subscriber_provider(
             owner.component_id().clone(),
             json!({}),
             scope(0),

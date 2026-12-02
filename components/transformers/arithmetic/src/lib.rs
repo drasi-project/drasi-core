@@ -14,13 +14,13 @@ use std::sync::Arc;
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
 
-pub struct ArithmeticFactory;
+pub struct ArithmeticTransformerFactory;
 
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(ArithmeticFactory)],
+        vec![Arc::new(ArithmeticTransformerFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -28,7 +28,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for ArithmeticFactory {
+impl Factory for ArithmeticTransformerFactory {
     /// Outputs carry a new volatile producer identity on every construction.
     fn describe(
         &self,

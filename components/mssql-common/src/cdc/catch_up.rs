@@ -35,7 +35,7 @@ use drasi_contracts::{
     source_failure, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
     ChangeEnvelope, ComponentId, SourceCatchUp, SourceFailure, SourceProgressView, StreamId,
 };
-use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
+use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use std::{
     cmp::Ordering,
     collections::VecDeque,
@@ -74,7 +74,7 @@ pub struct CatchUp {
     prepared: tokio::sync::Mutex<Option<Prepared>>,
     reached: Arc<Mutex<Option<Reached>>>,
     stop: watch::Sender<bool>,
-    scope: Option<QueryScope>,
+    scope: Option<SubscriberScope>,
 }
 
 impl CatchUp {
@@ -111,7 +111,7 @@ impl CatchUp {
 
     /// Serve only the subscriber `scope`. Without it any instance is
     /// accepted.
-    pub fn with_scope(mut self, scope: QueryScope) -> Self {
+    pub fn with_scope(mut self, scope: SubscriberScope) -> Self {
         self.scope = Some(scope);
         self
     }
@@ -181,11 +181,16 @@ impl CatchUp {
 
 #[async_trait]
 impl DurableBootstrapProvider for CatchUp {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         self.scope
             .clone()
             .unwrap_or_else(|| {
-                QueryScope::new(
+                SubscriberScope::new(
                     instance,
                     self.progress.graph_id(),
                     self.progress.component_id().clone(),

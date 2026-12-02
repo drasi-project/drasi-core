@@ -5,7 +5,7 @@
 
 use crate::{
     abi::{self, bootstrap_coordination::*},
-    bootstrap::{self, QueryScope},
+    bootstrap::{self, SubscriberScope},
     transport::{self, Failure},
     ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
 };
@@ -143,14 +143,14 @@ impl SourceBootstrapPairing {
     }
 
     /// Transfer one actual source-owned provider through the existing bootstrap ABI.
-    pub fn open(&self) -> anyhow::Result<LinkedBootstrapProvider> {
+    pub fn open(&self) -> anyhow::Result<PairedBootstrapProvider> {
         let mut raw = abi::bootstrap::BootstrapHandle::null();
         unsafe {
             transport::take_status(self.raw.open.expect("validated")(
                 self.raw.context,
                 &mut raw,
             ))?;
-            LinkedBootstrapProvider::from_raw(raw)
+            PairedBootstrapProvider::from_raw(raw)
         }
     }
 }
@@ -163,11 +163,11 @@ impl Drop for SourceBootstrapPairing {
 
 /// Owns a provider allocated by the source library. Its Rust layout is never
 /// transferred: only the original handle and producer callbacks cross the ABI.
-pub struct LinkedBootstrapProvider {
+pub struct PairedBootstrapProvider {
     raw: Option<abi::bootstrap::BootstrapHandle>,
 }
 
-impl LinkedBootstrapProvider {
+impl PairedBootstrapProvider {
     unsafe fn from_raw(raw: abi::bootstrap::BootstrapHandle) -> anyhow::Result<Self> {
         let table = unsafe { transport::checked_table(raw.vtable)? };
         anyhow::ensure!(
@@ -187,7 +187,7 @@ impl LinkedBootstrapProvider {
     }
 }
 
-impl Drop for LinkedBootstrapProvider {
+impl Drop for PairedBootstrapProvider {
     fn drop(&mut self) {
         if let Some(raw) = self.raw.take() {
             unsafe { (*raw.vtable).release.expect("validated")(raw.state) };
@@ -230,7 +230,7 @@ pub fn ensure_coordinated_request(
 /// its session completes at once with nothing. A returning subscriber catches
 /// up through [`PluginSourceBootstrapCoordinator::open_catch_up`] instead.
 pub struct LiveStartProvider {
-    scope: QueryScope,
+    scope: SubscriberScope,
     progress: SourceProgressView,
 }
 
@@ -239,7 +239,7 @@ impl LiveStartProvider {
     /// coordinator created by `coordinator`.
     pub fn new(coordinator: &CreateRequest, progress: SourceProgressView) -> anyhow::Result<Self> {
         Ok(Self {
-            scope: QueryScope::of_subscriber(coordinator, &progress)?,
+            scope: SubscriberScope::of_subscriber(coordinator, &progress)?,
             progress,
         })
     }
@@ -247,7 +247,7 @@ impl LiveStartProvider {
 
 #[async_trait]
 impl DurableBootstrapProvider for LiveStartProvider {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance: &str,
         graph: &str,
@@ -331,7 +331,7 @@ mod tests {
             state: Box::into_raw(Box::new(released.clone())).cast(),
             vtable: &INCOMPLETE,
         };
-        assert!(unsafe { LinkedBootstrapProvider::from_raw(raw) }.is_err());
+        assert!(unsafe { PairedBootstrapProvider::from_raw(raw) }.is_err());
         assert_eq!(released.load(Ordering::Acquire), 1);
         assert_eq!(Arc::strong_count(&released), 1);
     }

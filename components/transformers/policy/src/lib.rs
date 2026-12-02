@@ -31,14 +31,14 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_POLICY: &str = "drasi.standard/policy";
 
 /// Constructs independent, initially empty policy transformers.
-pub struct PolicyFactory;
+pub struct PolicyTransformerFactory;
 
 /// The plugin definition, suitable for static registration or native export.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(PolicyFactory)],
+        vec![Arc::new(PolicyTransformerFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -49,7 +49,7 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
-impl Factory for PolicyFactory {
+impl Factory for PolicyTransformerFactory {
     /// Outputs carry a new volatile producer identity on every construction.
     fn describe(
         &self,
@@ -96,7 +96,7 @@ impl Factory for PolicyFactory {
     }
 }
 
-impl UpdatePlanner for PolicyFactory {
+impl UpdatePlanner for PolicyTransformerFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         component::assess(request)
     }

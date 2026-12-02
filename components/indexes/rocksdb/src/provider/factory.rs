@@ -35,19 +35,19 @@ use crate::{RocksDbMemoryBudget, RocksIndexOptions};
 pub const ROCKSDB_INDEXES: &str = "drasi.rocksdb/indexes";
 pub const CONFIGURATION_VERSION: u32 = 1;
 
-/// The static-only plugin publishing [`RocksDbIndexFactory`] with a default
+/// The static-only plugin publishing [`RocksDbIndexesFactory`] with a default
 /// shared memory budget, created when the first provider is.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
-    plugin_definition(RocksDbIndexFactory::default())
+    plugin_definition(RocksDbIndexesFactory::default())
 }
 
 /// The static-only plugin whose providers share `budget` unless a
 /// configuration sets its own `memoryBudgetBytes`.
 pub fn plugin_with(budget: RocksDbMemoryBudget) -> anyhow::Result<PluginDefinition> {
-    plugin_definition(RocksDbIndexFactory::new(budget))
+    plugin_definition(RocksDbIndexesFactory::new(budget))
 }
 
-fn plugin_definition(factory: RocksDbIndexFactory) -> anyhow::Result<PluginDefinition> {
+fn plugin_definition(factory: RocksDbIndexesFactory) -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
@@ -103,11 +103,11 @@ fn configuration() -> anyhow::Result<ConfigDefinition> {
 /// Creates [`RocksDbGraphIndexProvider`]s. Providers without their own
 /// `memoryBudgetBytes` share the factory's budget.
 #[derive(Default)]
-pub struct RocksDbIndexFactory {
+pub struct RocksDbIndexesFactory {
     budget: OnceLock<RocksDbMemoryBudget>,
 }
 
-impl RocksDbIndexFactory {
+impl RocksDbIndexesFactory {
     pub fn new(budget: RocksDbMemoryBudget) -> Self {
         Self {
             budget: OnceLock::from(budget),
@@ -159,7 +159,7 @@ fn settings(configuration: &Value) -> anyhow::Result<Settings> {
 }
 
 #[async_trait]
-impl IndexProviderFactory for RocksDbIndexFactory {
+impl IndexProviderFactory for RocksDbIndexesFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(ROCKSDB_INDEXES, "1")

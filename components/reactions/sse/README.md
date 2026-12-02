@@ -24,7 +24,7 @@ Load `libdrasi_reaction_sse.dylib` (macOS), `.so` (Linux) or
 `drasi_reaction_sse.dll` (Windows) from `target/debug`. No other
 plugin library, gRPC or `protoc` is required. For static hosting, pass
 `plugin()?` to `drasi_host_sdk::plugins::PluginLibrary::from_definition`.
-The crate also exposes `SseFactory`, `SseReactionConfig` and `sse_payload`.
+The crate also exposes `SseReactionFactory`, `SseReactionConfig` and `sse_payload`.
 
 ## Quick start
 

@@ -325,7 +325,7 @@ fn paired_provider(
         progress,
         None,
     )?;
-    bootstrap.create_paired_query_provider(
+    bootstrap.create_paired_subscriber_provider(
         query,
         serde_json::json!({}),
         scope,

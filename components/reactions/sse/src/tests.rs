@@ -87,7 +87,12 @@ fn component_id() -> ComponentId {
 }
 
 async fn started(configuration: Value) -> Result<Box<dyn PluginReaction>> {
-    let mut reaction = create_reaction(&SseFactory, &component_id(), configuration, &inputs())?;
+    let mut reaction = create_reaction(
+        &SseReactionFactory,
+        &component_id(),
+        configuration,
+        &inputs(),
+    )?;
     reaction.initialize(&contexts::initialize()).await?;
     reaction.start(&mut contexts::start()).await?;
     Ok(reaction)
@@ -292,10 +297,10 @@ impl Factory for Observed {
         Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
-        SseFactory.metadata()
+        SseReactionFactory.metadata()
     }
     fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        SseFactory.configuration_details()
+        SseReactionFactory.configuration_details()
     }
     fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
         Some(self)
@@ -306,7 +311,10 @@ impl Factory for Observed {
         control: ControlSender,
         services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
-        match SseFactory.create(request, control, services)?.component {
+        match SseReactionFactory
+            .create(request, control, services)?
+            .component
+        {
             Component::Reaction(inner) => Ok(Component::Reaction(Box::new(ObservedReaction {
                 inner,
                 probe: self.probe.clone(),
@@ -322,7 +330,7 @@ impl drasi_plugin_sdk::UpdatePlanner for Observed {
         &self,
         request: &drasi_plugin_sdk::UpdateRequest,
     ) -> Result<drasi_plugin_sdk::lifecycle::Assessment> {
-        drasi_plugin_sdk::UpdatePlanner::assess(&SseFactory, request)
+        drasi_plugin_sdk::UpdatePlanner::assess(&SseReactionFactory, request)
     }
 }
 
@@ -384,12 +392,12 @@ fn conformance(factory: &dyn Factory) -> ReactionConformance<'_> {
 #[test]
 fn metadata_is_valid() -> Result<()> {
     plugin()?;
-    let capabilities = SseFactory.metadata().capabilities;
+    let capabilities = SseReactionFactory.metadata().capabilities;
     assert!(capabilities.management && capabilities.erases_owned_state);
-    assert!(SseFactory.update_planner().is_some());
-    let details = SseFactory.configuration_details();
-    details.validate_schema(&SseFactory.metadata().configuration)?;
-    let schema = &SseFactory.metadata().configuration;
+    assert!(SseReactionFactory.update_planner().is_some());
+    let details = SseReactionFactory.configuration_details();
+    details.validate_schema(&SseReactionFactory.metadata().configuration)?;
+    let schema = &SseReactionFactory.metadata().configuration;
     for secret in ["authToken", "authTokenSecondary", "tlsPrivateKeyPem"] {
         assert!(schema.fields[secret].secret, "{secret} must be secret");
     }
@@ -421,13 +429,15 @@ async fn lifecycle_conformance_multi_thread() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn erase_is_an_idempotent_no_op() -> Result<()> {
-    conformance(&SseFactory).erase(base(free_port())).await
+    conformance(&SseReactionFactory)
+        .erase(base(free_port()))
+        .await
 }
 
 #[test]
 fn configuration_round_trips() -> Result<()> {
     let certificate = self_signed(&["localhost"]);
-    conformance(&SseFactory).configuration_round_trip(&[
+    conformance(&SseReactionFactory).configuration_round_trip(&[
         base(9100),
         json!({}),
         with(
@@ -463,7 +473,7 @@ fn assessment_matrix() -> Result<()> {
     let current = base(9000);
     let certificate = self_signed(&["localhost"]);
     let change = |extra: Value| with(current.clone(), extra);
-    conformance(&SseFactory).assess_matrix(
+    conformance(&SseReactionFactory).assess_matrix(
         &current,
         &[
             (current.clone(), Some(Pause)),
@@ -513,13 +523,18 @@ fn assessment_matrix() -> Result<()> {
         ],
     )?;
     // A change to the incoming edges replaces the reaction.
-    let mut request = update_request(&SseFactory, &component_id(), current.clone(), current);
+    let mut request = update_request(
+        &SseReactionFactory,
+        &component_id(),
+        current.clone(),
+        current,
+    );
     request.current.inputs = inputs();
     let mut moved = inputs();
     moved[0].stream = StreamId::try_new("q/other")?;
     request.proposed.inputs = moved;
     assert_eq!(
-        SseFactory
+        SseReactionFactory
             .update_planner()
             .expect("factory planner")
             .assess(&request)?
@@ -565,7 +580,7 @@ async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
     let port = free_port();
     let mut reaction = started(base(port)).await?;
     let proposed = with(base(port), json!({"eventIds": true}));
-    let mut request = update_request(&SseFactory, &component_id(), base(port), proposed);
+    let mut request = update_request(&SseReactionFactory, &component_id(), base(port), proposed);
     request.current.inputs = inputs();
     request.proposed.inputs = inputs();
     let management = reaction.management().context("management")?;
@@ -752,7 +767,8 @@ async fn abort_closes_connections_promptly() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn pre_cancelled_start_binds_nothing_and_remains_startable() -> Result<()> {
     let port = free_port();
-    let mut reaction = create_reaction(&SseFactory, &component_id(), base(port), &inputs())?;
+    let mut reaction =
+        create_reaction(&SseReactionFactory, &component_id(), base(port), &inputs())?;
     reaction.initialize(&contexts::initialize()).await?;
     let error = reaction
         .start(&mut contexts::cancelled_start())
@@ -771,7 +787,7 @@ fn direct_reaction(config: Value) -> Result<SseReaction> {
     let config = SseReactionConfig::parse(config)?;
     let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
     SseReaction::new(
-        SseFactory.metadata().descriptor(component_id())?,
+        SseReactionFactory.metadata().descriptor(component_id())?,
         config,
         outputs,
         None,
@@ -1179,7 +1195,7 @@ fn routes_must_name_an_incoming_output() -> Result<()> {
     let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
     assert!(config.validate_outputs(&outputs).is_err());
     assert!(create_reaction(
-        &SseFactory,
+        &SseReactionFactory,
         &component_id(),
         json!({"outputs": q_outputs(), "routes": {"missing": {}}}),
         &inputs()
@@ -1386,7 +1402,12 @@ async fn idle_dynamic_paths_are_pruned_at_the_path_bound() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn handle_requires_a_started_listener() -> Result<()> {
-    let mut reaction = create_reaction(&SseFactory, &component_id(), base(free_port()), &inputs())?;
+    let mut reaction = create_reaction(
+        &SseReactionFactory,
+        &component_id(),
+        base(free_port()),
+        &inputs(),
+    )?;
     assert!(reaction.handle(input(1)?).await.is_err());
     reaction.initialize(&contexts::initialize()).await?;
     reaction.start(&mut contexts::start()).await?;
@@ -1405,7 +1426,7 @@ fn unknown_helpers_in_any_branch_are_refused_at_construction() {
     ] {
         let config = with(base(free_port()), json!({"routes": {"q": {"added": spec}}}));
         assert!(
-            create_reaction(&SseFactory, &component_id(), config, &inputs()).is_err(),
+            create_reaction(&SseReactionFactory, &component_id(), config, &inputs()).is_err(),
             "{spec}"
         );
     }
@@ -1465,7 +1486,12 @@ async fn routes_of_two_outputs_publish_only_on_their_own_paths() -> Result<()> {
         output: OutputEndpoint::new(ComponentId::try_new(OTHER)?, PortId::try_new("out")?),
         stream: StreamId::try_new("r/out")?,
     });
-    let mut reaction = create_reaction(&SseFactory, &component_id(), configuration, &bindings)?;
+    let mut reaction = create_reaction(
+        &SseReactionFactory,
+        &component_id(),
+        configuration,
+        &bindings,
+    )?;
     reaction.initialize(&contexts::initialize()).await?;
     reaction.start(&mut contexts::start()).await?;
     let client = client();

@@ -199,7 +199,7 @@ impl Provider {
 }
 #[async_trait]
 impl sdk::DurableBootstrapProvider for Provider {
-    fn validate_query_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
+    fn validate_subscriber_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
         Ok(())
     }
     fn recovery_reader(&self) -> Option<drasi_contracts::SourceProgressView> {

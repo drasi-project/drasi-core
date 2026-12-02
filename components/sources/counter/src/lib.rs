@@ -14,13 +14,13 @@ use std::sync::Arc;
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_VOLATILE_COUNTER: &str = "drasi.standard/volatile-counter";
 
-pub struct CounterFactory;
+pub struct CounterSourceFactory;
 
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(CounterFactory)],
+        vec![Arc::new(CounterSourceFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -28,7 +28,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for CounterFactory {
+impl Factory for CounterSourceFactory {
     /// Outputs carry only source replay progress unless published through a Host admission channel.
     fn describe(
         &self,
@@ -79,7 +79,7 @@ impl Factory for CounterFactory {
     }
 }
 
-impl drasi_plugin_sdk::UpdatePlanner for CounterFactory {
+impl drasi_plugin_sdk::UpdatePlanner for CounterSourceFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         component::plan_update(request).map(Assessment::from)
     }

@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 pub use backend::{endpoint, MySql};
 pub use config::MySqlStoredProcConfig;
-pub use drasi_reaction_common::{QueryConfig, TemplateSpec};
+pub use drasi_reaction_common::{RouteTemplates, TemplateSpec};
 pub use drasi_storedproc_common::{owner, RenderError};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");

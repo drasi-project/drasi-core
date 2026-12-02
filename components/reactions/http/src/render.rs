@@ -6,7 +6,7 @@
 //! never falls back to another body, URL or header (D-5).
 
 use anyhow::{Context, Result};
-use drasi_http_common::reaction::config::HttpOutputTemplates;
+use drasi_http_common::reaction::config::HttpRouting;
 use drasi_template_common::Templates;
 use serde_json::Value;
 
@@ -19,7 +19,7 @@ pub(crate) struct Renderer {
 
 impl Renderer {
     /// Compiles every body, URL and header template.
-    pub(crate) fn new(templates: Option<&HttpOutputTemplates>) -> Result<Self> {
+    pub(crate) fn new(templates: Option<&HttpRouting>) -> Result<Self> {
         let mut renderer = Self {
             templates: Templates::new(),
         };
@@ -70,7 +70,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn templates(spec: Value) -> HttpOutputTemplates {
+    fn templates(spec: Value) -> HttpRouting {
         serde_json::from_value(json!({"defaultTemplate":{"added":spec}})).expect("templates")
     }
 

@@ -236,7 +236,7 @@ impl CompositeBootstrapProvider {
                         .all(|member| !Arc::ptr_eq(&member.provider, &provider)),
                 "composite bootstrap providers must have distinct IDs and actual handles"
             );
-            provider.validate_query_scope(&instance, &graph, &component)?;
+            provider.validate_subscriber_scope(&instance, &graph, &component)?;
             let actual = provider.recovery_reader();
             if let Some(actual) = &actual {
                 anyhow::ensure!(
@@ -303,9 +303,11 @@ impl CompositeBootstrapProvider {
 
     fn validate_children(&self) -> Result<()> {
         for member in &self.members {
-            member
-                .provider
-                .validate_query_scope(&self.instance, &self.graph, &self.component)?;
+            member.provider.validate_subscriber_scope(
+                &self.instance,
+                &self.graph,
+                &self.component,
+            )?;
             anyhow::ensure!(
                 match (&member.reader, member.provider.recovery_reader()) {
                     (None, None) => true,
@@ -610,7 +612,7 @@ impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
         Ok(())
     }
 
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance: &str,
         graph: &str,

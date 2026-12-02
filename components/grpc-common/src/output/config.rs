@@ -14,7 +14,7 @@
 
 //! Template and payload configuration of the gRPC reaction.
 
-use drasi_reaction_common::QueryConfig;
+use drasi_reaction_common::RouteTemplates;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -46,27 +46,27 @@ pub struct GrpcTemplateExtension {
     pub metadata: HashMap<String, String>,
 }
 
-pub type GrpcQueryConfig = QueryConfig<GrpcTemplateExtension>;
+pub type GrpcRoute = RouteTemplates<GrpcTemplateExtension>;
 
 /// Optional Handlebars-based output template configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct OutputTemplates {
+pub struct GrpcRouting {
     /// Default template applied when no per-query override matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_template: Option<GrpcQueryConfig>,
+    pub default_template: Option<GrpcRoute>,
 
     /// Per-output overrides keyed by output alias or its last dotted segment.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub routes: HashMap<String, GrpcQueryConfig>,
+    pub routes: HashMap<String, GrpcRoute>,
 }
 
-impl OutputTemplates {
+impl GrpcRouting {
     /// Returns `true` if at least one non-empty template string is configured
     /// (either in the default template or any per-query route). Used to avoid
     /// allocating a Handlebars engine when no template would ever render.
     pub fn has_renderable_templates(&self) -> bool {
-        fn has_nonempty(qc: &GrpcQueryConfig) -> bool {
+        fn has_nonempty(qc: &GrpcRoute) -> bool {
             [qc.added.as_ref(), qc.updated.as_ref(), qc.deleted.as_ref()]
                 .into_iter()
                 .flatten()
@@ -82,8 +82,8 @@ mod behavior_tests {
     use super::*;
     use drasi_reaction_common::TemplateSpec;
 
-    fn qc(template: &str, metadata: HashMap<String, String>) -> GrpcQueryConfig {
-        QueryConfig {
+    fn qc(template: &str, metadata: HashMap<String, String>) -> GrpcRoute {
+        RouteTemplates {
             added: Some(TemplateSpec::with_extension(
                 template,
                 GrpcTemplateExtension { metadata },
@@ -95,9 +95,9 @@ mod behavior_tests {
 
     #[test]
     fn has_renderable_templates_is_false_for_empty_or_whitespace() {
-        assert!(!OutputTemplates::default().has_renderable_templates());
+        assert!(!GrpcRouting::default().has_renderable_templates());
 
-        let only_whitespace = OutputTemplates {
+        let only_whitespace = GrpcRouting {
             default_template: Some(qc("   ", HashMap::new())),
             routes: HashMap::new(),
         };
@@ -109,7 +109,7 @@ mod behavior_tests {
 
     #[test]
     fn has_renderable_templates_is_true_for_body_route_or_metadata() {
-        let default_body = OutputTemplates {
+        let default_body = GrpcRouting {
             default_template: Some(qc(r#"{"id":1}"#, HashMap::new())),
             routes: HashMap::new(),
         };
@@ -117,7 +117,7 @@ mod behavior_tests {
 
         let mut routes = HashMap::new();
         routes.insert("q1".to_string(), qc(r#"{"id":1}"#, HashMap::new()));
-        let route_body = OutputTemplates {
+        let route_body = GrpcRouting {
             default_template: None,
             routes,
         };
@@ -127,7 +127,7 @@ mod behavior_tests {
         // extension metadata must be rendered through Handlebars.
         let mut md = HashMap::new();
         md.insert("x-op".to_string(), "{{operation}}".to_string());
-        let metadata_only = OutputTemplates {
+        let metadata_only = GrpcRouting {
             default_template: Some(qc("", md)),
             routes: HashMap::new(),
         };

@@ -322,7 +322,7 @@ impl Drop for Reader {
 }
 
 impl MySqlSnapshot {
-    pub fn validate_query_scope(
+    pub fn validate_subscriber_scope(
         &self,
         _instance_id: &str,
         graph_id: &str,

@@ -11,7 +11,7 @@ use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
-    HostSourceProgress, PluginBootstrapProvider, PluginDefinition, QueryScope,
+    HostSourceProgress, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
 use std::sync::Arc;
 
@@ -66,13 +66,13 @@ impl BootstrapFactory for HttpBootstrapFactory {
         self.metadata()
             .configuration
             .validate(&request.configuration)?;
-        let scope = QueryScope::of_request(request, "HTTP bootstrap")?;
+        let scope = SubscriberScope::of_request(request, "HTTP bootstrap")?;
         let mut provider = HttpBootstrapProvider::new(
             serde_json::from_value(request.configuration.clone())?,
             session.served()?.clone(),
             session.labels.clone(),
         )?;
-        provider.query_scope = Some(scope);
+        provider.subscriber_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }

@@ -53,7 +53,7 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
     )?;
     source.initialize(&hooks::initialize_ctx()).await?;
     let provider = bootstrap_factory(drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP)?
-        .create_paired_query_provider(
+        .create_paired_subscriber_provider(
             owner.component_id().clone(),
             json!({}),
             scope(),
@@ -90,8 +90,13 @@ struct Observed<O> {
 
 #[async_trait]
 impl<O: SnapshotObserver> SubscriberBootstrapProvider for Observed<O> {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        self.inner.validate_query_scope(instance, graph, query)
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
+        self.inner.validate_subscriber_scope(instance, graph, query)
     }
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         self.inner.recovery_reader()

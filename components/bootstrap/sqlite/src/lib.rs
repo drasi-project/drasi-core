@@ -29,7 +29,7 @@ use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
     CreateRequest, ElementNamespace, HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
-    QueryScope,
+    SubscriberScope,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -47,7 +47,7 @@ pub use snapshot::{SqliteBootstrapConfig, SqliteBootstrapProvider};
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const SQLITE_SNAPSHOT: &str = "drasi.sqlite/snapshot";
 
-pub struct FileBootstrapFactory;
+pub struct SqliteSnapshotFactory;
 
 pub const DEFAULT_MAX_TABLES: usize = 1024;
 pub const DEFAULT_MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -178,7 +178,7 @@ pub fn plugin() -> Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         Vec::new(),
         vec![
-            Arc::new(FileBootstrapFactory),
+            Arc::new(SqliteSnapshotFactory),
             Arc::new(coordinated_factory()),
         ],
         vec![GraphChangeCodec::schema()],
@@ -188,7 +188,7 @@ pub fn plugin() -> Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl BootstrapFactory for FileBootstrapFactory {
+impl BootstrapFactory for SqliteSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
@@ -223,18 +223,18 @@ impl BootstrapFactory for FileBootstrapFactory {
         );
         let config = parse(&request.configuration)?;
         let settings = config.settings();
-        let scope = QueryScope::of_request(request, "SQLite file bootstrap")?;
+        let scope = SubscriberScope::of_request(request, "SQLite file bootstrap")?;
         let served = session.served()?;
         let mut provider =
             SqliteBootstrapProvider::new(served.source.clone(), served.stream.clone(), settings)?
                 .with_labels(session.labels.clone());
-        provider.query_scope = Some(scope);
+        provider.subscriber_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }
 
 fn parse(configuration: &serde_json::Value) -> Result<Configuration> {
-    FileBootstrapFactory
+    SqliteSnapshotFactory
         .metadata()
         .configuration
         .validate(configuration)?;
@@ -262,7 +262,7 @@ mod tests {
     }
 
     fn create(request: &CreateRequest) -> Result<PluginBootstrapProvider> {
-        FileBootstrapFactory.create(request, &session()?, None)
+        SqliteSnapshotFactory.create(request, &session()?, None)
     }
 
     fn request() -> Result<CreateRequest> {
@@ -271,7 +271,7 @@ mod tests {
             activation_credentials_bound: false,
             update_directive: None,
             id: ComponentId::try_new("c6de0d72-9721-581a-9dad-f91259a2ad07")?,
-            implementation: FileBootstrapFactory.metadata().implementation,
+            implementation: SqliteSnapshotFactory.metadata().implementation,
             configuration_version: 1,
             scope: Some(Scope {
                 instance_id: "instance".into(),
@@ -294,21 +294,21 @@ mod tests {
         ExportedPlugin::new(plugin()?)?;
         let request = request()?;
         let provider = create(&request)?;
-        provider.validate_query_scope("instance", "graph", &request.id)?;
+        provider.validate_subscriber_scope("instance", "graph", &request.id)?;
         assert!(provider
-            .validate_query_scope("another", "graph", &request.id)
+            .validate_subscriber_scope("another", "graph", &request.id)
             .is_err());
         assert!(provider
-            .validate_query_scope("instance", "another", &request.id)
+            .validate_subscriber_scope("instance", "another", &request.id)
             .is_err());
         assert!(provider
-            .validate_query_scope(
+            .validate_subscriber_scope(
                 "instance",
                 "graph",
                 &ComponentId::try_new("71abd8b9-3bf1-55bb-9d8d-189a533e0ce0")?
             )
             .is_err());
-        assert!(!FileBootstrapFactory.metadata().source_progress);
+        assert!(!SqliteSnapshotFactory.metadata().source_progress);
         Ok(())
     }
 
@@ -320,7 +320,7 @@ mod tests {
         });
         create(&request)?;
         let details = file_definition().details();
-        details.validate_schema(&FileBootstrapFactory.metadata().configuration)?;
+        details.validate_schema(&SqliteSnapshotFactory.metadata().configuration)?;
         let parsed: Configuration = serde_json::from_value(request.configuration)?;
         assert_eq!(
             details.fields["maxTables"].default,
@@ -372,7 +372,7 @@ mod tests {
         let mut configuration = request()?.configuration;
         configuration["tables"] = json!(["sensors"]);
         configuration["tableKeys"] = json!([{"table": "sensors", "keyColumns": ["serial"]}]);
-        let description = FileBootstrapFactory.describe(&configuration)?;
+        let description = SqliteSnapshotFactory.describe(&configuration)?;
         assert_eq!(description.namespace, ElementNamespace::ServedSource);
         assert_eq!(description.completion, BootstrapCompletionKind::Quiescent);
         let keyed = description.identity.expect("declared identity");
@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn served_source_is_required_from_the_relation() -> Result<()> {
         let request = request()?;
-        assert!(FileBootstrapFactory
+        assert!(SqliteSnapshotFactory
             .create(&request, &BootstrapSession::default(), None)
             .is_err());
         Ok(())

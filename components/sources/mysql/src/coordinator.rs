@@ -34,8 +34,8 @@ use drasi_mysql_common::replication::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, QueryScope, SourceBootstrapLiveProgress,
-    SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    SubscriberScope,
 };
 use std::sync::{Arc, RwLock};
 
@@ -174,7 +174,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&source)?;
-        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let inner = MySqlSnapshot::new(source, stream, engine, progress)?;
         Ok(Arc::new(Provider {
             scope,
@@ -205,7 +205,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         let source = self.request.id.clone();
         let stream = StreamId::try_new(self.config.stream.clone())?;
         let engine = self.config.engine_config(&source)?;
-        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let inner = MySqlCatchUp::new(source, stream, engine, progress, after.clone())?
             .with_activation(self.activation.clone());
         Ok(Arc::new(CatchUpProvider { scope, inner }))
@@ -219,13 +219,18 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
 
 /// A query's coordinated MySQL snapshot.
 struct Provider {
-    scope: QueryScope,
+    scope: SubscriberScope,
     inner: MySqlSnapshot,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for Provider {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         self.scope
             .validate(instance, graph, query, "MySQL bootstrap")
     }
@@ -256,13 +261,18 @@ impl DurableBootstrapProvider for Provider {
 
 /// A returning query's catch-up from the binlog.
 struct CatchUpProvider {
-    scope: QueryScope,
+    scope: SubscriberScope,
     inner: MySqlCatchUp,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for CatchUpProvider {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         self.scope
             .validate(instance, graph, query, "MySQL catch-up")
     }

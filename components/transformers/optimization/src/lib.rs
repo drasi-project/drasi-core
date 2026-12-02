@@ -30,14 +30,14 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_OPTIMIZATION: &str = "drasi.standard/optimization";
 
 /// Constructs independent, initially empty optimization transformers.
-pub struct OptimizationFactory;
+pub struct OptimizationTransformerFactory;
 
 /// The plugin definition, suitable for static registration or native export.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(OptimizationFactory)],
+        vec![Arc::new(OptimizationTransformerFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -48,7 +48,7 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
-impl Factory for OptimizationFactory {
+impl Factory for OptimizationTransformerFactory {
     /// Outputs carry a new volatile producer identity on every construction.
     fn describe(
         &self,
@@ -99,7 +99,7 @@ impl Factory for OptimizationFactory {
     }
 }
 
-impl UpdatePlanner for OptimizationFactory {
+impl UpdatePlanner for OptimizationTransformerFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         component::assess(request)
     }

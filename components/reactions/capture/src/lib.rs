@@ -14,13 +14,13 @@ use std::sync::Arc;
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 
-pub struct CaptureFactory;
+pub struct CaptureReactionFactory;
 
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(CaptureFactory)],
+        vec![Arc::new(CaptureReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -28,7 +28,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for CaptureFactory {
+impl Factory for CaptureReactionFactory {
     /// Inputs do not key delivery on producer identity.
     fn describe(
         &self,

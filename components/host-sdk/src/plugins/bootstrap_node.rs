@@ -275,7 +275,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
             } else {
                 None
             };
-            let provider = factory.create_query_provider(
+            let provider = factory.create_subscriber_provider(
                 origin,
                 configuration.clone(),
                 scope.clone(),

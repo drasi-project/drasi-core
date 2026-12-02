@@ -405,7 +405,7 @@ failed or cancelled coordinator cleanup and are revoked only at final retirement
 Programmatic assembly outside a graph may still use
 `PluginComponentFactory::create_source_bootstrap(...)`,
 `create_component_with_services(...)` with `PluginServices::source_bootstrap(...)`, and
-`PluginBootstrapFactory::create_paired_query_provider(...)` with
+`PluginBootstrapFactory::create_paired_subscriber_provider(...)` with
 a `PluginSourceBootstrapProgress::Single` owner.
 
 The focused Host coordination tests cover the single-owner progress mode, both Tokio runtime

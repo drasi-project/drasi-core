@@ -17,9 +17,7 @@ use drasi_contracts::{
     ReactionBatching, ReactionCompletion, ReactionOutput, ReactionOutputs,
 };
 use drasi_http_common::reaction::{
-    config::{
-        parse_http_method, resolve_http_url, HttpCallSpec, HttpOutputTemplates, OperationType,
-    },
+    config::{parse_http_method, resolve_http_url, HttpCallSpec, HttpRouting, OperationType},
     output::BatchEnvelope,
 };
 use drasi_network_common::{
@@ -48,7 +46,7 @@ pub(crate) const BATCH_ENVELOPE_OVERHEAD: usize = r#"{"batch":[]}"#.len();
 struct Live {
     /// See [`HttpReactionConfig::base_url`].
     base_url: String,
-    templates: HttpOutputTemplates,
+    templates: HttpRouting,
     renderer: Renderer,
     /// Content type, configured and secret headers, and authorization.
     headers: HeaderMap,

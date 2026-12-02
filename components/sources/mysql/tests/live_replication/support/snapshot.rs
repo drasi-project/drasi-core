@@ -61,8 +61,13 @@ impl MySqlSnapshot {
 
 #[async_trait]
 impl SubscriberBootstrapProvider for MySqlSnapshot {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        self.inner.validate_query_scope(instance, graph, query)
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
+        self.inner.validate_subscriber_scope(instance, graph, query)
     }
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         Some(self.progress.clone())

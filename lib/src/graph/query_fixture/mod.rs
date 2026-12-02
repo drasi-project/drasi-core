@@ -1469,7 +1469,7 @@ impl Component for ContinuousQueryTransformer {
         };
         self.select_graph_bootstrap()?;
         if let Some(provider) = &self.bootstrap {
-            provider.validate_query_scope(
+            provider.validate_subscriber_scope(
                 &self.recovery_scope,
                 &self.definition.graph_id,
                 &self.definition.id,

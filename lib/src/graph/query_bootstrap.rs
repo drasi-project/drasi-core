@@ -144,7 +144,7 @@ pub trait SubscriberBootstrapProvider: Send + Sync {
         anyhow::bail!("bootstrap provider does not support verified retirement")
     }
     /// Providers constructed for one query must reject other construction owners.
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         _instance_id: &str,
         _graph_id: &str,

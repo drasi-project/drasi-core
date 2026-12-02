@@ -7,7 +7,7 @@
 use anyhow::{ensure, Context, Result};
 pub use drasi_contracts::PermanentFailurePolicy;
 use drasi_contracts::{OutputAliases, ReactionOutputs};
-pub use drasi_http_common::reaction::config::HttpOutputTemplates;
+pub use drasi_http_common::reaction::config::HttpRouting;
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
 use drasi_network_common::{
@@ -101,7 +101,7 @@ pub struct HttpReactionConfig {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub secret_headers: BTreeMap<String, SecretString>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_templates: Option<HttpOutputTemplates>,
+    pub output_templates: Option<HttpRouting>,
     /// The shared adaptive batching object; requires `batchEndpoint`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,

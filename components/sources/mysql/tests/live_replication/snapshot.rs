@@ -97,13 +97,14 @@ struct Paused {
 
 #[async_trait]
 impl SubscriberBootstrapProvider for Paused {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance: &str,
         graph: &str,
         component: &ComponentId,
     ) -> Result<()> {
-        self.inner.validate_query_scope(instance, graph, component)
+        self.inner
+            .validate_subscriber_scope(instance, graph, component)
     }
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         self.inner.recovery_reader()

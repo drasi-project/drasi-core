@@ -36,14 +36,14 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_GEOMETRY: &str = "drasi.standard/geometry";
 
 /// Constructs geometry transformers.
-pub struct GeometryFactory;
+pub struct GeometryTransformerFactory;
 
 /// The plugin definition, suitable for static registration or native export.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(GeometryFactory)],
+        vec![Arc::new(GeometryTransformerFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -54,7 +54,7 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
-impl Factory for GeometryFactory {
+impl Factory for GeometryTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
@@ -101,7 +101,7 @@ impl Factory for GeometryFactory {
 
 /// Configuration-only planning; a running transformer also checks that an
 /// in-place change fits what it retains.
-impl UpdatePlanner for GeometryFactory {
+impl UpdatePlanner for GeometryTransformerFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         Ok(logic::plan(None, request)?.into())
     }

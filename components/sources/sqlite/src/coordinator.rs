@@ -27,8 +27,8 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
-    PluginSourceBootstrapCoordinator, QueryScope, SourceBootstrapLiveProgress,
-    SourceBootstrapProgress,
+    PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
+    SubscriberScope,
 };
 use drasi_sqlite_common::execution::{snapshot::SqliteSnapshot, subscribers::LiveJournal};
 use std::{
@@ -154,7 +154,7 @@ impl Coordinator {
             self.owner.serves(&self.request.id, query, &progress),
             "SQLite bootstrap requires the actual progress of a subscriber of the source"
         );
-        let scope = QueryScope::of_subscriber(&self.request, &progress)?;
+        let scope = SubscriberScope::of_subscriber(&self.request, &progress)?;
         let session = Arc::new(self.snapshot.session());
         {
             let mut sessions = self
@@ -292,7 +292,7 @@ struct Provider {
     /// catch-up instead of a snapshot.
     after: Option<SourceCatchUp>,
     retired: Retired,
-    scope: QueryScope,
+    scope: SubscriberScope,
     source: Arc<Mutex<Weak<OwnedSemaphorePermit>>>,
 }
 
@@ -320,7 +320,12 @@ impl DurableBootstrapProvider for Provider {
     fn recovery_reader(&self) -> Option<SourceProgressView> {
         Some(self.progress.clone())
     }
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         self.ensure_active()?;
         self.scope
             .validate(instance, graph, query, "SQLite paired bootstrap")

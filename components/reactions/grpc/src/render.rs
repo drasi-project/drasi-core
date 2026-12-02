@@ -14,7 +14,7 @@
 
 use anyhow::{Context, Result};
 use drasi_contracts::{ChangeNotification, ChangeRoute};
-use drasi_grpc_common::output::config::{GrpcQueryConfig, OutputTemplates};
+use drasi_grpc_common::output::config::{GrpcRoute, GrpcRouting};
 use drasi_reaction_common::TemplateSpec;
 use drasi_template_common::{change_context, Templates};
 use serde_json::Value;
@@ -62,13 +62,13 @@ pub(crate) struct Renderer {
 
 impl Renderer {
     /// Compiles every template; `None` when nothing would ever render.
-    pub(crate) fn new(templates: Option<&OutputTemplates>) -> Result<Option<Self>> {
+    pub(crate) fn new(templates: Option<&GrpcRouting>) -> Result<Option<Self>> {
         let Some(templates) = templates.filter(|templates| templates.has_renderable_templates())
         else {
             return Ok(None);
         };
         let mut engine = Templates::new();
-        let mut compile = |query: &GrpcQueryConfig| -> Result<CompiledRoute> {
+        let mut compile = |query: &GrpcRoute| -> Result<CompiledRoute> {
             let mut one = |spec: &Option<Spec>| -> Result<Option<Compiled>> {
                 let Some(spec) = spec else { return Ok(None) };
                 let mut register = |template: &str| -> Result<String> {

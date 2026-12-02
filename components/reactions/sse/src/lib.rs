@@ -14,7 +14,7 @@ use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
 use std::sync::Arc;
 
-pub use component::{sse_payload, SseFactory};
+pub use component::{sse_payload, SseReactionFactory};
 pub use config::SseReactionConfig;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -24,7 +24,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(SseFactory)],
+        vec![Arc::new(SseReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }

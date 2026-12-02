@@ -83,7 +83,7 @@ let coordinator = source_factory.create_source_bootstrap(
     scope.clone(),
     PluginSourceBootstrapProgress::Single(source_port_view.clone()),
 )?;
-let snapshot = bootstrap_plugin.bootstrap_factories()[0].create_paired_query_provider(
+let snapshot = bootstrap_plugin.bootstrap_factories()[0].create_paired_subscriber_provider(
     query_id,
     serde_json::json!({}),
     scope,

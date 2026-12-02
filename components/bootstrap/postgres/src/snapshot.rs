@@ -15,7 +15,9 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_network_common::client_tls::ClientTls;
-use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider};
+use drasi_plugin_sdk::{
+    bootstrap::validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope,
+};
 use drasi_postgres_common::{
     config::{default_tls_mode, TlsMode},
     replication::settings::{
@@ -237,7 +239,7 @@ pub struct PostgresBootstrapProvider {
     config: Arc<PostgresBootstrapConfig>,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(crate) query_scope: Option<QueryScope>,
+    pub(crate) subscriber_scope: Option<SubscriberScope>,
 }
 
 impl PostgresBootstrapProvider {
@@ -256,7 +258,7 @@ impl PostgresBootstrapProvider {
             }),
             config: Arc::new(config),
             labels: None,
-            query_scope: None,
+            subscriber_scope: None,
         })
     }
 
@@ -362,9 +364,14 @@ impl PostgresBootstrapProvider {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for PostgresBootstrapProvider {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        validate_query_scope(
-            self.query_scope.as_ref(),
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
+        validate_subscriber_scope(
+            self.subscriber_scope.as_ref(),
             instance,
             graph,
             query,

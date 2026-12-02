@@ -108,7 +108,7 @@ type, and any other template's text becomes JSON when it parses as JSON.
 In a graph, connect the provider node's `snapshot` output to the live
 source's `bootstrap` input; each session gets its own provider. Outside a
 graph, create one provider for each query with
-`PluginBootstrapFactory::create_query_provider`, passing the hosting
+`PluginBootstrapFactory::create_subscriber_provider`, passing the hosting
 instance/graph scope, that query's component ID and a `BootstrapSession`
 naming the served source and stream, and bind it with
 `pipeline().query_bootstrap(query_id, provider)`. Use the same

@@ -153,7 +153,7 @@ fn subscriber(query: &str, saved: Option<(Uuid, u64)>) -> Result<SourceProgressV
 
 fn request(path: &Path, shutdown_timeout_ms: u64) -> CreateRequest {
     let mut request = create_request(
-        &SqliteFactory(Mode::Replay),
+        &SqliteSourceFactory(Mode::Replay),
         &id(SOURCE_ID),
         json!({
             "stream": "changes",
@@ -181,7 +181,7 @@ fn request(path: &Path, shutdown_timeout_ms: u64) -> CreateRequest {
 fn coordinator(request: &CreateRequest, port: &SourceProgressView) -> Result<Coordinator> {
     Coordinator::new(
         request,
-        SqliteFactory(Mode::Replay).configuration(request)?,
+        SqliteSourceFactory(Mode::Replay).configuration(request)?,
         SourceBootstrapProgress::Single(port.clone()),
     )
 }
@@ -412,15 +412,15 @@ async fn paired_providers_refuse_a_foreign_query_or_graph_scope() -> Result<()> 
             &SourceCatchUp::new(id(SOURCE_ID), &saved),
         )?,
     ] {
-        provider.validate_query_scope("instance", GRAPH, &id(FIRST))?;
+        provider.validate_subscriber_scope("instance", GRAPH, &id(FIRST))?;
         assert!(provider
-            .validate_query_scope("instance", "wrong", &id(FIRST))
+            .validate_subscriber_scope("instance", "wrong", &id(FIRST))
             .is_err());
         assert!(provider
-            .validate_query_scope("other", GRAPH, &id(FIRST))
+            .validate_subscriber_scope("other", GRAPH, &id(FIRST))
             .is_err());
         assert!(provider
-            .validate_query_scope("instance", GRAPH, &id(SECOND))
+            .validate_subscriber_scope("instance", GRAPH, &id(SECOND))
             .is_err());
     }
     assert!(!path.exists(), "binding must not touch SQLite");

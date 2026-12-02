@@ -37,7 +37,7 @@ use drasi_contracts::{
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ChangeEnvelope,
     ComponentId, SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
 };
-use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
+use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::{
     connection::parse_lsn,
     decoder::PgOutputDecoder,
@@ -162,7 +162,7 @@ pub(crate) struct PostgresCatchUp {
     /// positions name its managed main slot.
     coordinated: bool,
     request: SourceCatchUp,
-    scope: QueryScope,
+    scope: SubscriberScope,
     session: Mutex<Option<Session>>,
     watermark: Arc<Mutex<Option<BootstrapWatermark>>>,
 }
@@ -180,7 +180,7 @@ impl PostgresCatchUp {
         rows: bool,
         coordinated: bool,
         request: SourceCatchUp,
-        scope: QueryScope,
+        scope: SubscriberScope,
     ) -> Result<Self> {
         config.resolve(progress.graph_id(), &source)?;
         if coordinated {
@@ -393,7 +393,7 @@ impl PostgresCatchUp {
 
 #[async_trait::async_trait]
 impl DurableBootstrapProvider for PostgresCatchUp {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,

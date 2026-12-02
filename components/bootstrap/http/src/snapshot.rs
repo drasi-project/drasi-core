@@ -18,7 +18,7 @@ use drasi_network_common::{
     http_client::{self, HttpVersion, MAX_REDIRECTS},
 };
 use drasi_plugin_sdk::{
-    bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider, ServedSource,
+    bootstrap::validate_subscriber_scope, QuiescentBootstrapProvider, ServedSource, SubscriberScope,
 };
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
@@ -249,7 +249,7 @@ pub struct HttpBootstrapProvider {
     served: ServedSource,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(crate) query_scope: Option<QueryScope>,
+    pub(crate) subscriber_scope: Option<SubscriberScope>,
 }
 
 impl HttpBootstrapProvider {
@@ -273,7 +273,7 @@ impl HttpBootstrapProvider {
             config,
             served,
             labels,
-            query_scope: None,
+            subscriber_scope: None,
         })
     }
 }
@@ -314,14 +314,14 @@ impl Drop for Reader {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for HttpBootstrapProvider {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        validate_query_scope(
-            self.query_scope.as_ref(),
+        validate_subscriber_scope(
+            self.subscriber_scope.as_ref(),
             instance_id,
             graph_id,
             component_id,

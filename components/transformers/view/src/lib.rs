@@ -32,7 +32,7 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_VIEW: &str = "drasi.standard/view";
 
 /// Constructs stateful view transformers.
-pub struct ViewFactory;
+pub struct ViewTransformerFactory;
 
 fn configuration_definition() -> ConfigDefinition {
     ConfigDefinition::try_new(
@@ -49,7 +49,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(ViewFactory)],
+        vec![Arc::new(ViewTransformerFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -60,7 +60,7 @@ mod plugin_exports {
     drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
-impl Factory for ViewFactory {
+impl Factory for ViewTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

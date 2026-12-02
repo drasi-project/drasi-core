@@ -16,10 +16,10 @@
 #![warn(unreachable_pub)]
 
 pub mod config;
-mod standalone;
+mod snapshot;
 #[cfg(test)]
 mod tests;
-pub use standalone::MySqlStandaloneBootstrapFactory;
+pub use snapshot::MySqlSnapshotFactory;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -56,7 +56,7 @@ pub fn plugin() -> Result<PluginDefinition> {
         Vec::new(),
         vec![
             Arc::new(coordinated_factory()),
-            Arc::new(MySqlStandaloneBootstrapFactory),
+            Arc::new(MySqlSnapshotFactory),
         ],
         vec![GraphChangeCodec::schema()],
     )

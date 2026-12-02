@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     delivery::{HttpDeliveryError, DELIVERY_PATH},
-    HttpDeliveryConfig, HttpDeliveryFactory,
+    HttpDeliveryConfig, HttpDeliveryReactionFactory,
 };
 use drasi_contracts::{
     DeliveryBatch, DeliveryScope, EnvelopeCodec, GraphProducerIdentity, GraphProducerProgress,
@@ -40,7 +40,7 @@ fn mismatch(request: &Captured) -> Reply {
 }
 
 fn consumer(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
-    let factory = HttpDeliveryFactory;
+    let factory = HttpDeliveryReactionFactory;
     let request = create_request(&factory, &ComponentId::try_new(CONSUMER_ID)?, configuration);
     match factory
         .create(
@@ -235,7 +235,7 @@ async fn lifecycle_and_erase() -> Result<()> {
 
 #[test]
 fn configuration_round_trips_and_validates() -> Result<()> {
-    let factory = HttpDeliveryFactory;
+    let factory = HttpDeliveryReactionFactory;
     let metadata = factory.metadata();
     let details = factory.configuration_details();
     details.validate_schema(&metadata.configuration)?;
@@ -272,11 +272,11 @@ fn assessment_matrix() -> Result<()> {
     let id = ComponentId::try_new(CONSUMER_ID)?;
     let current = json!({"url": "http://127.0.0.1:9/d"});
     let boundary = |proposed: Value| {
-        HttpDeliveryFactory
+        HttpDeliveryReactionFactory
             .update_planner()
             .expect("factory planner")
             .assess(&update_request(
-                &HttpDeliveryFactory,
+                &HttpDeliveryReactionFactory,
                 &id,
                 current.clone(),
                 proposed,
@@ -316,7 +316,7 @@ async fn in_place_update_changes_the_token_at_pause() -> Result<()> {
     let proposed = json!({"url": url(&server), "token": "rotated"});
     let mut consumer = started(current.clone()).await?;
     let request = update_request(
-        &HttpDeliveryFactory,
+        &HttpDeliveryReactionFactory,
         &ComponentId::try_new(CONSUMER_ID)?,
         current,
         proposed,

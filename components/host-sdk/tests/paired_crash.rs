@@ -434,8 +434,13 @@ impl SubscriberBootstrapProvider for FaultProvider {
     fn freeze_for_retirement(&self) -> Result<Box<dyn BootstrapRetirement>> {
         self.inner.freeze_for_retirement()
     }
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
-        self.inner.validate_query_scope(instance, graph, query)
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
+        self.inner.validate_subscriber_scope(instance, graph, query)
     }
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         self.inner.recovery_reader()
@@ -565,7 +570,7 @@ impl ComponentFactory for ProviderNode {
             let owner = source
                 .owner_for(&origin)
                 .context("source has no progress for the consumer")?;
-            let inner = bootstrap.create_paired_query_provider(
+            let inner = bootstrap.create_paired_subscriber_provider(
                 origin,
                 configuration.clone(),
                 scope.clone(),

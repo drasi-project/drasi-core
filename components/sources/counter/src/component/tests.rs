@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::CounterFactory;
+use crate::CounterSourceFactory;
 use drasi_contracts::ComponentId;
 use drasi_plugin_sdk::lifecycle::{DisposeReason, StateIntent, StopMode};
 use drasi_plugin_sdk::testing::contexts;
@@ -10,7 +10,7 @@ use drasi_plugin_sdk::{CreateRequest, Factory};
 use serde_json::json;
 
 fn request(configuration: serde_json::Value) -> anyhow::Result<CreateRequest> {
-    let metadata = CounterFactory.metadata();
+    let metadata = CounterSourceFactory.metadata();
     Ok(CreateRequest {
         id: ComponentId::try_new("08f93596-5c0d-4c5d-890a-cf015bb3d809")?,
         implementation: metadata.implementation,
@@ -46,7 +46,7 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
         current: current.clone(),
         proposed,
     };
-    let plan = CounterFactory
+    let plan = CounterSourceFactory
         .update_planner()
         .expect("factory planner")
         .assess(&update)?
@@ -55,7 +55,9 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
     assert_eq!(plan.mode, ComponentUpdateMode::InPlace);
     assert_eq!(plan.data, ComponentUpdateData::Preserve);
     let (mut counter, control) = Counter::new(
-        CounterFactory.metadata().descriptor(current.id.clone())?,
+        CounterSourceFactory
+            .metadata()
+            .descriptor(current.id.clone())?,
         current.configuration.clone(),
     )?;
     counter.initialize(&contexts::initialize()).await?;
@@ -125,7 +127,7 @@ fn factory_rejects_changes_outside_its_supported_update_contract() -> anyhow::Re
         let mut proposed = current.clone();
         proposed.configuration[field] = replacement;
         assert!(
-            CounterFactory
+            CounterSourceFactory
                 .update_planner()
                 .expect("factory planner")
                 .assess(&UpdateRequest {
@@ -138,7 +140,7 @@ fn factory_rejects_changes_outside_its_supported_update_contract() -> anyhow::Re
     }
     let mut proposed = current.clone();
     proposed.id = ComponentId::generate();
-    assert!(CounterFactory
+    assert!(CounterSourceFactory
         .update_planner()
         .expect("factory planner")
         .assess(&UpdateRequest { current, proposed })
@@ -152,7 +154,9 @@ async fn stale_or_forged_update_does_not_change_the_counter() -> anyhow::Result<
     let mut proposed = current.clone();
     proposed.configuration["intervalMs"] = json!(1);
     let (mut counter, _control) = Counter::new(
-        CounterFactory.metadata().descriptor(current.id.clone())?,
+        CounterSourceFactory
+            .metadata()
+            .descriptor(current.id.clone())?,
         current.configuration.clone(),
     )?;
     counter.initialize(&contexts::initialize()).await?;

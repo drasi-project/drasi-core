@@ -12,7 +12,7 @@ const ID: &str = "0b5f0d55-1d6f-4f6c-9d7c-4b9cbd0bb0a1";
 
 fn create(configuration: Value) -> Result<Middleware> {
     Middleware::new(
-        crate::MiddlewareFactory
+        crate::MiddlewareTransformerFactory
             .metadata()
             .descriptor(ComponentId::try_new(ID)?)?,
         configuration,
@@ -70,7 +70,7 @@ fn decode_raw() -> Value {
 
 #[test]
 fn the_factory_declares_its_kinds_so_binding_rejects_undeclared_ones() {
-    let schema = crate::MiddlewareFactory.metadata().configuration;
+    let schema = crate::MiddlewareTransformerFactory.metadata().configuration;
     let configuration = |kind: &str| {
         json!({"stream": "out", "middleware": [{"name": "x", "kind": kind, "config": {}}],
                "pipeline": ["x"]})
@@ -81,7 +81,7 @@ fn the_factory_declares_its_kinds_so_binding_rejects_undeclared_ones() {
     for kind in ["jq", "unwind", "custom"] {
         assert!(schema.validate(&configuration(kind)).is_err(), "{kind}");
     }
-    let details = crate::MiddlewareFactory.configuration_details();
+    let details = crate::MiddlewareTransformerFactory.configuration_details();
     assert!(details.fields["middleware"]
         .description
         .contains("decoder, map, parse_json, promote, relabel"));

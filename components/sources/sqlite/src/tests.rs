@@ -61,8 +61,8 @@ fn start_ctx() -> StartContext {
     StartContext::new(scope("start", Some(Duration::from_secs(10))), None)
 }
 
-fn factory(mode: Mode) -> SqliteFactory {
-    SqliteFactory(mode)
+fn factory(mode: Mode) -> SqliteSourceFactory {
+    SqliteSourceFactory(mode)
 }
 
 fn rest_config(path: &Path, port: u16) -> Value {
@@ -132,7 +132,7 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
     #[cfg(feature = "dynamic-plugin")]
     assert!(!drasi_plugin_metadata().is_null());
     for mode in MODES {
-        let metadata = SqliteFactory(mode).metadata();
+        let metadata = SqliteSourceFactory(mode).metadata();
         assert_eq!(
             metadata.implementation,
             ImplementationIdentity::try_new(implementation(mode), "1")?
@@ -143,14 +143,14 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
         assert_eq!(metadata.ports[0].direction(), PortDirection::Output);
         assert!(metadata.capabilities.management);
         assert!(metadata.capabilities.erases_owned_state);
-        let details = SqliteFactory(mode).configuration_details();
+        let details = SqliteSourceFactory(mode).configuration_details();
         details.validate_schema(&metadata.configuration)?;
         let id = ComponentId::generate();
         let descriptor = SqliteSource::describe(id.clone(), mode.output())?;
         assert_eq!(descriptor.ports(), metadata.ports.as_slice());
     }
     for mode in MODES {
-        let services = SqliteFactory(mode).metadata().capabilities.services;
+        let services = SqliteSourceFactory(mode).metadata().capabilities.services;
         assert_eq!(services.source_progress, mode == Mode::Replay, "{mode:?}");
     }
     Ok(())

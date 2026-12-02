@@ -43,13 +43,13 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const MSSQL_CHANGES: &str = "drasi.mssql/changes";
 
 /// Factory for `drasi.mssql/changes`.
-pub struct MsSqlSourceFactory;
+pub struct MsSqlChangesFactory;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(MsSqlSourceFactory)],
+        vec![Arc::new(MsSqlChangesFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -84,7 +84,7 @@ pub fn description(
         )
 }
 
-impl MsSqlSourceFactory {
+impl MsSqlChangesFactory {
     /// Creates the source with `connectors` (tests inject an in-memory
     /// database; the factory uses Tiberius).
     pub fn create_source(
@@ -116,7 +116,7 @@ impl MsSqlSourceFactory {
     }
 }
 
-impl Factory for MsSqlSourceFactory {
+impl Factory for MsSqlChangesFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
@@ -178,13 +178,13 @@ impl Factory for MsSqlSourceFactory {
     }
 }
 
-impl UpdatePlanner for MsSqlSourceFactory {
+impl UpdatePlanner for MsSqlChangesFactory {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         management::assess(request)
     }
 }
 
-impl ActivationCredentialEndpoint for MsSqlSourceFactory {
+impl ActivationCredentialEndpoint for MsSqlChangesFactory {
     fn activation_credential_context(
         &self,
         request: &CreateRequest,
@@ -199,7 +199,7 @@ impl ActivationCredentialEndpoint for MsSqlSourceFactory {
     }
 }
 
-impl SourceBootstrapCoordination for MsSqlSourceFactory {
+impl SourceBootstrapCoordination for MsSqlChangesFactory {
     fn create_bootstrap_coordinator(
         &self,
         request: &CreateRequest,
@@ -229,7 +229,7 @@ mod tests {
         drasi_plugin_sdk::ExportedPlugin::new(plugin()?)?;
         #[cfg(feature = "dynamic-plugin")]
         assert!(!drasi_plugin_metadata().is_null());
-        let metadata = MsSqlSourceFactory.metadata();
+        let metadata = MsSqlChangesFactory.metadata();
         assert_eq!(metadata.role, ComponentRole::Source);
         assert_eq!(metadata.completion, None);
         assert_eq!(metadata.ports, MsSqlSource::ports());
@@ -244,8 +244,8 @@ mod tests {
         assert!(!metadata.configuration.fields.contains_key("settings"));
         assert!(metadata.capabilities.services.source_progress);
         assert!(metadata.capabilities.services.activation_credentials);
-        assert!(MsSqlSourceFactory.activation_credentials().is_some());
-        let details = MsSqlSourceFactory.configuration_details();
+        assert!(MsSqlChangesFactory.activation_credentials().is_some());
+        let details = MsSqlChangesFactory.configuration_details();
         details.validate_schema(&metadata.configuration)?;
         Ok(())
     }
@@ -261,7 +261,7 @@ mod tests {
         };
         let id = drasi_contracts::ComponentId::generate();
         let request = drasi_plugin_sdk::testing::create_request(
-            &MsSqlSourceFactory,
+            &MsSqlChangesFactory,
             &id,
             serde_json::json!({"stream": "s/out", "database": "d", "user": "u", "password": "p"}),
         );
@@ -282,7 +282,7 @@ mod tests {
             (None, ProgressPersistence::Undeclared),
         ] {
             let declared =
-                MsSqlSourceFactory.describe(&drasi_plugin_sdk::wire::DescribeRequest {
+                MsSqlChangesFactory.describe(&drasi_plugin_sdk::wire::DescribeRequest {
                     request: request.clone(),
                     descriptor: descriptor.clone(),
                     dependencies: bound
@@ -316,11 +316,11 @@ mod tests {
     #[test]
     fn activation_context_names_the_configured_endpoint() -> Result<()> {
         let request = drasi_plugin_sdk::testing::create_request(
-            &MsSqlSourceFactory,
+            &MsSqlChangesFactory,
             &drasi_contracts::ComponentId::generate(),
             serde_json::json!({"stream": "s/out", "host": "sql.corp", "port": 14330, "database": "d"}),
         );
-        let context = MsSqlSourceFactory.activation_credential_context(&request)?;
+        let context = MsSqlChangesFactory.activation_credential_context(&request)?;
         assert_eq!(
             (context.hostname.as_str(), context.port),
             ("sql.corp", 14330)
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn the_sdk_assessment_matrix_agrees_with_the_classification() -> Result<()> {
         let suite = drasi_plugin_sdk::testing::SourceConformance::new(
-            &MsSqlSourceFactory,
+            &MsSqlChangesFactory,
             "585da1dd-2d7d-5cec-bcf7-e84ac13a88f8",
         )?;
         let base = serde_json::json!({"stream": "items/out", "database": "app", "user": "drasi", "password": "p"});

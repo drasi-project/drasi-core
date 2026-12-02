@@ -27,14 +27,14 @@ use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
     CreateRequest, ElementNamespace, HostSourceProgress, PairedBootstrapFactory,
-    PluginBootstrapProvider, PluginDefinition, QueryScope, QuiescentBootstrapProvider,
+    PluginBootstrapProvider, PluginDefinition, QuiescentBootstrapProvider, SubscriberScope,
 };
 use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const MSSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mssql/coordinated-bootstrap";
 pub const MSSQL_SNAPSHOT: &str = "drasi.mssql/snapshot";
-pub struct MsSqlReadOnlySnapshotFactory;
+pub struct MsSqlSnapshotFactory;
 
 /// Upper bound on `stopTimeoutMs`.
 pub const MAX_STOP_TIMEOUT_MS: u64 = 3_600_000;
@@ -114,13 +114,13 @@ pub fn plugin() -> Result<PluginDefinition> {
         Vec::new(),
         vec![
             Arc::new(coordinated_factory()),
-            Arc::new(MsSqlReadOnlySnapshotFactory),
+            Arc::new(MsSqlSnapshotFactory),
         ],
         vec![GraphChangeCodec::schema()],
     )
 }
 
-impl BootstrapFactory for MsSqlReadOnlySnapshotFactory {
+impl BootstrapFactory for MsSqlSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         snapshot_metadata()
     }
@@ -160,7 +160,7 @@ impl BootstrapFactory for MsSqlReadOnlySnapshotFactory {
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(
             MsSqlReadOnlySnapshot {
                 inner,
-                scope: QueryScope::of_request(request, "SQL Server snapshot")?,
+                scope: SubscriberScope::of_request(request, "SQL Server snapshot")?,
             },
         )))
     }
@@ -169,12 +169,17 @@ impl BootstrapFactory for MsSqlReadOnlySnapshotFactory {
 /// A query's read-only SQL Server snapshot.
 pub struct MsSqlReadOnlySnapshot {
     inner: SnapshotProvider,
-    scope: QueryScope,
+    scope: SubscriberScope,
 }
 
 #[async_trait]
 impl QuiescentBootstrapProvider for MsSqlReadOnlySnapshot {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         self.scope
             .validate(instance, graph, query, "SQL Server snapshot")
     }
@@ -211,7 +216,7 @@ mod tests {
         assert!(factory
             .describe(&serde_json::json!({"barrierTable": "dbo.Barrier"}))
             .is_err());
-        assert!(!MsSqlReadOnlySnapshotFactory.metadata().source_progress);
+        assert!(!MsSqlSnapshotFactory.metadata().source_progress);
         Ok(())
     }
 
@@ -228,7 +233,7 @@ mod tests {
             activation_credentials_bound: false,
             update_directive: None,
             id: ComponentId::try_new("c3f6a5b3-08d4-5c1f-8f61-d10a5e0de2f8")?,
-            implementation: MsSqlReadOnlySnapshotFactory.metadata().implementation,
+            implementation: MsSqlSnapshotFactory.metadata().implementation,
             configuration_version: 1,
             scope: Some(drasi_plugin_sdk::Scope {
                 instance_id: "instance".into(),
@@ -251,27 +256,27 @@ mod tests {
 
     #[test]
     fn standalone_mode_is_read_only_and_serves_its_relation_source() -> Result<()> {
-        let provider = MsSqlReadOnlySnapshotFactory.create(&request(value())?, &served()?, None)?;
+        let provider = MsSqlSnapshotFactory.create(&request(value())?, &served()?, None)?;
         assert_eq!(provider.completion(), BootstrapCompletionKind::Quiescent);
         assert!(provider.recovery_reader().is_none());
         let mut barrier = value();
         barrier["barrierTable"] = serde_json::json!("dbo.Barrier");
-        assert!(MsSqlReadOnlySnapshotFactory
+        assert!(MsSqlSnapshotFactory
             .create(&request(barrier)?, &served()?, None)
             .is_err());
         let mut empty = value();
         empty["tables"] = serde_json::json!([]);
-        assert!(MsSqlReadOnlySnapshotFactory
+        assert!(MsSqlSnapshotFactory
             .create(&request(empty)?, &served()?, None)
             .is_err());
-        assert!(MsSqlReadOnlySnapshotFactory
+        assert!(MsSqlSnapshotFactory
             .create(&request(value())?, &BootstrapSession::default(), None)
             .is_err());
         for field in ["source", "stream"] {
             let mut retired = value();
             retired[field] = serde_json::json!(SOURCE_ID);
             assert!(
-                MsSqlReadOnlySnapshotFactory.describe(&retired).is_err(),
+                MsSqlSnapshotFactory.describe(&retired).is_err(),
                 "{field} comes from the graph relation"
             );
         }
@@ -280,7 +285,7 @@ mod tests {
 
     #[test]
     fn configuration_is_flat_and_shares_the_source_settings() -> Result<()> {
-        let metadata = MsSqlReadOnlySnapshotFactory.metadata();
+        let metadata = MsSqlSnapshotFactory.metadata();
         metadata.configuration.validate(&value())?;
         let secrets: Vec<_> = metadata
             .configuration
@@ -333,7 +338,7 @@ mod tests {
         let mut no_password = value();
         no_password.as_object_mut().unwrap().remove("password");
         assert!(
-            MsSqlReadOnlySnapshotFactory
+            MsSqlSnapshotFactory
                 .create(&request(no_password)?, &served()?, None)
                 .is_err(),
             "standalone snapshots have no activation credentials"

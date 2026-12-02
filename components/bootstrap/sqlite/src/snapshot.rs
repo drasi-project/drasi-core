@@ -14,7 +14,9 @@ use drasi_contracts::{
     BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId,
 };
 use drasi_core_types::models::SourceChange;
-use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider};
+use drasi_plugin_sdk::{
+    bootstrap::validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope,
+};
 use drasi_sqlite_common::{read_table, read_table_schemas, validate_selection, TableKey};
 use rusqlite::{limits::Limit, Connection, ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -91,7 +93,7 @@ pub struct SqliteBootstrapProvider {
     config: SqliteBootstrapConfig,
     labels: Option<BootstrapLabels>,
     shared: Arc<Shared>,
-    pub(super) query_scope: Option<QueryScope>,
+    pub(super) subscriber_scope: Option<SubscriberScope>,
 }
 
 struct Shared {
@@ -112,7 +114,7 @@ impl SqliteBootstrapProvider {
             stream,
             config,
             labels: None,
-            query_scope: None,
+            subscriber_scope: None,
             shared: Arc::new(Shared {
                 worker: SnapshotWorker::new("SQLite file snapshot", timeout),
                 lifecycle: tokio::sync::Mutex::new(()),
@@ -152,14 +154,14 @@ impl Drop for Reader {
 
 #[async_trait]
 impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        validate_query_scope(
-            self.query_scope.as_ref(),
+        validate_subscriber_scope(
+            self.subscriber_scope.as_ref(),
             instance_id,
             graph_id,
             component_id,

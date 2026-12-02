@@ -14,7 +14,7 @@ use drasi_contracts::{
     DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
 };
 use drasi_network_common::client_tls::ClientTls;
-use drasi_reaction_common::{OperationType, QueryConfig};
+use drasi_reaction_common::{OperationType, RouteTemplates};
 pub use drasi_storedproc_common::cursor::ProgressTable;
 use drasi_storedproc_common::{settings, Commands};
 use drasi_template_common::Placeholder;
@@ -99,9 +99,9 @@ pub struct MsSqlStoredProcConfig {
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub routes: HashMap<String, QueryConfig>,
+    pub routes: HashMap<String, RouteTemplates>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_template: Option<QueryConfig>,
+    pub default_template: Option<RouteTemplates>,
     #[serde(default = "command_timeout_ms")]
     pub command_timeout_ms: u64,
     #[serde(default = "connect_timeout_ms")]
@@ -229,7 +229,7 @@ impl MsSqlStoredProcConfig {
     pub fn templates(&self) -> Vec<(String, &str)> {
         fn add<'a>(
             templates: &mut Vec<(String, &'a str)>,
-            config: &'a QueryConfig,
+            config: &'a RouteTemplates,
             location: &str,
         ) {
             for (operation, spec) in [
@@ -285,7 +285,7 @@ impl MsSqlStoredProcConfig {
     }
 }
 
-/// `routes` and `defaultTemplate` use the shared `QueryConfig`, which accepts
+/// `routes` and `defaultTemplate` use the shared `RouteTemplates`, which accepts
 /// unknown keys. Reject misspelled operations or template fields instead.
 fn check_template_shape(value: &Value) -> Result<()> {
     fn operations(config: &Value, location: &str) -> Result<()> {

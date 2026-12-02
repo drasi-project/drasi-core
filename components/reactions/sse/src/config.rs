@@ -13,7 +13,7 @@ use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     UpdateRequest,
 };
-use drasi_reaction_common::sse::QueryConfig;
+use drasi_reaction_common::sse::SseRoute;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, time::Duration};
@@ -71,9 +71,9 @@ pub struct SseReactionConfig {
     #[serde(default = "capacity")]
     pub broadcast_capacity: usize,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub routes: HashMap<String, QueryConfig>,
+    pub routes: HashMap<String, SseRoute>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_template: Option<QueryConfig>,
+    pub default_template: Option<SseRoute>,
     #[serde(default = "max_paths")]
     pub max_paths: usize,
     #[serde(default = "max_subscribers")]

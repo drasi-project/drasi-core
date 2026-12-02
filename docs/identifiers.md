@@ -43,6 +43,18 @@ in upper snake case (`drasi.postgres/transactions` is `POSTGRES_TRANSACTIONS`,
 `drasi.network/http-source` is `NETWORK_HTTP_SOURCE`,
 `drasi.standard/capture` is `STANDARD_CAPTURE`).
 
+A plugin's factory type is named after the same kind, so the crate, the kind
+and the factory type say one name:
+
+- a database family's factory is `<System><Name>Factory`, because its kinds
+  name their output (`drasi.mysql/changes` is `MySqlChangesFactory`,
+  `drasi.mssql/snapshot` is `MsSqlSnapshotFactory`);
+- every other plugin crate `drasi-<role>-<name>` names its factory
+  `<Name><Role>Factory` (`drasi-reaction-capture`, `drasi.standard/capture`,
+  `CaptureReactionFactory`; `drasi-transformer-view`, `drasi.standard/view`,
+  `ViewTransformerFactory`), and a second kind in the same crate uses its own
+  name (`drasi.network/http-delivery` is `HttpDeliveryReactionFactory`).
+
 A host refuses a kind it does not know. Renamed kinds have no aliases.
 
 ## Protocol identifiers

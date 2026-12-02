@@ -23,7 +23,7 @@ mod output;
 mod session;
 
 pub use factory::{
-    plugin, plugin_with, RocksDbIndexFactory, CONFIGURATION_VERSION, ROCKSDB_INDEXES,
+    plugin, plugin_with, RocksDbIndexesFactory, CONFIGURATION_VERSION, ROCKSDB_INDEXES,
 };
 
 use std::{path::PathBuf, sync::Arc};

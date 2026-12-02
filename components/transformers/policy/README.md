@@ -13,7 +13,7 @@ cargo build -p drasi-transformer-policy --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /
-`PolicyFactory` for plugin SDK registration. Nothing is fetched at runtime:
+`PolicyTransformerFactory` for plugin SDK registration. Nothing is fetched at runtime:
 policies, data and the entrypoint are all configuration.
 
 ## Configuration

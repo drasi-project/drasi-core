@@ -169,7 +169,12 @@ impl Drop for LeafLease {
 }
 #[async_trait]
 impl SubscriberBootstrapProvider for Leaf {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         anyhow::ensure!(
             instance == "instance" && graph == "graph" && query == &component(1),
             "wrong scope"
@@ -396,7 +401,7 @@ fn scope_membership_and_real_reader_identity_are_required() -> Result<()> {
         .expect("reader")
         .same_owner(&actual.clone().into()));
     assert!(composite
-        .validate_query_scope("other", "graph", &component(1))
+        .validate_subscriber_scope("other", "graph", &component(1))
         .is_err());
     assert!(compose(&[first.clone(), Leaf::new("impostor", Some(owner().into()), false)]).is_err());
     assert!(compose(&[first.clone(), first]).is_err());

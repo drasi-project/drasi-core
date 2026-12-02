@@ -31,12 +31,12 @@ use super::GarnetGraphIndexProvider;
 pub const GARNET_INDEXES: &str = "drasi.garnet/indexes";
 pub const CONFIGURATION_VERSION: u32 = 1;
 
-/// The static-only plugin publishing [`GarnetIndexFactory`].
+/// The static-only plugin publishing [`GarnetIndexesFactory`].
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new_with_providers(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
-        vec![ProviderFactory::Indexes(Arc::new(GarnetIndexFactory))],
+        vec![ProviderFactory::Indexes(Arc::new(GarnetIndexesFactory))],
     )
 }
 
@@ -71,7 +71,7 @@ fn configuration() -> anyhow::Result<ConfigDefinition> {
 }
 
 /// Creates [`GarnetGraphIndexProvider`]s.
-pub struct GarnetIndexFactory;
+pub struct GarnetIndexesFactory;
 
 fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurability)> {
     let connection = configuration
@@ -97,7 +97,7 @@ fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurab
 }
 
 #[async_trait]
-impl IndexProviderFactory for GarnetIndexFactory {
+impl IndexProviderFactory for GarnetIndexesFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
             ImplementationIdentity::try_new(GARNET_INDEXES, "1")
@@ -147,7 +147,7 @@ mod tests {
 
     #[tokio::test]
     async fn durability_is_declared_only_by_configuration() -> anyhow::Result<()> {
-        let factory = GarnetIndexFactory;
+        let factory = GarnetIndexesFactory;
         for (durability, expected) in [
             (None, StorageDurability::UNKNOWN),
             (

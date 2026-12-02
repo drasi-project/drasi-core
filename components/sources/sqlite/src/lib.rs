@@ -54,7 +54,7 @@ pub const SQLITE_REPLAY_TRANSACTIONS: &str = "drasi.sqlite/replay-transactions";
 
 const MODES: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 
-struct SqliteFactory(Mode);
+struct SqliteSourceFactory(Mode);
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
@@ -62,7 +62,7 @@ pub fn plugin() -> Result<PluginDefinition> {
         env!("CARGO_PKG_VERSION"),
         MODES
             .into_iter()
-            .map(|mode| Arc::new(SqliteFactory(mode)) as Arc<dyn Factory>)
+            .map(|mode| Arc::new(SqliteSourceFactory(mode)) as Arc<dyn Factory>)
             .collect(),
         vec![GraphChangeCodec::schema()],
     )
@@ -147,7 +147,7 @@ pub fn describe_configuration(
     })
 }
 
-impl SqliteFactory {
+impl SqliteSourceFactory {
     /// Parses and validates a request for this factory. No I/O.
     fn configuration(&self, request: &CreateRequest) -> Result<SourceConfig> {
         let mut configuration = request.configuration.clone();
@@ -174,13 +174,13 @@ impl SqliteFactory {
     }
 }
 
-impl UpdatePlanner for SqliteFactory {
+impl UpdatePlanner for SqliteSourceFactory {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         management::assess(self.0, request)
     }
 }
 
-impl SourceBootstrapCoordination for SqliteFactory {
+impl SourceBootstrapCoordination for SqliteSourceFactory {
     fn create_bootstrap_coordinator(
         &self,
         request: &CreateRequest,
@@ -204,7 +204,7 @@ impl SourceBootstrapCoordination for SqliteFactory {
     }
 }
 
-impl Factory for SqliteFactory {
+impl Factory for SqliteSourceFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,

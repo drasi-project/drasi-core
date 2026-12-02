@@ -4,24 +4,29 @@
 use super::*;
 use drasi_core_types::interface::FailureSurvival;
 use drasi_mysql_common::replication::standalone_snapshot::StandaloneSnapshot;
-use drasi_plugin_sdk::QueryScope;
+use drasi_plugin_sdk::SubscriberScope;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub struct MySqlStandaloneBootstrapFactory;
+pub struct MySqlSnapshotFactory;
 
 /// The standalone snapshot is not quiescent: a volatile query that completed
 /// its snapshot refreshes it on restart (the live source does not replay what
 /// it missed), so it declares a durable completion. It never returns a
 /// watermark or completion state.
 struct Provider {
-    scope: QueryScope,
+    scope: SubscriberScope,
     inner: StandaloneSnapshot,
     refresh_pending: AtomicBool,
 }
 
 #[async_trait]
 impl DurableBootstrapProvider for Provider {
-    fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
+    fn validate_subscriber_scope(
+        &self,
+        instance: &str,
+        graph: &str,
+        query: &ComponentId,
+    ) -> Result<()> {
         self.scope
             .validate(instance, graph, query, "MySQL standalone snapshot")
     }
@@ -65,7 +70,7 @@ impl DurableBootstrapProvider for Provider {
     }
 }
 
-impl BootstrapFactory for MySqlStandaloneBootstrapFactory {
+impl BootstrapFactory for MySqlSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT, config::definition().schema())
     }
@@ -96,7 +101,7 @@ impl BootstrapFactory for MySqlStandaloneBootstrapFactory {
         let served = session.served()?;
         let settings = config.engine_config(&served.source)?;
         Ok(PluginBootstrapProvider::Durable(Arc::new(Provider {
-            scope: QueryScope::of_request(request, "MySQL standalone snapshot")?,
+            scope: SubscriberScope::of_request(request, "MySQL standalone snapshot")?,
             refresh_pending: AtomicBool::new(false),
             inner: StandaloneSnapshot::new(served.source.clone(), served.stream.clone(), settings)?
                 .for_labels(&config.labels)

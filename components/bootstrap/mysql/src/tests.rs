@@ -32,7 +32,7 @@ fn request() -> Result<CreateRequest> {
         activation_credentials_bound: false,
         update_directive: None,
         id: ComponentId::try_new("31ad5d55-58a2-52d3-a1c3-1b3ad9b2d1ed")?,
-        implementation: MySqlStandaloneBootstrapFactory.metadata().implementation,
+        implementation: MySqlSnapshotFactory.metadata().implementation,
         configuration_version: 1,
         scope: Some(Scope {
             instance_id: "instance".into(),
@@ -48,14 +48,14 @@ fn request() -> Result<CreateRequest> {
 
 #[test]
 fn standalone_snapshot_serves_its_relation_source() -> Result<()> {
-    let standalone = MySqlStandaloneBootstrapFactory.metadata();
+    let standalone = MySqlSnapshotFactory.metadata();
     assert!(!standalone.source_progress);
     assert_eq!(standalone.pairing, None);
     assert!(standalone.configuration.fields["password"].secret);
     assert!(!standalone.configuration.fields.contains_key("source"));
     assert!(standalone.configuration.fields.contains_key("labels"));
     let request = request()?;
-    let description = MySqlStandaloneBootstrapFactory.describe(&request.configuration)?;
+    let description = MySqlSnapshotFactory.describe(&request.configuration)?;
     assert_eq!(description.namespace, ElementNamespace::ServedSource);
     standalone.validate_description(&description)?;
     let session = BootstrapSession::new(
@@ -65,10 +65,10 @@ fn standalone_snapshot_serves_its_relation_source() -> Result<()> {
         }),
         Some(BootstrapLabels::new(["orders"], Vec::<String>::new())?),
     );
-    let provider = MySqlStandaloneBootstrapFactory.create(&request, &session, None)?;
+    let provider = MySqlSnapshotFactory.create(&request, &session, None)?;
     assert_eq!(provider.completion(), description.completion);
-    provider.validate_query_scope("instance", "graph", &request.id)?;
-    assert!(MySqlStandaloneBootstrapFactory
+    provider.validate_subscriber_scope("instance", "graph", &request.id)?;
+    assert!(MySqlSnapshotFactory
         .create(&request, &BootstrapSession::default(), None)
         .is_err());
     Ok(())

@@ -272,7 +272,7 @@ mod tests {
         let path = directory.join("frames.jsonl");
         let configuration = serde_json::json!({"path": path, "append": true});
         let mut reaction = Capture::new(
-            crate::CaptureFactory
+            crate::CaptureReactionFactory
                 .metadata()
                 .descriptor(ComponentId::try_new(
                     "b11e8f74-9ac7-5734-b9b8-d9fd4c356f13",

@@ -137,7 +137,7 @@ impl PluginBootstrapFactory {
         self.create_bound_provider(id, configuration, scope, progress, None, None, session)
     }
     /// Construct a provider bound to the named component's actual host scope.
-    pub fn create_query_provider(
+    pub fn create_subscriber_provider(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
@@ -145,20 +145,20 @@ impl PluginBootstrapFactory {
         progress: Option<Arc<QuerySourceProgress>>,
         session: BootstrapSession,
     ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
-        let query_scope = Some((scope.clone(), id.clone()));
+        let subscriber_scope = Some((scope.clone(), id.clone()));
         self.create_bound_provider(
             id,
             configuration,
             Some(scope),
             progress,
-            query_scope,
+            subscriber_scope,
             None,
             session,
         )
     }
     /// Construct a paired provider, opened from `source`'s coordinator, for
     /// the query `id` reading `labels`.
-    pub fn create_paired_query_provider(
+    pub fn create_paired_subscriber_provider(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
@@ -192,13 +192,13 @@ impl PluginBootstrapFactory {
         labels: Option<BootstrapLabels>,
         catch_up_after: Option<drasi_contracts::SourceCatchUp>,
     ) -> anyhow::Result<Arc<PluginBootstrapProxy>> {
-        let query_scope = Some((scope.clone(), id.clone()));
+        let subscriber_scope = Some((scope.clone(), id.clone()));
         self.create_bound_provider(
             id,
             configuration,
             Some(scope),
             Some(progress),
-            query_scope,
+            subscriber_scope,
             Some((source, catch_up_after)),
             BootstrapSession::new(None, labels),
         )
@@ -210,7 +210,7 @@ impl PluginBootstrapFactory {
         configuration: serde_json::Value,
         scope: Option<Scope>,
         progress: Option<Arc<QuerySourceProgress>>,
-        query_scope: Option<(Scope, ComponentId)>,
+        subscriber_scope: Option<(Scope, ComponentId)>,
         source: Option<(
             Arc<super::PluginSourceBootstrapResource>,
             Option<drasi_contracts::SourceCatchUp>,
@@ -338,7 +338,7 @@ impl PluginBootstrapFactory {
             pending: Mutex::new(None),
             completion: Mutex::new(None),
             stopping: tokio::sync::Mutex::new(None),
-            query_scope,
+            subscriber_scope,
             catch_up,
         }))
     }
@@ -562,7 +562,7 @@ pub struct PluginBootstrapProxy {
     pending: Mutex<Option<bool>>,
     completion: Mutex<Option<Option<Bytes>>>,
     stopping: tokio::sync::Mutex<Option<(OperationFuture, CallGuard)>>,
-    query_scope: Option<(Scope, ComponentId)>,
+    subscriber_scope: Option<(Scope, ComponentId)>,
     /// Opened for a catch-up request: its snapshot is the catch-up read.
     catch_up: bool,
 }
@@ -672,7 +672,7 @@ impl SubscriberBootstrapProvider for PluginBootstrapProxy {
             resumed: false,
         }))
     }
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance: &str,
         graph: &str,
@@ -682,7 +682,7 @@ impl SubscriberBootstrapProvider for PluginBootstrapProxy {
             self.inner.lifecycle.load(Ordering::Acquire) != RETIRED,
             "bootstrap resource is retired"
         );
-        if let Some((scope, owner)) = &self.query_scope {
+        if let Some((scope, owner)) = &self.subscriber_scope {
             anyhow::ensure!(
                 scope.instance_id == instance && scope.graph_id == graph && owner == component,
                 "bootstrap belongs to another instance/graph/query"

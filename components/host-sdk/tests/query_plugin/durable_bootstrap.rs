@@ -46,7 +46,7 @@ pub(super) fn file_provider(
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
         .context("missing SQLite file bootstrap")?;
-    bootstrap.create_query_provider(
+    bootstrap.create_subscriber_provider(
         component_id()?,
         sqlite::provider_configuration(database),
         scope(generation),

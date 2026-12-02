@@ -13,7 +13,7 @@
 
 use anyhow::{Context, Result};
 use drasi_contracts::{ChangeNotification, ChangeRoute, DeliveryFailure};
-use drasi_reaction_common::sse::QueryConfig;
+use drasi_reaction_common::sse::SseRoute;
 use drasi_template_common::{change_context, Templates};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
@@ -28,12 +28,12 @@ pub(crate) struct SseEvent {
 /// The compiled routes of one configuration.
 pub(crate) struct SseRenderer {
     base_path: String,
-    routes: HashMap<String, QueryConfig>,
-    default_template: Option<QueryConfig>,
+    routes: HashMap<String, SseRoute>,
+    default_template: Option<SseRoute>,
     templates: Templates,
 }
 
-fn specs(config: &QueryConfig) -> impl Iterator<Item = &drasi_reaction_common::sse::TemplateSpec> {
+fn specs(config: &SseRoute) -> impl Iterator<Item = &drasi_reaction_common::sse::TemplateSpec> {
     [
         config.added.as_ref(),
         config.updated.as_ref(),
@@ -52,8 +52,8 @@ impl SseRenderer {
     /// Compiles every body and path template.
     pub(crate) fn new(
         base_path: String,
-        routes: HashMap<String, QueryConfig>,
-        default_template: Option<QueryConfig>,
+        routes: HashMap<String, SseRoute>,
+        default_template: Option<SseRoute>,
     ) -> Result<Self> {
         let mut templates = Templates::new();
         let named = routes

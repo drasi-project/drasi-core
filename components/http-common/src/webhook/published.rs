@@ -6,29 +6,29 @@
 
 use super::config::*;
 use drasi_contracts::SecretString;
-use drasi_mapping_common::SourceMappingDto;
+use drasi_mapping_common::SourceMapping;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WebhookDto {
+struct PublishedWebhook {
     #[serde(default)]
     error_behavior: ErrorBehavior,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    cors: Option<CorsDto>,
-    routes: Vec<RouteDto>,
+    cors: Option<PublishedCors>,
+    routes: Vec<PublishedRoute>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RouteDto {
+struct PublishedRoute {
     path: String,
     #[serde(default = "methods")]
     methods: Vec<HttpMethod>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    auth: Option<AuthDto>,
+    auth: Option<PublishedAuth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error_behavior: Option<ErrorBehavior>,
-    mappings: Vec<MappingDto>,
+    mappings: Vec<PublishedMapping>,
 }
 fn methods() -> Vec<HttpMethod> {
     vec![HttpMethod::Post]
@@ -36,15 +36,15 @@ fn methods() -> Vec<HttpMethod> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AuthDto {
+struct PublishedAuth {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    signature: Option<SignatureDto>,
+    signature: Option<PublishedSignature>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    bearer: Option<BearerDto>,
+    bearer: Option<PublishedBearer>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SignatureDto {
+struct PublishedSignature {
     #[serde(rename = "type")]
     algorithm: SignatureAlgorithm,
     secret: SecretString,
@@ -56,12 +56,12 @@ struct SignatureDto {
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct BearerDto {
+struct PublishedBearer {
     token: SecretString,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CorsDto {
+struct PublishedCors {
     #[serde(default = "enabled")]
     enabled: bool,
     #[serde(default = "origins")]
@@ -95,8 +95,8 @@ fn max_age() -> u64 {
 
 #[derive(Serialize)]
 #[serde(transparent)]
-struct MappingDto(SourceMappingDto);
-impl<'de> Deserialize<'de> for MappingDto {
+struct PublishedMapping(SourceMapping);
+impl<'de> Deserialize<'de> for PublishedMapping {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer)?;
         fn fields(value: &serde_json::Value, allowed: &[&str]) -> Result<(), String> {
@@ -143,11 +143,11 @@ impl<'de> Deserialize<'de> for MappingDto {
     }
 }
 
-impl From<WebhookDto> for WebhookConfig {
-    fn from(dto: WebhookDto) -> Self {
+impl From<PublishedWebhook> for WebhookConfig {
+    fn from(published: PublishedWebhook) -> Self {
         Self {
-            error_behavior: dto.error_behavior,
-            cors: dto.cors.map(|cors| CorsConfig {
+            error_behavior: published.error_behavior,
+            cors: published.cors.map(|cors| CorsConfig {
                 enabled: cors.enabled,
                 allow_origins: cors.allow_origins,
                 allow_methods: cors.allow_methods,
@@ -156,7 +156,7 @@ impl From<WebhookDto> for WebhookConfig {
                 allow_credentials: cors.allow_credentials,
                 max_age: cors.max_age,
             }),
-            routes: dto
+            routes: published
                 .routes
                 .into_iter()
                 .map(|route| WebhookRoute {
@@ -178,7 +178,7 @@ impl From<WebhookDto> for WebhookConfig {
                     mappings: route
                         .mappings
                         .into_iter()
-                        .map(|mapping| mapping.0.into())
+                        .map(|mapping| mapping.0)
                         .collect(),
                 })
                 .collect(),
@@ -186,7 +186,7 @@ impl From<WebhookDto> for WebhookConfig {
     }
 }
 
-impl TryFrom<&WebhookConfig> for WebhookDto {
+impl TryFrom<&WebhookConfig> for PublishedWebhook {
     type Error = serde_json::Error;
     fn try_from(config: &WebhookConfig) -> Result<Self, Self::Error> {
         let routes = config
@@ -196,37 +196,21 @@ impl TryFrom<&WebhookConfig> for WebhookDto {
                 let mappings = route
                     .mappings
                     .iter()
-                    .map(|mapping| {
-                        let mut value = serde_json::to_value(mapping)?;
-                        let object = value
-                            .as_object_mut()
-                            .expect("mapping serializes as an object");
-                        for (internal, wire) in [
-                            ("operation_from", "operationFrom"),
-                            ("operation_map", "operationMap"),
-                            ("element_type", "elementType"),
-                            ("effective_from", "effectiveFrom"),
-                        ] {
-                            if let Some(value) = object.remove(internal) {
-                                object.insert(wire.into(), value);
-                            }
-                        }
-                        serde_json::from_value(value).map(MappingDto)
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(RouteDto {
+                    .map(|mapping| PublishedMapping(mapping.clone()))
+                    .collect::<Vec<_>>();
+                Ok(PublishedRoute {
                     path: route.path.clone(),
                     methods: route.methods.clone(),
                     error_behavior: route.error_behavior.clone(),
-                    auth: route.auth.as_ref().map(|auth| AuthDto {
-                        signature: auth.signature.as_ref().map(|signature| SignatureDto {
+                    auth: route.auth.as_ref().map(|auth| PublishedAuth {
+                        signature: auth.signature.as_ref().map(|signature| PublishedSignature {
                             algorithm: signature.algorithm.clone(),
                             secret: signature.secret.clone(),
                             header: signature.header.clone(),
                             prefix: signature.prefix.clone(),
                             encoding: signature.encoding.clone(),
                         }),
-                        bearer: auth.bearer.as_ref().map(|bearer| BearerDto {
+                        bearer: auth.bearer.as_ref().map(|bearer| PublishedBearer {
                             token: bearer.token.clone(),
                         }),
                     }),
@@ -236,7 +220,7 @@ impl TryFrom<&WebhookConfig> for WebhookDto {
             .collect::<Result<Vec<_>, Self::Error>>()?;
         Ok(Self {
             error_behavior: config.error_behavior.clone(),
-            cors: config.cors.as_ref().map(|cors| CorsDto {
+            cors: config.cors.as_ref().map(|cors| PublishedCors {
                 enabled: cors.enabled,
                 allow_origins: cors.allow_origins.clone(),
                 allow_methods: cors.allow_methods.clone(),
@@ -258,7 +242,7 @@ pub mod optional {
     ) -> Result<S::Ok, S::Error> {
         config
             .as_ref()
-            .map(WebhookDto::try_from)
+            .map(PublishedWebhook::try_from)
             .transpose()
             .map_err(serde::ser::Error::custom)?
             .serialize(serializer)
@@ -266,7 +250,7 @@ pub mod optional {
     pub fn deserialize<'de, D: serde::Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<WebhookConfig>, D::Error> {
-        Option::<WebhookDto>::deserialize(deserializer).map(|value| value.map(Into::into))
+        Option::<PublishedWebhook>::deserialize(deserializer).map(|value| value.map(Into::into))
     }
 }
 
@@ -279,7 +263,7 @@ mod tests {
         webhooks: Option<WebhookConfig>,
     }
     #[test]
-    fn published_dto_round_trips_without_internal_field_aliases() {
+    fn published_form_round_trips_without_internal_field_aliases() {
         let value = serde_json::json!({"webhooks":{"errorBehavior":"reject","routes":[{
             "path":"/events","mappings":[{"elementType":"node","operation":"insert",
                 "effectiveFrom":{"value":"{{payload.time}}","format":"unix_millis"},

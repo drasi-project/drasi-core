@@ -22,7 +22,7 @@ use drasi_contracts::{
     ChangeEnvelope, ComponentId, GraphChangeCodec, SourceProgressKey, SourceProgressView, StreamId,
 };
 use drasi_core_types::{interface::FailureMode, models::SourceChange};
-use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
+use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_position, RowPosition};
 use drasi_postgres_common::replication::schema::table_label;
 use drasi_postgres_common::{
@@ -106,7 +106,7 @@ pub struct PostgresSnapshot {
     source_view: Option<SourceProgressView>,
     /// The subscriber's scope; without it (constructed outside the
     /// coordinator) any instance is accepted.
-    scope: Option<QueryScope>,
+    scope: Option<SubscriberScope>,
 }
 
 impl PostgresSnapshot {
@@ -158,7 +158,7 @@ impl PostgresSnapshot {
     }
 
     /// Serve only the subscriber `scope`.
-    pub(crate) fn with_scope(mut self, scope: QueryScope) -> Self {
+    pub(crate) fn with_scope(mut self, scope: SubscriberScope) -> Self {
         self.scope = Some(scope);
         self
     }
@@ -384,7 +384,7 @@ impl DurableBootstrapProvider for PostgresSnapshot {
         Some(self.progress.clone())
     }
 
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         instance_id: &str,
         graph_id: &str,
@@ -393,7 +393,7 @@ impl DurableBootstrapProvider for PostgresSnapshot {
         self.scope
             .clone()
             .unwrap_or_else(|| {
-                QueryScope::new(
+                SubscriberScope::new(
                     instance_id,
                     self.progress.graph_id(),
                     self.progress.component_id().clone(),

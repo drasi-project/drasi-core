@@ -209,7 +209,7 @@ impl Graph {
                     == "drasi.sqlite/coordinated-bootstrap"
             })
             .context("missing coordinated SQLite bootstrap")?;
-        let provider = bootstrap_factory.create_paired_query_provider(
+        let provider = bootstrap_factory.create_paired_subscriber_provider(
             component_id()?,
             json!({}),
             scope.clone(),

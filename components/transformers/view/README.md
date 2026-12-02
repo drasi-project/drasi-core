@@ -10,7 +10,7 @@ cargo build -p drasi-transformer-view --features dynamic-plugin
 ```
 
 Load the resulting plugin library through the Host SDK, or use `plugin()` /
-`ViewFactory` for plugin SDK registration. It has no dependency on the query
+`ViewTransformerFactory` for plugin SDK registration. It has no dependency on the query
 evaluator, graph runtime or legacy plugin SDK.
 
 The view is a stateful transformer. It runs on the same runtime as the

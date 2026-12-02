@@ -64,12 +64,12 @@ fn construction_is_query_scoped_and_does_not_resolve_or_fetch_credentials() -> R
         BootstrapCompletionKind::Quiescent,
         "the provider has its declared completion"
     );
-    provider.validate_query_scope("instance", "graph", &request.id)?;
+    provider.validate_subscriber_scope("instance", "graph", &request.id)?;
     assert!(provider
-        .validate_query_scope("different", "graph", &request.id)
+        .validate_subscriber_scope("different", "graph", &request.id)
         .is_err());
     assert!(provider
-        .validate_query_scope(
+        .validate_subscriber_scope(
             "instance",
             "graph",
             &ComponentId::try_new("023b840b-e18b-5133-912e-33de6190a3ca")?

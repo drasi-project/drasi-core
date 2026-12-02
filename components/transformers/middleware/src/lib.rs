@@ -5,7 +5,7 @@
 mod component;
 mod stateful;
 
-pub use stateful::{StatefulMiddlewareFactory, STANDARD_STATEFUL_MIDDLEWARE};
+pub use stateful::{StatefulMiddlewareTransformerFactory, STANDARD_STATEFUL_MIDDLEWARE};
 
 use drasi_contracts::{GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
@@ -18,8 +18,8 @@ pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
 
 /// Stateless middleware. Its current state is its input's current state,
-/// transformed on read; [`StatefulMiddlewareFactory`] maintains that state.
-pub struct MiddlewareFactory;
+/// transformed on read; [`StatefulMiddlewareTransformerFactory`] maintains that state.
+pub struct MiddlewareTransformerFactory;
 
 fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
     drasi_plugin_sdk::ConfigDefinition::try_new(drasi_middleware_common::Mode::Events.options())
@@ -31,8 +31,8 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
         vec![
-            Arc::new(MiddlewareFactory),
-            Arc::new(StatefulMiddlewareFactory),
+            Arc::new(MiddlewareTransformerFactory),
+            Arc::new(StatefulMiddlewareTransformerFactory),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -41,7 +41,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for MiddlewareFactory {
+impl Factory for MiddlewareTransformerFactory {
     /// Outputs carry a new volatile producer identity on every construction.
     fn describe(
         &self,

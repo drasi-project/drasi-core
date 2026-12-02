@@ -60,9 +60,9 @@ const OUTPUT_POSITION_HEADER: &str = "x-drasi-output-position";
 pub(crate) const QUERY_TOKEN: &str = "access_token";
 pub(crate) const KEEP_ALIVE_COMMENT: &str = "keep-alive";
 
-pub struct SseFactory;
+pub struct SseReactionFactory;
 
-impl Factory for SseFactory {
+impl Factory for SseReactionFactory {
     /// Inputs do not key delivery on producer identity.
     fn describe(
         &self,
@@ -120,7 +120,7 @@ impl Factory for SseFactory {
     }
 }
 
-impl drasi_plugin_sdk::UpdatePlanner for SseFactory {
+impl drasi_plugin_sdk::UpdatePlanner for SseReactionFactory {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         config::assess(request)
     }

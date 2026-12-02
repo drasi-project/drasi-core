@@ -17,7 +17,7 @@
 //! Every provider reads only the tables whose label the query declares.
 #![warn(unreachable_pub)]
 
-mod standalone;
+mod snapshot;
 
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
@@ -25,19 +25,19 @@ use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
     HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
-    QueryScope,
+    SubscriberScope,
 };
 use drasi_postgres_common::replication::coordination;
 use std::sync::Arc;
 
-pub use standalone::{definition, PostgresBootstrapConfig, PostgresBootstrapProvider};
+pub use snapshot::{definition, PostgresBootstrapConfig, PostgresBootstrapProvider};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.postgres/coordinated-bootstrap";
 pub const POSTGRES_SNAPSHOT: &str = "drasi.postgres/snapshot";
 pub const POSTGRES_COORDINATED_ROW_BOOTSTRAP: &str = "drasi.postgres/coordinated-row-bootstrap";
 
-pub struct StandalonePostgresBootstrapFactory;
+pub struct PostgresSnapshotFactory;
 
 fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(name, coordination::protocol(protocol))
@@ -68,18 +68,18 @@ pub fn plugin() -> Result<PluginDefinition> {
         Vec::new(),
         vec![
             Arc::new(coordinated_factory()),
-            Arc::new(StandalonePostgresBootstrapFactory),
+            Arc::new(PostgresSnapshotFactory),
             Arc::new(coordinated_row_factory()),
         ],
         vec![GraphChangeCodec::schema()],
     )
 }
 
-impl BootstrapFactory for StandalonePostgresBootstrapFactory {
+impl BootstrapFactory for PostgresSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, standalone::definition().schema())
+            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, snapshot::definition().schema())
         }
     }
 
@@ -109,12 +109,12 @@ impl BootstrapFactory for StandalonePostgresBootstrapFactory {
             .configuration
             .validate(&request.configuration)?;
         let config = PostgresBootstrapConfig::from_value(&request.configuration)?;
-        let scope = QueryScope::of_request(request, "PostgreSQL snapshot")?;
+        let scope = SubscriberScope::of_request(request, "PostgreSQL snapshot")?;
         let served = session.served()?;
         let mut provider =
             PostgresBootstrapProvider::new(served.source.clone(), served.stream.clone(), config)?
                 .with_labels(session.labels.clone());
-        provider.query_scope = Some(scope);
+        provider.subscriber_scope = Some(scope);
         Ok(PluginBootstrapProvider::Quiescent(Arc::new(provider)))
     }
 }
@@ -152,7 +152,7 @@ mod tests {
                 .describe(&serde_json::json!({"source": SOURCE_ID, "stream": "items/out"}))
                 .is_err());
         }
-        let standalone = StandalonePostgresBootstrapFactory.metadata().configuration;
+        let standalone = PostgresSnapshotFactory.metadata().configuration;
         let secrets: Vec<_> = standalone
             .fields
             .iter()
@@ -173,7 +173,7 @@ mod tests {
             activation_credentials_bound: false,
             update_directive: None,
             id: ComponentId::try_new("5244cc6b-39d7-5693-be0e-6cbc7e8504ad")?,
-            implementation: StandalonePostgresBootstrapFactory.metadata().implementation,
+            implementation: PostgresSnapshotFactory.metadata().implementation,
             configuration_version: 1,
             scope: Some(Scope {
                 instance_id: "instance".into(),
@@ -199,24 +199,22 @@ mod tests {
             }),
             None,
         );
-        let provider = StandalonePostgresBootstrapFactory.create(&request, &session, None)?;
+        let provider = PostgresSnapshotFactory.create(&request, &session, None)?;
         assert_eq!(provider.completion(), BootstrapCompletionKind::Quiescent);
-        provider.validate_query_scope("instance", "graph", &request.id)?;
+        provider.validate_subscriber_scope("instance", "graph", &request.id)?;
         assert!(provider.recovery_reader().is_none());
         assert!(provider
-            .validate_query_scope("other", "graph", &request.id)
+            .validate_subscriber_scope("other", "graph", &request.id)
             .is_err());
         assert!(
-            StandalonePostgresBootstrapFactory
+            PostgresSnapshotFactory
                 .create(&request, &BootstrapSession::default(), None)
                 .is_err(),
             "the served source comes from the graph relation"
         );
         let mut retired = request.configuration.clone();
         retired["source"] = serde_json::json!(SOURCE_ID);
-        assert!(StandalonePostgresBootstrapFactory
-            .describe(&retired)
-            .is_err());
+        assert!(PostgresSnapshotFactory.describe(&retired).is_err());
         Ok(())
     }
 
@@ -263,9 +261,7 @@ mod tests {
             let mut config = minimal.clone();
             config[key] = value;
             assert!(
-                StandalonePostgresBootstrapFactory
-                    .describe(&config)
-                    .is_err(),
+                PostgresSnapshotFactory.describe(&config).is_err(),
                 "{key} is refused"
             );
         }

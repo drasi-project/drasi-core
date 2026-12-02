@@ -196,7 +196,7 @@ impl OutputBootstrapProvider {
 
 #[async_trait]
 impl SubscriberBootstrapProvider for OutputBootstrapProvider {
-    fn validate_query_scope(
+    fn validate_subscriber_scope(
         &self,
         _: &str,
         graph: &str,

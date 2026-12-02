@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::{digest::canonical, PolicyFactory};
+use crate::{digest::canonical, PolicyTransformerFactory};
 use anyhow::Context;
 use drasi_contracts::{
     ComponentId, ComponentUpdateData, OutputReadError, SnapshotProvider, StreamId,
@@ -79,7 +79,7 @@ fn base(extra: Value) -> Value {
 
 fn create(configuration: Value) -> Result<PolicyTransformer> {
     PolicyTransformer::new(
-        PolicyFactory
+        PolicyTransformerFactory
             .metadata()
             .descriptor(ComponentId::try_new(ID)?)?,
         configuration,
@@ -200,7 +200,7 @@ async fn apply(
     proposed: Value,
 ) -> Result<(), ApplyError> {
     let request = update_request(
-        &PolicyFactory,
+        &PolicyTransformerFactory,
         &ComponentId::try_new(ID).expect("id"),
         current,
         proposed,
@@ -231,23 +231,23 @@ async fn drain(policy: &mut PolicyTransformer) -> Result<Vec<SourceChange>> {
 #[test]
 fn plugin_exports_and_constructs_through_the_factory() -> Result<()> {
     ExportedPlugin::new(crate::plugin()?)?;
-    let metadata = PolicyFactory.metadata();
+    let metadata = PolicyTransformerFactory.metadata();
     assert_eq!(&*metadata.implementation.name, "drasi.standard/policy");
     assert!(metadata.capabilities.management && metadata.capabilities.continuations);
-    assert!(PolicyFactory.update_planner().is_some());
+    assert!(PolicyTransformerFactory.update_planner().is_some());
     let request = drasi_plugin_sdk::testing::create_request(
-        &PolicyFactory,
+        &PolicyTransformerFactory,
         &ComponentId::try_new(ID)?,
         base(json!({})),
     );
-    PolicyFactory.create(
+    PolicyTransformerFactory.create(
         &request,
         drasi_plugin_sdk::ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),
     )?;
     let mut invalid = request.clone();
     invalid.configuration = base(json!({"query": "data.t.missing"}));
-    assert!(PolicyFactory
+    assert!(PolicyTransformerFactory
         .create(
             &invalid,
             drasi_plugin_sdk::ControlSender::default(),
@@ -627,8 +627,8 @@ async fn lifecycle_gates_input_and_erase_retires_state() -> Result<()> {
 fn assessment_classifies_changes() -> Result<()> {
     let id = ComponentId::try_new(ID)?;
     let assess = |proposed: Value| {
-        PolicyFactory.assess(&update_request(
-            &PolicyFactory,
+        PolicyTransformerFactory.assess(&update_request(
+            &PolicyTransformerFactory,
             &id,
             base(json!({})),
             proposed,
@@ -669,9 +669,14 @@ fn assessment_classifies_changes() -> Result<()> {
         );
     }
     assert!(assess(base(json!({"query": "data.t.none"}))).is_err());
-    let mut other = update_request(&PolicyFactory, &id, base(json!({})), base(json!({})));
+    let mut other = update_request(
+        &PolicyTransformerFactory,
+        &id,
+        base(json!({})),
+        base(json!({})),
+    );
     other.proposed.id = ComponentId::try_new("0a6f6a51-2b3e-4f26-8c4f-0e8b7c0e7d11")?;
-    assert!(PolicyFactory.assess(&other).is_err());
+    assert!(PolicyTransformerFactory.assess(&other).is_err());
     Ok(())
 }
 
@@ -768,7 +773,7 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
 
     // Lowering retention below the live count needs a new instance.
     let request = update_request(
-        &PolicyFactory,
+        &PolicyTransformerFactory,
         &ComponentId::try_new(ID)?,
         relabelled.clone(),
         base(
