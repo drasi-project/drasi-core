@@ -216,9 +216,7 @@ async fn next(source: &mut PluginComponentProxy) -> Result<OutputEnvelope> {
 async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit() -> Result<()> {
     let factory = &sqlite_replay_factory()?;
     let directory = tempfile::tempdir()?;
-    let port = std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
+    let port = drasi_plugin_sdk::testing::network::free_port();
     let progress = owner();
     let mut consumer = query(directory.path(), progress.clone()).await?;
     consumer

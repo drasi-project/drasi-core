@@ -19,7 +19,6 @@ use shared_tests::databases::{postgres, DatabaseContainer, ImageExt, Mount, POST
 use std::{
     collections::BTreeMap,
     io::Write,
-    net::TcpListener as StdListener,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -655,7 +654,7 @@ async fn composition(dynamic: bool) -> Result<()> {
             vec![resource("view")],
         );
         let paired = bootstrap_factory(&libraries[1], drasi_bootstrap_postgres::POSTGRES_ROW_BOOTSTRAP)?;
-        let price_port = StdListener::bind("127.0.0.1:0")?.local_addr()?.port();
+        let price_port = drasi_plugin_sdk::testing::network::free_port();
         let prices = factory(&libraries[2], drasi_source_http::HTTP_SOURCE)?.clone();
         let price_snapshot = bootstrap_factory(&libraries[3], drasi_bootstrap_http::HTTP_BOOTSTRAP)?;
         let mut builder = ComponentBatch::builder();

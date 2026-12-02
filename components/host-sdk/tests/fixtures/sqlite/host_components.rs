@@ -10,10 +10,10 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_plugin_sdk::testing::network::free_port;
 use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig, TableKey};
 use serde_json::{json, Value};
 use std::{
-    net::TcpListener,
     num::{NonZeroU64, NonZeroUsize},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -398,10 +398,6 @@ async fn plain_graph(
     })
 }
 
-fn port() -> Result<u16> {
-    Ok(TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port())
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> Result<()> {
     use drasi_core::models::{Element, ElementValue, SourceChange};
@@ -446,7 +442,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
              CREATE TABLE items(id INTEGER PRIMARY KEY, value TEXT NOT NULL);
              INSERT INTO items VALUES (1,'one'),(2,'two'),(3,'three'),(4,'four'),(5,'five');",
         )?;
-        let port = port()?;
+        let port = free_port();
         let source = plugins
             .source
             .factories()
@@ -547,7 +543,7 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
             "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
              INSERT INTO items VALUES(1,'snapshot');",
         )?;
-        let port = port()?;
+        let port = free_port();
         let url = format!("http://127.0.0.1:{port}");
         let client = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
@@ -789,7 +785,7 @@ async fn identity_parity() -> Result<()> {
                 )
             };
             rusqlite::Connection::open(&path)?.execute_batch(sql)?;
-            let port = port()?;
+            let port = free_port();
             let graph = plain_graph(&plugins, &path, port, keys).await?;
             let result = async {
                 graph.core.start().await?;
@@ -992,7 +988,7 @@ async fn persistent_replay() -> Result<()> {
         let path = directory.path().join("source.db");
         rusqlite::Connection::open(&path)?
             .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
-        let port = port()?;
+        let port = free_port();
         let url = format!("http://127.0.0.1:{port}");
         let client = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
@@ -1253,7 +1249,7 @@ async fn loaded_security_pause_and_memory() -> Result<()> {
                 .is_err(),
             "unauthenticated non-loopback REST was accepted"
         );
-        let port = port()?;
+        let port = free_port();
         let url = format!("http://127.0.0.1:{port}");
         let client = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
@@ -1374,7 +1370,7 @@ async fn replay_stop_drains_accepted_sql() -> Result<()> {
         let path = directory.path().join("source.db");
         rusqlite::Connection::open(&path)?
             .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
-        let port = port()?;
+        let port = free_port();
         let address = format!("127.0.0.1:{port}");
         let (graph, _) = transaction_graph(
             &plugins,
@@ -1450,7 +1446,7 @@ async fn volatile_transactions() -> Result<()> {
         let path = directory.path().join("source.db");
         rusqlite::Connection::open(&path)?
             .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
-        let port = port()?;
+        let port = free_port();
         let (graph, owners) = transaction_graph(
             &plugins,
             &path,
@@ -1545,7 +1541,7 @@ async fn cancelled_rest_cleanup() -> Result<()> {
             .execute_batch("CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);")?;
         let mut config = settings(&path);
         config.shutdown_timeout_ms = millis(80);
-        let port = port()?;
+        let port = free_port();
         let address = format!("127.0.0.1:{port}");
         let factory = plugins
             .source

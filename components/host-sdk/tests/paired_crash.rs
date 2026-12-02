@@ -62,7 +62,6 @@ use shared_tests::databases::{postgres, DatabaseContainer, MYSQL_PASSWORD, POSTG
 use std::{
     collections::BTreeMap,
     io::Write,
-    net::TcpListener as StdListener,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -1463,7 +1462,7 @@ async fn qualify(kind: Kind, point: Point) -> Result<()> {
         _ => PathBuf::new(),
     };
     let port = match kind {
-        Kind::Sqlite => StdListener::bind("127.0.0.1:0")?.local_addr()?.port(),
+        Kind::Sqlite => drasi_plugin_sdk::testing::network::free_port(),
         _ => database.port(),
     };
     let mut case = Case {

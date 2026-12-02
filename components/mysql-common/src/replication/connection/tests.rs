@@ -19,14 +19,16 @@ use tokio::io::{duplex, ReadBuf};
 /// during the TLS handshake.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn require_without_a_ca_verifies_the_server_certificate() -> Result<()> {
+    use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
     use std::io::{Read, Write};
-    let certified = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()])?;
-    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(certified.key_pair.serialize_der().into());
+    let certified = drasi_plugin_sdk::testing::network::self_signed(&["127.0.0.1"]);
+    let key = PrivateKeyDer::from_pem_slice(certified.private_key.as_bytes())?;
+    let certificate = CertificateDer::from_pem_slice(certified.certificate.as_bytes())?;
     let server_config = Arc::new(
         rustls::ServerConfig::builder_with_provider(client_tls::provider())
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()
-            .with_single_cert(vec![certified.cert.der().clone()], key)?,
+            .with_single_cert(vec![certificate], key)?,
     );
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
@@ -534,39 +536,13 @@ fn greeting_rejects_every_invalid_raw_nonce_length_before_dependency_parsing() -
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Docker"]
 async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tasks() -> Result<()> {
-    use chrono::Datelike;
-    use rcgen::{
-        BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
-        IsCa, KeyPair, KeyUsagePurpose,
-    };
-    let today = chrono::Utc::now().date_naive();
-    let expires = today + chrono::Duration::days(7);
-    let before = rcgen::date_time_ymd(today.year(), today.month() as u8, today.day() as u8);
-    let after = rcgen::date_time_ymd(expires.year(), expires.month() as u8, expires.day() as u8);
-    let ca_key = KeyPair::generate()?;
-    let mut ca = CertificateParams::new(Vec::new())?;
-    ca.distinguished_name = DistinguishedName::new();
-    ca.distinguished_name
-        .push(DnType::CommonName, "Drasi MySQL fixture CA");
-    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-    ca.not_before = before;
-    ca.not_after = after;
-    let ca = ca.self_signed(&ca_key)?;
-    let key = KeyPair::generate()?;
-    let mut server = CertificateParams::new(vec!["localhost".into()])?;
-    server.distinguished_name = DistinguishedName::new();
-    server
-        .distinguished_name
-        .push(DnType::CommonName, "localhost");
-    server.not_before = before;
-    server.not_after = after;
-    server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-    let server = server.signed_by(&key, &ca, &ca_key)?;
+    use drasi_plugin_sdk::testing::network::{TestCa, Usage};
+    let ca = TestCa::valid_for_days("Drasi MySQL fixture CA", 0, 7);
+    let server = ca.issue_valid_for_days(&["localhost"], Usage::Server, 0, 7);
     let files = [
-        ("/tmp/plugin-ca.pem", ca.pem()),
-        ("/tmp/plugin-server.pem", server.pem()),
-        ("/tmp/plugin-key.pem", key.serialize_pem()),
+        ("/tmp/plugin-ca.pem", ca.certificate_pem()),
+        ("/tmp/plugin-server.pem", server.certificate),
+        ("/tmp/plugin-key.pem", server.private_key),
     ];
     let container = mysql(MySqlVersion::V8_4)
         .with(move |request| {
@@ -649,20 +625,15 @@ async fn owned_mysql_connections_authenticate_query_and_close_without_driver_tas
             .await
             .is_err()
     );
-    verified.tls_ca_pem = Some(format!("{}\0", ca.pem()));
+    verified.tls_ca_pem = Some(format!("{}\0", ca.certificate_pem()));
     let connection = Connection::connect(&verified, 1024 * 1024, Duration::from_secs(5)).await?;
     assert!(connection.encrypted);
     connection.close().await?;
-    let wrong_ca_key = KeyPair::generate()?;
-    let mut wrong_ca = CertificateParams::new(Vec::new())?;
-    wrong_ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    wrong_ca.not_before = before;
-    wrong_ca.not_after = after;
-    let wrong_ca = wrong_ca.self_signed(&wrong_ca_key)?;
+    let wrong_ca = TestCa::valid_for_days("Drasi MySQL wrong CA", 0, 7);
     for mode in [TlsMode::Prefer, TlsMode::Require] {
         let mut configured = verified.clone();
         configured.ssl_mode = mode;
-        configured.tls_ca_pem = Some(wrong_ca.pem());
+        configured.tls_ca_pem = Some(wrong_ca.certificate_pem());
         let error =
             match Connection::connect(&configured, 1024 * 1024, Duration::from_secs(5)).await {
                 Ok(connection) => {

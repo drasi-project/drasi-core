@@ -18,9 +18,9 @@ use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::computation::v1::*;
+use drasi_plugin_sdk::testing::network::free_port;
 use serde_json::{json, Value};
 use std::{
-    net::TcpListener,
     num::{NonZeroU64, NonZeroUsize},
     path::Path,
     sync::Arc,
@@ -59,9 +59,6 @@ fn limits() -> SourceTransactionLimits {
         max_bytes: size(1 << 20),
         max_duration_ms: NonZeroU64::new(5000).expect("transaction deadline"),
     }
-}
-fn port() -> Result<u16> {
-    Ok(TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port())
 }
 
 /// A journal source's flat configuration for `path/source.db`, capturing every

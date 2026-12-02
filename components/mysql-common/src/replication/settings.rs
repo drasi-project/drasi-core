@@ -513,17 +513,13 @@ mod tests {
 
     #[test]
     fn client_certificates_are_paired_and_secret_in_debug() {
-        let key = rcgen::KeyPair::generate().unwrap();
-        let certificate = rcgen::CertificateParams::new(vec!["client".into()])
-            .unwrap()
-            .self_signed(&key)
-            .unwrap()
-            .pem();
+        let client = drasi_plugin_sdk::testing::network::self_signed(&["client"]);
+        let (certificate, key) = (client.certificate, client.private_key);
         let mut settings = MySqlSourceSettings::new("h", 3306, "app", "u");
         settings.password = "hunter2".into();
         settings.tls_client_certificate_pem = Some(certificate.clone());
         assert!(settings.validate_static().is_err());
-        settings.tls_client_private_key_pem = Some(key.serialize_pem());
+        settings.tls_client_private_key_pem = Some(key.clone());
         settings.validate_static().unwrap();
         settings.ssl_mode = TlsMode::Disable;
         assert!(settings.validate_static().is_err());
@@ -536,12 +532,8 @@ mod tests {
 
     #[test]
     fn renamed_client_certificate_keys_are_aliases() {
-        let key = rcgen::KeyPair::generate().unwrap();
-        let certificate = rcgen::CertificateParams::new(vec!["client".into()])
-            .unwrap()
-            .self_signed(&key)
-            .unwrap()
-            .pem();
+        let client = drasi_plugin_sdk::testing::network::self_signed(&["client"]);
+        let (certificate, key) = (client.certificate, client.private_key);
         for (certificate_key, private_key_key) in [
             ("tlsClientCertPem", "tlsClientPrivateKeyPem"),
             ("tlsClientCertificatePem", "tlsClientKeyPem"),
@@ -549,7 +541,7 @@ mod tests {
             assert!(
                 serde_json::from_value::<MySqlSourceSettings>(serde_json::json!({
                     "database": "app", "user": "u",
-                    certificate_key: certificate, private_key_key: key.serialize_pem()
+                    certificate_key: certificate, private_key_key: key
                 }))
                 .is_err(),
                 "the retired key in {certificate_key}/{private_key_key} is refused"
@@ -557,7 +549,7 @@ mod tests {
         }
         let settings: MySqlSourceSettings = serde_json::from_value(serde_json::json!({
             "database": "app", "user": "u",
-            "tlsClientCertificatePem": certificate, "tlsClientPrivateKeyPem": key.serialize_pem()
+            "tlsClientCertificatePem": certificate, "tlsClientPrivateKeyPem": key
         }))
         .unwrap();
         settings.validate_static().unwrap();

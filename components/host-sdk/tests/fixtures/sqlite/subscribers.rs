@@ -788,7 +788,7 @@ async fn finish(graph: Graph, proof: Result<()>) -> Result<()> {
 
 fn layout(directory: &tempfile::TempDir, dynamic: bool) -> Result<Layout> {
     let layout = Layout {
-        port: port()?,
+        port: free_port(),
         directory: directory.path().to_path_buf(),
         dynamic,
     };

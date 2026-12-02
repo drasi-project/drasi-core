@@ -516,7 +516,7 @@ async fn snapshot_live_restart() -> Result<()> {
             "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT NOT NULL);
              INSERT INTO items VALUES(1,'initial'),(2,'before');",
         )?;
-        let port = port()?;
+        let port = free_port();
         let client = drasi_http_common::client::builder()?
             .timeout(DEADLINE)
             .build()?;
@@ -955,7 +955,7 @@ async fn retained_provider_replacement() -> Result<()> {
             &plugins,
             &path,
             &directory.path().join("indexes"),
-            port()?,
+            free_port(),
             options,
         )
         .await?;
@@ -1119,7 +1119,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
         if cancel {
             options.gates = Some(gates.clone());
         }
-        let opened = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
+        let opened = graph_with_options(&plugins, &path, &indexes, free_port(), options).await?;
         let mut partial = 0;
         let result = async {
             if cancel {
@@ -1146,7 +1146,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
         if !cancel {
             options.max_bytes = 1024;
         }
-        let strict = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
+        let strict = graph_with_options(&plugins, &path, &indexes, free_port(), options).await?;
         let result = tokio::time::timeout(DEADLINE, expect_failed_initialization(&strict, partial))
             .await
             .with_context(|| {
@@ -1164,7 +1164,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
         drop(strict);
         let mut options = Options::new(names);
         options.recovery = QueryRecoveryPolicy::AutoReset;
-        let recovered = graph_with_options(&plugins, &path, &indexes, port()?, options).await?;
+        let recovered = graph_with_options(&plugins, &path, &indexes, free_port(), options).await?;
         let result = async {
             recovered.core.start().await?;
             tokio::time::timeout(

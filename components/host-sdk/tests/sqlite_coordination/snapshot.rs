@@ -125,7 +125,7 @@ impl<O: SnapshotObserver> ComputationBootstrapProvider for Observed<O> {
 #[tokio::test(flavor = "current_thread")]
 async fn physical_rowids_match_snapshot_live_rekeys_and_recovery() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = port()?;
+    let port = free_port();
     let sql = Sql::new(port)?;
     seed(directory.path(),
         "CREATE TABLE items(id INTEGER,rowid TEXT,_rowid_ TEXT,value TEXT);
@@ -178,7 +178,7 @@ async fn physical_rowids_match_snapshot_live_rekeys_and_recovery() -> Result<()>
 #[tokio::test(flavor = "current_thread")]
 async fn custom_snapshot_keys_match_live_rekeys_and_reopen() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = port()?;
+    let port = free_port();
     let sql = Sql::new(port)?;
     seed(
         directory.path(),
@@ -237,7 +237,7 @@ async fn custom_snapshot_keys_match_live_rekeys_and_reopen() -> Result<()> {
 async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_transaction(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = port()?;
+    let port = free_port();
     let sql = Sql::new(port)?;
     let owner = progress();
     let (mut producer, snapshot) =
@@ -283,7 +283,7 @@ async fn empty_snapshot_commits_a_real_zero_boundary_before_the_first_live_trans
 #[tokio::test(flavor = "current_thread")]
 async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = port()?;
+    let port = free_port();
     let sql = Sql::new(port)?;
     seed(
         directory.path(),
@@ -376,7 +376,7 @@ async fn snapshot_and_live_changes_share_keys_and_resume_without_reinitializing(
 #[tokio::test(flavor = "current_thread")]
 async fn an_erased_subscriber_resubscribes_from_the_existing_journal() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = port()?;
+    let port = free_port();
     let sql = Sql::new(port)?;
     seed(directory.path(), "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO items VALUES(1,'initial');")?;
     let owner = progress();
@@ -435,7 +435,7 @@ async fn coordinated_journals_reject_mode_changes_and_missing_initialization_ide
 {
     for fault in ["plain", "marker", "journal", "binding"] {
         let directory = tempfile::tempdir()?;
-        let port = port()?;
+        let port = free_port();
         seed(directory.path(), "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO items VALUES(1,'initial');")?;
         let owner = progress();
         let (producer, snapshot) =
@@ -514,7 +514,7 @@ impl SnapshotObserver for Opened {
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finishes() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let port = port()?;
+    let port = free_port();
     seed(directory.path(), "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO items VALUES(1,'initial');")?;
     let blocker = rusqlite::Connection::open(directory.path().join("source.db"))?;
     blocker.execute_batch("BEGIN IMMEDIATE")?;
@@ -620,7 +620,7 @@ async fn retained_old_snapshot_stream_cannot_cancel_read_from_or_join_its_replac
         let directory = tempfile::tempdir()?;
         seed(directory.path(), "CREATE TABLE items(id INTEGER PRIMARY KEY,value TEXT); INSERT INTO items VALUES(1,'one'),(2,'two'),(3,'three');")?;
         let owner = progress();
-        let mut settings = coordinated(directory.path(), port()?);
+        let mut settings = coordinated(directory.path(), free_port());
         settings["outputCapacity"] = json!(1);
         let (_producer, snapshot) = paired(settings, owner.clone()).await?;
         let provider = Arc::new(Observed {

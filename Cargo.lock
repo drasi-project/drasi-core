@@ -1928,7 +1928,6 @@ dependencies = [
  "log",
  "mysql_common",
  "ordered-float",
- "rcgen",
  "rsa",
  "rustls",
  "serde",

@@ -80,9 +80,7 @@ impl Database {
     /// A database whose host port stays the same when its container is
     /// restarted, so a running source reconnects to it.
     async fn with_fixed_port() -> Result<Self> {
-        let port = std::net::TcpListener::bind("127.0.0.1:0")?
-            .local_addr()?
-            .port();
+        let port = drasi_plugin_sdk::testing::network::free_port();
         let container = postgres()
             .with(move |request| {
                 request

@@ -6,7 +6,7 @@ use drasi_host_sdk::computation::PluginBootstrapProxy;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::Scope;
 use futures::{StreamExt, TryStreamExt};
-use std::{collections::BTreeMap, net::TcpListener};
+use std::collections::BTreeMap;
 
 const KIND: &str = "drasi.sqlite/file-bootstrap";
 const INSTANCE: &str = "plugin-file-bootstrap";
@@ -296,7 +296,7 @@ fn bind_rest_token(
 async fn hosted_file_snapshot() -> Result<()> {
     let sqlite_library = plugin()?;
     let (factories, source_factory) = source_factories()?;
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let port = drasi_plugin_sdk::testing::network::free_port();
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("source.db");
     rusqlite::Connection::open(&path)?.execute_batch(
