@@ -1,7 +1,8 @@
 // Copyright 2025 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Webhook configuration shared with the original HTTP source.
+//! The HTTP source's `webhooks` configuration: camelCase keys, and an
+//! unknown key at any level is refused.
 
 use drasi_contracts::SecretString;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ pub use drasi_mapping_common::{
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebhookConfig {
     #[serde(default)]
     pub error_behavior: ErrorBehavior,
@@ -21,6 +23,7 @@ pub struct WebhookConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct CorsConfig {
     #[serde(default = "default_cors_enabled")]
     pub enabled: bool,
@@ -84,6 +87,7 @@ pub enum ErrorBehavior {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebhookRoute {
     pub path: String,
     #[serde(default = "default_methods")]
@@ -110,6 +114,7 @@ pub enum HttpMethod {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AuthConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<SignatureConfig>,
@@ -118,6 +123,7 @@ pub struct AuthConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SignatureConfig {
     #[serde(rename = "type")]
     pub algorithm: SignatureAlgorithm,
@@ -146,6 +152,7 @@ pub enum SignatureEncoding {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BearerConfig {
     /// The expected token; a secret position.
     pub token: SecretString,

@@ -21,7 +21,7 @@ use std::collections::HashMap;
 ///
 /// Defines how to transform an incoming payload into a `SourceChange`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SourceMapping {
     /// Optional condition for when this mapping applies
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,6 +52,7 @@ pub struct SourceMapping {
 
 /// Condition for when a mapping applies
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct MappingCondition {
     /// Header to check (HTTP-specific, but included for compatibility)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,7 +94,7 @@ pub enum ElementType {
 
 /// Configuration for effective_from timestamp
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum EffectiveFromConfig {
     /// Simple template string (auto-detect format)
     Simple(String),
@@ -122,6 +123,7 @@ pub enum TimestampFormat {
 
 /// Template for element creation
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ElementTemplate {
     /// Template for element ID
     pub id: String,
@@ -226,5 +228,34 @@ mod tests {
             "template": {"id": "{{key}}", "labels": ["Order"]}
         }))
         .is_err());
+    }
+
+    #[test]
+    fn unknown_keys_are_refused_at_every_level() {
+        let valid = serde_json::json!({
+            "when": {"field": "payload.type", "equals": "order"},
+            "operation": "insert",
+            "elementType": "node",
+            "effectiveFrom": {"value": "{{payload.timestamp}}", "format": "unixMillis"},
+            "template": {"id": "{{key}}", "labels": ["Order"]}
+        });
+        serde_json::from_value::<SourceMapping>(valid.clone()).unwrap();
+        for path in [
+            &[][..],
+            &["when"][..],
+            &["effectiveFrom"][..],
+            &["template"][..],
+        ] {
+            let mut invalid = valid.clone();
+            let mut object = &mut invalid;
+            for key in path {
+                object = &mut object[*key];
+            }
+            object["bogus"] = serde_json::json!(1);
+            assert!(
+                serde_json::from_value::<SourceMapping>(invalid).is_err(),
+                "an unknown key under {path:?} is refused"
+            );
+        }
     }
 }
