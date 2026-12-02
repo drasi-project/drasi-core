@@ -2,6 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{Context, Result};
+use drasi_contracts::workers::{
+    join_owned_worker_gracefully, spawn_scoped_worker, WorkerCleanupError, WorkerCompletion,
+};
 use std::{future::Future, time::Duration};
 use tokio::task::JoinHandle;
 
@@ -19,19 +22,27 @@ impl<T: Send + 'static> Work<T> {
     pub fn pending(&self) -> bool {
         self.task.is_some()
     }
+    /// Starts the work in the caller's context; this value owns it until
+    /// [`Self::wait`] or [`Self::stop`] observes its end.
     pub fn start(
         &mut self,
         future: impl Future<Output = Result<T>> + Send + 'static,
     ) -> Result<()> {
         anyhow::ensure!(self.task.is_none(), "SQL Server work is already owned");
-        self.task = Some(tokio::spawn(future));
+        self.task = Some(spawn_scoped_worker(future));
         Ok(())
     }
     pub async fn wait(&mut self, timeout: Duration) -> Result<T> {
-        let result = tokio::time::timeout(timeout, self.task.as_mut().context("SQL Server work is absent")?)
-            .await.context("SQL Server work timed out; retained work requires awaited cleanup; server-side cancellation is not established")?;
-        self.task = None;
-        result.context("SQL Server worker failed")?
+        match join_owned_worker_gracefully(&mut self.task, timeout).await {
+            Ok(WorkerCompletion::Completed(result)) => result,
+            Ok(WorkerCompletion::Absent) => anyhow::bail!("SQL Server work is absent"),
+            Ok(WorkerCompletion::Cancelled) => anyhow::bail!("SQL Server work was cancelled"),
+            Err(error @ WorkerCleanupError::TimedOut { .. }) => Err(error).context(
+                "SQL Server work timed out; retained work requires awaited cleanup; \
+                 server-side cancellation is not established",
+            ),
+            Err(error) => Err(error).context("SQL Server worker failed"),
+        }
     }
     pub async fn stop(&mut self, timeout: Duration) -> Result<()> {
         if self.pending() {

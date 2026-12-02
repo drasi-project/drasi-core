@@ -326,11 +326,11 @@ sessions).
 
 | Hook | Behaviour |
 |---|---|
-| `initialize` | Validates the configuration. No I/O. |
+| `initialize` | Nothing: parsing validated the configuration. No I/O. |
 | `start` | Takes activation credentials. Waits for progress readiness (which may include a coordinated snapshot) bounded only by the host deadline and cancellation; then connects, inspects and opens replication within `ioTimeoutMs`. A failed or cancelled start leaves no worker and keeps a cleanup guard: Stop is required before the next start. |
 | `pause` / `resume` | As above. |
 | `stop` | `Drain` closes the replication connection gracefully at the next await; `Abort` cancels the worker. Both honour the deadline; on expiry the worker stays owned and a later Stop completes. A worker that had already failed (reported once through `next`) does not fail Stop. |
-| `dispose` | Retires the schema reader. Refuses while a worker is owned. Idempotent. |
+| `dispose` | Retires the schema reader. Idempotent. The SDK disposes only a stopped source. |
 
 ### Erase (owned versus borrowed state)
 

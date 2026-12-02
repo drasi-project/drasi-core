@@ -14,8 +14,8 @@ use async_trait::async_trait;
 use drasi_contracts::pause::{PauseControl, PauseGate};
 use drasi_contracts::{
     workers::{
-        cancel_owned_worker, join_owned_worker, spawn_owned_component_worker, WorkerCleanupError,
-        WorkerCompletion,
+        cancel_owned_worker, join_owned_worker, own_component_worker, Shutdown, StopSignal,
+        WorkerCleanupError, WorkerCompletion,
     },
     ComponentDescriptor, ComponentId, GraphChangeCodec, OutputEnvelope, PipeRequirements,
     PortDescriptor, PortDirection, PortId, SourceProgressSnapshot, SourceProgressView,
@@ -24,8 +24,7 @@ use drasi_contracts::{
 use drasi_core_types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
-    LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, StopMode,
-    UpdateBoundary,
+    LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, Credentials, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
@@ -47,25 +46,32 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{
-    sync::{mpsc, watch, RwLock},
-    task::JoinHandle,
-    time::Instant,
-};
+use tokio::{sync::mpsc, task::JoinHandle, time::Instant};
 
-/// What the worker should do when the host stops it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shutdown {
-    Running,
-    Drain,
-    Abort,
+/// The source's mode, with what only that mode has.
+enum SourceMode {
+    /// Whole commits, ordered by the commit stream itself.
+    Transactions,
+    /// One envelope per row change, ordered by this source's positions.
+    Rows {
+        positions: Arc<drasi_contracts::InputPositionPolicy>,
+    },
+}
+
+impl SourceMode {
+    fn mode(&self) -> Mode {
+        match self {
+            Self::Transactions => Mode::Transactions,
+            Self::Rows { .. } => Mode::Rows,
+        }
+    }
 }
 
 /// Owns replication for one of the two modes. Upstream feedback follows the
 /// bound progress owner's actual handled progress.
 pub struct PostgresTransactionSource {
     descriptor: ComponentDescriptor,
-    mode: Mode,
+    mode: SourceMode,
     stream: StreamId,
     /// The resolved runtime configuration (managed slot bound to this
     /// source). Its serialized form is the accepted configuration.
@@ -74,13 +80,13 @@ pub struct PostgresTransactionSource {
     /// with the host's activation credentials, shared with the schema
     /// reader. Credentials never outlive the activation.
     activation: Arc<std::sync::RwLock<PostgresTransactionConfig>>,
-    progress: Option<SourceProgressView>,
+    progress: SourceProgressView,
     coordinated_snapshot: bool,
     persistent: bool,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
-    shutdown: watch::Sender<Shutdown>,
+    shutdown: StopSignal,
     pause: PauseControl,
-    worker: RwLock<Option<JoinHandle<Result<()>>>>,
+    worker: Option<JoinHandle<Result<()>>>,
     cleanup_required: bool,
     transport_sequence: Arc<AtomicU64>,
     /// `reconnectBudgetMs`, shared with the running worker so an in-place
@@ -88,8 +94,6 @@ pub struct PostgresTransactionSource {
     reconnect_budget_ms: Arc<AtomicU64>,
     /// Least quiet time before a progress record.
     idle_progress: Duration,
-    /// The row mode's ordering rule; whole transactions declare none.
-    positions: Option<Arc<drasi_contracts::InputPositionPolicy>>,
     /// What the running worker emitted and the main slot, shared with the
     /// paired providers of the coordinator that constructed this source.
     shared: Arc<crate::live::Shared>,
@@ -101,11 +105,11 @@ impl PostgresTransactionSource {
         mode: Mode,
         stream: StreamId,
         mut config: PostgresTransactionConfig,
-        graph: &str,
+        progress: SourceProgressView,
         coordinated_snapshot: bool,
         persistent: bool,
     ) -> Result<Self> {
-        config.resolve(graph, &id)?;
+        config.resolve(progress.graph_id(), &id)?;
         let source = SourceConfig {
             mode,
             stream: stream.as_str().to_owned(),
@@ -119,31 +123,31 @@ impl PostgresTransactionSource {
         } else {
             config.validate()?;
         }
-        let positions = match mode {
-            Mode::Transactions => None,
-            Mode::Rows => Some(crate::rows::position_policy(&id)?),
-        };
-        let descriptor = match mode {
-            Mode::Transactions => Self::describe(id)?,
-            Mode::Rows => Self::describe_rows(id)?,
+        let (mode, descriptor) = match mode {
+            Mode::Transactions => (SourceMode::Transactions, Self::describe(id)?),
+            Mode::Rows => (
+                SourceMode::Rows {
+                    positions: crate::rows::position_policy(&id)?,
+                },
+                Self::describe_rows(id)?,
+            ),
         };
         Ok(Self {
             descriptor,
             mode,
             stream,
             activation: Arc::new(std::sync::RwLock::new(config.clone())),
-            progress: None,
+            progress,
             coordinated_snapshot,
             persistent,
             receiver: None,
-            shutdown: watch::channel(Shutdown::Running).0,
+            shutdown: StopSignal::default(),
             pause: PauseControl::new(),
-            worker: RwLock::new(None),
+            worker: None,
             cleanup_required: false,
             transport_sequence: Arc::new(AtomicU64::new(0)),
             reconnect_budget_ms: Arc::new(AtomicU64::new(config.reconnect_budget_ms)),
             idle_progress: crate::worker::IDLE_PROGRESS,
-            positions,
             config,
             shared: Arc::default(),
         })
@@ -164,17 +168,15 @@ impl PostgresTransactionSource {
         progress: SourceProgressView,
         coordinated_snapshot: bool,
     ) -> Result<Self> {
-        let mut source = Self::build(
+        Self::build(
             id,
             Mode::Transactions,
             stream,
             config,
-            progress.graph_id(),
+            progress,
             coordinated_snapshot,
             true,
-        )?;
-        source.progress = Some(progress);
-        Ok(source)
+        )
     }
 
     /// One envelope per row change (`drasi.postgres/changes`).
@@ -186,17 +188,15 @@ impl PostgresTransactionSource {
         coordinated_snapshot: bool,
         persistent: bool,
     ) -> Result<Self> {
-        let mut source = Self::build(
+        Self::build(
             id,
             Mode::Rows,
             stream,
             config,
-            progress.graph_id(),
+            progress,
             coordinated_snapshot,
             persistent,
-        )?;
-        source.progress = Some(progress);
-        Ok(source)
+        )
     }
 
     /// The source's activation settings, shared with its paired bootstrap
@@ -232,7 +232,7 @@ impl PostgresTransactionSource {
     }
 
     fn is_rows(&self) -> bool {
-        self.mode == Mode::Rows
+        matches!(self.mode, SourceMode::Rows { .. })
     }
 
     /// The configuration this activation connects with.
@@ -268,7 +268,7 @@ impl PostgresTransactionSource {
 
     fn source_config(&self) -> SourceConfig {
         SourceConfig {
-            mode: self.mode,
+            mode: self.mode.mode(),
             stream: self.stream.as_str().to_owned(),
             coordinated_snapshot: self.coordinated_snapshot,
             persistent: self.persistent,
@@ -347,11 +347,7 @@ impl PostgresTransactionSource {
             );
             base
         };
-        let progress = self
-            .progress
-            .as_ref()
-            .context("PostgreSQL single-owner reader is missing")?
-            .subscribe()?;
+        let progress = self.progress.subscribe()?;
         let mut connection = connect(&config).await?;
         ensure_slot(&mut connection, &config, committed.is_none()).await?;
         validate_retention(&mut connection, &config).await?;
@@ -494,8 +490,6 @@ impl PostgresTransactionSource {
         let coordinated = self.coordinated_snapshot;
         let snapshot = self
             .progress
-            .as_ref()
-            .context("PostgreSQL source progress binding is invalid")?
             .wait_for(|snapshot| snapshot.ready && (!coordinated || snapshot.bootstrap_complete))
             .await?;
         within(io, self.prepare(snapshot)).await
@@ -514,15 +508,12 @@ impl PostgresTransactionSource {
         let mut worker = opened?;
         let (sender, receiver) = mpsc::channel(1);
         self.receiver = Some(receiver);
-        self.shutdown.send_replace(Shutdown::Running);
+        let mut shutdown = self.shutdown.arm();
         self.pause.resume();
-        let mut shutdown = self.shutdown.subscribe();
-        spawn_owned_component_worker(&self.worker, async move {
+        own_component_worker(&mut self.worker, async move {
             let stopped = tokio::select! {
                 biased;
-                mode = shutdown.wait_for(|mode| *mode != Shutdown::Running) => {
-                    Ok(mode.is_ok_and(|mode| *mode == Shutdown::Drain))
-                }
+                mode = shutdown.requested() => Ok(mode == Shutdown::Drain),
                 result = worker.run(sender) => Err(result),
             };
             let result = match stopped {
@@ -541,24 +532,19 @@ impl PostgresTransactionSource {
                 log::error!("PostgreSQL replication stopped: {error:#}");
             }
             result
-        })
-        .await?;
+        })?;
         Ok(())
     }
 
     async fn stop_activation(&mut self, ctx: &StopContext) -> Result<()> {
-        let mode = match ctx.mode() {
-            StopMode::Abort => Shutdown::Abort,
-            _ => Shutdown::Drain,
-        };
-        self.shutdown.send_replace(mode);
+        let mode = self.shutdown.stop(ctx.mode());
         let timeout = ctx.deadline().map_or(self.config.timeout(), |deadline| {
             deadline.saturating_duration_since(Instant::now())
         });
         let joined = if mode == Shutdown::Abort {
-            cancel_owned_worker(self.worker.get_mut(), timeout).await
+            cancel_owned_worker(&mut self.worker, timeout).await
         } else {
-            join_owned_worker(self.worker.get_mut(), timeout).await
+            join_owned_worker(&mut self.worker, timeout).await
         };
         match joined {
             // An earlier replication failure was already reported through
@@ -585,7 +571,7 @@ impl PostgresTransactionSource {
     }
 
     async fn pause_activation(&mut self, ctx: &PauseContext) -> LifecycleResult {
-        if self.worker.get_mut().is_none() {
+        if self.worker.is_none() {
             return Ok(());
         }
         let deadline = ctx
@@ -607,19 +593,17 @@ impl PostgresTransactionSource {
 
     /// Whether the host's progress shows no committed cursor for this source.
     fn uncommitted(&self) -> bool {
-        self.progress.as_ref().is_some_and(|progress| {
-            progress.snapshot().is_ok_and(|snapshot| {
-                if self.is_rows() {
-                    row_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
-                } else {
-                    read_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
-                }
-            })
+        self.progress.snapshot().is_ok_and(|snapshot| {
+            if self.is_rows() {
+                row_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
+            } else {
+                read_position(&snapshot, self.descriptor.id()).is_ok_and(|p| p.is_none())
+            }
         })
     }
 
     fn live_assessment(&self, request: &UpdateRequest) -> Result<Assessment> {
-        let (current, proposed) = management::configurations(self.mode, request)?;
+        let (current, proposed) = management::configurations(self.mode.mode(), request)?;
         Ok(management::plan(&current, &proposed, self.uncommitted()))
     }
 }
@@ -652,12 +636,15 @@ impl PluginComponent for PostgresTransactionSource {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.source_config().to_value()
     }
+    /// The row mode's ordering rule; whole transactions declare none.
     fn input_position_policy(&self) -> Option<Arc<drasi_contracts::InputPositionPolicy>> {
-        self.positions.clone()
+        match &self.mode {
+            SourceMode::Transactions => None,
+            SourceMode::Rows { positions } => Some(positions.clone()),
+        }
     }
-    /// Validates the resolved configuration. No connection is opened.
+    /// Construction validated the configuration. No connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        self.config.validate()?;
         Ok(())
     }
     /// Opens replication within the deadline and the configured I/O timeout,
@@ -688,9 +675,6 @@ impl PluginComponent for PostgresTransactionSource {
     /// active. Connects with the dispose's activation credentials, so a
     /// source reconstructed after a restart erases without starting.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        if self.worker.get_mut().is_some() {
-            return Err(anyhow::anyhow!("dispose requires a stopped PostgreSQL source").into());
-        }
         if ctx.erases_owned_state() {
             let config = match ctx.credentials().cloned() {
                 Some(credentials) => {
@@ -725,7 +709,7 @@ impl PluginManagement for PostgresTransactionSource {
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
         let (current, proposed) =
-            management::configurations(self.mode, &update.request).map_err(refused)?;
+            management::configurations(self.mode.mode(), &update.request).map_err(refused)?;
         if current.to_value().map_err(refused)?
             != self.source_config().to_value().map_err(refused)?
         {
@@ -745,18 +729,12 @@ impl PluginManagement for PostgresTransactionSource {
         }
         let mut settings = proposed.settings;
         settings
-            .resolve(
-                self.progress
-                    .as_ref()
-                    .map(SourceProgressView::graph_id)
-                    .unwrap_or_default(),
-                self.descriptor.id(),
-            )
+            .resolve(self.progress.graph_id(), self.descriptor.id())
             .map_err(refused)?;
         settings.validate().map_err(refused)?;
         match ctx.boundary() {
             UpdateBoundary::Pause => {
-                if self.worker.get_mut().is_some() && !self.pause.is_paused() {
+                if self.worker.is_some() && !self.pause.is_paused() {
                     return Err(refused("in-place updates require a completed pause"));
                 }
                 if !assessment.preserves_at(UpdateBoundary::Pause) {
@@ -766,7 +744,7 @@ impl PluginManagement for PostgresTransactionSource {
                     .store(settings.reconnect_budget_ms, Ordering::Relaxed);
             }
             UpdateBoundary::Stop => {
-                if self.worker.get_mut().is_some() {
+                if self.worker.is_some() {
                     return Err(refused("restart updates require a stopped source"));
                 }
                 self.reconnect_budget_ms
@@ -775,7 +753,7 @@ impl PluginManagement for PostgresTransactionSource {
             UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
         }
         self.config = settings;
-        if self.worker.get_mut().is_none() {
+        if self.worker.is_none() {
             self.activate(None).map_err(refused)?;
         }
         Ok(())
@@ -788,7 +766,7 @@ impl PluginSource for PostgresTransactionSource {
         Some(Arc::new(SchemaReader(self.activation.clone())))
     }
     fn recovery_reader(&self) -> Option<SourceProgressView> {
-        self.progress.clone()
+        Some(self.progress.clone())
     }
     fn replay_retention(&self) -> Option<(StorageDurability, ComponentId)> {
         if self.is_rows() && !self.persistent {
@@ -796,7 +774,7 @@ impl PluginSource for PostgresTransactionSource {
         }
         Some((
             StorageDurability::LOCAL_PROCESS_RESTART,
-            self.progress.as_ref()?.component_id().clone(),
+            self.progress.component_id().clone(),
         ))
     }
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
@@ -807,7 +785,7 @@ impl PluginSource for PostgresTransactionSource {
         if let Some(envelope) = receiver.recv().await {
             return Ok(Some(envelope));
         }
-        match join_owned_worker(self.worker.get_mut(), self.config.timeout()).await {
+        match join_owned_worker(&mut self.worker, self.config.timeout()).await {
             Ok(WorkerCompletion::Completed(Err(error))) => Err(error),
             // The same retryable activation failure the SDK reports for the
             // panic, whichever the graph observes first.
@@ -846,8 +824,8 @@ impl SourceSchemaReader for SchemaReader {
 
 impl Drop for PostgresTransactionSource {
     fn drop(&mut self) {
-        self.shutdown.send_replace(Shutdown::Abort);
-        if let Some(worker) = self.worker.get_mut() {
+        self.shutdown.stop(Shutdown::Abort);
+        if let Some(worker) = &self.worker {
             worker.abort();
             log::warn!("PostgreSQL source dropped without awaited worker cleanup");
         }

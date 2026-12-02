@@ -241,12 +241,12 @@ headless Kubernetes Service returns NXDOMAIN for a while.
 
 | Hook | Behaviour |
 |---|---|
-| `initialize` | Validates the resolved configuration. No I/O. |
+| `initialize` | Nothing: construction validated the resolved configuration. No I/O. |
 | `start` | Takes activation credentials if supplied, connects, ensures the slot, validates retention and the binding, checks the cursor is still retained, and starts streaming, all within the smaller of `ioTimeoutMs` and the host deadline, and abandoned on cancellation. After a failed start the source requires a stop before it starts again. |
 | `pause` | Asks the worker to stop at the next transaction boundary: an open commit is assembled first and held (a streaming row transaction stops at once, its rows carry partial cursors), nothing more is read or emitted, and feedback continues so `wal_sender_timeout` does not disconnect. Returns once the worker acknowledges, within the deadline; on timeout or cancellation the pause is withdrawn. A reconnecting worker acknowledges the pause and reopens nothing until Resume. |
 | `resume` | Lifts the gate; held output is emitted. |
 | `stop` | `Drain`: final feedback at the committed cursor, then CopyDone and Terminate. `Abort`: the worker is cancelled. Both honour the host deadline and keep the worker owned on timeout, so a later stop can finish cleanup. A replication failure already reported through `next` does not make stop fail. The activation's credentials end with it. |
-| `dispose` | Requires a stopped source. `Preserve` does nothing. `Erase` drops this source's managed slots (see above), connecting with the dispose's activation credentials when the host supplies them, so a source reconstructed after a restart and removed without starting can still log in. |
+| `dispose` | The SDK disposes only a stopped source. `Preserve` does nothing. `Erase` drops this source's managed slots (see above), connecting with the dispose's activation credentials when the host supplies them, so a source reconstructed after a restart and removed without starting can still log in. |
 
 ## Management
 

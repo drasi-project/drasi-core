@@ -298,12 +298,12 @@ after a process restart erases its markers without starting first.
 
 | Hook | Behaviour |
 |---|---|
-| `initialize` | Validates the configuration. No I/O. |
+| `initialize` | Nothing: construction validated the configuration. No I/O. |
 | `start` | Takes activation credentials, waits for the port view to be ready (a stored view is ready at once), connects, reads the catalog (checking SELECT on each change table, MS-07), checks the committed cursor's binding and retention, and starts the worker — all within the host deadline and abandoned on cancellation (a pre-cancelled start returns `Cancelled` without connecting; an expired one is retryable). A failed start requires a stop before the next start. |
 | `pause` | Asks the worker to stop at the next page boundary: an in-flight query finishes, queued changes are held, nothing more is read or emitted. Returns once the worker acknowledges; on timeout or cancellation the pause is withdrawn and the source keeps running. A reconnecting worker acknowledges the pause and reopens nothing until Resume. |
 | `resume` | Lifts the gate; held changes are emitted. |
 | `stop` | Abandons a query in flight at once, in both modes, and drops its connection, so a read blocked on an unresponsive server never holds the stop; the read cursor has not moved, so nothing is lost. `Drain` closes an idle session gracefully (bounded by `commandTimeoutMs`, at most 5 s); `Abort` cancels the worker task. Both honour the host deadline (without one, twice `commandTimeoutMs`) and keep the worker owned on timeout (retryable), so a later stop completes it. A polling failure already reported through `next` does not make stop fail. |
-| `dispose` | Requires a stopped source. `Preserve` does nothing; `Erase` deletes this source's orphaned markers (above). |
+| `dispose` | The SDK disposes only a stopped source. `Preserve` does nothing; `Erase` deletes this source's orphaned markers (above). |
 
 **Tiberius cannot send a TDS ATTENTION**, so no query can be cancelled in
 place. Pause therefore waits for the in-flight query (each round trip is

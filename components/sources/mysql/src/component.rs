@@ -68,9 +68,8 @@ impl PluginComponent for MySqlComponent {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.config.to_value()
     }
-    /// Validates the configuration. No connection is opened.
+    /// Construction validated the configuration. No connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        self.config.validate()?;
         Ok(())
     }
     /// Waits for progress readiness within the host deadline and
@@ -123,10 +122,10 @@ impl PluginComponent for MySqlComponent {
     }
     /// The source owns no server-side state (no slot, no table, no
     /// registration that outlives its connection), so erasing disposal has
-    /// nothing to remove. Dispose retires the schema reader, is idempotent
-    /// and refuses while a worker is owned.
+    /// nothing to remove. Dispose retires the schema reader and is
+    /// idempotent.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        self.source.dispose()?;
+        self.source.dispose();
         Ok(())
     }
 }

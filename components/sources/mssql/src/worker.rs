@@ -46,6 +46,7 @@ use anyhow::{Context, Result};
 use drasi_contracts::pause::{PauseGate, PauseState};
 use drasi_contracts::{
     reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
+    workers::StopRequest,
     ComponentId, GraphChangeCodec, OutputEnvelope, PortId, SourceProgressUpdates, StreamId,
 };
 use drasi_mssql_common::cdc::{
@@ -59,15 +60,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{mpsc, watch};
-
-/// What the worker should do when the host stops it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Shutdown {
-    Running,
-    Drain,
-    Abort,
-}
+use tokio::sync::mpsc;
 
 /// Least time between two idle progress records.
 pub(crate) const IDLE_PROGRESS: Duration = Duration::from_secs(30);
@@ -119,13 +112,13 @@ pub(crate) struct Worker {
     pub last_emission: tokio::time::Instant,
     pub idle_progress: Duration,
     pub pause: PauseGate,
-    pub shutdown: watch::Receiver<Shutdown>,
+    pub shutdown: StopRequest,
     pub port: PortId,
 }
 
 impl Worker {
     fn stopping(&self) -> bool {
-        *self.shutdown.borrow() != Shutdown::Running
+        self.shutdown.is_requested()
     }
 
     /// Runs until Stop (`Ok`) or a permanent failure.
@@ -138,14 +131,14 @@ impl Worker {
             if self.pause.sync() == PauseState::Paused {
                 tokio::select! {
                     _ = self.pause.changed() => {}
-                    _ = self.shutdown.changed() => {}
+                    _ = self.shutdown.requested() => {}
                 }
                 continue;
             }
             if !self.queue.is_empty() {
                 tokio::select! {
                     biased;
-                    _ = self.shutdown.changed() => {}
+                    _ = self.shutdown.requested() => {}
                     _ = self.pause.pause_requested() => {}
                     permit = sender.reserve() => {
                         let permit = permit.context("SQL Server output closed")?;
@@ -218,7 +211,7 @@ impl Worker {
         let mut shutdown = self.shutdown.clone();
         tokio::select! {
             biased;
-            _ = shutdown.wait_for(|mode| *mode != Shutdown::Running) => None,
+            _ = shutdown.requested() => None,
             value = work(self) => Some(value),
         }
     }
@@ -241,7 +234,7 @@ impl Worker {
         tokio::select! {
             _ = tokio::time::sleep(delay) => {}
             _ = self.pause.pause_requested() => {}
-            _ = self.shutdown.changed() => {}
+            _ = self.shutdown.requested() => {}
         }
     }
 

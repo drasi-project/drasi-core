@@ -8,15 +8,15 @@ use crate::{
     config::SourceConfig,
     management,
     progress::Owner,
-    worker::{Output, Shared, Shutdown, Worker},
+    worker::{Output, Shared, Worker},
 };
 use anyhow::{bail, ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::pause::PauseControl;
 use drasi_contracts::{
     workers::{
-        cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully,
-        spawn_owned_component_worker, WorkerCleanupError, WorkerCompletion,
+        cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully, own_component_worker,
+        Shutdown, StopSignal, WorkerCleanupError, WorkerCompletion,
     },
     ComponentDescriptor, ComponentId, GraphChangeCodec, InputPositionPolicy, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressKey, SourceProgressView,
@@ -32,8 +32,7 @@ use drasi_mssql_common::{
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
-    LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, StopMode,
-    UpdateBoundary,
+    LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, Credentials, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
@@ -43,11 +42,7 @@ use std::{
     sync::{atomic::Ordering, Arc, Mutex, RwLock, Weak},
     time::Duration,
 };
-use tokio::{
-    sync::{mpsc, watch, RwLock as AsyncRwLock},
-    task::JoinHandle,
-    time::Instant,
-};
+use tokio::{sync::mpsc, task::JoinHandle, time::Instant};
 
 /// Opens connectors for a configuration and authentication. Production uses
 /// Tiberius; tests inject an in-memory database.
@@ -106,9 +101,9 @@ pub struct MsSqlSource {
     /// Least time between idle progress records.
     idle_progress: Duration,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
-    shutdown: watch::Sender<Shutdown>,
+    shutdown: StopSignal,
     pause: PauseControl,
-    worker: AsyncRwLock<Option<JoinHandle<Result<()>>>>,
+    worker: Option<JoinHandle<Result<()>>>,
     cleanup_required: bool,
 }
 
@@ -159,9 +154,9 @@ impl MsSqlSource {
             state,
             idle_progress: crate::worker::IDLE_PROGRESS,
             receiver: None,
-            shutdown: watch::channel(Shutdown::Running).0,
+            shutdown: StopSignal::default(),
             pause: PauseControl::new(),
-            worker: AsyncRwLock::new(None),
+            worker: None,
             cleanup_required: false,
         })
     }
@@ -291,7 +286,7 @@ impl MsSqlSource {
             last_emission: Instant::now(),
             idle_progress: self.idle_progress,
             pause: self.pause.gate(),
-            shutdown: self.shutdown.subscribe(),
+            shutdown: self.shutdown.arm(),
             port: PortId::try_new("out")?,
         })
     }
@@ -300,7 +295,7 @@ impl MsSqlSource {
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
         }
-        if self.cleanup_required || self.worker.get_mut().is_some() {
+        if self.cleanup_required || self.worker.is_some() {
             return Err(anyhow::anyhow!(
                 "SQL Server source requires a completed stop before it starts again"
             )
@@ -327,10 +322,9 @@ impl MsSqlSource {
             Some(authentication);
         let (sender, receiver) = mpsc::channel(1);
         self.receiver = Some(receiver);
-        self.shutdown.send_replace(Shutdown::Running);
         self.pause.resume();
         let close_timeout = settings.command_timeout().min(CLOSE_TIMEOUT);
-        spawn_owned_component_worker(&self.worker, async move {
+        own_component_worker(&mut self.worker, async move {
             let result = worker.run(sender).await;
             match &result {
                 Ok(()) => worker.close(close_timeout).await,
@@ -338,13 +332,12 @@ impl MsSqlSource {
             }
             result
         })
-        .await
         .map_err(anyhow::Error::from)?;
         Ok(())
     }
 
     async fn pause_activation(&mut self, ctx: &PauseContext) -> LifecycleResult {
-        if self.worker.get_mut().is_none() {
+        if self.worker.is_none() {
             return Ok(());
         }
         self.pause
@@ -362,19 +355,15 @@ impl MsSqlSource {
     }
 
     async fn stop_activation(&mut self, ctx: &StopContext) -> LifecycleResult {
-        let mode = match ctx.mode() {
-            StopMode::Abort => Shutdown::Abort,
-            _ => Shutdown::Drain,
-        };
-        self.shutdown.send_replace(mode);
+        let mode = self.shutdown.stop(ctx.mode());
         let timeout = ctx.deadline().map_or(
             self.settings()?.command_timeout().saturating_mul(2),
             |deadline| deadline.saturating_duration_since(Instant::now()),
         );
         let joined = if mode == Shutdown::Abort {
-            cancel_owned_worker(self.worker.get_mut(), timeout).await
+            cancel_owned_worker(&mut self.worker, timeout).await
         } else {
-            join_owned_worker_gracefully(self.worker.get_mut(), timeout).await
+            join_owned_worker_gracefully(&mut self.worker, timeout).await
         };
         match joined {
             // A polling failure was already reported through `next`.
@@ -482,9 +471,8 @@ impl PluginComponent for MsSqlSource {
     fn input_position_policy(&self) -> Option<Arc<InputPositionPolicy>> {
         Some(self.positions.clone())
     }
-    /// Validates the configuration. No connection is opened.
+    /// Construction validated the configuration. No connection is opened.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        self.settings()?.validate()?;
         Ok(())
     }
     /// Waits for the progress owner, connects, reads and checks the catalog
@@ -510,15 +498,12 @@ impl PluginComponent for MsSqlSource {
     async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         self.stop_activation(ctx).await
     }
-    /// Requires a stopped source. `Erase` deletes this source's orphaned
+    /// `Erase` deletes this source's orphaned
     /// barrier markers (decision D-1), idempotently; without `barrierTable`
     /// it owns nothing and succeeds. Connects with the dispose's freshly
     /// resolved activation credentials when the host supplies them (MS-22),
     /// so a source that never started in this process can still erase.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        if self.worker.get_mut().is_some() {
-            return Err(anyhow::anyhow!("dispose requires a stopped SQL Server source").into());
-        }
         if ctx.erases_owned_state() {
             self.erase(ctx).await.map_err(lifecycle_error)?;
         }
@@ -560,7 +545,7 @@ impl PluginManagement for MsSqlSource {
             .map_err(refused)?;
         match ctx.boundary() {
             UpdateBoundary::Pause => {
-                if self.worker.get_mut().is_some() && !self.pause.is_paused() {
+                if self.worker.is_some() && !self.pause.is_paused() {
                     return Err(refused("in-place updates require a completed pause"));
                 }
                 if !assessment.preserves_at(UpdateBoundary::Pause) {
@@ -570,7 +555,7 @@ impl PluginManagement for MsSqlSource {
                 }
             }
             UpdateBoundary::Stop => {
-                if self.worker.get_mut().is_some() {
+                if self.worker.is_some() {
                     return Err(refused("restart updates require a stopped source"));
                 }
             }
@@ -613,7 +598,7 @@ impl PluginSource for MsSqlSource {
             return Ok(Some(envelope));
         }
         let timeout = self.settings()?.command_timeout();
-        match join_owned_worker(self.worker.get_mut(), timeout).await? {
+        match join_owned_worker(&mut self.worker, timeout).await? {
             WorkerCompletion::Completed(Err(error)) => Err(error),
             _ => bail!("SQL Server polling ended; stop and restart the source"),
         }
@@ -652,8 +637,8 @@ impl SourceSchemaReader for SchemaReader {
 
 impl Drop for MsSqlSource {
     fn drop(&mut self) {
-        self.shutdown.send_replace(Shutdown::Abort);
-        if let Some(worker) = self.worker.get_mut() {
+        self.shutdown.stop(Shutdown::Abort);
+        if let Some(worker) = &self.worker {
             worker.abort();
             log::warn!("SQL Server source dropped without awaited worker cleanup");
         }

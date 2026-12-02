@@ -16,9 +16,11 @@ use drasi_mssql_common::cdc::{
     Cursor,
 };
 use drasi_plugin_sdk::lifecycle::CancellationToken;
+use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_plugin_sdk::lifecycle::{DisposeReason, OperationScope, StateIntent};
 use serde_json::json;
 use std::future::Future;
+use tokio::sync::watch;
 
 const SOURCE_ID: &str = "585da1dd-2d7d-5cec-bcf7-e84ac13a88f8";
 const OWNER: &str = "18f30619-401b-516d-805d-3b849c066b31";
@@ -304,7 +306,7 @@ async fn a_drain_stop_abandons_a_blocked_query_and_releases_its_connection() {
         started.elapsed() < Duration::from_secs(1),
         "the stop did not wait for the blocked query"
     );
-    assert!(f.source.worker.get_mut().is_none(), "nothing stays owned");
+    assert!(f.source.worker.is_none(), "nothing stays owned");
     assert_eq!(
         f.db.with(|s| (s.open_sessions, s.waiting)),
         (0, 0),
@@ -360,7 +362,7 @@ async fn cancelled_and_expired_starts_leave_nothing_running() {
     .await
     .unwrap_err();
     assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
-    assert!(f.source.worker.get_mut().is_none());
+    assert!(f.source.worker.is_none());
     assert!(
         step(f.source.start(&mut start_ctx())).await.is_err(),
         "stop first"
@@ -524,16 +526,6 @@ async fn erase_removes_only_this_sources_orphan_markers_and_is_idempotent() {
         .await
         .unwrap();
     assert_eq!(plain.db.with(|s| s.connects), 0);
-    // Dispose requires a stopped source.
-    step(plain.source.start(&mut start_ctx())).await.unwrap();
-    assert!(
-        step(plain.source.dispose(&dispose_ctx(StateIntent::Erase, 1)))
-            .await
-            .is_err()
-    );
-    step(plain.source.stop(&stop_ctx(StopMode::Drain, STEP)))
-        .await
-        .unwrap();
 }
 
 /// MS-22: a provider-bound source reconstructed after a restart has never
@@ -897,11 +889,10 @@ mod subscribers;
 async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() {
     let mut f = fixture();
     let (release, held) = tokio::sync::oneshot::channel::<()>();
-    spawn_owned_component_worker(&f.source.worker, async move {
+    own_component_worker(&mut f.source.worker, async move {
         let _ = held.await;
         Ok(())
     })
-    .await
     .unwrap();
     let error = step(
         f.source
@@ -910,13 +901,10 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() {
     .await
     .expect_err("the held worker outlives the deadline");
     assert_eq!(error.kind(), LifecycleErrorKind::Retryable);
-    assert!(
-        f.source.worker.get_mut().is_some(),
-        "the worker stays owned"
-    );
+    assert!(f.source.worker.is_some(), "the worker stays owned");
     let _ = release.send(());
     step(f.source.stop(&stop_ctx(StopMode::Drain, STEP)))
         .await
         .unwrap();
-    assert!(f.source.worker.get_mut().is_none());
+    assert!(f.source.worker.is_none());
 }

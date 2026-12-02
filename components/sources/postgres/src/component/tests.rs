@@ -16,6 +16,7 @@ use super::*;
 use crate::rows::RowEmission;
 use bytes::Bytes;
 use drasi_contracts::{SourceProgressKey, SourceTransactionError, SourceTransactionLimits};
+use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_postgres_common::{
     config::TlsMode,
     connection::{parse_lsn, ReplicationConnection},
@@ -26,6 +27,7 @@ use std::{
     num::{NonZeroU64, NonZeroUsize},
     time::Duration,
 };
+use tokio::sync::watch;
 
 fn unpaused() -> PauseGate {
     drasi_contracts::pause::PauseControl::new().gate()
@@ -1417,11 +1419,10 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<
         false,
     )?;
     let (release, held) = std::sync::mpsc::channel::<()>();
-    spawn_owned_component_worker(&source.worker, async move {
+    own_component_worker(&mut source.worker, async move {
         let _ = held.recv();
         Ok(())
-    })
-    .await?;
+    })?;
     let stop = |deadline: Duration| {
         StopContext::new(
             drasi_plugin_sdk::lifecycle::OperationScope::new(
@@ -1442,9 +1443,9 @@ async fn a_stop_past_its_deadline_keeps_the_worker_and_is_retryable() -> Result<
         error.kind(),
         drasi_plugin_sdk::lifecycle::LifecycleErrorKind::Retryable
     );
-    assert!(source.worker.get_mut().is_some(), "the worker stays owned");
+    assert!(source.worker.is_some(), "the worker stays owned");
     let _ = release.send(());
     source.stop(&stop(Duration::from_secs(5))).await?;
-    assert!(source.worker.get_mut().is_none());
+    assert!(source.worker.is_none());
     Ok(())
 }

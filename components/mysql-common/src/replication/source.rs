@@ -35,8 +35,8 @@ use drasi_contracts::{
     pause::{PauseControl, PauseGate, PauseState},
     reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
     workers::{
-        cancel_owned_worker, join_owned_worker, spawn_owned_component_worker, WorkerCleanupError,
-        WorkerCompletion,
+        cancel_owned_worker, join_owned_worker, own_component_worker, Shutdown, StopSignal,
+        WorkerCleanupError, WorkerCompletion,
     },
     ComponentDescriptor, ComponentId, GraphChangeCodec, OperationFailures, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressKey,
@@ -53,11 +53,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{
-    sync::{mpsc, watch, RwLock},
-    task::JoinHandle,
-    time::Instant,
-};
+use tokio::{sync::mpsc, task::JoinHandle, time::Instant};
 
 mod catch_up;
 pub use catch_up::MySqlCatchUp;
@@ -66,14 +62,6 @@ pub use catch_up::MySqlCatchUp;
 const DEAD_PEER_HEARTBEATS: u32 = 3;
 /// `HEARTBEAT_EVENT`, discarded while paused.
 const HEARTBEAT_EVENT: u8 = 27;
-
-/// What the worker should do when the host stops it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shutdown {
-    Running,
-    Drain,
-    Abort,
-}
 
 /// Readiness changes reported to the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,9 +171,9 @@ pub struct MySqlSource {
     credentials: Option<(String, String)>,
     progress: Option<SourceProgressView>,
     receiver: Option<mpsc::Receiver<OutputEnvelope>>,
-    shutdown: watch::Sender<Shutdown>,
+    shutdown: StopSignal,
     pause: PauseControl,
-    worker: RwLock<Option<JoinHandle<Result<()>>>>,
+    worker: Option<JoinHandle<Result<()>>>,
     cleanup_required: bool,
     sequence: Arc<AtomicU64>,
     reconnect_budget_ms: Arc<AtomicU64>,
@@ -306,9 +294,9 @@ impl MySqlSource {
             config,
             progress,
             receiver: None,
-            shutdown: watch::channel(Shutdown::Running).0,
+            shutdown: StopSignal::default(),
             pause: PauseControl::new(),
-            worker: RwLock::new(None),
+            worker: None,
             cleanup_required: false,
             sequence: Arc::new(AtomicU64::new(0)),
             reconnect_budget_ms,
@@ -836,7 +824,7 @@ impl MySqlSource {
     }
     /// Whether a worker is owned (running, or awaiting cleanup).
     pub fn is_running(&mut self) -> bool {
-        self.worker.get_mut().is_some()
+        self.worker.is_some()
     }
     /// Whether the worker has acknowledged a pause.
     pub fn is_paused(&self) -> bool {
@@ -853,7 +841,7 @@ impl MySqlSource {
     /// checks start-position changes against the committed cursor.
     pub fn reconfigure(&mut self, config: MySqlConfig) -> Result<()> {
         anyhow::ensure!(
-            self.worker.get_mut().is_none(),
+            self.worker.is_none(),
             "MySQL reconfiguration requires a stopped source"
         );
         let current = &self.config;
@@ -965,7 +953,6 @@ impl MySqlSource {
                      for a subscriber's new snapshot",
                     self.descriptor.id()
                 );
-                self.shutdown.send_replace(Shutdown::Running);
                 self.pause.resume();
                 self.parked = true;
             }
@@ -1030,16 +1017,13 @@ impl MySqlSource {
     async fn launch(&mut self, mut worker: Worker) -> Result<()> {
         let (sender, receiver) = mpsc::channel(1);
         self.receiver = Some(receiver);
-        self.shutdown.send_replace(Shutdown::Running);
+        let mut shutdown = self.shutdown.arm();
         self.pause.resume();
-        let mut shutdown = self.shutdown.subscribe();
         let status = self.status.clone();
-        spawn_owned_component_worker(&self.worker, async move {
+        own_component_worker(&mut self.worker, async move {
             let stopped = tokio::select! {
                 biased;
-                mode = shutdown.wait_for(|mode| *mode != Shutdown::Running) => {
-                    Ok(mode.is_ok_and(|mode| *mode == Shutdown::Drain))
-                }
+                mode = shutdown.requested() => Ok(mode == Shutdown::Drain),
                 result = worker.run(sender) => Err(result),
             };
             let result = match stopped {
@@ -1064,8 +1048,7 @@ impl MySqlSource {
                 }
             }
             result
-        })
-        .await?;
+        })?;
         Ok(())
     }
 
@@ -1077,7 +1060,7 @@ impl MySqlSource {
         deadline: Option<Instant>,
         cancellation: Option<&CancellationToken>,
     ) -> Result<()> {
-        if self.worker.get_mut().is_none() {
+        if self.worker.is_none() {
             return Ok(());
         }
         let deadline = deadline.unwrap_or_else(|| Instant::now() + self.config.timeout());
@@ -1104,18 +1087,14 @@ impl MySqlSource {
     /// retryable: a later Stop completes the cleanup. An earlier replication
     /// failure was reported through `next` and does not fail Stop.
     pub async fn stop_with(&mut self, mode: StopMode, deadline: Option<Instant>) -> Result<()> {
-        let shutdown = match mode {
-            StopMode::Abort => Shutdown::Abort,
-            StopMode::Drain => Shutdown::Drain,
-        };
-        self.shutdown.send_replace(shutdown);
+        let shutdown = self.shutdown.stop(mode);
         let timeout = deadline.map_or(self.config.timeout(), |deadline| {
             deadline.saturating_duration_since(Instant::now())
         });
         let joined = if shutdown == Shutdown::Abort {
-            cancel_owned_worker(self.worker.get_mut(), timeout).await
+            cancel_owned_worker(&mut self.worker, timeout).await
         } else {
-            join_owned_worker(self.worker.get_mut(), timeout).await
+            join_owned_worker(&mut self.worker, timeout).await
         };
         match joined {
             Ok(WorkerCompletion::Completed(Err(error))) => {
@@ -1136,17 +1115,12 @@ impl MySqlSource {
     }
 
     /// Retires the schema publication. The source owns no server-side state,
-    /// so erasing disposal has nothing to remove; it is idempotent and
-    /// refuses while a worker is owned.
-    pub fn dispose(&mut self) -> Result<()> {
-        anyhow::ensure!(
-            self.worker.get_mut().is_none(),
-            "dispose requires a stopped MySQL source"
-        );
+    /// so erasing disposal has nothing to remove; it is idempotent. The SDK
+    /// disposes only a stopped source.
+    pub fn dispose(&mut self) {
         self.schema.retire();
         self.receiver = None;
         self.disposed = true;
-        Ok(())
     }
 }
 
@@ -1168,7 +1142,7 @@ impl MySqlSource {
         if let Some(envelope) = receiver.recv().await {
             return Ok(Some(envelope));
         }
-        match join_owned_worker(self.worker.get_mut(), self.config.timeout()).await? {
+        match join_owned_worker(&mut self.worker, self.config.timeout()).await? {
             WorkerCompletion::Completed(Err(error)) => Err(error),
             _ => anyhow::bail!("MySQL replication ended; stop and restart the source"),
         }
@@ -1178,8 +1152,8 @@ impl MySqlSource {
 impl Drop for MySqlSource {
     fn drop(&mut self) {
         self.schema.retire();
-        self.shutdown.send_replace(Shutdown::Abort);
-        if let Some(worker) = self.worker.get_mut() {
+        self.shutdown.stop(Shutdown::Abort);
+        if let Some(worker) = &self.worker {
             worker.abort();
             log::warn!("MySQL source dropped without awaited worker cleanup");
         }
@@ -1786,11 +1760,10 @@ mod stop_tests {
             None,
         )?;
         let (release, held) = std::sync::mpsc::channel::<()>();
-        spawn_owned_component_worker(&source.worker, async move {
+        own_component_worker(&mut source.worker, async move {
             let _ = held.recv();
             Ok(())
-        })
-        .await?;
+        })?;
         let error = source
             .stop_with(
                 StopMode::Drain,
@@ -1802,7 +1775,7 @@ mod stop_tests {
             drasi_contracts::lifecycle::LifecycleError::from(error).kind(),
             drasi_contracts::lifecycle::LifecycleErrorKind::Retryable
         );
-        assert!(source.worker.get_mut().is_some(), "the worker stays owned");
+        assert!(source.worker.is_some(), "the worker stays owned");
         let _ = release.send(());
         source
             .stop_with(
@@ -1810,7 +1783,7 @@ mod stop_tests {
                 Some(Instant::now() + Duration::from_secs(5)),
             )
             .await?;
-        assert!(source.worker.get_mut().is_none());
+        assert!(source.worker.is_none());
         Ok(())
     }
 }

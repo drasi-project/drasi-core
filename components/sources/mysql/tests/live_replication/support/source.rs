@@ -190,7 +190,8 @@ impl Component for MySqlSource {
     /// The source owns no server-side state, so erasing disposal has
     /// nothing to remove; dispose retires the schema reader.
     async fn dispose(&mut self, _context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
-        self.inner.dispose()
+        self.inner.dispose();
+        Ok(())
     }
 }
 #[async_trait]
