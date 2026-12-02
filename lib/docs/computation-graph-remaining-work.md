@@ -155,6 +155,10 @@ the one on crates.io. Several packages here are not:
   `drasi-{mssql,mysql,postgres}-common` and the index crates, are one patch
   release behind.
 
+The new `drasi-index-common` crate (shared index storage models, from the
+cleanup pass) must be published before `drasi-index-garnet` and
+`drasi-index-rocksdb`.
+
 The plugins that took over legacy names (`drasi-source-*`, `drasi-reaction-*`,
 `drasi-bootstrap-*`, `drasi-secret-store-file`) are already above their
 published legacy versions. The packages listed above each need a version above
@@ -3768,10 +3772,10 @@ flag, non-loopback exposure rule and bearer check. (Templates are shared: every
 templating sink renders through `drasi-template-common`, with one
 helper set, strict rendering, no escaping and one context.)
 
-**What remains:**
-
-- Make `network-common` expose a public pause gate and a token check that the
-  SSE sink can call, and use its `validate_exposure` from SSE.
+**Done** in the cleanup pass (`cc45be5d`): the SSE sink uses
+`network-common`'s `RequestGate`, `validate_exposure` and `authorize_token`.
+The template helper set was already one definition, in `template-common`
+rather than `reaction-common`.
 
 **Example:** a fix to the bearer-token comparison in `network-common` does not
 reach the SSE sink's own check.
@@ -4384,7 +4388,7 @@ what shows the plugins match them. It also covers Entra ID for SQL Server
 server whose password an identity provider rotates, cannot be targeted today.
 
 **Evidence (before the change):** the Host factory's `identity` binding
-excluded consumers and `create_consumer_with_inputs` sent
+excluded consumers and `create_consumer_with_inputs` (now `create_consumer`) sent
 `activation_credentials_bound: false`;
 `drasi-core/components/host-sdk/tests/fixtures/mssql/credentials.rs`;
 `drasi-core/components/host-sdk/tests/fixtures/mysql/identity.rs`.
@@ -4710,22 +4714,12 @@ The send loop retries `Busy`, `Closed`, `AcceptanceUnknown` and
 time budget. The sleep does not observe stop or pause. A paused receiver
 exhausts the attempts and fails the input. Shared with Source BR-01 and BR-09.
 
-**What remains:**
-
-- Use the shared retry policy (`drasi_contracts::reconnect`): exponential
-  backoff with equal jitter and a total budget.
-- Treat receiver `Busy`/`Paused` as a cancellable wait.
-- Make sleeps observe stop.
-
-**Example:** with defaults (3 attempts, 50 ms), a receiver paused for 1 s fails
-every input. It should wait within the budget.
-
-**Evidence:** `drasi-core/components/reactions/bridge/src/component.rs:253-317`;
-`drasi-core/components/bridge-common/src/config.rs:194-196,211-213`;
-`drasi-core/components/bridge-common/src/error.rs:54-62`.
-
-**Done when:** tests cover retry exhaustion with attempts above 1, a receiver
-paused longer than the budget, and stop during a retry sleep.
+**Done** in the cleanup pass (`383c461e`, `3a830bbc`): the bridge sink
+retries through `drasi_contracts::reconnect` with jittered backoff until
+`limits.retryBudgetMs` (default 120 s) runs out; `retryAttempts` is removed
+and refused, and `retryDelayMs` is the first delay ceiling. A receiver paused
+for 1 s is waited out; one paused longer than the budget fails the input as
+transient; a stop during a retry wait releases the link. All are tested.
 
 <a id="bs-02"></a><a id="bs-11"></a>
 
@@ -5316,6 +5310,9 @@ wave; whatever the line leaves out stays here.
 | L | Structure and layout: workspace folders, `#[path]`, large files, database-family layout, examples | [CW-34](#cw-34), [CW-128](#cw-128) item 4, [MY-17](#my-17) |
 | M | Doc-comment review | [CW-129](#cw-129) |
 
+Progress: waves 0, F, G and H are done (Gates 1 and 2 passed); the wave
+reports are in the coordinator's `docs/review-2/` folder.
+
 CI and build and test tooling found by the review are recorded in
 [CW-85](#cw-85), [CW-87](#cw-87) and [CW-133](#cw-133); the docs layout and
 generated configuration tables in [CW-134](#cw-134); a new kit case in
@@ -5385,8 +5382,8 @@ one lock file, so Server's choices constrain Core's.
   `multiple-versions = "allow"` to `warn` once the list is short.
 - **Not started:** chrono only for time.
 - **bincode → rmp-serde** is **a persisted-format change**. bincode defines the
-  index value encoding (`storage_models/stored_value.rs` in both index
-  crates), the source-transaction frame overheads (`STORED_FRAME_OVERHEAD`,
+  index value encoding (`storage_models/stored_value.rs` in
+  `drasi-index-common`, shared by both index crates), the source-transaction frame overheads (`STORED_FRAME_OVERHEAD`,
   `STORED_OPERATION_OVERHEAD` in `contracts/src/source_transaction.rs`) and
   the schema encoding `drasi-query-row-bincode1`
   (`contracts/src/query_codec.rs`); `sqlite-common` and the SQLite bootstrap
@@ -5545,20 +5542,14 @@ ownership that a testcontainers start cannot observe.
 
 **What remains:**
 
-1. **`PostgresTableKey`** (`postgres-common/src/replication/settings.rs`) is
-   still its own camelCase type, without the `key_columns` alias. Replace it
-   with `drasi_contracts::TableKey`, and change the `bootstrappers/postgres`
-   test that pins the refusal of `key_columns`.
-2. **The Host-side cancellation races.** The Host proxy
-   (`host-sdk/src/computation/proxy.rs`, `lifecycle`) and DrasiLib
-   (`lib/src/management/runtime.rs`, `lib/src/lib_core.rs`) race only
-   cancellation, because the Host enforces deadlines itself, and `lib` cannot
-   use the plugin-side `OperationScope`. Give them one Host-side helper, or
-   record the difference as deliberate.
-3. **Test fixtures not yet shared.** The PostgreSQL and MySQL
-   stored-procedure sinks' `tests/live.rs` have their own harnesses. Move
-   them to `shared_tests::databases`. (`mysql-common`'s own container tests
-   moved in Wave 0, `7c1d0235`.)
+Done in the cleanup pass's Wave H: `PostgresTableKey` is replaced by
+`drasi_contracts::TableKey` (`bdcec997`); DrasiLib's cancellation races share
+one helper, and the Host SDK proxy's race stays separate on purpose, because
+there a reply that has already completed wins over cancellation (`76456c7e`);
+the stored-procedure sinks' live suites use `shared_tests::databases`
+(`22baaac1`); nine redacting `Debug` implementations are `SecretString`
+fields, which print `<redacted>` (`1d406da9`).
+
 4. **Crate layout (decide).** The recommendations are:
    - make `mapping-common` render through `template-common`'s engine, so
      handlebars is used in one place (medium; a helper or typed-value rule can
@@ -5575,22 +5566,19 @@ ownership that a testcontainers start cannot observe.
      it;
    - keep `core-types` beside `contracts`, so the engine does not depend on
      the codecs and schemas.
-5. **Debatable (decide before acting).** The recommendations are:
-   - keep the lifecycle contexts and control types mirrored between `lib` and
-     `plugin-sdk`, and add a test that round-trips every variant through the
-     Host SDK's translation;
+5. **Debatable (decided in Wave H; kept as they are):**
+   - the lifecycle contexts and control types: the control enums already have
+     one definition in `drasi-contracts`; still to add, a test that
+     round-trips every variant through the Host SDK's translation;
    - leave the JSON and MessagePack envelope codecs' parallel types until a
      format version change, because they are wire and persisted forms;
-   - share the database connection-settings checks (host, port, timeouts)
-     only if three identical copies remain;
+   - the database connection-settings checks: no three copies are identical;
    - change the per-database element-ID encodings only with a new identity
      scheme version;
-   - merge the JSON path resolvers (`http-common`'s bootstrap response and
-     pagination paths and `mapping-common`'s) into one in `mapping-common`,
-     behind a table of every path form used today;
-   - replace the eight hand-written redacting `Debug` implementations with
-     `SecretString` fields, now that `SecretString` is in `drasi_contracts`
-     ([Source X-03](#source-x-03)).
+   - the JSON path resolvers (`http-common`'s bootstrap response and
+     pagination paths and `mapping-common`'s): deferred, because merging
+     them changes which paths resolve; do it behind a table of every path
+     form used today.
 
    Each database's driver, session, value decoding and parameter binding, and
    the transformers' row diffing, stay separate.
@@ -5790,7 +5778,10 @@ part of the routine checks.
   `drasi_network_common::update::BoundaryPlanner` in SOURCE-GUIDE.md;
   links to `src/computation/v1/query_{recovery,delivery}.rs` (now
   `query_fixture/`) and `src/queries/output_state.rs` (now
-  `src/query_results.rs`).
+  `src/query_results.rs`); `create_component_with_identity` (developer
+  guide, removed with the test-only factory entry points); the extension
+  plumbing in `BOOTSTRAP-PROVIDER-GUIDE.md`; and the DrasiLib integration
+  test file names (now `lib/tests/<area>/main.rs`).
 - **Docs layout.** Move the repository-wide documents, this backlog among
   them, out of `lib/docs/` into `docs/` with topic names, without the
   `computation-graph-` prefix. Retire `componentgraph-vs-computationgraph.md`
