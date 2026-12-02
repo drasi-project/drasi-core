@@ -20,7 +20,10 @@ fn id(name: &str) -> drasi_lib::ComponentId {
 }
 
 fn context(id: u8, sampled: bool) -> ExecutionContext {
-    ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], u8::from(sampled), None).unwrap())
+    ExecutionContext::new(
+        TraceContextV1::new([id; 16], [id; 8], u8::from(sampled), None)
+            .expect("valid trace context"),
+    )
 }
 
 mod traces {
@@ -62,8 +65,8 @@ mod traces {
             id: id("query"),
             query: "MATCH (n:Item) RETURN n.name AS name".into(),
             language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new("query/out").unwrap(),
-            outbox_capacity: NonZeroUsize::new(8).unwrap(),
+            output_stream: StreamId::try_new("query/out").expect("valid stream ID"),
+            outbox_capacity: NonZeroUsize::new(8).expect("non-zero capacity"),
         }
     }
 
@@ -81,11 +84,11 @@ mod traces {
                     ),
                 },
             },
-            StreamId::try_new("source/out").unwrap(),
+            StreamId::try_new("source/out").expect("valid stream ID"),
             sequence,
             None,
         )
-        .unwrap()
+        .expect("encodable change")
     }
 
     struct Bootstrap {
@@ -166,9 +169,9 @@ mod traces {
                 })),
         );
         future.with_subscriber(subscriber).await;
-        provider.force_flush().unwrap();
-        let spans = exporter.get_finished_spans().unwrap();
-        provider.shutdown().unwrap();
+        provider.force_flush().expect("flush spans");
+        let spans = exporter.get_finished_spans().expect("finished spans");
+        provider.shutdown().expect("shut down tracer provider");
         spans
     }
 
@@ -185,11 +188,11 @@ mod traces {
         bootstrap: Arc<dyn ComputationBootstrapProvider>,
     ) -> ComputationGraphBuilder {
         let definition = definition();
-        let indexes = ResourceId::try_new("query-indexes").unwrap();
-        let snapshot = ResourceId::try_new("query-bootstrap").unwrap();
+        let indexes = ResourceId::try_new("query-indexes").expect("valid resource ID");
+        let snapshot = ResourceId::try_new("query-bootstrap").expect("valid resource ID");
         let mut specification =
             super::query_support::query_specification(&definition, QueryPublicationMode::Atomic)
-                .unwrap();
+                .expect("query specification");
         specification
             .dependencies
             .insert(Arc::from("indexes"), vec![indexes.clone()]);
@@ -203,7 +206,7 @@ mod traces {
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("query-indexes"),
             })
-            .unwrap()
+            .expect("declare index resource")
             .provide_resource(
                 indexes,
                 QueryIndexProviderResource::handle(
@@ -211,14 +214,14 @@ mod traces {
                     Arc::new(InMemoryComputationProvider),
                 ),
             )
-            .unwrap()
+            .expect("provide index resource")
             .declare_resource(ResourceSpecification {
                 id: snapshot.clone(),
                 role: ResourceRole::Bootstrap,
                 ownership: ResourceOwnership::Borrowed,
                 binding: Arc::from("query-bootstrap"),
             })
-            .unwrap()
+            .expect("declare bootstrap resource")
             .provide_resource(
                 snapshot,
                 ResourceHandle::new(
@@ -226,14 +229,14 @@ mod traces {
                     Arc::new(QueryBootstrapResource(bootstrap)),
                 ),
             )
-            .unwrap()
+            .expect("provide bootstrap resource")
             .component(
                 name("query"),
                 specification,
                 super::query_support::query_factory(),
             )
             .bind_stream(
-                Endpoint::new(id("query"), PortId::try_new("out").unwrap()),
+                Endpoint::new(id("query"), PortId::try_new("out").expect("valid port ID")),
                 definition.output_stream,
             )
     }
@@ -255,13 +258,13 @@ mod traces {
                         ComponentDescriptor::try_new(
                             id("source"),
                             vec![PortDescriptor::new(
-                                PortId::try_new("out").unwrap(),
+                                PortId::try_new("out").expect("valid port ID"),
                                 PortDirection::Output,
                                 GraphChangeCodec::schema().descriptor().clone(),
                                 PipeRequirements::default(),
                             )],
                         )
-                        .unwrap(),
+                        .expect("source descriptor"),
                     )),
                 )
                 .sink(
@@ -270,36 +273,44 @@ mod traces {
                         ComponentDescriptor::try_new(
                             id("sink"),
                             vec![PortDescriptor::new(
-                                PortId::try_new("in").unwrap(),
+                                PortId::try_new("in").expect("valid port ID"),
                                 PortDirection::Input,
                                 output_schema,
                                 PipeRequirements::default(),
                             )],
                         )
-                        .unwrap(),
+                        .expect("sink descriptor"),
                     )),
                 )
                 .bind_stream(
-                    Endpoint::new(id("source"), PortId::try_new("out").unwrap()),
-                    StreamId::try_new("source/out").unwrap(),
+                    Endpoint::new(id("source"), PortId::try_new("out").expect("valid port ID")),
+                    StreamId::try_new("source/out").expect("valid stream ID"),
                 )
                 .connect(
                     EdgeDefinition {
-                        from: Endpoint::new(id("source"), PortId::try_new("out").unwrap()),
-                        to: Endpoint::new(id("query"), PortId::try_new("in").unwrap()),
+                        from: Endpoint::new(
+                            id("source"),
+                            PortId::try_new("out").expect("valid port ID"),
+                        ),
+                        to: Endpoint::new(
+                            id("query"),
+                            PortId::try_new("in").expect("valid port ID"),
+                        ),
                     },
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 )
                 .connect(
                     EdgeDefinition::new(
-                        Endpoint::new(id("query"), PortId::try_new("out").unwrap()),
-                        Endpoint::new(id("sink"), PortId::try_new("in").unwrap()),
+                        Endpoint::new(id("query"), PortId::try_new("out").expect("valid port ID")),
+                        Endpoint::new(id("sink"), PortId::try_new("in").expect("valid port ID")),
                     ),
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 );
-            let mut graph = bootstrapped_query(builder, bootstrap).build().unwrap();
+            let mut graph = bootstrapped_query(builder, bootstrap)
+                .build()
+                .expect("build graph");
             // No data inputs: exercise real lifecycle/bootstrap, then dispose.
-            let run = graph.start().unwrap();
+            let run = graph.start().expect("start graph");
             let control = run.control();
             let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
                 tokio::join!(run, async {
@@ -308,7 +319,7 @@ mod traces {
                         observed
                             .wait_for(|graph| graph.components[&id("query")].failure.is_some())
                             .await
-                            .unwrap();
+                            .expect("observe query failure");
                         control.cancel();
                     }
                 })
@@ -317,7 +328,7 @@ mod traces {
             .expect("bootstrap graph must finish");
             assert_eq!(result.is_err(), fail);
             assert_eq!(calls.load(Ordering::SeqCst), 1);
-            graph.shutdown().await.unwrap();
+            graph.shutdown().await.expect("shut down graph");
         })
         .await
     }
@@ -422,10 +433,10 @@ mod traces {
                         tokio::task::yield_now().await;
                         assert_eq!(
                             ExecutionScope::current_component()
-                                .unwrap()
+                                .expect("component scope")
                                 .identity
                                 .component_id()
-                                .unwrap()
+                                .expect("component ID")
                                 .as_str(),
                             id("worker-service").as_str(),
                         );

@@ -623,6 +623,7 @@ async fn query_phase_detail_preserves_unsampled_parent_decisions() {
 
 #[tokio::test]
 #[ignore = "local timing characterization, not a portable performance threshold"]
+#[allow(clippy::print_stdout)]
 async fn query_phase_enabled_overhead_characterization() {
     const INPUTS: u64 = 32;
     let mut baseline = Vec::new();
