@@ -16,7 +16,9 @@ use tokio::sync::RwLock;
 use tokio::task::JoinHandle;
 
 mod snapshot;
+mod stop;
 pub use snapshot::{SnapshotRun, SnapshotWorker};
+pub use stop::{Shutdown, StopRequest, StopSignal};
 
 /// Receives the bounded message of a panic in an owned worker.
 ///
@@ -156,7 +158,18 @@ where
 }
 
 /// A long-lived component worker retains its binding, never its start parent.
+///
+/// A panic reaches the observer installed with [`observe_worker_panics`]
+/// when it happens. The caller owns the returned handle and joins it.
 pub fn spawn_component_worker<F>(future: F) -> JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    spawn_in_component_scope(observed(future))
+}
+
+fn spawn_in_component_scope<F>(future: F) -> JoinHandle<F::Output>
 where
     F: std::future::Future + Send + 'static,
     F::Output: Send + 'static,
@@ -164,6 +177,28 @@ where
     let scope = crate::telemetry::ExecutionScope::capture()
         .with_context(crate::telemetry::ExecutionContext::default());
     tokio::spawn(scope.scope(future))
+}
+
+/// Registers a component's long-lived worker in a slot the component owns
+/// directly (a plain field reached through `&mut self`), after checking that
+/// the previous worker was joined.
+///
+/// The worker is spawned as by [`spawn_component_worker`]. Join it with
+/// [`join_owned_worker`], [`join_owned_worker_gracefully`] or
+/// [`cancel_owned_worker`].
+pub fn own_component_worker<F>(
+    slot: &mut Option<JoinHandle<F::Output>>,
+    future: F,
+) -> Result<(), WorkerAlreadyOwned>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    if slot.is_some() {
+        return Err(WorkerAlreadyOwned);
+    }
+    *slot = Some(spawn_component_worker(future));
+    Ok(())
 }
 
 pub fn spawn_scoped_worker<F>(future: F) -> JoinHandle<F::Output>
@@ -188,7 +223,7 @@ where
     F::Output: Send + 'static,
 {
     let future = observed(future);
-    register_owned_worker(slot, || spawn_component_worker(future)).await
+    register_owned_worker(slot, || spawn_in_component_scope(future)).await
 }
 
 /// Short-lived work such as one snapshot preserves the initiating context.
@@ -882,6 +917,26 @@ mod tests {
         join_panic(&slot).await;
         assert_eq!(*seen.lock().unwrap(), ["component worker panic"]);
         assert_eq!(*events.0.lock().unwrap(), [Some(SOURCE_ID.to_owned())]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_plain_slot_owns_one_observed_worker_until_joined() {
+        let (observer, seen) = recording_observer();
+        let mut slot = None;
+        {
+            let _observer = observe_worker_panics(observer);
+            own_component_worker(&mut slot, async { panic!("plain worker panic") }).unwrap();
+            assert!(own_component_worker(&mut slot, async {}).is_err());
+        }
+        assert!(matches!(
+            join_owned_worker(&mut slot, Duration::from_secs(5)).await,
+            Err(WorkerCleanupError::Join(error)) if error.is_panic()
+        ));
+        assert_eq!(*seen.lock().unwrap(), ["plain worker panic"]);
+        own_component_worker(&mut slot, async {}).unwrap();
+        join_owned_worker(&mut slot, Duration::from_secs(5))
+            .await
+            .unwrap();
     }
 
     #[tokio::test(flavor = "current_thread")]
