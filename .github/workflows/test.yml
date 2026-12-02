@@ -55,7 +55,7 @@ jobs:
           # OpenTelemetry integration in the contracts and DrasiLib.
           - >-
             cargo nextest run --locked -p drasi-contracts -p drasi-lib
-            --features drasi-lib/otel-context --lib --test asynchronous_observability
+            --features drasi-lib/otel-context --lib --test observability
           # jq middleware against the system libjq (bundled-jq stays unbuilt: flaky source build).
           - >-
             cargo nextest run --locked -p drasi-middleware -p drasi-transformer-query
