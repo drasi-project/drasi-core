@@ -15,10 +15,8 @@ pub use source::MySqlSource;
 
 #[allow(dead_code)]
 pub mod lifecycle_ctx {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, OperationScope, PauseContext,
-        ResumeContext, StartContext, StateIntent, StopContext, StopMode,
-    };
+    use drasi_lib::computation::v1::{CancellationToken, OperationScope};
+    pub use drasi_lib::test_support::lifecycle_contexts::*;
 
     /// Keeps a context alive for futures that outlive the calling statement.
     pub fn held<T>(value: T) -> &'static T {
@@ -26,21 +24,5 @@ pub mod lifecycle_ctx {
     }
     pub fn scope() -> OperationScope {
         OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-    pub fn start() -> StartContext {
-        StartContext::new(scope())
-    }
-    pub fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-    pub fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-    pub fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-    pub fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("valid dispose context")
     }
 }

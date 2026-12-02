@@ -48,7 +48,7 @@ drasi-transformer-query = { path = "../../transformers/query" }
 drasi-core.workspace = true
 drasi-host-sdk.workspace = true
 drasi-index-rocksdb = { workspace = true }
-drasi-lib.workspace = true
+drasi-lib = { workspace = true, features = ["test-support"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 rustls = { version = "0.23", default-features = false }
 shared-tests = { path = "../../../shared-tests" }
