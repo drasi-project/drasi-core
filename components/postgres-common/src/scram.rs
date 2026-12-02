@@ -193,8 +193,7 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     use hmac::{Hmac, Mac};
     type HmacSha256 = Hmac<Sha256>;
 
-    let mut mac = HmacSha256::new_from_slice(key)
-        .map_err(|e| anyhow::anyhow!("Invalid HMAC key length: {e}"))?;
+    let mut mac = HmacSha256::new_from_slice(key).context("Invalid HMAC key length")?;
     mac.update(data);
     Ok(mac.finalize().into_bytes().to_vec())
 }

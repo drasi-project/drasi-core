@@ -16,7 +16,7 @@
 
 use crate::oid::{self, array_element_oid, is_array_oid};
 use crate::value::{parse_bytea_text, PostgresValue};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use drasi_core_types::models::ElementValue;
 use rust_decimal::Decimal;
@@ -48,34 +48,34 @@ pub fn decode_text_to_postgres_value(text: &str, type_oid: u32) -> Result<Postgr
             Ok(PostgresValue::Bool(value))
         }
         oid::INT2 => {
-            Ok(PostgresValue::Int2(trimmed.parse::<i16>().map_err(
-                |e| anyhow!("Failed to parse int2 (OID {type_oid}): {e}"),
+            Ok(PostgresValue::Int2(trimmed.parse::<i16>().with_context(
+                || format!("Failed to parse int2 (OID {type_oid})"),
             )?))
         }
         oid::INT4 => {
-            Ok(PostgresValue::Int4(trimmed.parse::<i32>().map_err(
-                |e| anyhow!("Failed to parse int4 (OID {type_oid}): {e}"),
+            Ok(PostgresValue::Int4(trimmed.parse::<i32>().with_context(
+                || format!("Failed to parse int4 (OID {type_oid})"),
             )?))
         }
         oid::INT8 => {
-            Ok(PostgresValue::Int8(trimmed.parse::<i64>().map_err(
-                |e| anyhow!("Failed to parse int8 (OID {type_oid}): {e}"),
+            Ok(PostgresValue::Int8(trimmed.parse::<i64>().with_context(
+                || format!("Failed to parse int8 (OID {type_oid})"),
             )?))
         }
         oid::FLOAT4 => {
-            Ok(PostgresValue::Float4(trimmed.parse::<f32>().map_err(
-                |e| anyhow!("Failed to parse float4 (OID {type_oid}): {e}"),
+            Ok(PostgresValue::Float4(trimmed.parse::<f32>().with_context(
+                || format!("Failed to parse float4 (OID {type_oid})"),
             )?))
         }
         oid::FLOAT8 => {
-            Ok(PostgresValue::Float8(trimmed.parse::<f64>().map_err(
-                |e| anyhow!("Failed to parse float8 (OID {type_oid}): {e}"),
+            Ok(PostgresValue::Float8(trimmed.parse::<f64>().with_context(
+                || format!("Failed to parse float8 (OID {type_oid})"),
             )?))
         }
         oid::NUMERIC => {
             let value = Decimal::from_str_exact(trimmed)
                 .or_else(|_| trimmed.parse::<Decimal>())
-                .map_err(|e| anyhow!("Failed to parse numeric (OID {type_oid}): {e}"))?;
+                .with_context(|| format!("Failed to parse numeric (OID {type_oid})"))?;
             Ok(PostgresValue::Numeric(value))
         }
         oid::TEXT | oid::NAME => Ok(PostgresValue::Text(text.to_string())),
@@ -83,7 +83,7 @@ pub fn decode_text_to_postgres_value(text: &str, type_oid: u32) -> Result<Postgr
         oid::CHAR => Ok(PostgresValue::Char(text.trim_end().to_string())),
         oid::UUID => {
             let uuid = Uuid::parse_str(trimmed)
-                .map_err(|e| anyhow!("Failed to parse uuid (OID {type_oid}): {e}"))?;
+                .with_context(|| format!("Failed to parse uuid (OID {type_oid})"))?;
             Ok(PostgresValue::Uuid(uuid))
         }
         oid::TIMESTAMP => {
@@ -115,13 +115,13 @@ pub fn decode_text_to_postgres_value(text: &str, type_oid: u32) -> Result<Postgr
         }
         oid::JSON => {
             let value: JsonValue = serde_json::from_str(trimmed)
-                .map_err(|e| anyhow!("Failed to parse json (OID {type_oid}): {e}"))?;
+                .with_context(|| format!("Failed to parse json (OID {type_oid})"))?;
             Ok(PostgresValue::Json(value))
         }
         oid::JSONB => {
             // Text mode has no version byte
             let value: JsonValue = serde_json::from_str(trimmed)
-                .map_err(|e| anyhow!("Failed to parse jsonb (OID {type_oid}): {e}"))?;
+                .with_context(|| format!("Failed to parse jsonb (OID {type_oid})"))?;
             Ok(PostgresValue::Jsonb(value))
         }
         oid::BYTEA => {
