@@ -171,37 +171,6 @@ async fn instance(instance_id: Option<&str>, source: LogSource, name: &str) -> D
     builder.build().await.expect("Failed to build DrasiLib")
 }
 
-/// Wait for a component to reach Running status via event notification.
-async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentId) {
-    let mut rx = drasi.subscribe_all_component_events();
-    let snapshot = drasi.get_graph().await.expect("graph snapshot");
-    if snapshot
-        .nodes
-        .iter()
-        .any(|n| n.id.component_id() == Some(&component_id) && n.status == ComponentStatus::Running)
-    {
-        return;
-    }
-    timeout(Duration::from_secs(5), async {
-        loop {
-            match rx.recv().await {
-                Ok(event)
-                    if event.component_id == component_id
-                        && event.status == ComponentStatus::Running =>
-                {
-                    return;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    panic!("Event channel closed while waiting for '{component_id}'");
-                }
-                _ => continue,
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("Timed out waiting for '{component_id}' to reach Running"));
-}
-
 // ============================================================================
 // Tests for Log Worker Channel Architecture
 // ============================================================================
@@ -271,12 +240,15 @@ async fn test_high_volume_logging() {
     drasi.start().await.expect("Failed to start DrasiLib");
 
     // Wait for source to reach Running (log emissions complete before this)
-    wait_for_running(
-        &drasi,
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000350")
+    drasi_lib::wait_for_status_by_id(
+        &drasi.component_graph(),
+        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000350")
             .expect("fixture UUID"),
+        &[ComponentStatus::Running],
+        Duration::from_secs(5),
     )
-    .await;
+    .await
+    .expect("component reaches Running");
 
     // Collect logs - we may not get all of them if channel fills up
     // but we should get a good number
@@ -446,7 +418,14 @@ async fn test_concurrent_logging_from_multiple_tasks() {
     drasi.start().await.expect("Failed to start DrasiLib");
 
     // Wait for source to reach Running (its tasks have completed by then)
-    wait_for_running(&drasi, source_id.clone()).await;
+    drasi_lib::wait_for_status_by_id(
+        &drasi.component_graph(),
+        &source_id,
+        &[ComponentStatus::Running],
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("component reaches Running");
 
     let total_logged = log_counter.load(Ordering::SeqCst);
     println!("Total logs emitted: {total_logged}");

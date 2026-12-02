@@ -313,27 +313,6 @@ async fn build_feed_core(
     Ok((core, sender))
 }
 
-async fn wait_for_status(core: &DrasiLib, id: &str, expected: ComponentStatus) -> Result<()> {
-    let component_id = core
-        .component_by_name(&drasi_core::ComponentName::try_new(id)?)?
-        .id()
-        .clone();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let graph = core.get_graph().await.expect("graph snapshot");
-        if graph.nodes.iter().any(|node| {
-            node.id == drasi_lib::computation::v1::GraphEntityId::Component(component_id.clone())
-                && node.status == expected
-        }) {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            anyhow::bail!("component '{id}' did not reach {expected:?}: {graph:?}");
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-}
-
 async fn wait_for_snapshot_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
@@ -362,8 +341,16 @@ async fn wait_for_snapshot_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
 
 async fn start_running(core: &DrasiLib) -> Result<()> {
     core.start().await?;
-    wait_for_status(core, SOURCE_ID, ComponentStatus::Running).await?;
-    wait_for_status(core, QUERY_ID, ComponentStatus::Running).await?;
+    let graph = core.component_graph();
+    for name in [SOURCE_ID, QUERY_ID] {
+        drasi_lib::wait_for_status_by_name(
+            &graph,
+            &drasi_core::ComponentName::try_new(name)?,
+            &[ComponentStatus::Running],
+            Duration::from_secs(10),
+        )
+        .await?;
+    }
     Ok(())
 }
 

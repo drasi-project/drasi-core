@@ -1,6 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+use drasi_lib::test_support::lifecycle_contexts;
 use std::{
     collections::BTreeMap,
     fs::OpenOptions,
@@ -775,7 +776,3 @@ async fn cancelled_timer_and_backpressured_live_output_recover_without_recalcula
     outgoing.shutdown().await?;
     Ok(())
 }
-
-#[allow(dead_code)]
-#[path = "../../lib/tests/support/lifecycle_contexts.rs"]
-mod lifecycle_contexts;

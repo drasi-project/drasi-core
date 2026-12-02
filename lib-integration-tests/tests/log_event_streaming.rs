@@ -27,7 +27,7 @@ use drasi_lib::computation::v1::{
     InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
     QueryChangeCodec, RelationshipPolicy, SinkCompletion, StartContext, StopContext, StreamId,
 };
-use drasi_lib::{computation::v1::GraphEntityId, ComponentStatus, DrasiLib, LogLevel, Query};
+use drasi_lib::{ComponentStatus, LogLevel, Query};
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use tokio::time::timeout;
@@ -232,36 +232,6 @@ impl EnvelopeSink for TestReaction {
 // ============================================================================
 // Helpers
 // ============================================================================
-
-/// Wait for a component to reach Running status via event notification.
-async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentId) {
-    let mut rx = drasi.subscribe_all_component_events();
-    let snapshot = drasi.get_graph().await.expect("graph snapshot");
-    if snapshot.nodes.iter().any(|n| {
-        n.id == GraphEntityId::Component(component_id.clone())
-            && n.status == ComponentStatus::Running
-    }) {
-        return;
-    }
-    timeout(Duration::from_secs(5), async {
-        loop {
-            match rx.recv().await {
-                Ok(event)
-                    if event.component_id == component_id
-                        && event.status == ComponentStatus::Running =>
-                {
-                    return;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    panic!("Event channel closed while waiting for '{component_id}'");
-                }
-                _ => continue,
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("Timed out waiting for '{component_id}' to reach Running"));
-}
 
 // ============================================================================
 // Tests
@@ -524,7 +494,14 @@ async fn test_query_log_streaming() {
         .expect("declared query")
         .id()
         .clone();
-    wait_for_running(&drasi, query_id).await;
+    drasi_lib::wait_for_status_by_id(
+        &drasi.component_graph(),
+        &query_id,
+        &[ComponentStatus::Running],
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("component reaches Running");
 
     // Get log history
     let (history, _receiver) = drasi

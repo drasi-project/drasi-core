@@ -22,7 +22,7 @@
 
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::computation::v1::{ComponentBatch, StreamId};
-use drasi_lib::{channels::ResultDiff, ComponentStatus, DrasiLib, Query};
+use drasi_lib::{channels::ResultDiff, ComponentStatus, Query};
 use futures::StreamExt;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -55,39 +55,6 @@ fn application_input(
         .build()
         .expect("source batch");
     (batch, handle)
-}
-
-async fn wait_for_status(
-    drasi: &DrasiLib,
-    component: &str,
-    id: drasi_core::ComponentId,
-    expected: ComponentStatus,
-) {
-    let mut rx = drasi.subscribe_all_component_events();
-    let snapshot = drasi.get_graph().await.expect("graph snapshot");
-    if snapshot
-        .nodes
-        .iter()
-        .any(|n| n.id.component_id() == Some(&id) && n.status == expected)
-    {
-        return;
-    }
-    let result = timeout(Duration::from_secs(5), async {
-        loop {
-            match rx.recv().await {
-                Ok(event) if event.component_id == id && event.status == expected => return,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    panic!("Event channel closed while waiting for {component} '{id}'");
-                }
-                _ => continue,
-            }
-        }
-    })
-    .await;
-
-    if result.is_err() {
-        panic!("Timed out waiting for {component} '{id}' to reach {expected:?}");
-    }
 }
 
 // ============================================================================
@@ -375,14 +342,15 @@ async fn test_aggregation_results_stored_in_current_results() {
 
     drasi.start().await.unwrap();
 
-    wait_for_status(
-        &drasi,
-        "source",
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e2")
+    drasi_lib::wait_for_status_by_id(
+        &drasi.component_graph(),
+        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000003e2")
             .expect("fixture UUID"),
-        ComponentStatus::Running,
+        &[ComponentStatus::Running],
+        Duration::from_secs(5),
     )
-    .await;
+    .await
+    .expect("source reaches Running");
     let query_id = drasi
         .component_by_name(
             &drasi_core::ComponentName::try_new("agg-query").expect("fixture component name"),
@@ -390,7 +358,14 @@ async fn test_aggregation_results_stored_in_current_results() {
         .expect("declared query")
         .id()
         .clone();
-    wait_for_status(&drasi, "query", query_id.clone(), ComponentStatus::Running).await;
+    drasi_lib::wait_for_status_by_id(
+        &drasi.component_graph(),
+        &query_id,
+        &[ComponentStatus::Running],
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("query reaches Running");
     let mut results = drasi
         .subscribe_query_results_by_id(&query_id)
         .await

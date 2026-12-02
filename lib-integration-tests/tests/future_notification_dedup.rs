@@ -5,9 +5,8 @@ use drasi_core::models::{
 };
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::channels::{ComponentStatus, ResultDiff};
-use drasi_lib::computation::v1::GraphEntityId;
 use drasi_lib::computation::v1::{ComponentBatch, StreamId};
-use drasi_lib::{test_support::QueryTestControl, DrasiLib, Query};
+use drasi_lib::{test_support::QueryTestControl, Query};
 use futures::StreamExt;
 use serde_json::json;
 use tokio::time::timeout;
@@ -53,36 +52,6 @@ fn application_source(
         .build()
         .expect("source batch");
     (batch, handle)
-}
-
-async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentId) {
-    let mut events = drasi.subscribe_all_component_events();
-    if drasi
-        .get_graph()
-        .await
-        .expect("component graph snapshot unavailable")
-        .nodes
-        .iter()
-        .any(|node| {
-            node.id == GraphEntityId::Component(component_id.clone())
-                && node.status == ComponentStatus::Running
-        })
-    {
-        return;
-    }
-    timeout(WAIT, async {
-        loop {
-            let event = events
-                .recv()
-                .await
-                .expect("failed to receive component event while waiting for startup");
-            if event.component_id == component_id && event.status == ComponentStatus::Running {
-                break;
-            }
-        }
-    })
-    .await
-    .expect("component did not start");
 }
 
 #[tokio::test]
@@ -145,7 +114,14 @@ async fn run_future_notification_dedup(runtime: &str) {
                 .expect("fixture component")
                 .id()
                 .clone();
-            wait_for_running(&drasi, component_id).await;
+            drasi_lib::wait_for_status_by_id(
+                &drasi.component_graph(),
+                &component_id,
+                &[ComponentStatus::Running],
+                WAIT,
+            )
+            .await
+            .expect("component did not start");
         }
         let mut subscription = drasi
             .subscribe_query_results_by_name(

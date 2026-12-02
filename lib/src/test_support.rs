@@ -7,6 +7,9 @@
 //! [`crate::DrasiLibBuilder::with_query_test_control`]. Drains use the existing
 //! query evaluator, transaction owner and output handoff, without source events,
 //! a replacement runtime or changes to logical query time.
+//!
+//! [`lifecycle_contexts`] builds the hook contexts for tests that drive a
+//! component directly.
 
 use std::{
     collections::HashMap,
@@ -25,6 +28,8 @@ use crate::{
     },
     error::{DrasiError, OperationSubject, Result},
 };
+
+pub mod lifecycle_contexts;
 
 /// Actual query output frontier after currently eligible scheduled work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

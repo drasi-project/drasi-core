@@ -181,16 +181,14 @@ async fn wait_for_status(
     id: &drasi_core_types::ComponentName,
     expected: ComponentStatus,
 ) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        if core.get_query_status_by_name(id).await? == expected {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            anyhow::bail!("component '{id}' did not reach {expected:?}");
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    drasi_lib::wait_for_status_by_name(
+        &core.component_graph(),
+        id,
+        &[expected],
+        Duration::from_secs(10),
+    )
+    .await?;
+    Ok(())
 }
 
 async fn wait_for_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {

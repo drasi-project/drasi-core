@@ -245,7 +245,3 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
     graph.shutdown().await?;
     Ok(())
 }
-
-#[allow(dead_code)]
-#[path = "../../lib/tests/support/lifecycle_contexts.rs"]
-mod lifecycle_contexts;

@@ -23,6 +23,7 @@ use drasi_core::{
 };
 use drasi_index_garnet::computation::GarnetComputationProvider;
 use drasi_lib::computation::v1::*;
+use drasi_lib::test_support::lifecycle_contexts;
 use std::sync::Arc;
 
 fn input(sequence: u64) -> InputEnvelope {
@@ -267,7 +268,3 @@ async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<(
     redis.cleanup().await;
     result
 }
-
-#[allow(dead_code)]
-#[path = "../../lib/tests/support/lifecycle_contexts.rs"]
-mod lifecycle_contexts;

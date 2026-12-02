@@ -15,7 +15,7 @@
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder};
 use drasi_lib::channels::ResultDiff;
 use drasi_lib::computation::v1::{ComponentBatch, ComponentLifecycle, StreamId};
-use drasi_lib::{ComponentStatus, DrasiLib, Query};
+use drasi_lib::{ComponentStatus, Query};
 use futures::StreamExt;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -86,37 +86,6 @@ fn application_source(name: &str, id: &str) -> (ComponentBatch, ApplicationSourc
     (batch, handle)
 }
 
-/// Wait for a component to reach Running status via event notification.
-async fn wait_for_running(drasi: &DrasiLib, component_id: drasi_core::ComponentId) {
-    let mut rx = drasi.subscribe_all_component_events();
-    let snapshot = drasi.get_graph().await.expect("graph snapshot");
-    if snapshot
-        .nodes
-        .iter()
-        .any(|n| n.id.component_id() == Some(&component_id) && n.status == ComponentStatus::Running)
-    {
-        return;
-    }
-    timeout(Duration::from_secs(5), async {
-        loop {
-            match rx.recv().await {
-                Ok(event)
-                    if event.component_id == component_id
-                        && event.status == ComponentStatus::Running =>
-                {
-                    return;
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    panic!("Event channel closed while waiting for '{component_id}'");
-                }
-                _ => continue,
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("Timed out waiting for '{component_id}' to reach Running"));
-}
-
 /// Drive a full source -> query -> diff cycle and assert the result is delivered.
 ///
 /// This exercises source dispatch, continuous query evaluation, and query
@@ -158,13 +127,23 @@ async fn run_source_query_diff_cycle(instance_id: &str) {
         .clone();
     drasi.start().await.expect("start DrasiLib");
 
-    wait_for_running(
-        &drasi,
-        drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000013b")
+    drasi_lib::wait_for_status_by_id(
+        &drasi.component_graph(),
+        &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000013b")
             .expect("fixture UUID"),
+        &[ComponentStatus::Running],
+        Duration::from_secs(5),
     )
-    .await;
-    wait_for_running(&drasi, query_id.clone()).await;
+    .await
+    .expect("component reaches Running");
+    drasi_lib::wait_for_status_by_id(
+        &drasi.component_graph(),
+        &query_id,
+        &[ComponentStatus::Running],
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("component reaches Running");
 
     let mut subscription = drasi
         .subscribe_query_results_by_id(&query_id)

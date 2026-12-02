@@ -28,14 +28,8 @@
 use std::{num::NonZeroUsize, time::Duration};
 
 use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-use drasi_lib::computation::v1::{
-    CancellationToken, ComputationComponent, EnvelopeSource, OperationScope, StartContext,
-    StopContext, StopMode, StreamId,
-};
-
-fn scope() -> OperationScope {
-    OperationScope::new("test", "component", 1, None, CancellationToken::new())
-}
+use drasi_lib::computation::v1::{ComputationComponent, EnvelopeSource, StreamId};
+use drasi_lib::test_support::lifecycle_contexts;
 
 fn source(
     id: &str,
@@ -70,8 +64,8 @@ async fn two_joined_sources_maintain_independent_sequences() {
     // Two independent sources, as a cross-source join would read.
     let (mut source_a, handle_a) = source("00000000-0000-0000-0000-00000000012e");
     let (mut source_b, handle_b) = source("00000000-0000-0000-0000-00000000012f");
-    source_a.start(&StartContext::new(scope())).await.unwrap();
-    source_b.start(&StartContext::new(scope())).await.unwrap();
+    source_a.start(&lifecycle_contexts::start()).await.unwrap();
+    source_b.start(&lifecycle_contexts::start()).await.unwrap();
 
     // Interleave writes across the two sources.
     for i in 1..=3 {
@@ -103,10 +97,7 @@ async fn two_joined_sources_maintain_independent_sequences() {
     }
 
     for source in [&mut source_a, &mut source_b] {
-        source
-            .stop(&StopContext::new(scope(), StopMode::Drain))
-            .await
-            .unwrap();
+        source.stop(&lifecycle_contexts::stop()).await.unwrap();
     }
 
     // Each source counts from 1 independently.

@@ -20,6 +20,7 @@ use drasi_core::models::{
     SourceMiddlewareConfig,
 };
 use drasi_core::{evaluation::variable_value::VariableValue, middleware::MiddlewareTypeRegistry};
+use drasi_lib::test_support::lifecycle_contexts;
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
     computation::v1::*,
@@ -491,7 +492,3 @@ async fn abrupt_process_exit_recovers_state_delivery_and_partial_fanout() -> Res
     }
     Ok(())
 }
-
-#[allow(dead_code)]
-#[path = "../../lib/tests/support/lifecycle_contexts.rs"]
-mod lifecycle_contexts;

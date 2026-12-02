@@ -41,22 +41,3 @@ pub use handle::ApplicationSourceHandle;
 pub use property_builder::PropertyMapBuilder;
 pub use reaction::{ApplicationReaction, ApplicationReactionError};
 pub use source::ApplicationSource;
-
-#[cfg(test)]
-mod lifecycle_ctx {
-    use crate::computation::v1::{
-        CancellationToken, OperationScope, StartContext, StopContext, StopMode,
-    };
-
-    fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-
-    pub(super) fn start() -> StartContext {
-        StartContext::new(scope())
-    }
-
-    pub(super) fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-}

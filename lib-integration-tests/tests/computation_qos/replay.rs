@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use drasi_lib::test_support::lifecycle_contexts;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 #[path = "shared.rs"]
@@ -939,7 +940,3 @@ async fn graph_pending_output_follows_replacement_but_rejects_a_different_journa
     producer.stop(&lifecycle_contexts::stop()).await?;
     Ok(())
 }
-
-#[allow(dead_code)]
-#[path = "../../../lib/tests/support/lifecycle_contexts.rs"]
-mod lifecycle_contexts;

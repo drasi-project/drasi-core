@@ -20,6 +20,7 @@ use drasi_core::{
     computation::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
+use drasi_lib::test_support::lifecycle_contexts;
 use drasi_lib::{channels::ResultDiff, computation::v1::*};
 use std::{
     collections::BTreeMap,
@@ -543,7 +544,3 @@ async fn failed_gap_replay_does_not_checkpoint_the_unhandled_suffix() -> Result<
     query.stop(&lifecycle_contexts::stop()).await?;
     Ok(())
 }
-
-#[allow(dead_code)]
-#[path = "../../lib/tests/support/lifecycle_contexts.rs"]
-mod lifecycle_contexts;

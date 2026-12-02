@@ -22,6 +22,7 @@ use drasi_core::{
     },
 };
 use drasi_lib::computation::v1::*;
+use drasi_lib::test_support::lifecycle_contexts;
 use serde_json::json;
 use std::{
     fs::OpenOptions,
@@ -800,7 +801,3 @@ async fn process_crashes_preserve_transaction_atomicity_and_partial_fanout_recov
     }
     Ok(())
 }
-
-#[allow(dead_code)]
-#[path = "../../lib/tests/support/lifecycle_contexts.rs"]
-mod lifecycle_contexts;

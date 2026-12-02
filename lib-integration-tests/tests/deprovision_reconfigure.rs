@@ -39,82 +39,6 @@ use tokio::time::timeout;
 // Helpers
 // ============================================================================
 
-/// Wait for a source to reach the expected status via event notification.
-async fn wait_for_source_status(
-    drasi: &DrasiLib,
-    name: &drasi_lib::ComponentName,
-    expected: ComponentStatus,
-) {
-    // Subscribe BEFORE checking to avoid missing events
-    let mut rx = drasi.subscribe_all_component_events();
-    let id = drasi
-        .component_by_name(name)
-        .expect("declared source")
-        .id()
-        .clone();
-    if drasi
-        .get_source_status_by_id(&id)
-        .await
-        .expect("source status")
-        == expected
-    {
-        return;
-    }
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            match rx.recv().await {
-                Ok(event) if event.component_id == id && event.status == expected => return,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    panic!("Event channel closed while waiting for source '{id}'");
-                }
-                _ => continue,
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| {
-        panic!("Timed out waiting for source '{id}' to reach {expected:?}");
-    });
-}
-
-/// Wait for a reaction to reach the expected status via event notification.
-async fn wait_for_reaction_status(
-    drasi: &DrasiLib,
-    name: &drasi_lib::ComponentName,
-    expected: ComponentStatus,
-) {
-    // Subscribe BEFORE checking to avoid missing events
-    let mut rx = drasi.subscribe_all_component_events();
-    let id = drasi
-        .component_by_name(name)
-        .expect("declared reaction")
-        .id()
-        .clone();
-    if drasi
-        .get_reaction_status_by_id(&id)
-        .await
-        .expect("reaction status")
-        == expected
-    {
-        return;
-    }
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            match rx.recv().await {
-                Ok(event) if event.component_id == id && event.status == expected => return,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    panic!("Event channel closed while waiting for reaction '{id}'");
-                }
-                _ => continue,
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| {
-        panic!("Timed out waiting for reaction '{id}' to reach {expected:?}");
-    });
-}
-
 #[derive(Clone, Default)]
 struct LifecycleProbe {
     delete_owned_resources_called: Arc<AtomicBool>,
@@ -524,13 +448,13 @@ async fn removal(kind: &str, cleanup: bool, stop_first: bool) -> bool {
     let name = component_name(&name);
     drasi.start().await.expect("lifecycle fixture operation");
     if kind == SOURCE_KIND {
-        wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
+        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
         if stop_first {
             drasi
                 .stop_source_by_name(&name)
                 .await
                 .expect("lifecycle fixture operation");
-            wait_for_source_status(&drasi, &name, ComponentStatus::Stopped).await;
+            wait_for_status(&drasi, &name, ComponentStatus::Stopped).await;
         }
         drasi
             .remove_source_by_name(&name, cleanup)
@@ -546,7 +470,7 @@ async fn removal(kind: &str, cleanup: bool, stop_first: bool) -> bool {
             "Source should be removed"
         );
     } else {
-        wait_for_reaction_status(&drasi, &name, ComponentStatus::Running).await;
+        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
         drasi
             .remove_reaction_by_name(&name, cleanup)
             .await
@@ -609,17 +533,16 @@ async fn test_reaction_remove_without_cleanup_skips_deprovision() {
 // Source Reconfigure Tests
 // ============================================================================
 
-async fn wait_for_status(
-    drasi: &DrasiLib,
-    kind: &str,
-    name: &ComponentName,
-    status: ComponentStatus,
-) {
-    if kind == SOURCE_KIND {
-        wait_for_source_status(drasi, name, status).await;
-    } else {
-        wait_for_reaction_status(drasi, name, status).await;
-    }
+/// Wait for component `name` to reach `expected`.
+async fn wait_for_status(drasi: &DrasiLib, name: &ComponentName, expected: ComponentStatus) {
+    drasi_lib::wait_for_status_by_name(
+        &drasi.component_graph(),
+        name,
+        &[expected],
+        Duration::from_secs(5),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("'{name}' did not reach {expected:?}: {error}"));
 }
 
 /// Updating a running component stops it, replaces the instance, and restarts it.
@@ -629,12 +552,12 @@ async fn update_running(kind: &str, name: &str) {
     let (_, initial_probe) = create_managed(&drasi, &probes, kind, name, "initial").await;
     let name = component_name(name);
     drasi.start().await.expect("lifecycle fixture operation");
-    wait_for_status(&drasi, kind, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
     assert_eq!(initial_probe.start_count.load(Ordering::SeqCst), 1);
 
     let replacement_probe = probes.register("replacement");
     update_probe(&drasi, name.as_str(), "replacement").await;
-    wait_for_status(&drasi, kind, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
     timeout(Duration::from_secs(5), async {
         while replacement_probe.start_count.load(Ordering::SeqCst) == 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -680,11 +603,11 @@ async fn test_source_update_stopped_replaces_without_restart() {
     create_managed(&drasi, &probes, SOURCE_KIND, "reconfig-src-2", "initial").await;
     let name = component_name("reconfig-src-2");
     drasi.start().await.unwrap();
-    wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
 
     // Stop the source
     drasi.stop_source_by_name(&name).await.unwrap();
-    wait_for_source_status(&drasi, &name, ComponentStatus::Stopped).await;
+    wait_for_status(&drasi, &name, ComponentStatus::Stopped).await;
 
     let replacement_probe = probes.register("replacement");
     update_probe(&drasi, "reconfig-src-2", "replacement").await;
@@ -720,13 +643,13 @@ async fn update_events(kind: &str, name: &str) {
     let name = component_name(name);
     drasi.start().await.expect("lifecycle fixture operation");
     let (_history, mut event_rx) = if kind == SOURCE_KIND {
-        wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
+        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
         drasi
             .subscribe_source_events_by_name(&name)
             .await
             .expect("lifecycle fixture operation")
     } else {
-        wait_for_reaction_status(&drasi, &name, ComponentStatus::Running).await;
+        wait_for_status(&drasi, &name, ComponentStatus::Running).await;
         drasi
             .subscribe_reaction_events_by_name(&name)
             .await
@@ -783,7 +706,7 @@ async fn test_source_update_preserves_log_history() {
     // Subscribe to logs before starting to detect log arrival
     let (_, mut log_rx) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
     drasi.start().await.unwrap();
-    wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
 
     // Wait for at least one log to arrive (event-based instead of sleep)
     let _ = timeout(Duration::from_secs(5), log_rx.recv())
@@ -798,7 +721,7 @@ async fn test_source_update_preserves_log_history() {
     // Now update
     probes.register("replacement");
     update_probe(&drasi, "reconfig-log-src", "replacement").await;
-    wait_for_source_status(&drasi, &name, ComponentStatus::Running).await;
+    wait_for_status(&drasi, &name, ComponentStatus::Running).await;
 
     // Post-update logs should include pre-update logs plus new ones
     let (post_logs, _) = drasi.subscribe_source_logs_by_name(&name).await.unwrap();
