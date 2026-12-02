@@ -28,4 +28,7 @@ is the single active list of known issues, investigations, qualification gaps
 and suggested improvements across Core and its consumers, with priorities,
 scope and completion criteria.
 
+[Identifier grammar](./identifiers.md): the form of factory kinds, protocol
+identifiers, schema IDs and contract IDs, and when a stored identifier may change.
+
 Release operators: [repairing signatures on existing plugin releases](./contributing/plugin-signature-repair.md).
