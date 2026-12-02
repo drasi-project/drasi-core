@@ -211,7 +211,7 @@ enum AdmissionMode {
 
 fn output_port() -> &'static PortId {
     static PORT: OnceLock<PortId> = OnceLock::new();
-    PORT.get_or_init(|| PortId::try_new("out").unwrap_or_else(|_| unreachable!("constant port")))
+    PORT.get_or_init(PortId::output)
 }
 
 impl Ingress {

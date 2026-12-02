@@ -283,15 +283,15 @@ impl Engine {
                 }
                 (Some(distance), Some(threshold))
             }
-            predicate => {
+            predicate @ (Predicate::Intersects | Predicate::Contains | Predicate::Within) => {
                 if gap > 0.0 {
                     return Ok(None);
                 }
                 let holds = match predicate {
                     Predicate::Intersects => lg.intersects(rg),
                     Predicate::Contains => lg.relate(rg).is_contains(),
-                    Predicate::Within => lg.relate(rg).is_within(),
-                    Predicate::WithinDistance => unreachable!("handled above"),
+                    // Only `Within` remains of the three.
+                    _ => lg.relate(rg).is_within(),
                 };
                 if !holds {
                     return Ok(None);

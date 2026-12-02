@@ -25,7 +25,7 @@ use drasi_contracts::reconnect;
 use drasi_core_types::models::SourceChange;
 
 use super::auth::{self, ResolvedAuth};
-use super::config::{EndpointConfig, HttpBootstrapConfig, HttpMethod, OperationType};
+use super::config::{EndpointConfig, HttpBootstrapConfig, HttpMethod};
 use super::pagination::{self, NextPage, Paginator};
 use super::response;
 use crate::content::{parse_content, ContentType};
@@ -267,13 +267,14 @@ impl HttpSnapshotReader {
                         }
 
                         let source_change = match mapped {
-                            response::MappedChange::Upsert { element, operation } => {
-                                match operation {
-                                    OperationType::Insert => SourceChange::Insert { element },
-                                    OperationType::Update => SourceChange::update(element),
-                                    OperationType::Delete => unreachable!(),
-                                }
-                            }
+                            response::MappedChange::Upsert {
+                                element,
+                                update: true,
+                            } => SourceChange::update(element),
+                            response::MappedChange::Upsert {
+                                element,
+                                update: false,
+                            } => SourceChange::Insert { element },
                             response::MappedChange::Delete { metadata } => {
                                 SourceChange::Delete { metadata }
                             }

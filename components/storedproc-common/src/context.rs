@@ -7,7 +7,7 @@
 use anyhow::Result;
 use drasi_contracts::{ChangeRoute, DeliveryItem, GraphChangeBatch, ReactionOutputs};
 use drasi_reaction_common::OperationType;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// The route and template context of one operation.
 #[derive(Debug, Clone)]
@@ -43,10 +43,5 @@ impl OperationContext {
             operation,
             context: Value::Object(context),
         })
-    }
-
-    /// The context as a JSON object.
-    pub fn object(&self) -> &Map<String, Value> {
-        self.context.as_object().expect("the context is an object")
     }
 }

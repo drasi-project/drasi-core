@@ -26,7 +26,7 @@ use drasi_core::{
     middleware::MiddlewareTypeRegistry, query::QueryEvaluator,
 };
 use drasi_plugin_sdk::{
-    transformer::{Observations, Phase, Rows, TransformerLogic, TransformerOutput, OUTPUT_PORT},
+    transformer::{Observations, Phase, Rows, TransformerLogic, TransformerOutput},
     ApplyUpdateRequest, FactoryMetadata, HostProcessingContext, UpdateRequest,
 };
 use drasi_query_common::{ContinuousQueryDefinition, QueryInputScopes, QueryOperation};
@@ -382,7 +382,7 @@ impl TransformerLogic for QueryLogic {
 
     fn readers(&self, output: &Arc<TransformerOutput>, readers: OutputReaders) -> OutputReaders {
         readers.with_query(
-            PortId::try_new(OUTPUT_PORT).expect("constant port"),
+            PortId::output(),
             Arc::new(QueryView::new(
                 output.clone(),
                 self.projector.clone(),
@@ -452,7 +452,9 @@ fn difference(
                     row_signature: signature,
                 }
             }
-            (None, None) => unreachable!("key came from one of the two views"),
+            // The key came from one of the two views, so the signature
+            // above already refused a key in neither.
+            (None, None) => continue,
         });
     }
     Ok(result)

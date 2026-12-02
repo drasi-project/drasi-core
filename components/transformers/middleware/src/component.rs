@@ -166,13 +166,9 @@ impl PluginComponent for Middleware {
     }
     fn output_readers(&self) -> OutputReaders {
         let readers = OutputReaders::new();
-        let out = PortId::try_new("out").expect("constant port");
+        let out = PortId::output();
         if self.projectable {
-            readers.with_projection(
-                out,
-                PortId::try_new("in").expect("constant port"),
-                self.mapping.clone(),
-            )
+            readers.with_projection(out, PortId::input(), self.mapping.clone())
         } else {
             readers
         }

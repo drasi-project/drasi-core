@@ -382,10 +382,7 @@ impl PluginComponent for Optimization {
     }
 
     fn output_readers(&self) -> OutputReaders {
-        OutputReaders::new().with_snapshot(
-            PortId::try_new("out").expect("constant port"),
-            self.output.reader(),
-        )
+        OutputReaders::new().with_snapshot(PortId::output(), self.output.reader())
     }
 
     fn management(&mut self) -> Option<&mut dyn PluginManagement> {

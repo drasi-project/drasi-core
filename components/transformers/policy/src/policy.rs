@@ -84,9 +84,9 @@ impl CompiledPolicy {
             .and_then(NonZeroUsize::new)
             .context("maxPolicyBytes must be positive")?;
         engine.set_policy_length_config(PolicyLengthConfig {
-            max_col: NonZeroU32::new(1 << 20).expect("constant"),
+            max_col: const { NonZeroU32::new(1 << 20).expect("nonzero constant") },
             max_file_bytes,
-            max_lines: NonZeroUsize::new(1 << 20).expect("constant"),
+            max_lines: const { NonZeroUsize::new(1 << 20).expect("nonzero constant") },
         });
         for (path, nargs) in NONDETERMINISTIC {
             let name = *path;

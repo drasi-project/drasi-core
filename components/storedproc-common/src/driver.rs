@@ -537,8 +537,7 @@ impl<C: Connector> Delivery<C> {
                 .await
                 .map_err(|error| classified::<C::Session>(error, None))?;
             held.busy = true;
-            self.held = Some(held);
-            let session = &mut self.held.as_mut().expect("held session").session;
+            let session = &mut self.held.insert(held).session;
             let result = apply(session, self.max_streams, position, render).await;
             let fault = match result {
                 Ok(outcome) => {
@@ -581,8 +580,7 @@ impl<C: Connector> Delivery<C> {
             .await
             .map_err(|error| classified::<C::Session>(error, None))?;
         held.busy = true;
-        self.held = Some(held);
-        let session = &mut self.held.as_mut().expect("held session").session;
+        let session = &mut self.held.insert(held).session;
         match settle(session, self.max_streams, position, &text).await {
             Ok(Outcome::Skipped) => {
                 self.release_busy();

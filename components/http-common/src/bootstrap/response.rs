@@ -51,7 +51,8 @@ pub enum MappedChange {
     /// Insert or Update — carries the full element.
     Upsert {
         element: Element,
-        operation: OperationType,
+        /// The mapping's operation is `update` rather than `insert`.
+        update: bool,
     },
     /// Delete — only metadata (id + labels) is needed.
     Delete { metadata: ElementMetadata },
@@ -185,7 +186,7 @@ fn map_single_item(
 
     Ok(MappedChange::Upsert {
         element,
-        operation: mapping.operation.clone(),
+        update: mapping.operation == OperationType::Update,
     })
 }
 

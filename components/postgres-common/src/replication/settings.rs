@@ -206,22 +206,22 @@ fn default_port() -> u16 {
     DEFAULT_PORT
 }
 fn default_max_transaction_changes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_CHANGES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_CHANGES).expect("nonzero constant") }
 }
 fn default_max_transaction_bytes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_BYTES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_BYTES).expect("nonzero constant") }
 }
 fn default_max_transaction_duration_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_MAX_TRANSACTION_DURATION_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_MAX_TRANSACTION_DURATION_MS).expect("nonzero constant") }
 }
 fn default_max_protocol_bytes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_PROTOCOL_BYTES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_PROTOCOL_BYTES).expect("nonzero constant") }
 }
 fn default_io_timeout_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_IO_TIMEOUT_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_IO_TIMEOUT_MS).expect("nonzero constant") }
 }
 fn default_feedback_interval_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_FEEDBACK_INTERVAL_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_FEEDBACK_INTERVAL_MS).expect("nonzero constant") }
 }
 fn default_reconnect_budget_ms() -> u64 {
     DEFAULT_RECONNECT_BUDGET_MS

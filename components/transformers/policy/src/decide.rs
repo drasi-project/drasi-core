@@ -138,13 +138,18 @@ fn reference_document(reference: &ElementReference) -> Value {
 /// The document `input` selectors read. Date-times become ISO-8601 strings.
 pub(crate) fn element_document(element: &Element) -> Value {
     let metadata = element.metadata();
-    let mut document = json!({
-        "id": &*metadata.reference.element_id,
-        "namespace": &*metadata.reference.namespace,
-        "labels": metadata.labels.iter().map(|label| &**label).collect::<Vec<_>>(),
-        "properties": properties_json(element.properties()),
-    });
-    let members = document.as_object_mut().expect("object literal");
+    let mut members = serde_json::Map::new();
+    members.insert("id".into(), json!(&*metadata.reference.element_id));
+    members.insert("namespace".into(), json!(&*metadata.reference.namespace));
+    members.insert(
+        "labels".into(),
+        json!(metadata
+            .labels
+            .iter()
+            .map(|label| &**label)
+            .collect::<Vec<_>>()),
+    );
+    members.insert("properties".into(), properties_json(element.properties()));
     match element {
         Element::Node { .. } => {
             members.insert("kind".into(), json!("node"));
@@ -157,7 +162,7 @@ pub(crate) fn element_document(element: &Element) -> Value {
             members.insert("out_node".into(), reference_document(out_node));
         }
     }
-    document
+    Value::Object(members)
 }
 
 fn properties_json(properties: &ElementPropertyMap) -> Value {

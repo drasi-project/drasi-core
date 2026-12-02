@@ -153,7 +153,9 @@ impl QueryViewProvider for QueryView {
             state.cursor()?,
             QueryOutputView {
                 snapshot: view.snapshot,
-                retained: view.retained.expect("requested retained history"),
+                retained: view.retained.ok_or_else(|| {
+                    OutputReadError::invalid("the recovery view has no retained history")
+                })?,
                 config_hash: view.identity.configuration_hash(),
                 incarnation: view.identity.incarnation(),
             },

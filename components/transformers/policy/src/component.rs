@@ -247,7 +247,9 @@ impl PolicyTransformer {
                     }
                 }
                 SourceChange::Delete { .. } => None,
-                SourceChange::Future { .. } => unreachable!("rejected above"),
+                SourceChange::Future { .. } => {
+                    bail!("policy transforms do not accept scheduled notifications")
+                }
             };
             staged.insert(reference, next);
         }
@@ -325,10 +327,7 @@ impl PluginComponent for PolicyTransformer {
     }
 
     fn output_readers(&self) -> OutputReaders {
-        OutputReaders::new().with_snapshot(
-            PortId::try_new("out").expect("constant port"),
-            self.output.reader(),
-        )
+        OutputReaders::new().with_snapshot(PortId::output(), self.output.reader())
     }
 
     /// The policy was compiled at construction; there is nothing to bind.

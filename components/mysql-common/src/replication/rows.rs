@@ -133,12 +133,9 @@ pub fn compare(left: &RowPosition, right: &RowPosition) -> Result<Ordering> {
         );
         return Ok(left_offset.cmp(&right_offset));
     }
-    Ok(match (left.completed(), right.completed()) {
-        (true, true) => Ordering::Equal,
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        (false, false) => unreachable!("two partial rows compared above"),
-    })
+    // At most one cursor names a row, so at most one is partial: a
+    // completed transaction sorts after a partial one.
+    Ok(left.completed().cmp(&right.completed()))
 }
 
 pub fn checkpoint(

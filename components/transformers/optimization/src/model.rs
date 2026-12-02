@@ -777,7 +777,7 @@ fn coefficient(term: &TermDef, member: &Properties, group: &Properties) -> Resul
     match &term.coefficient {
         None => Ok(1.0),
         Some(Quantity::Constant(value)) => Ok(*value),
-        Some(Quantity::Property(property)) => {
+        Some(quantity @ Quantity::Property(property)) => {
             let source = match property.of {
                 Some(Source::Group) => group,
                 Some(Source::Member) => member,
@@ -785,7 +785,7 @@ fn coefficient(term: &TermDef, member: &Properties, group: &Properties) -> Resul
                 None if member.is_empty() => group,
                 None => member,
             };
-            quantity_value(term.coefficient.as_ref().expect("checked"), source)
+            quantity_value(quantity, source)
                 .with_context(|| format!("coefficient of {}", term.variable))
         }
     }
