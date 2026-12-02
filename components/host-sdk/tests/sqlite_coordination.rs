@@ -142,11 +142,12 @@ async fn replay_source(
         .create_component_with_services(
             id(SOURCE_ID),
             config,
-            scope(),
+            Some(scope()),
             PluginServices {
                 source_progress: Some(progress),
                 ..Default::default()
             },
+            Vec::new(),
         )?;
     source.initialize(&hooks::initialize_ctx()).await?;
     Ok(source)
@@ -209,11 +210,11 @@ impl Query {
                     RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
                 ),
             ));
-        query_factory()?.create_component_with_processing_owner(
+        query_factory()?.create_component_with_processing_resource(
             self.owner.component_id().clone(),
             self.configuration.clone(),
             scope(),
-            provider,
+            &drasi_host_sdk::computation::PluginProcessingResource::new(provider),
             Some(self.owner.clone()),
         )
     }

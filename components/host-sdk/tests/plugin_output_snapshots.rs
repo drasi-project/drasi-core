@@ -420,16 +420,21 @@ async fn start_sink(
         },
         "host": "127.0.0.1", "port": sse_port,
     });
-    let mut sink = plugin.factories()[0].create_component_with_output_snapshots(
+    let mut sink = plugin.factories()[0].create_component_with_services(
         component_id("ui"),
         sink_configuration.clone(),
-        drasi_plugin_sdk::Scope {
+        Some(drasi_plugin_sdk::Scope {
             instance_id: "snapshot-tests".into(),
             graph_id: catalogue.graph_id().to_string(),
             generation: 1,
+        }),
+        drasi_host_sdk::computation::PluginServices {
+            output_snapshots: Some(drasi_host_sdk::computation::OutputSnapshotsService {
+                resource: policy,
+                catalogue,
+            }),
+            ..Default::default()
         },
-        policy,
-        catalogue,
         sink_inputs::inputs_for(&sink_configuration),
     )?;
     sink.initialize(&crate::hooks::initialize_ctx()).await?;

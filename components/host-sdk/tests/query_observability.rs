@@ -570,12 +570,10 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory")?;
-    let mut query = execution.in_scope(|| factory.create_component_with_processing_publication(
+    let mut query = execution.in_scope(|| factory.create_component_with_processing_resource(
         ComponentId::try_new(QUERY_ID)?,
         serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "publication": "non_atomic"}),
-        drasi_plugin_sdk::Scope { instance_id: "non-atomic".into(), graph_id: "query-observations".into(), generation: 1 },
-        provider, None, QueryPublicationMode::NonAtomic,
-    ))?;
+        drasi_plugin_sdk::Scope { instance_id: "non-atomic".into(), graph_id: "query-observations".into(), generation: 1 }, &drasi_host_sdk::computation::PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic), None))?;
     query.initialize(&hooks::initialize_ctx()).await?;
     query.start(&hooks::start_ctx()).await?;
     let original = input(1, &["Item"], 2)?;

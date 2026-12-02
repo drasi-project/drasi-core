@@ -318,8 +318,13 @@ fn paired_provider(
         .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
         .context("paired PostgreSQL source factory")?;
     let progress = PluginSourceBootstrapProgress::Single(owner.clone());
-    let coordinator =
-        factory.create_source_bootstrap(source, flat(config, extra), scope.clone(), progress)?;
+    let coordinator = factory.create_source_bootstrap(
+        source,
+        flat(config, extra),
+        scope.clone(),
+        progress,
+        None,
+    )?;
     bootstrap.create_paired_query_provider(
         query,
         serde_json::json!({}),
@@ -455,7 +460,7 @@ impl PluginQuery {
                 "maxDurationMs": limits.max_duration_ms.get(),
             });
         }
-        let mut query = factory.create_component_with_processing_owner(
+        let mut query = factory.create_component_with_processing_resource(
             self.id.clone(),
             configuration,
             drasi_plugin_sdk::Scope {
@@ -463,7 +468,7 @@ impl PluginQuery {
                 graph_id: self.graph.clone(),
                 generation: 1,
             },
-            provider.clone(),
+            &drasi_host_sdk::computation::PluginProcessingResource::new(provider.clone()),
             self.progress.clone(),
         )?;
         if let Some(bootstrap) = &self.bootstrap {

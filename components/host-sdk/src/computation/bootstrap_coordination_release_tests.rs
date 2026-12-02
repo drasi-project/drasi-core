@@ -173,6 +173,7 @@ async fn bootstrap_coordination_releases_transferred_owner_exactly_once_on_rejec
             json!({"table":table}),
             scope(0),
             PluginSourceBootstrapProgress::Single(owner("query")),
+            None,
         )
     };
     // Every rejected table has a valid header, non-null state, and valid release.

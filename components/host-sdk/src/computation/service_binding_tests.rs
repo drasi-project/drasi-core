@@ -127,11 +127,12 @@ fn declared_services_are_bound_together_through_one_create() -> anyhow::Result<(
     let component = factory.create_component_with_services(
         component_id(PRODUCER),
         json!({}),
-        scope(),
+        Some(scope()),
         PluginServices {
             processing: Some(processing()),
             ..Default::default()
         },
+        Vec::new(),
     )?;
     assert_eq!(received.processing.load(Ordering::SeqCst), 1);
     assert_eq!(received.output_snapshots.load(Ordering::SeqCst), 0);
@@ -156,8 +157,9 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
         .create_component_with_services(
             component_id(PRODUCER),
             json!({}),
-            scope(),
+            Some(scope()),
             PluginServices::default(),
+            Vec::new(),
         )
         .err()
         .expect("indexed processing is required");
@@ -169,7 +171,7 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
         .create_component_with_services(
             component_id(PRODUCER),
             json!({}),
-            scope(),
+            Some(scope()),
             PluginServices {
                 processing: Some(processing()),
                 source_progress: Some(Arc::new(QuerySourceProgress::new(
@@ -178,6 +180,7 @@ fn only_undeclared_and_missing_required_services_are_refused() -> anyhow::Result
                 )?)),
                 ..Default::default()
             },
+            Vec::new(),
         )
         .err()
         .expect("source progress is not declared");

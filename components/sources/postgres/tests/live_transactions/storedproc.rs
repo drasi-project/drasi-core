@@ -26,7 +26,7 @@ async fn consumer(
     settings: Value,
 ) -> Result<PluginConsumerProxy> {
     plugins.sink.factories()[0]
-        .create_consumer_with_inputs(
+        .create_consumer(
             component_id(component),
             settings,
             scope(graph),

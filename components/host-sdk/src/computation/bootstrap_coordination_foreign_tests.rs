@@ -216,6 +216,7 @@ async fn bootstrap_coordination_constructor_only_describes_and_validates_immutab
             configuration,
             scope(0),
             progress(&query),
+            None,
         )
     };
     let coordinator = make(json!({}))?;
@@ -282,6 +283,7 @@ async fn bootstrap_coordination_validates_every_returned_handle_field() -> anyho
         json!({}),
         scope(0),
         PluginSourceBootstrapProgress::Single(owner("query")),
+        None,
     )?;
     let raw = resource.raw;
     assert!(unsafe { coordinator_table(BootstrapCoordinatorHandle::null()) }.is_err());
@@ -443,6 +445,7 @@ async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_uncoordi
                 json!({}),
                 scope(0),
                 PluginSourceBootstrapProgress::Single(owner("query")),
+                None
             )
             .is_err());
         let mut spec = factory.specification(

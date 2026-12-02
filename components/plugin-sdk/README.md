@@ -1457,9 +1457,9 @@ group mutation and runs only after commit, before the group gate is released.
 Cancellation/failure retains the owner's existing fencing/cleanup rules.
 
 Factories that also declare `non_atomic_publication` can accept an explicitly
-selected persistent non-atomic profile. Direct constructors use
-`create_component_with_processing_publication`; graph resources use
-`PluginProcessingResource::with_publication`. This is not an implicit fallback
+selected persistent non-atomic profile. Direct constructors and graph
+resources use `PluginProcessingResource::with_publication` (direct
+constructors through `create_component_with_processing_resource`). This is not an implicit fallback
 when atomic qualification fails, and it cannot join a shared transaction group.
 
 For phased publication, `run_deferred_progress` commits evaluation/input state

@@ -350,11 +350,11 @@ fn plugin_query_bootstrapped(
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory")?
-        .create_component_with_processing_owner(
+        .create_component_with_processing_resource(
             definition.id.clone(),
             configuration,
             scope(),
-            indexes,
+            &drasi_host_sdk::computation::PluginProcessingResource::new(indexes),
             owner,
         )?;
     if let Some(provider) = bootstrap {

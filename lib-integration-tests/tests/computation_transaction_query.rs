@@ -68,7 +68,7 @@ async fn plugin_query(
     {
         configuration[key] = value.clone();
     }
-    let mut query = factory.create_component_with_processing_owner(
+    let mut query = factory.create_component_with_processing_resource(
         id,
         configuration,
         drasi_plugin_sdk::Scope {
@@ -76,7 +76,7 @@ async fn plugin_query(
             graph_id: graph.into(),
             generation: 1,
         },
-        provider(root),
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(root)),
         progress,
     )?;
     query.initialize(&lifecycle_contexts::initialize()).await?;

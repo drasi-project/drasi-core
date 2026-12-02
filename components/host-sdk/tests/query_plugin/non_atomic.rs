@@ -13,7 +13,7 @@ fn split_query(
     generation: u64,
     recovery: &str,
 ) -> Result<PluginComponentProxy> {
-    let mut query = factory()?.create_component_with_processing_publication(
+    let mut query = factory()?.create_component_with_processing_resource(
         component_id()?,
         json!({
             "query": super::bootstrap::TEXT,
@@ -22,9 +22,9 @@ fn split_query(
             "recovery": recovery,
         }),
         scope(generation),
-        provider,
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider)
+            .with_publication(QueryPublicationMode::NonAtomic),
         None,
-        QueryPublicationMode::NonAtomic,
     )?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(
         super::bootstrap::file_provider(database, generation)?,
@@ -49,13 +49,13 @@ fn live_input() -> Result<InputEnvelope> {
 }
 
 fn query(path: &Path, generation: u64) -> Result<PluginComponentProxy> {
-    factory()?.create_component_with_processing_publication(
+    factory()?.create_component_with_processing_resource(
         component_id()?,
         json!({"query": QUERY, "publication": "non_atomic"}),
         scope(generation),
-        provider(path)?,
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(path)?)
+            .with_publication(QueryPublicationMode::NonAtomic),
         None,
-        QueryPublicationMode::NonAtomic,
     )
 }
 

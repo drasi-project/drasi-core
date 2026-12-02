@@ -112,7 +112,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
         ),
     ));
     let limits = limits();
-    let mut query = query_factory()?.create_component_with_processing_owner(
+    let mut query = query_factory()?.create_component_with_processing_resource(
         id(QUERY_ID),
         json!({
             "query": "MATCH (n:items) RETURN n.id AS id, n.value AS value",
@@ -123,7 +123,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
             },
         }),
         scope(),
-        provider,
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider),
         Some(progress),
     )?;
     query.initialize(&hooks::initialize_ctx()).await?;
@@ -137,11 +137,12 @@ async fn source(
     let mut source = factory(drasi_source_sqlite::SQLITE_REPLAY)?.create_component_with_services(
         id(SOURCE_ID),
         configuration,
-        scope(),
+        Some(scope()),
         PluginServices {
             source_progress: Some(progress),
             ..Default::default()
         },
+        Vec::new(),
     )?;
     source.initialize(&hooks::initialize_ctx()).await?;
     Ok(source)

@@ -29,6 +29,7 @@ async fn disposing_an_unstarted_consumer_releases_constructor_owned_storage() ->
             scope(),
             provider.clone(),
             options(),
+            Vec::new(),
         )
         .await?;
     first
@@ -48,6 +49,7 @@ async fn disposing_an_unstarted_consumer_releases_constructor_owned_storage() ->
             scope(),
             provider,
             options(),
+            Vec::new(),
         )
         .await?;
     second
@@ -155,7 +157,7 @@ pub(in crate::computation) async fn initialized_consumer(
     options: DeliveryOptions,
 ) -> anyhow::Result<PluginConsumerProxy> {
     let mut consumer = factory
-        .create_consumer(id, configuration, scope, provider, options)
+        .create_consumer(id, configuration, scope, provider, options, Vec::new())
         .await?;
     consumer
         .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -990,7 +992,14 @@ async fn consumer_rejected_construction_awaits_acquired_storage_cleanup() -> any
     let mut unsupported = options();
     unsupported.scope = RecoveryScope::Failure(FailureMode::PowerLoss);
     assert!(factory
-        .create_consumer(id(423), json!({}), scope(), provider.clone(), unsupported,)
+        .create_consumer(
+            id(423),
+            json!({}),
+            scope(),
+            provider.clone(),
+            unsupported,
+            Vec::new()
+        )
         .await
         .is_err());
     assert_eq!(provider.closed.load(Ordering::Acquire), 1);

@@ -56,7 +56,16 @@ pub fn create_with_identity(
     identity: std::sync::Arc<drasi_host_sdk::computation::IdentityResource>,
 ) -> Result<PluginComponentProxy> {
     let inputs = inputs_for(&configuration);
-    factory.create_component_with_identity_and_inputs(id, configuration, identity, inputs)
+    factory.create_component_with_services(
+        id,
+        configuration,
+        None,
+        drasi_host_sdk::computation::PluginServices {
+            identity: Some(identity),
+            ..Default::default()
+        },
+        inputs,
+    )
 }
 
 /// An identity resource over the statically linked test identity provider

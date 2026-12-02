@@ -188,13 +188,17 @@ impl Graph {
             configuration.clone(),
             scope.clone(),
             PluginSourceBootstrapProgress::Single(view.clone()),
+            None,
         )?;
-        let source = source_factory.create_component_with_source_bootstrap(
+        let source = source_factory.create_component_with_services(
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
             configuration,
-            scope.clone(),
-            coordinator.clone(),
-            PluginSourceBootstrapProgress::Single(view),
+            Some(scope.clone()),
+            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                coordinator.clone(),
+                PluginSourceBootstrapProgress::Single(view),
+            ),
+            Vec::new(),
         )?;
         let bootstrap_plugin = computation::load(sqlite::bootstrap_library())?;
         let bootstrap_factory = bootstrap_plugin

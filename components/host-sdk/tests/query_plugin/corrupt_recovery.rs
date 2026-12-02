@@ -25,20 +25,21 @@ fn query(
     non_atomic: bool,
     recovery: &str,
 ) -> Result<PluginComponentProxy> {
-    let mut query = factory()?.create_component_with_processing_publication(
+    let mut query = factory()?.create_component_with_processing_resource(
         component_id()?,
         json!({
             "query": super::bootstrap::TEXT, "bootstrap": true, "outboxCapacity": 4,
             "recovery": recovery, "publication": if non_atomic { "non_atomic" } else { "atomic" },
         }),
         scope(generation),
-        provider,
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider).with_publication(
+            if non_atomic {
+                QueryPublicationMode::NonAtomic
+            } else {
+                QueryPublicationMode::Atomic
+            },
+        ),
         None,
-        if non_atomic {
-            QueryPublicationMode::NonAtomic
-        } else {
-            QueryPublicationMode::Atomic
-        },
     )?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(
         super::bootstrap::file_provider(database, generation)?,

@@ -143,7 +143,8 @@ Factories declaring `HostServices::activation_credentials` or
 `HostServices::credentials` accept an optional `identity` dependency of
 concrete type `computation::IdentityResource`, for sources, transformers,
 sinks and consumers alike. Static callers can also use
-`PluginComponentFactory::create_component_with_identity(id, configuration, resource)`.
+`PluginComponentFactory::create_component_with_services` with
+`PluginServices { identity: Some(resource), .. }`.
 No provider object crosses the boundary; in-process providers are
 statically linked plugins.
 
@@ -202,9 +203,9 @@ capability does not prevent tracking its separately constructed standalone
 instances. An instance with this tracker cannot be converted into a transaction
 participant. Omitting it preserves the ordinary fast path.
 
-`PluginComponentFactory::create_component_with_input_progress(id, configuration, scope,
-input_owner)` provides programmatic construction. `input_progress` never reaches
-the plugin.
+`PluginComponentFactory::create_component_with_services` with
+`PluginServices { input_progress: Some(input_owner), .. }` provides programmatic
+construction. `input_progress` never reaches the plugin.
 
 A producer's optional immutable cursor comparator (the `position_policy_v1`
 extension) is read once at construction and attached to its recovery contract
@@ -403,7 +404,7 @@ failed or cancelled coordinator cleanup and are revoked only at final retirement
 
 Programmatic assembly outside a graph may still use
 `PluginComponentFactory::create_source_bootstrap(...)`,
-`create_component_with_source_bootstrap(...)`, and
+`create_component_with_services(...)` with `PluginServices::source_bootstrap(...)`, and
 `PluginBootstrapFactory::create_paired_query_provider(...)` with
 a `PluginSourceBootstrapProgress::Single` owner.
 

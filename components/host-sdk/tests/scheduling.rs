@@ -138,6 +138,7 @@ async fn create(
             generation: 1,
         },
         &PluginProcessingResource::new(provider).with_scheduling_clock(clock),
+        None,
     )?;
     component
         .initialize(&crate::hooks::initialize_ctx())

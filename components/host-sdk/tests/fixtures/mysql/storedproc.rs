@@ -91,7 +91,7 @@ pub(crate) async fn consumer(
 ) -> Result<computation::PluginConsumerProxy> {
     let inputs = sink_inputs::inputs_for(&configuration);
     let mut consumer = factory
-        .create_consumer_with_inputs(
+        .create_consumer(
             id(component),
             configuration,
             scope(),

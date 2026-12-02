@@ -197,10 +197,15 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
         let factory = &fixture.plugin.factories()[0];
         let provider = Provider::new();
         let configuration = fixture::configuration();
-        let mut proxy = factory.create_component_with_identity(
+        let mut proxy = factory.create_component_with_services(
             id(),
             configuration.clone(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         proxy
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -306,7 +311,16 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
         missing_auth.as_object_mut().unwrap().remove("user");
         missing_auth.as_object_mut().unwrap().remove("password");
         assert!(factory
-            .create_component_with_identity(id(), missing_auth, Provider::new().resource().await)
+            .create_component_with_services(
+                id(),
+                missing_auth,
+                None,
+                crate::computation::PluginServices {
+                    identity: Some(Provider::new().resource().await),
+                    ..Default::default()
+                },
+                Vec::new()
+            )
             .is_ok());
     }
     Ok(())
@@ -318,10 +332,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         let factory = &fixture.plugin.factories()[0];
         let provider = Provider::new();
         provider.pending.store(true, Ordering::SeqCst);
-        let mut old = factory.create_component_with_identity(
+        let mut old = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         old.initialize(&crate::computation::test_hooks::initialize_ctx())
             .await?;
@@ -349,10 +368,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             token: "second-secret".into(),
             expires_at_ms: None,
         };
-        let mut replacement = factory.create_component_with_identity(
+        let mut replacement = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         replacement
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -368,10 +392,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
 
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("pending");
-        let mut pending = factory.create_component_with_identity(
+        let mut pending = factory.create_component_with_services(
             id(),
             configuration,
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         pending
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -406,10 +435,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
         pending
             .stop(&crate::computation::test_hooks::stop_ctx())
             .await?;
-        let mut replacement = factory.create_component_with_identity(
+        let mut replacement = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         replacement
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -424,10 +458,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
 
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("failure");
-        let mut failed = factory.create_component_with_identity(
+        let mut failed = factory.create_component_with_services(
             id(),
             configuration,
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         failed
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -442,10 +481,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             .await?;
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("panic");
-        let mut panicked = factory.create_component_with_identity(
+        let mut panicked = factory.create_component_with_services(
             id(),
             configuration,
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         panicked
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -470,10 +514,15 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             "a panic must quarantine the original instance"
         );
 
-        let mut malformed = factory.create_component_with_identity(
+        let mut malformed = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         malformed
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -512,10 +561,15 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
         (fixture.reset)();
         let factory = &fixture.plugin.factories()[0];
         let provider = Provider::new();
-        let mut never_started = factory.create_component_with_identity(
+        let mut never_started = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         never_started
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -529,10 +583,15 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
         assert_eq!(provider.reads.load(Ordering::SeqCst), 2);
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 0);
 
-        let mut preserved = factory.create_component_with_identity(
+        let mut preserved = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         preserved
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -559,10 +618,15 @@ async fn erase_without_start_matrix() -> anyhow::Result<()> {
         assert_eq!((fixture.probe)(fixture::UNEXPECTED_DISPOSE_CREDENTIALS), 0);
 
         provider.failed.store(true, Ordering::SeqCst);
-        let mut failing = factory.create_component_with_identity(
+        let mut failing = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            provider.resource().await,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(provider.resource().await),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         failing
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -821,10 +885,15 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
             handle.has_cleanup(),
             "a graph-owned provider closes with it"
         );
-        let mut proxy = factory.create_component_with_identity(
+        let mut proxy = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            handle.get::<IdentityResource>()?,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(handle.get::<IdentityResource>()?),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         proxy
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -853,10 +922,15 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
             instance.get::<IdentityResource>()?.context()["scope"],
             "pinned"
         );
-        let mut proxy = factory.create_component_with_identity(
+        let mut proxy = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            instance.get::<IdentityResource>()?,
+            None,
+            crate::computation::PluginServices {
+                identity: Some(instance.get::<IdentityResource>()?),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         proxy
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -963,10 +1037,18 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
         .await?;
         let mut configuration = fixture::configuration();
         configuration["mode"] = json!("on-demand");
-        let mut proxy = factory.create_component_with_identity(
+        let mut proxy = factory.create_component_with_services(
             id(),
             configuration.clone(),
-            Arc::new(IdentityResource::new(echo.clone(), BTreeMap::new())?),
+            None,
+            crate::computation::PluginServices {
+                identity: Some(Arc::new(IdentityResource::new(
+                    echo.clone(),
+                    BTreeMap::new(),
+                )?)),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         let service = fixture
             .linked
@@ -1014,13 +1096,18 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             .stop(&crate::computation::test_hooks::stop_ctx())
             .await?;
 
-        let mut pinned = factory.create_component_with_identity(
+        let mut pinned = factory.create_component_with_services(
             id(),
             configuration.clone(),
-            Arc::new(IdentityResource::new(
-                echo.clone(),
-                BTreeMap::from([("scope".into(), "pinned".into())]),
-            )?),
+            None,
+            crate::computation::PluginServices {
+                identity: Some(Arc::new(IdentityResource::new(
+                    echo.clone(),
+                    BTreeMap::from([("scope".into(), "pinned".into())]),
+                )?)),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         let service = fixture
             .linked
@@ -1048,10 +1135,15 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
 
         if fixture.linked {
             let controlled = Provider::new();
-            let mut busy = factory.create_component_with_identity(
+            let mut busy = factory.create_component_with_services(
                 id(),
                 fixture::configuration(),
-                controlled.resource().await,
+                None,
+                crate::computation::PluginServices {
+                    identity: Some(controlled.resource().await),
+                    ..Default::default()
+                },
+                Vec::new(),
             )?;
             let service = fixture::SERVICE
                 .lock()
@@ -1086,10 +1178,18 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
             json!({"credentials":"certificate","username":"provider-user"}),
         )
         .await?;
-        let mut refused = factory.create_component_with_identity(
+        let mut refused = factory.create_component_with_services(
             id(),
             fixture::configuration(),
-            Arc::new(IdentityResource::new(certificate, BTreeMap::new())?),
+            None,
+            crate::computation::PluginServices {
+                identity: Some(Arc::new(IdentityResource::new(
+                    certificate,
+                    BTreeMap::new(),
+                )?)),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         refused
             .initialize(&crate::computation::test_hooks::initialize_ctx())

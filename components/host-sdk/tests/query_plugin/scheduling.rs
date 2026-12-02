@@ -68,17 +68,14 @@ async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Res
         ),
     };
     let create = |generation| {
-        factory()?.create_component_with_processing_publication(
+        factory()?.create_component_with_processing_resource(
         component_id()?,
         json!({
             "query": TEMPORAL,
             "publication": if publication == QueryPublicationMode::Atomic { "atomic" } else { "non_atomic" },
         }),
-        scope(generation),
-        storage.clone(),
-        None,
-        publication,
-    )
+        scope(generation), &drasi_host_sdk::computation::PluginProcessingResource::new(storage.clone()).with_publication(publication),
+        None)
     };
     let mut query = create(1)?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;

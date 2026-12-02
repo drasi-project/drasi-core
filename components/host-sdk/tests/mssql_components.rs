@@ -155,6 +155,7 @@ fn bootstrap_provider(
         source,
         scope.clone(),
         computation::PluginSourceBootstrapProgress::Single(view),
+        None,
     )?;
     bootstrap.create_paired_query_provider(query, json!({}), scope, owner, coordinator, None)
 }
@@ -223,7 +224,7 @@ async fn create_sink(
         ),
     );
     let consumer = factory
-        .create_consumer_with_inputs(
+        .create_consumer(
             id,
             configuration,
             drasi_plugin_sdk::Scope {
@@ -575,19 +576,19 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
     // A durable query: a volatile one takes a new snapshot when it returns,
     // so it is never refused.
     let state = tempfile::tempdir()?;
-    let mut direct = indexed_query_factory()?.create_component_with_processing_owner(
+    let mut direct = indexed_query_factory()?.create_component_with_processing_resource(
         id("direct"),
         json!({
             "query": "MATCH (n:Items) RETURN n.id AS id,n.value AS value",
             "stream": stream("direct"), "outboxCapacity": 32, "bootstrap": true,
         }),
         scope,
-        Arc::new(
+        &drasi_host_sdk::computation::PluginProcessingResource::new(Arc::new(
             drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
                 state.path(),
                 drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
             ),
-        ),
+        )),
         Some(owner),
     )?;
     direct.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;

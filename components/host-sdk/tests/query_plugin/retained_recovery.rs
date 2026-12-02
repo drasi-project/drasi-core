@@ -193,16 +193,16 @@ fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
         ),
         _ => anyhow::bail!("unknown test profile"),
     };
-    factory()?.create_component_with_processing_publication(
+    factory()?.create_component_with_processing_resource(
         component_id()?,
         json!({
             "query": QUERY, "outboxCapacity": 2, "volatile": profile == "memory",
             "publication": if profile == "non_atomic" { "non_atomic" } else { "atomic" },
         }),
         scope(1),
-        provider,
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider)
+            .with_publication(publication),
         None,
-        publication,
     )
 }
 

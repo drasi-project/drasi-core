@@ -159,7 +159,7 @@ fn sqlite_configuration(path: &Path, rest_port: Option<u16>) -> serde_json::Valu
 async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
     let limits = limits();
     super::super::tests::bootstrap_node_tests::indexed_query_factory()
-        .create_component_with_processing_owner(
+        .create_component_with_processing_resource(
             id(46),
             serde_json::json!({
                 "query": "MATCH (n:items) RETURN n.id AS id, n.value AS value",
@@ -174,12 +174,14 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
                 graph_id: GRAPH.into(),
                 generation: 1,
             },
-            Arc::new(RocksDbComputationProvider::new(
-                path.join("query"),
-                RocksIndexOptions::new(
-                    false,
-                    false,
-                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+            &crate::computation::PluginProcessingResource::new(Arc::new(
+                RocksDbComputationProvider::new(
+                    path.join("query"),
+                    RocksIndexOptions::new(
+                        false,
+                        false,
+                        RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+                    ),
                 ),
             )),
             Some(progress),

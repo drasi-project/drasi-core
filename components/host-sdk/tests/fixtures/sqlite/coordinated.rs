@@ -704,6 +704,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
             configuration.clone(),
             scope(),
             binding(),
+            None,
         )?;
         anyhow::ensure!(
             bootstrap
@@ -779,12 +780,15 @@ async fn binding_identity_and_retirement() -> Result<()> {
         )?));
         anyhow::ensure!(
             factory
-                .create_component_with_source_bootstrap(
+                .create_component_with_services(
                     id("source"),
                     configuration.clone(),
-                    scope(),
-                    coordinator.clone(),
-                    substitute,
+                    Some(scope()),
+                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                        coordinator.clone(),
+                        substitute
+                    ),
+                    Vec::new()
                 )
                 .is_err(),
             "same-named live progress substituted for the captured actual owner"
@@ -793,33 +797,42 @@ async fn binding_identity_and_retirement() -> Result<()> {
         foreign_scope.instance_id = "different-instance".into();
         anyhow::ensure!(
             factory
-                .create_component_with_source_bootstrap(
+                .create_component_with_services(
                     id("source"),
                     configuration.clone(),
-                    foreign_scope,
-                    coordinator.clone(),
-                    binding(),
+                    Some(foreign_scope),
+                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                        coordinator.clone(),
+                        binding()
+                    ),
+                    Vec::new()
                 )
                 .is_err(),
             "source reused a coordinator from another instance"
         );
         let mut source_scope = scope();
         source_scope.generation = 9;
-        let source = factory.create_component_with_source_bootstrap(
+        let source = factory.create_component_with_services(
             id("source"),
             configuration.clone(),
-            source_scope,
-            coordinator.clone(),
-            binding(),
+            Some(source_scope),
+            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                coordinator.clone(),
+                binding(),
+            ),
+            Vec::new(),
         )?;
         anyhow::ensure!(
             factory
-                .create_component_with_source_bootstrap(
+                .create_component_with_services(
                     id("source"),
                     configuration.clone(),
-                    scope(),
-                    coordinator.clone(),
-                    binding()
+                    Some(scope()),
+                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                        coordinator.clone(),
+                        binding()
+                    ),
+                    Vec::new()
                 )
                 .is_err(),
             "duplicate live source owner acquired the coordinator"
@@ -829,24 +842,30 @@ async fn binding_identity_and_retirement() -> Result<()> {
         changed["maxSqlBytes"] = json!(32768);
         anyhow::ensure!(
             factory
-                .create_component_with_source_bootstrap(
+                .create_component_with_services(
                     id("source"),
                     changed,
-                    scope(),
-                    coordinator.clone(),
-                    binding()
+                    Some(scope()),
+                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                        coordinator.clone(),
+                        binding()
+                    ),
+                    Vec::new()
                 )
                 .is_err(),
             "coordinator accepted a different immutable configuration"
         );
         let mut source_scope = scope();
         source_scope.generation = 10;
-        let replacement = factory.create_component_with_source_bootstrap(
+        let replacement = factory.create_component_with_services(
             id("source"),
             configuration.clone(),
-            source_scope,
-            coordinator.clone(),
-            binding(),
+            Some(source_scope),
+            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                coordinator.clone(),
+                binding(),
+            ),
+            Vec::new(),
         )?;
         drop(replacement);
         anyhow::ensure!(!path.exists(), "coordinator construction opened SQLite");
@@ -868,12 +887,15 @@ async fn binding_identity_and_retirement() -> Result<()> {
         coordinator.shutdown().await?;
         anyhow::ensure!(
             factory
-                .create_component_with_source_bootstrap(
+                .create_component_with_services(
                     id("source"),
                     configuration,
-                    scope(),
-                    coordinator.clone(),
-                    binding()
+                    Some(scope()),
+                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                        coordinator.clone(),
+                        binding()
+                    ),
+                    Vec::new()
                 )
                 .is_err(),
             "retired coordinator accepted a new source"

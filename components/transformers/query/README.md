@@ -468,9 +468,9 @@ Scheduled-work processing remains separate work.
 
 Ordinary authoring passes the selected provider/publication mode to the
 factory. A raw indexed query uses `publication: "non_atomic"` together with
-`PluginComponentFactory::create_component_with_processing_publication(...,
-QueryPublicationMode::NonAtomic)`. A declared graph binds
-`PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic)`.
+`PluginComponentFactory::create_component_with_processing_resource` with
+`PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic)`,
+the same resource a declared graph binds.
 The default remains atomic; incomplete or mismatched bindings are errors, never
 automatic downgrades.
 

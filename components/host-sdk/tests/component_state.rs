@@ -155,15 +155,16 @@ async fn sink(plugin: &PluginLibrary, directory: &Path) -> Result<PluginComponen
     let mut sink = plugin.factories()[0].create_component_with_services(
         id,
         serde_json::json!({}),
-        sdk::Scope {
+        Some(sdk::Scope {
             instance_id: GRAPH.into(),
             graph_id: GRAPH.into(),
             generation: 1,
-        },
+        }),
         PluginServices {
             state: Some(state),
             ..Default::default()
         },
+        Vec::new(),
     )?;
     sink.initialize(&hooks::initialize_ctx()).await?;
     sink.start(&hooks::start_ctx()).await?;

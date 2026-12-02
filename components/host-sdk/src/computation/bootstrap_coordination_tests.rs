@@ -492,6 +492,7 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         json!({}),
         scope(0),
         progress(&query),
+        None,
     )?;
     readers_active(&state, true);
     let binding = coordinator.bind_query(query.component_id(), &scope(0), &query, None)?;
@@ -510,12 +511,15 @@ async fn coordination_matrix() -> anyhow::Result<()> {
     let foreign_plugin =
         PluginLibrary::from_definition(source_definition(Arc::new(State::default()))?)?;
     let foreign_error = foreign_plugin.factories()[0]
-        .create_component_with_source_bootstrap(
+        .create_component_with_services(
             ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
             json!({}),
-            scope(0),
-            coordinator.clone(),
-            progress(&query),
+            Some(scope(0)),
+            crate::computation::PluginServices::source_bootstrap(
+                coordinator.clone(),
+                progress(&query),
+            ),
+            Vec::new(),
         )
         .err()
         .expect("same factory metadata from a different PluginState cannot adopt a coordinator");
@@ -524,12 +528,15 @@ async fn coordination_matrix() -> anyhow::Result<()> {
     let foreign = owner("query");
     assert!(
         factory
-            .create_component_with_source_bootstrap(
+            .create_component_with_services(
                 ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
                 json!({}),
-                scope(5),
-                coordinator.clone(),
-                progress(&foreign),
+                Some(scope(5)),
+                crate::computation::PluginServices::source_bootstrap(
+                    coordinator.clone(),
+                    progress(&foreign)
+                ),
+                Vec::new()
             )
             .is_err(),
         "same-named owners are not ownership"
@@ -555,12 +562,15 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         ),
     ] {
         assert!(factory
-            .create_component_with_source_bootstrap(
+            .create_component_with_services(
                 named_component_id(id),
                 config,
-                scope,
-                coordinator.clone(),
-                progress(&query),
+                Some(scope),
+                crate::computation::PluginServices::source_bootstrap(
+                    coordinator.clone(),
+                    progress(&query)
+                ),
+                Vec::new()
             )
             .is_err());
     }
@@ -625,12 +635,12 @@ async fn coordination_matrix() -> anyhow::Result<()> {
     provider.complete_snapshot().await?;
 
     // Resource generation zero must accept a reconstructed live generation.
-    let mut live = factory.create_component_with_source_bootstrap(
+    let mut live = factory.create_component_with_services(
         ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
         json!({}),
-        scope(99),
-        coordinator.clone(),
-        progress(&query),
+        Some(scope(99)),
+        crate::computation::PluginServices::source_bootstrap(coordinator.clone(), progress(&query)),
+        Vec::new(),
     )?;
     live.initialize(&crate::computation::test_hooks::initialize_ctx())
         .await?;
@@ -645,12 +655,15 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         .await?;
     assert!(
         factory
-            .create_component_with_source_bootstrap(
+            .create_component_with_services(
                 ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
                 json!({}),
-                scope(100),
-                coordinator.clone(),
-                progress(&query),
+                Some(scope(100)),
+                crate::computation::PluginServices::source_bootstrap(
+                    coordinator.clone(),
+                    progress(&query)
+                ),
+                Vec::new()
             )
             .is_err(),
         "a retained live source lease fences reconstruction"
@@ -659,24 +672,27 @@ async fn coordination_matrix() -> anyhow::Result<()> {
         .await?;
     assert!(
         factory
-            .create_component_with_source_bootstrap(
+            .create_component_with_services(
                 ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
                 json!({}),
-                scope(100),
-                coordinator.clone(),
-                progress(&query),
+                Some(scope(100)),
+                crate::computation::PluginServices::source_bootstrap(
+                    coordinator.clone(),
+                    progress(&query)
+                ),
+                Vec::new()
             )
             .is_err(),
         "a stopped but retained Instance still owns the source lease"
     );
     readers_active(&state, true);
     drop(live);
-    let mut live = factory.create_component_with_source_bootstrap(
+    let mut live = factory.create_component_with_services(
         ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
         json!({}),
-        scope(101),
-        coordinator.clone(),
-        progress(&query),
+        Some(scope(101)),
+        crate::computation::PluginServices::source_bootstrap(coordinator.clone(), progress(&query)),
+        Vec::new(),
     )?;
     live.initialize(&crate::computation::test_hooks::initialize_ctx())
         .await?;
@@ -713,12 +729,15 @@ async fn coordination_matrix() -> anyhow::Result<()> {
     assert_eq!(state.stop_started.load(Ordering::SeqCst), 2);
     readers_active(&state, true);
     assert!(factory
-        .create_component_with_source_bootstrap(
+        .create_component_with_services(
             ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
             json!({}),
-            scope(102),
-            coordinator.clone(),
-            progress(&query),
+            Some(scope(102)),
+            crate::computation::PluginServices::source_bootstrap(
+                coordinator.clone(),
+                progress(&query)
+            ),
+            Vec::new()
         )
         .is_err());
     assert!(paired_factory
@@ -788,6 +807,7 @@ async fn only_a_catch_up_capable_coordinator_receives_catch_up_requests() -> any
             json!({}),
             scope(0),
             progress(&query),
+            None,
         )?;
         readers_active(&state, true);
         assert_eq!(coordinator.catches_up(), catch_up);
@@ -863,6 +883,7 @@ async fn replacement_matrix(shared: bool) -> anyhow::Result<()> {
         json!({}),
         scope(0),
         progress(&source_owner(shared, &query)),
+        None,
     )?;
     let open = || {
         paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -969,6 +990,7 @@ async fn bootstrap_coordination_dropped_unstopped_or_failed_providers_remain_fen
             json!({}),
             scope(0),
             progress(&source_owner(shared, &query)),
+            None,
         )?;
         let open = || {
             paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -1039,14 +1061,18 @@ async fn bootstrap_coordination_dropped_failed_sources_remain_fenced() -> anyhow
             json!({}),
             scope(0),
             progress(&live_owner),
+            None,
         )?;
         let make = |generation| {
-            source.factories()[0].create_component_with_source_bootstrap(
+            source.factories()[0].create_component_with_services(
                 ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,
                 json!({}),
-                scope(generation),
-                coordinator.clone(),
-                progress(&live_owner),
+                Some(scope(generation)),
+                crate::computation::PluginServices::source_bootstrap(
+                    coordinator.clone(),
+                    progress(&live_owner),
+                ),
+                Vec::new(),
             )
         };
         let never_started = make(1)?;
@@ -1137,6 +1163,7 @@ async fn rejected_replacement_matrix(shared: bool) -> anyhow::Result<()> {
         json!({}),
         scope(0),
         progress(&source_owner(shared, &query)),
+        None,
     )?;
     let open = || {
         paired.bootstrap_factories()[0].create_paired_query_provider(
@@ -1249,6 +1276,7 @@ async fn stop_keeps_every_subscription(shared: bool) -> anyhow::Result<()> {
         json!({}),
         scope(0),
         progress(&source_owner(shared, &query)),
+        None,
     )?;
     let mut subscriptions = Subscriptions::new(&state)?;
     subscriptions.verify(true).await?;
@@ -1299,6 +1327,7 @@ async fn bootstrap_coordination_shared_queries_keep_independent_provider_leases(
         json!({}),
         scope(0),
         progress(&source_owner(true, &left)),
+        None,
     )?;
     let after = drasi_contracts::SourceCatchUp::new(
         ComponentId::try_new("f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2")?,

@@ -183,7 +183,7 @@ async fn sink(
     graph: &str,
 ) -> Result<PluginConsumerProxy> {
     plugin.factories()[0]
-        .create_consumer_with_inputs(
+        .create_consumer(
             component_id(101),
             sink_settings(database),
             scope(graph),
@@ -769,7 +769,7 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
     let mut settings = sink_settings(&database);
     settings["commandTimeoutMs"] = json!(1000);
     let mut consumer = plugins.sink.factories()[0]
-        .create_consumer_with_inputs(
+        .create_consumer(
             component_id(101),
             settings,
             scope("plugin-postgres"),

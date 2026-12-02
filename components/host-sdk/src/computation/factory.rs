@@ -138,6 +138,22 @@ pub struct PluginServices {
     pub state: Option<drasi_lib::computation::v1::ComponentState>,
 }
 
+impl PluginServices {
+    /// A source's bootstrap coordinator and the progress owner it shares
+    /// with the source.
+    pub fn source_bootstrap(
+        coordinator: Arc<super::PluginSourceBootstrapResource>,
+        progress: super::PluginSourceBootstrapProgress,
+    ) -> Self {
+        let super::PluginSourceBootstrapProgress::Single(owner) = progress;
+        Self {
+            source_progress: Some(owner),
+            source_bootstrap: Some(coordinator),
+            ..Default::default()
+        }
+    }
+}
+
 /// The bound services of one construction after the Host prepared them.
 #[derive(Default)]
 struct Bindings {
@@ -417,45 +433,12 @@ impl PluginComponentFactory {
         }
     }
 
-    pub fn create_component_with_identity(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        identity: Arc<super::IdentityResource>,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.create_component_with_identity_and_inputs(id, configuration, identity, Vec::new())
-    }
-
-    /// Like [`Self::create_component_with_identity`], for a component that binds
-    /// its declared incoming edges (`inputs`).
-    pub fn create_component_with_identity_and_inputs(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        identity: Arc<super::IdentityResource>,
-        inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.construct(
-            self.request(id, configuration, None, inputs),
-            Bindings {
-                identity: Some(identity),
-                ..Default::default()
-            },
-        )
-    }
     pub fn supports_source_bootstrap(&self) -> bool {
         self.extensions.coordination.is_some()
     }
+    /// The source's bootstrap coordinator. `identity` binds activation
+    /// credentials, which the factory must declare.
     pub fn create_source_bootstrap(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        progress: super::PluginSourceBootstrapProgress,
-    ) -> anyhow::Result<Arc<super::PluginSourceBootstrapResource>> {
-        self.create_source_bootstrap_with_identity(id, configuration, scope, progress, None)
-    }
-    pub fn create_source_bootstrap_with_identity(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
@@ -636,21 +619,8 @@ impl PluginComponentFactory {
     fn supports_input_progress(&self) -> bool {
         self.descriptor.dependencies.contains_key("input_progress")
     }
+    /// A Host-owned consumer; `inputs` are its declared incoming edges.
     pub async fn create_consumer(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-        options: DeliveryOptions,
-    ) -> anyhow::Result<super::PluginConsumerProxy> {
-        self.create_consumer_with_inputs(id, configuration, scope, provider, options, Vec::new())
-            .await
-    }
-
-    /// Like [`Self::create_consumer`], for a consumer that binds its declared
-    /// incoming edges (`inputs`).
-    pub async fn create_consumer_with_inputs(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
@@ -725,41 +695,27 @@ impl PluginComponentFactory {
     }
 
     /// Construct with any combination of the Host services this factory
-    /// declares, delivered to the plugin together.
+    /// declares, delivered to the plugin together, and the component's
+    /// declared incoming edges (`inputs`). Processing requires a `scope`.
     pub fn create_component_with_services(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
-        scope: Scope,
-        services: PluginServices,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.create_component_with_services_and_inputs(
-            id,
-            configuration,
-            scope,
-            services,
-            Vec::new(),
-        )
-    }
-
-    /// Like [`Self::create_component_with_services`], for a component that
-    /// binds its declared incoming edges (`inputs`).
-    pub fn create_component_with_services_and_inputs(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
+        scope: Option<Scope>,
         services: PluginServices,
         inputs: Vec<InputBinding>,
     ) -> anyhow::Result<PluginComponentProxy> {
         let processing = services
             .processing
             .map(|resource| {
-                self.processing_binding(&id, &scope, &resource, ProcessingCreation::default())
+                let scope = scope
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("processing requires a construction scope"))?;
+                self.processing_binding(&id, scope, &resource, ProcessingCreation::default())
             })
             .transpose()?;
         self.construct(
-            self.request(id, configuration, Some(scope), inputs),
+            self.request(id, configuration, scope, inputs),
             Bindings {
                 admission: services.admission,
                 source_progress: services.source_progress,
@@ -785,64 +741,35 @@ impl PluginComponentFactory {
         scope: Scope,
         provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
     ) -> anyhow::Result<PluginComponentProxy> {
-        self.create_component_with_processing_owner(id, configuration, scope, provider, None)
-    }
-
-    pub fn create_component_with_processing_owner(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-        owner: Option<Arc<QuerySourceProgress>>,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.create_component_with_processing_publication(
+        self.create_component_with_processing_resource(
             id,
             configuration,
             scope,
-            provider,
-            owner,
-            drasi_lib::computation::v1::QueryPublicationMode::Atomic,
+            &super::PluginProcessingResource::new(provider),
+            None,
         )
     }
 
-    pub fn create_component_with_processing_publication(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-        owner: Option<Arc<QuerySourceProgress>>,
-        publication: drasi_lib::computation::v1::QueryPublicationMode,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        let resource = super::PluginProcessingResource::new(provider).with_publication(publication);
-        self.create_processing_component(
-            id,
-            configuration,
-            scope,
-            &resource,
-            ProcessingCreation {
-                owner,
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Construct with the same processing resource used by graph factory wiring,
-    /// including an explicitly supplied scheduled-processing physical clock.
+    /// Construct with the same processing resource used by graph factory
+    /// wiring (its publication mode and any scheduled-processing physical
+    /// clock), and optionally the committed input-progress `owner`.
     pub fn create_component_with_processing_resource(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
         resource: &super::PluginProcessingResource,
+        owner: Option<Arc<QuerySourceProgress>>,
     ) -> anyhow::Result<PluginComponentProxy> {
         self.create_processing_component(
             id,
             configuration,
             scope,
             resource,
-            ProcessingCreation::default(),
+            ProcessingCreation {
+                owner,
+                ..Default::default()
+            },
         )
     }
 
@@ -912,71 +839,6 @@ impl PluginComponentFactory {
         self.construct(
             self.request(id, configuration, None, inputs),
             Bindings::default(),
-        )
-    }
-
-    pub fn create_component_with_output_snapshots(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        snapshots: Arc<super::PluginOutputSnapshotsResource>,
-        catalogue: OutputCatalogue,
-        inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.create_component_with_services_and_inputs(
-            id,
-            configuration,
-            scope,
-            PluginServices {
-                output_snapshots: Some(super::OutputSnapshotsService {
-                    resource: snapshots,
-                    catalogue,
-                }),
-                ..Default::default()
-            },
-            inputs,
-        )
-    }
-
-    pub fn create_component_with_source_bootstrap(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        coordinator: Arc<super::PluginSourceBootstrapResource>,
-        progress: super::PluginSourceBootstrapProgress,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        let super::PluginSourceBootstrapProgress::Single(owner) = progress;
-        self.create_component_with_services(
-            id,
-            configuration,
-            scope,
-            PluginServices {
-                source_progress: Some(owner),
-                source_bootstrap: Some(coordinator),
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Opt into graph-owned volatile handled-input tracking. The input owner is
-    /// never passed to the plugin.
-    pub fn create_component_with_input_progress(
-        &self,
-        id: ComponentId,
-        configuration: serde_json::Value,
-        scope: Scope,
-        input_progress: Arc<QuerySourceProgress>,
-    ) -> anyhow::Result<PluginComponentProxy> {
-        self.create_component_with_services(
-            id,
-            configuration,
-            scope,
-            PluginServices {
-                input_progress: Some(input_progress),
-                ..Default::default()
-            },
         )
     }
 
@@ -1625,7 +1487,7 @@ impl ComponentFactory for PluginComponentFactory {
                         // The coordinator receives pushed activation
                         // credentials only; on-demand credentials stay with
                         // the source.
-                        let coordinator = self.create_source_bootstrap_with_identity(
+                        let coordinator = self.create_source_bootstrap(
                             context.component_id.clone(),
                             configuration.clone(),
                             scope.clone(),

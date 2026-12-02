@@ -248,7 +248,7 @@ async fn consumer(
     provider: Arc<dyn ComputationIndexProvider>,
 ) -> Result<PluginConsumerProxy> {
     let mut consumer = factory(case.kind)?
-        .create_consumer_with_inputs(
+        .create_consumer(
             case.component(),
             case.configuration.clone(),
             scope(),

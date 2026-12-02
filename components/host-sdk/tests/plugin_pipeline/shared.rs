@@ -458,6 +458,7 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
                                 max_streams: NonZeroUsize::new(2).unwrap(),
                                 receipts_per_stream: NonZeroUsize::new(2).unwrap(),
                             },
+                            Vec::new(),
                         )
                         .await?;
                     sinks.push(Box::new(sink));

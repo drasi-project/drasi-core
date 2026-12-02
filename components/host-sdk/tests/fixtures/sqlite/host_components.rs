@@ -908,7 +908,7 @@ async fn transaction_graph(
                     RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
                 ),
             ));
-        let query = indexed_query_factory()?.create_component_with_processing_owner(
+        let query = indexed_query_factory()?.create_component_with_processing_resource(
             id(name),
             json!({
                 "query": "MATCH (n:items) RETURN n.id AS id,n.value AS value",
@@ -924,7 +924,7 @@ async fn transaction_graph(
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
             },
-            provider,
+            &drasi_host_sdk::computation::PluginProcessingResource::new(provider),
             Some(owner.clone()),
         )?;
         results.push(result_reader(&query)?);
@@ -1164,12 +1164,13 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     let mut source = factory.create_component_with_services(
         id("source"),
         flat(&config, None, false),
-        drasi_plugin_sdk::Scope {
+        Some(drasi_plugin_sdk::Scope {
             instance_id: INSTANCE.into(),
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 1,
-        },
+        }),
         progress()?,
+        Vec::new(),
     )?;
     source.initialize(&crate::hooks::initialize_ctx()).await?;
     tokio::time::timeout(DEADLINE, source.dispose(&crate::hooks::erase_ctx())).await??;
@@ -1185,12 +1186,13 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     let mut retry = factory.create_component_with_services(
         id("source"),
         flat(&config, None, false),
-        drasi_plugin_sdk::Scope {
+        Some(drasi_plugin_sdk::Scope {
             instance_id: INSTANCE.into(),
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 2,
-        },
+        }),
         progress()?,
+        Vec::new(),
     )?;
     retry.initialize(&crate::hooks::initialize_ctx()).await?;
     tokio::time::timeout(DEADLINE, retry.dispose(&crate::hooks::erase_ctx())).await??;

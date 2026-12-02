@@ -90,7 +90,7 @@ fn plugin_query(
     text: &str,
     outbox_capacity: usize,
 ) -> anyhow::Result<PluginComponentProxy> {
-    super::bootstrap_node_tests::indexed_query_factory().create_component_with_processing_owner(
+    super::bootstrap_node_tests::indexed_query_factory().create_component_with_processing_resource(
         owner.component_id().clone(),
         json!({
             "query": text, "stream": format!("{}/out", owner.component_id()),
@@ -101,7 +101,7 @@ fn plugin_query(
             graph_id: owner.graph_id().into(),
             generation: 1,
         },
-        Arc::new(InMemoryComputationProvider),
+        &crate::computation::PluginProcessingResource::new(Arc::new(InMemoryComputationProvider)),
         Some(owner),
     )
 }
@@ -163,11 +163,15 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
         let untracked = handled.create_component(id(101), json!({"mode":"fanout"}))?;
         assert_eq!(untracked.recovery_contract(), ComponentRecovery::default());
         let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
-        let tracked = handled.create_component_with_input_progress(
+        let tracked = handled.create_component_with_services(
             id(101),
             json!({"mode":"fanout"}),
-            scope(),
-            owner.clone(),
+            Some(scope()),
+            crate::computation::PluginServices {
+                input_progress: Some(owner.clone()),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         assert_eq!(
             tracked.recovery_contract(),
@@ -179,11 +183,15 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
             Arc::new(QuerySourceProgress::new(GRAPH, id(905))?),
         ] {
             assert!(handled
-                .create_component_with_input_progress(
+                .create_component_with_services(
                     id(101),
                     json!({"mode":"fanout"}),
-                    scope(),
-                    wrong,
+                    Some(scope()),
+                    crate::computation::PluginServices {
+                        input_progress: Some(wrong),
+                        ..Default::default()
+                    },
+                    Vec::new()
                 )
                 .is_err());
         }
@@ -210,21 +218,29 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
                 .dependencies
                 .contains_key("input_progress"));
             assert!(invalid
-                .create_component_with_input_progress(
+                .create_component_with_services(
                     id(101),
                     json!({"mode":"fanout"}),
-                    scope(),
-                    owner.clone(),
+                    Some(scope()),
+                    crate::computation::PluginServices {
+                        input_progress: Some(owner.clone()),
+                        ..Default::default()
+                    },
+                    Vec::new()
                 )
                 .is_err());
         }
         let producer_owner = Arc::new(QuerySourceProgress::new(GRAPH, id(749))?);
         let producer = factory(&plugin, ComponentRole::Transformer)
-            .create_component_with_input_progress(
+            .create_component_with_services(
                 id(749),
                 json!({"mode":"fanout"}),
-                scope(),
-                producer_owner.clone(),
+                Some(scope()),
+                crate::computation::PluginServices {
+                    input_progress: Some(producer_owner.clone()),
+                    ..Default::default()
+                },
+                Vec::new(),
             )?;
         assert_eq!(
             producer.recovery_contract(),
@@ -241,11 +257,15 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
             .dependencies
             .contains_key("input_progress"));
         assert!(factory
-            .create_component_with_input_progress(
+            .create_component_with_services(
                 id(101),
                 json!({}),
-                scope(),
-                Arc::new(QuerySourceProgress::new(GRAPH, id(101))?),
+                Some(scope()),
+                crate::computation::PluginServices {
+                    input_progress: Some(Arc::new(QuerySourceProgress::new(GRAPH, id(101))?)),
+                    ..Default::default()
+                },
+                Vec::new()
             )
             .is_err());
     }
@@ -272,11 +292,15 @@ async fn standalone_transaction_capable_factories_keep_volatile_handling_separat
             .dependencies
             .contains_key("input_progress"));
         let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(1089))?);
-        let mut component = factory.create_component_with_input_progress(
+        let mut component = factory.create_component_with_services(
             id(1089),
             json!({}),
-            scope(),
-            owner.clone(),
+            Some(scope()),
+            crate::computation::PluginServices {
+                input_progress: Some(owner.clone()),
+                ..Default::default()
+            },
+            Vec::new(),
         )?;
         component
             .initialize(&crate::computation::test_hooks::initialize_ctx())
@@ -410,11 +434,15 @@ mod graph_inputs {
             let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
             let before = sdk::progress::encode_snapshot(&owner.snapshot())?;
             let mut sink = sink_factory(&library, SinkCompletion::Handled)
-                .create_component_with_input_progress(
+                .create_component_with_services(
                     id(101),
                     json!({"mode":"fanout"}),
-                    scope(),
-                    owner.clone(),
+                    Some(scope()),
+                    crate::computation::PluginServices {
+                        input_progress: Some(owner.clone()),
+                        ..Default::default()
+                    },
+                    Vec::new(),
                 )?;
             sink.initialize(&crate::computation::test_hooks::initialize_ctx())
                 .await?;
@@ -674,15 +702,19 @@ mod graph_inputs {
                 })
                 .collect::<std::result::Result<_, _>>()?;
             let proxy = factory(&library, ComponentRole::Transformer)
-                .create_component_with_input_progress(
+                .create_component_with_services(
                     named_id("producer"),
                     json!({"mode":"fanout"}),
-                    sdk::Scope {
+                    Some(sdk::Scope {
                         instance_id: instance.into(),
                         graph_id: graph_id.clone(),
                         generation: 1,
+                    }),
+                    crate::computation::PluginServices {
+                        input_progress: Some(producer_owner.clone()),
+                        ..Default::default()
                     },
-                    producer_owner.clone(),
+                    Vec::new(),
                 )?;
             let (send, receive) = mpsc::channel(1);
             sender = Some(send);
@@ -736,15 +768,19 @@ mod graph_inputs {
             for (index, owner) in sink_owners.iter().enumerate() {
                 let name = format!("plugin-sink-{index}");
                 let sink = sink_factory(&library, SinkCompletion::Handled)
-                    .create_component_with_input_progress(
+                    .create_component_with_services(
                         owner.component_id().clone(),
                         json!({"mode":"fanout"}),
-                        sdk::Scope {
+                        Some(sdk::Scope {
                             instance_id: instance.into(),
                             graph_id: graph_id.clone(),
                             generation: 1,
+                        }),
+                        crate::computation::PluginServices {
+                            input_progress: Some(owner.clone()),
+                            ..Default::default()
                         },
-                        owner.clone(),
+                        Vec::new(),
                     )?;
                 plugin_sinks.push((name.clone(), sink.inner.clone()));
                 builder = builder

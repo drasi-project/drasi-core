@@ -765,7 +765,7 @@ impl LiveQuery {
                 "maxDurationMs": limits.max_duration_ms.get(),
             });
         }
-        let mut query = factory.create_component_with_processing_owner(
+        let mut query = factory.create_component_with_processing_resource(
             definition.id.clone(),
             configuration,
             drasi_plugin_sdk::Scope {
@@ -773,7 +773,7 @@ impl LiveQuery {
                 graph_id: definition.graph_id.clone(),
                 generation: 1,
             },
-            provider.clone(),
+            &drasi_host_sdk::computation::PluginProcessingResource::new(provider.clone()),
             settings.progress.clone(),
         )?;
         if let Some(bootstrap) = &settings.bootstrap {

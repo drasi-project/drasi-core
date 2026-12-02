@@ -276,6 +276,7 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
                 max_streams: NonZeroUsize::new(2).expect("nonzero stream limit"),
                 receipts_per_stream: NonZeroUsize::new(2).expect("nonzero receipt limit"),
             },
+            Vec::new(),
         )
         .await?;
     consumer.initialize(&crate::hooks::initialize_ctx()).await?;

@@ -31,11 +31,11 @@ fn plain_input(logical: u64, transport: u64, value: i64, position: &[u8]) -> Res
 async fn shared_source_progress() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let owner = Arc::new(QuerySourceProgress::new(GRAPH, component_id()?)?);
-    let mut query = factory()?.create_component_with_processing_owner(
+    let mut query = factory()?.create_component_with_processing_resource(
         component_id()?,
         json!({"query": QUERY}),
         scope(1),
-        provider(directory.path())?,
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(directory.path())?),
         Some(owner.clone()),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
@@ -45,12 +45,14 @@ async fn shared_source_progress() -> Result<()> {
     ));
     assert!(
         factory()?
-            .create_component_with_processing_owner(
+            .create_component_with_processing_resource(
                 component_id()?,
                 json!({"query": QUERY}),
                 scope(1),
-                provider(directory.path())?,
-                Some(owner.clone()),
+                &drasi_host_sdk::computation::PluginProcessingResource::new(provider(
+                    directory.path()
+                )?),
+                Some(owner.clone())
             )
             .is_err(),
         "a second constructor cannot claim this actual progress resource"
@@ -92,11 +94,11 @@ async fn shared_source_progress() -> Result<()> {
     assert_eq!(owner.snapshot().transport_sequences[&stream], 50);
     query.stop(&crate::hooks::stop_ctx()).await?;
     drop(query);
-    let mut query = factory()?.create_component_with_processing_owner(
+    let mut query = factory()?.create_component_with_processing_resource(
         component_id()?,
         json!({"query": QUERY}),
         scope(2),
-        provider(directory.path())?,
+        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(directory.path())?),
         Some(owner.clone()),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;

@@ -39,13 +39,17 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
         settings.clone(),
         scope(),
         PluginSourceBootstrapProgress::Single(owner.clone()),
+        None,
     )?;
-    let mut source = factory.create_component_with_source_bootstrap(
+    let mut source = factory.create_component_with_services(
         id(SOURCE_ID),
         settings,
-        scope(),
-        coordinator.clone(),
-        PluginSourceBootstrapProgress::Single(owner.clone()),
+        Some(scope()),
+        drasi_host_sdk::computation::PluginServices::source_bootstrap(
+            coordinator.clone(),
+            PluginSourceBootstrapProgress::Single(owner.clone()),
+        ),
+        Vec::new(),
     )?;
     source.initialize(&hooks::initialize_ctx()).await?;
     let provider = bootstrap_factory(drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP)?
@@ -552,12 +556,15 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
     );
     let factory = source_factory(drasi_source_sqlite::SQLITE_REPLAY)?;
     let replacement = || {
-        factory.create_component_with_source_bootstrap(
+        factory.create_component_with_services(
             id(SOURCE_ID),
             settings.clone(),
-            scope(),
-            coordinator.clone(),
-            PluginSourceBootstrapProgress::Single(owner.clone()),
+            Some(scope()),
+            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                coordinator.clone(),
+                PluginSourceBootstrapProgress::Single(owner.clone()),
+            ),
+            Vec::new(),
         )
     };
     let error = match replacement() {
