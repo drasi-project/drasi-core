@@ -450,7 +450,6 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             max_envelope_bytes: 32 * 1024,
             queue_capacity: 2,
             timeout_ms: 1500,
-            retry_attempts: 16,
             retry_delay_ms: 50,
             ..Limits::default()
         },

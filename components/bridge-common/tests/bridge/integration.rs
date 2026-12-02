@@ -651,7 +651,6 @@ async fn paused_link(directory: &Directory, retry: Limits) -> Result<(BridgeSour
             Profile::Volatile,
             PortableDelivery::Events,
         );
-        config.limits.retry_attempts = retry.retry_attempts;
         config.limits.retry_delay_ms = retry.retry_delay_ms;
         config.limits.retry_budget_ms = retry.retry_budget_ms;
         config
@@ -666,44 +665,11 @@ async fn paused_link(directory: &Directory, retry: Limits) -> Result<(BridgeSour
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn sender_retries_with_backoff_until_its_attempts_are_spent() -> Result<()> {
+async fn sender_waits_out_a_one_second_receiver_pause_with_default_limits() -> Result<()> {
     let directory = Directory::new()?;
-    let limits = Limits {
-        retry_attempts: 3,
-        retry_delay_ms: 40,
-        ..Limits::default()
-    };
-    let (mut source, mut sink) = paused_link(&directory, limits).await?;
-    let started = std::time::Instant::now();
-    let error = sink.handle(input(graph_input(5, 5)?)).await.unwrap_err();
-    assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);
-    assert!(
-        error
-            .downcast_ref::<drasi_contracts::DeliveryFailure>()
-            .is_some_and(|failure| matches!(
-                failure.class(),
-                drasi_contracts::DeliveryFailureClass::Transient { .. }
-            )),
-        "a refusal after the last attempt is transient for the graph"
-    );
-    // Two retries wait at least half of their 40 ms and 80 ms ceilings.
-    assert!(started.elapsed() >= std::time::Duration::from_millis(60));
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    source.stop(&contexts::stop(StopMode::Drain)).await?;
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn sender_waits_out_a_short_receiver_pause_within_its_budget() -> Result<()> {
-    let directory = Directory::new()?;
-    let limits = Limits {
-        retry_attempts: 16,
-        retry_delay_ms: 20,
-        ..Limits::default()
-    };
-    let (mut source, mut sink) = paused_link(&directory, limits).await?;
+    let (mut source, mut sink) = paused_link(&directory, Limits::default()).await?;
     let (sent, resumed) = tokio::join!(sink.handle(input(graph_input(5, 5)?)), async {
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         source.resume(&contexts::resume()).await
     });
     resumed?;
@@ -718,7 +684,6 @@ async fn sender_waits_out_a_short_receiver_pause_within_its_budget() -> Result<(
 async fn a_receiver_paused_longer_than_the_retry_budget_fails_the_input() -> Result<()> {
     let directory = Directory::new()?;
     let limits = Limits {
-        retry_attempts: 16,
         retry_delay_ms: 200,
         retry_budget_ms: 300,
         ..Limits::default()
@@ -727,9 +692,23 @@ async fn a_receiver_paused_longer_than_the_retry_budget_fails_the_input() -> Res
     let started = std::time::Instant::now();
     let error = sink.handle(input(graph_input(5, 5)?)).await.unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);
-    // Sixteen attempts 200 ms apart would take seconds; the budget ends the
-    // retries once the next wait would pass 300 ms.
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(
+        error
+            .downcast_ref::<drasi_contracts::DeliveryFailure>()
+            .is_some_and(|failure| matches!(
+                failure.class(),
+                drasi_contracts::DeliveryFailureClass::Transient { .. }
+            )),
+        "a refusal past the budget is transient for the graph"
+    );
+    // The first retry waits at least 100 ms; the budget ends retrying once
+    // the next wait would pass 300 ms.
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= std::time::Duration::from_millis(100),
+        "{elapsed:?}"
+    );
+    assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
     sink.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
@@ -739,7 +718,6 @@ async fn a_receiver_paused_longer_than_the_retry_budget_fails_the_input() -> Res
 async fn stop_after_a_handle_dropped_in_its_retry_wait_releases_the_link() -> Result<()> {
     let directory = Directory::new()?;
     let limits = Limits {
-        retry_attempts: 2,
         retry_delay_ms: 5_000,
         ..Limits::default()
     };

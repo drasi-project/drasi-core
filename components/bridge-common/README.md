@@ -76,7 +76,6 @@ shows all configuration keys:
     "maxAnnotations": 64,
     "queueCapacity": 16,
     "timeoutMs": 5000,
-    "retryAttempts": 3,
     "retryDelayMs": 50,
     "retryBudgetMs": 120000
   }
@@ -86,11 +85,12 @@ shows all configuration keys:
 The sender exchanges `stream` and `peerStream`; the rest of its semantic
 configuration is identical. `stream` must equal the local graph binding.
 `failureScope` and `limits` are optional, with defaults shown. The sender
-makes at most `retryAttempts` attempts per input (1–16). Its retries use the
-shared backoff of the plugins (`drasi_contracts::reconnect`): the first waits
-a random time between half and all of `retryDelayMs` (0–5000), each later one
-doubles that ceiling up to 5 s, and no retry starts once the next wait would
-pass `retryBudgetMs` (1–3600000) from the first attempt. All other fields
+retries a refused or interrupted input until its time budget runs out, with
+the shared backoff of the plugins (`drasi_contracts::reconnect`): the first
+retry waits a random time between half and all of `retryDelayMs` (0–5000),
+each later one doubles that ceiling up to 5 s, and no retry starts once the
+next wait would pass `retryBudgetMs` (1–3600000) from the first attempt. There
+is no attempt count: the old `retryAttempts` key is refused as unknown. All other fields
 are required. `profile` is explicitly `volatile` or `durable`. Every link uses
 the **exact** standard graph schema descriptor, not just matching names or
 fingerprints. `delivery` is `events` or `complete-transactions`: it selects

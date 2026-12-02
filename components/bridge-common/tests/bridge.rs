@@ -266,7 +266,8 @@ fn configuration(
                 .into(),
         },
         limits: Limits {
-            retry_attempts: 1,
+            // One attempt: the first retry wait would pass the budget.
+            retry_budget_ms: 1,
             queue_capacity: 1,
             timeout_ms: 2_000,
             ..Limits::default()

@@ -1326,6 +1326,7 @@ fn retired_query_change_selector_and_query_prefixes_reject() -> Result<()> {
         (Some("transport"), "data_path"),
         (Some("limits"), "max_envelope_bytes"),
         (Some("limits"), "unknown"),
+        (Some("limits"), "retryAttempts"),
     ] {
         let mut unknown = value.clone();
         match path {

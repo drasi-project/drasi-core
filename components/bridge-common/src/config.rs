@@ -183,8 +183,6 @@ pub struct Limits {
     pub max_annotations: usize,
     pub queue_capacity: usize,
     pub timeout_ms: u64,
-    /// Sender attempts per input, including the first.
-    pub retry_attempts: usize,
     /// Ceiling of the sender's first retry delay; it doubles per retry, with
     /// equal jitter, up to [`MAX_RETRY_DELAY`].
     pub retry_delay_ms: u64,
@@ -208,7 +206,6 @@ impl Default for Limits {
             max_annotations: 64,
             queue_capacity: 16,
             timeout_ms: 5_000,
-            retry_attempts: 3,
             retry_delay_ms: 50,
             retry_budget_ms: 120_000,
         }
@@ -226,7 +223,6 @@ impl Limits {
             || !(1..=128).contains(&self.queue_capacity)
             || self.queue_capacity * self.max_envelope_bytes > 64 * 1024 * 1024
             || !(1..=60_000).contains(&self.timeout_ms)
-            || !(1..=16).contains(&self.retry_attempts)
             || self.retry_delay_ms > 5_000
             || !(1..=MAX_RETRY_BUDGET_MS).contains(&self.retry_budget_ms)
         {
@@ -242,16 +238,14 @@ impl Limits {
     }
 
     /// The sender's retry pacing: the shared backoff
-    /// (`drasi_contracts::reconnect`) from `retryDelayMs`, bounded by
-    /// `retryAttempts` and `retryBudgetMs`.
+    /// (`drasi_contracts::reconnect`) from `retryDelayMs`, retrying until the
+    /// next wait would pass `retryBudgetMs`.
     pub fn retry_policy(&self) -> BackoffPolicy {
         BackoffPolicy {
             initial: Duration::from_millis(self.retry_delay_ms),
             max: MAX_RETRY_DELAY,
             budget: Duration::from_millis(self.retry_budget_ms),
-            max_attempts: Some(
-                u32::try_from(self.retry_attempts.saturating_sub(1)).unwrap_or(u32::MAX),
-            ),
+            max_attempts: None,
         }
     }
 

@@ -33,11 +33,13 @@ The sink has no worker: Pause and Resume succeed because the Host calls no
 Erasing disposal removes the durable mapping file idempotently.
 
 A refused or interrupted attempt (for example `Busy` from a paused receiver)
-is retried within the input's `limits`: at most `retryAttempts` attempts,
-with jittered exponential backoff from `retryDelayMs` and no retry after
-`retryBudgetMs` (see the [shared bridge contract](../../bridge-common)). The
-Host dropping `handle` (an aborting Stop or its deadline) ends a retry wait at
-once.
+is retried until the input's `limits.retryBudgetMs` (default 120 s) runs out,
+with jittered exponential backoff from `retryDelayMs` up to 5 s (see the
+[shared bridge contract](../../bridge-common)), so a receiver paused for less
+than the budget delays the input instead of failing it. There is no attempt
+count; `retryAttempts` is refused. The Host dropping `handle` (an aborting Stop
+or its deadline) ends a retry wait at once; a draining Stop waits at most for
+the rest of the budget.
 
 Delivery failures follow the shared
 [delivery-failure model](../REACTION-GUIDE.md#delivery-failures):
