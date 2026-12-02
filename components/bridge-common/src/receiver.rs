@@ -14,7 +14,10 @@ use drasi_contracts::{
 use drasi_plugin_sdk::{AdmissionErrorKind, HostAdmission};
 use futures::{stream::FuturesUnordered, StreamExt};
 use sha2::{Digest, Sha256};
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::{
+    io::AsyncReadExt,
+    sync::{mpsc, watch, Mutex},
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -29,6 +32,17 @@ use crate::{
 };
 
 const PRODUCER_NAMESPACE: &str = "54b3e259-f67c-55e3-987d-8aa1b1fd5921";
+
+/// Control connections served at once: the sender's and one observer's.
+const CONTROL_CONNECTION_SLOTS: usize = 2;
+
+/// The pause after a failed accept before listening again.
+const ACCEPT_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// How long a receiver holds a drain wait, as a share of the link timeout:
+/// half, so its answer reaches the observer within the observer's request
+/// deadline.
+const DRAIN_WAIT_DIVISOR: u32 = 2;
 
 pub struct Observations {
     pub generation: AtomicU64,
@@ -89,15 +103,29 @@ struct VolatileState {
     last: Option<([u8; 32], AdmissionReceipt)>,
 }
 
+/// Where admitted frames go: the Host's admission journal (durable), or this
+/// receiver's own bounded queue, read by the source (volatile).
+enum Ingress {
+    Durable(HostAdmission),
+    Volatile(VolatileIngress),
+}
+
+struct VolatileIngress {
+    queue: mpsc::Sender<OutputEnvelope>,
+    identity: GraphProducerIdentity,
+    state: Mutex<VolatileState>,
+}
+
 pub struct Receiver {
     pub contract: LinkContract,
     pub codec: PortableEnvelopeCodec,
     pub cancel: CancellationToken,
     pub observations: Arc<Observations>,
-    admission: Option<HostAdmission>,
-    queue: Option<mpsc::Sender<OutputEnvelope>>,
-    producer_identity: Option<GraphProducerIdentity>,
-    volatile: Mutex<VolatileState>,
+    ingress: Ingress,
+    /// The producer this link registers, derived from the contract.
+    producer: ComponentId,
+    /// The contract's fingerprint, computed once.
+    fingerprint: [u8; 32],
     session: Mutex<Option<ProducerSession>>,
     hello_gate: Mutex<()>,
     generation: watch::Sender<u64>,
@@ -106,7 +134,8 @@ pub struct Receiver {
     paused: AtomicBool,
     admission_gate: Mutex<()>,
     cut: Mutex<Option<IngressCut>>,
-    pub source_dequeued: AtomicU64,
+    /// The client sequence the source last took from the volatile queue.
+    source_dequeued: watch::Sender<u64>,
 }
 
 impl Receiver {
@@ -122,25 +151,35 @@ impl Receiver {
             contract.namespace.clone(),
             contract.limits.clone(),
         )?;
-        let producer_identity = (contract.profile == Profile::Volatile)
-            .then(|| {
-                GraphProducerIdentity::volatile(
+        let ingress = match (contract.profile, admission, queue) {
+            (Profile::Durable, Some(admission), None) => Ingress::Durable(admission),
+            (Profile::Volatile, None, Some(queue)) => Ingress::Volatile(VolatileIngress {
+                queue,
+                identity: GraphProducerIdentity::volatile(
                     contract.receiver_instance.clone(),
                     graph_id.into(),
                     contract.receiver_endpoint.clone(),
                     contract.receiver_stream.clone(),
-                )
-            })
-            .transpose()?;
+                )?,
+                state: Mutex::new(VolatileState::default()),
+            }),
+            _ => anyhow::bail!(
+                "a durable bridge receiver admits through the Host and has no queue; \
+                 a volatile one has its own queue and no admission"
+            ),
+        };
+        let fingerprint = contract.fingerprint()?;
+        let namespace = ComponentId::try_new(PRODUCER_NAMESPACE)?;
+        let producer =
+            ComponentId::derive_owned(&namespace, &format!("{:x}", Sha256::digest(fingerprint)))?;
         Ok(Arc::new(Self {
             contract,
             codec,
             cancel: CancellationToken::new(),
             observations,
-            admission,
-            queue,
-            producer_identity,
-            volatile: Mutex::new(VolatileState::default()),
+            ingress,
+            producer,
+            fingerprint,
             session: Mutex::new(None),
             hello_gate: Mutex::new(()),
             generation: watch::channel(0).0,
@@ -149,7 +188,7 @@ impl Receiver {
             paused: AtomicBool::new(false),
             admission_gate: Mutex::new(()),
             cut: Mutex::new(None),
-            source_dequeued: AtomicU64::new(0),
+            source_dequeued: watch::channel(0).0,
         }))
     }
 
@@ -183,10 +222,10 @@ impl Receiver {
         if let Some(cut) = cut.as_ref() {
             return Ok(cut.clone());
         }
-        let (session, sequence, position, required_subscribers) =
-            if let Some(service) = &self.admission {
+        let (session, sequence, position, required_subscribers) = match &self.ingress {
+            Ingress::Durable(service) => {
                 let session = service
-                    .register_producer(&self.producer())
+                    .register_producer(&self.producer)
                     .await
                     .map_err(BridgeError::from)?;
                 let status = service
@@ -211,21 +250,23 @@ impl Receiver {
                 let required = Vec::new();
                 *self.session.lock().await = Some(session.clone());
                 (Some(session), sequence, position, required)
-            } else {
-                let state = self.volatile.lock().await;
+            }
+            Ingress::Volatile(volatile) => {
+                let state = volatile.state.lock().await;
                 (
                     self.session.lock().await.clone(),
                     state.head,
                     state.head,
                     Vec::new(),
                 )
-            };
+            }
+        };
         self.observations
             .unknown_sequence
             .store(0, Ordering::Release);
         let resolved = IngressCut {
             receiver_epoch: self.receiver_epoch,
-            contract: self.contract.fingerprint(),
+            contract: self.fingerprint,
             boundary: AcceptanceBoundary::for_contract(&self.contract),
             session,
             client_sequence: sequence,
@@ -250,18 +291,15 @@ impl Receiver {
                 "cut was not resolved by this sealed receiver",
             ));
         }
-        let dequeued = self.source_dequeued.load(Ordering::Acquire);
-        let queued = self
-            .queue
-            .as_ref()
-            .map_or(0, |queue| queue.max_capacity() - queue.capacity());
-        if self.admission.is_some() {
+        let Ingress::Volatile(volatile) = &self.ingress else {
             return Err(BridgeError::new(
                 ErrorCode::Incompatible,
                 "a durable receiver's drain is its admission journal's subscriber progress, \
                  observed by the graph that owns the journal",
             ));
-        }
+        };
+        let dequeued = *self.source_dequeued.borrow();
+        let queued = volatile.queue.max_capacity() - volatile.queue.capacity();
         let drained = queued == 0 && dequeued == expected.client_sequence;
         Ok(IngressDrainStatus {
             cut: expected.clone(),
@@ -271,21 +309,49 @@ impl Receiver {
         })
     }
 
+    /// Records that the source took the frame with client `sequence` from
+    /// the volatile queue, waking drain waits.
+    pub fn dequeued(&self, sequence: u64) {
+        self.source_dequeued.send_replace(sequence);
+    }
+
+    /// Returns the drain status once the cut has drained, or when `wait`
+    /// passes without it draining.
+    async fn wait_drained(
+        &self,
+        expected: &IngressCut,
+        wait: std::time::Duration,
+    ) -> Result<IngressDrainStatus> {
+        let mut dequeued = self.source_dequeued.subscribe();
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let status = self.drain_status(expected).await?;
+            if status.drained {
+                return Ok(status);
+            }
+            tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => {
+                    return Err(BridgeError::new(
+                        ErrorCode::StaleGeneration,
+                        "receiver lifetime changed after seal",
+                    ))
+                }
+                _ = tokio::time::sleep_until(deadline) => return Ok(status),
+                changed = dequeued.changed() => {
+                    if changed.is_err() {
+                        return Ok(status);
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) async fn sealed_cut(&self) -> Result<Option<IngressCut>> {
         if self.cancel.is_cancelled() {
             return Err(BridgeError::new(ErrorCode::Closed, "receiver stopped"));
         }
         Ok(self.cut.lock().await.clone())
-    }
-
-    fn producer(&self) -> ComponentId {
-        let namespace =
-            ComponentId::try_new(PRODUCER_NAMESPACE).expect("constant producer namespace");
-        ComponentId::derive_owned(
-            &namespace,
-            &format!("{:x}", Sha256::digest(self.contract.fingerprint())),
-        )
-        .expect("bounded bridge producer fingerprint")
     }
 
     fn check_generation(&self, generation: u64) -> Result<()> {
@@ -327,36 +393,30 @@ impl Receiver {
                 "bridge receiver is stopping",
             ));
         }
-        let producer = self.producer();
-        let session = match (&self.admission, expected.as_ref()) {
+        let producer = self.producer.clone();
+        let session = match (&self.ingress, expected.as_ref()) {
             (_, Some(session)) if session.producer != producer => {
                 return Err(BridgeError::new(
                     ErrorCode::Incompatible,
                     "saved session belongs to another link contract",
                 ));
             }
-            (Some(_), Some(session)) => session.clone(),
-            (Some(service), None) => {
-                service
-                    .register_producer(&producer)
-                    .await
-                    .map_err(|error| {
-                        if error.kind == AdmissionErrorKind::CapacityExhausted {
-                            BridgeError::new(
-                                ErrorCode::Incompatible,
-                                "receiver journal is already bound to another bridge contract",
-                            )
-                        } else {
-                            error.into()
-                        }
-                    })?
-            }
-            (None, _) => ProducerSession {
-                incarnation: self
-                    .producer_identity
-                    .as_ref()
-                    .expect("volatile identity")
-                    .incarnation(),
+            (Ingress::Durable(_), Some(session)) => session.clone(),
+            (Ingress::Durable(service), None) => service
+                .register_producer(&producer)
+                .await
+                .map_err(|error| {
+                    if error.kind == AdmissionErrorKind::CapacityExhausted {
+                        BridgeError::new(
+                            ErrorCode::Incompatible,
+                            "receiver journal is already bound to another bridge contract",
+                        )
+                    } else {
+                        error.into()
+                    }
+                })?,
+            (Ingress::Volatile(volatile), _) => ProducerSession {
+                incarnation: volatile.identity.incarnation(),
                 producer,
                 epoch: 1,
             },
@@ -370,17 +430,18 @@ impl Receiver {
                 "receiver incarnation changed",
             ));
         }
-        let status = if let Some(service) = &self.admission {
-            service
+        let status = match &self.ingress {
+            Ingress::Durable(service) => service
                 .producer_status(&session)
                 .await
-                .map_err(BridgeError::from)?
-        } else {
-            let state = self.volatile.lock().await;
-            ProducerStatus {
-                session: session.clone(),
-                next_sequence: state.head.checked_add(1),
-                earliest_receipt: state.last.as_ref().map(|(_, receipt)| receipt.sequence),
+                .map_err(BridgeError::from)?,
+            Ingress::Volatile(volatile) => {
+                let state = volatile.state.lock().await;
+                ProducerStatus {
+                    session: session.clone(),
+                    next_sequence: state.head.checked_add(1),
+                    earliest_receipt: state.last.as_ref().map(|(_, receipt)| receipt.sequence),
+                }
             }
         };
         if expected.is_none() && status.next_sequence != Some(1) {
@@ -406,7 +467,7 @@ impl Receiver {
             next_sequence: status.next_sequence,
             earliest_receipt: status.earliest_receipt,
             boundary: AcceptanceBoundary::for_contract(&self.contract),
-            contract: self.contract.fingerprint(),
+            contract: self.fingerprint,
         })
     }
 
@@ -414,7 +475,7 @@ impl Receiver {
         Receipt {
             admission,
             boundary: AcceptanceBoundary::for_contract(&self.contract),
-            contract: self.contract.fingerprint(),
+            contract: self.fingerprint,
         }
     }
 
@@ -426,25 +487,26 @@ impl Receiver {
     ) -> Result<Option<Receipt>> {
         self.check_generation(generation)?;
         self.check_session(session).await?;
-        let receipt = if let Some(service) = &self.admission {
-            service
+        let receipt = match &self.ingress {
+            Ingress::Durable(service) => service
                 .admission_receipt(session, sequence)
                 .await
-                .map_err(BridgeError::from)?
-        } else {
-            let state = self.volatile.lock().await;
-            match &state.last {
-                Some((_, receipt)) if receipt.sequence == sequence => Some(receipt.clone()),
-                _ if sequence > 0 && state.head.checked_add(1) == Some(sequence) => None,
-                _ => {
-                    return Err(BridgeError::new(
-                        if sequence <= state.head && sequence > 0 {
-                            ErrorCode::Expired
-                        } else {
-                            ErrorCode::Gap
-                        },
-                        "receipt is expired or client sequence has a gap",
-                    ))
+                .map_err(BridgeError::from)?,
+            Ingress::Volatile(volatile) => {
+                let state = volatile.state.lock().await;
+                match &state.last {
+                    Some((_, receipt)) if receipt.sequence == sequence => Some(receipt.clone()),
+                    _ if sequence > 0 && state.head.checked_add(1) == Some(sequence) => None,
+                    _ => {
+                        return Err(BridgeError::new(
+                            if sequence <= state.head && sequence > 0 {
+                                ErrorCode::Expired
+                            } else {
+                                ErrorCode::Gap
+                            },
+                            "receipt is expired or client sequence has a gap",
+                        ))
+                    }
                 }
             }
         };
@@ -465,17 +527,18 @@ impl Receiver {
     ) -> Result<ProducerStatus> {
         self.check_generation(generation)?;
         self.check_session(session).await?;
-        let status = if let Some(service) = &self.admission {
-            service
+        let status = match &self.ingress {
+            Ingress::Durable(service) => service
                 .producer_status(session)
                 .await
-                .map_err(BridgeError::from)?
-        } else {
-            let state = self.volatile.lock().await;
-            ProducerStatus {
-                session: session.clone(),
-                next_sequence: state.head.checked_add(1),
-                earliest_receipt: state.last.as_ref().map(|(_, receipt)| receipt.sequence),
+                .map_err(BridgeError::from)?,
+            Ingress::Volatile(volatile) => {
+                let state = volatile.state.lock().await;
+                ProducerStatus {
+                    session: session.clone(),
+                    next_sequence: state.head.checked_add(1),
+                    earliest_receipt: state.last.as_ref().map(|(_, receipt)| receipt.sequence),
+                }
             }
         };
         self.check_generation(generation)?;
@@ -497,11 +560,11 @@ impl Receiver {
         let origin = serde_json::to_vec(&(
             1u32,
             &self.contract.link_id,
-            self.contract.fingerprint(),
+            self.fingerprint,
             &request.session,
             request.sequence,
         ))
-        .map_err(|error| BridgeError::invalid(error.to_string()))?;
+        .map_err(BridgeError::invalid_cause)?;
         envelope
             .append_annotation(
                 ContextEntry::try_new(
@@ -509,9 +572,9 @@ impl Receiver {
                     "drasi.bridge.origin.v1",
                     ContextValue::Bytes(Arc::from(origin)),
                 )
-                .map_err(|error| BridgeError::invalid(error.to_string()))?,
+                .map_err(BridgeError::invalid_cause)?,
             )
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
+            .map_err(BridgeError::invalid_cause)?;
         Ok(envelope)
     }
 
@@ -540,41 +603,36 @@ impl Receiver {
         }
         let input = self.codec.decode(&request.envelope)?;
         let input = self.annotate(input, request)?;
-        let receipt = if let Some(service) = &self.admission {
-            service
+        let receipt = match &self.ingress {
+            Ingress::Durable(service) => service
                 .admit(&request.session, request.sequence, &input)
                 .await
-                .map_err(BridgeError::from)?
-        } else {
-            let digest: [u8; 32] = Sha256::digest(&request.envelope).into();
-            let mut state = self.volatile.lock().await;
-            if let Some((saved, receipt)) = &state.last {
-                if receipt.sequence == request.sequence {
-                    if saved != &digest {
-                        return Err(BridgeError::new(
-                            ErrorCode::Conflict,
-                            "volatile retry changed content",
-                        ));
+                .map_err(BridgeError::from)?,
+            Ingress::Volatile(volatile) => {
+                let digest: [u8; 32] = Sha256::digest(&request.envelope).into();
+                let mut state = volatile.state.lock().await;
+                if let Some((saved, receipt)) = &state.last {
+                    if receipt.sequence == request.sequence {
+                        if saved != &digest {
+                            return Err(BridgeError::new(
+                                ErrorCode::Conflict,
+                                "volatile retry changed content",
+                            ));
+                        }
+                        return Ok(self.receipt(receipt.clone()));
                     }
-                    return Ok(self.receipt(receipt.clone()));
                 }
-            }
-            if state.head.checked_add(1) != Some(request.sequence) {
-                return Err(BridgeError::new(
-                    if request.sequence <= state.head {
-                        ErrorCode::Expired
-                    } else {
-                        ErrorCode::Gap
-                    },
-                    "volatile client sequence is expired or has a gap",
-                ));
-            }
-            let permit = self
-                .queue
-                .as_ref()
-                .expect("volatile queue")
-                .try_reserve()
-                .map_err(|error| match error {
+                if state.head.checked_add(1) != Some(request.sequence) {
+                    return Err(BridgeError::new(
+                        if request.sequence <= state.head {
+                            ErrorCode::Expired
+                        } else {
+                            ErrorCode::Gap
+                        },
+                        "volatile client sequence is expired or has a gap",
+                    ));
+                }
+                let permit = volatile.queue.try_reserve().map_err(|error| match error {
                     mpsc::error::TrySendError::Full(_) => {
                         BridgeError::new(ErrorCode::Busy, "volatile ingress queue is full")
                     }
@@ -582,43 +640,39 @@ impl Receiver {
                         BridgeError::new(ErrorCode::Closed, "volatile ingress queue is closed")
                     }
                 })?;
-            let stream = self.contract.receiver_stream.clone();
-            let mut system = SystemMetadata::new(stream.clone(), request.sequence)
-                .with_ordering(input.system().ordering());
-            if let Some(timestamp) = input.system().timestamp() {
-                system = system.with_timestamp(timestamp);
+                let stream = self.contract.receiver_stream.clone();
+                let mut system = SystemMetadata::new(stream.clone(), request.sequence)
+                    .with_ordering(input.system().ordering());
+                if let Some(timestamp) = input.system().timestamp() {
+                    system = system.with_timestamp(timestamp);
+                }
+                if let Some(position) = input.system().source_position() {
+                    system = system.with_source_position(position.clone());
+                }
+                if let Some(control) = input.system().control() {
+                    system = system.with_control(control.clone());
+                }
+                let mut output = input.derive(
+                    emission_id(&stream, request.sequence).map_err(BridgeError::invalid_cause)?,
+                    input.changes().clone(),
+                    system,
+                );
+                GraphProducerProgress::annotate(&mut output, &volatile.identity, request.sequence)
+                    .map_err(BridgeError::invalid_cause)?;
+                let receipt = AdmissionReceipt {
+                    session: request.session.clone(),
+                    sequence: request.sequence,
+                    position: request.sequence,
+                };
+                permit.send(OutputEnvelope {
+                    execution_context: drasi_plugin_sdk::telemetry::ExecutionContext::current(),
+                    port: PortId::output(),
+                    envelope: output,
+                });
+                state.head = request.sequence;
+                state.last = Some((digest, receipt.clone()));
+                receipt
             }
-            if let Some(position) = input.system().source_position() {
-                system = system.with_source_position(position.clone());
-            }
-            if let Some(control) = input.system().control() {
-                system = system.with_control(control.clone());
-            }
-            let mut output = input.derive(
-                emission_id(&stream, request.sequence)
-                    .map_err(|error| BridgeError::invalid(error.to_string()))?,
-                input.changes().clone(),
-                system,
-            );
-            GraphProducerProgress::annotate(
-                &mut output,
-                self.producer_identity.as_ref().expect("volatile identity"),
-                request.sequence,
-            )
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
-            let receipt = AdmissionReceipt {
-                session: request.session.clone(),
-                sequence: request.sequence,
-                position: request.sequence,
-            };
-            permit.send(OutputEnvelope {
-                execution_context: drasi_plugin_sdk::telemetry::ExecutionContext::current(),
-                port: PortId::try_new("out").expect("constant port"),
-                envelope: output,
-            });
-            state.head = request.sequence;
-            state.last = Some((digest, receipt.clone()));
-            receipt
         };
         self.observations
             .accepted
@@ -779,6 +833,17 @@ impl Receiver {
                 ControlRequest::DrainStatus { cut } => deadline(timeout, self.drain_status(&cut))
                     .await
                     .map(ControlResponse::DrainStatus),
+                ControlRequest::WaitDrained { cut } => {
+                    let mut probe = [0u8; 1];
+                    tokio::select! {
+                        status = self.wait_drained(&cut, timeout / DRAIN_WAIT_DIVISOR) => {
+                            status.map(ControlResponse::DrainStatus)
+                        }
+                        // The observer never writes while it awaits an answer:
+                        // anything read here means it left.
+                        _ = io.read(&mut probe) => return Ok(()),
+                    }
+                }
                 ControlRequest::SealedCut => deadline(timeout, self.sealed_cut())
                     .await
                     .map(ControlResponse::SealedCut),
@@ -806,7 +871,7 @@ impl Receiver {
         let valid = async {
             self.check_generation(hello.generation)?;
             self.check_session(&hello.session).await?;
-            if hello.version != PROTOCOL_VERSION || hello.contract != self.contract.fingerprint() {
+            if hello.version != PROTOCOL_VERSION || hello.contract != self.fingerprint {
                 return Err(BridgeError::new(
                     ErrorCode::Incompatible,
                     "data connection contract differs",
@@ -887,10 +952,10 @@ impl Receiver {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
                 Some(_) = connections.next(), if !connections.is_empty() => {}
-                connection = listener.accept(), if connections.len() < 2 => {
+                connection = listener.accept(), if connections.len() < CONTROL_CONNECTION_SLOTS => {
                     match connection {
                         Ok((connection, local)) => connections.push(self.clone().control_connection(connection, local)),
-                        Err(_) => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+                        Err(_) => tokio::time::sleep(ACCEPT_RETRY_DELAY).await,
                     }
                 }
             }
@@ -906,7 +971,7 @@ impl Receiver {
             };
             // The receiver's own observing identity never sends data.
             let Ok((connection, false)) = connection else {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
                 continue;
             };
             tokio::select! {

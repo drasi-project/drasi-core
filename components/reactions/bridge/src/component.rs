@@ -142,10 +142,9 @@ impl PluginComponent for BridgeReaction {
         Ok(serde_json::to_value(&self.config)?)
     }
 
+    /// Configuration parsing validated the TLS recipe; nothing waits for
+    /// the Host.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        if let Some(recipe) = &self.config.tls {
-            recipe.validate()?;
-        }
         Ok(())
     }
 
@@ -184,9 +183,9 @@ impl PluginComponent for BridgeReaction {
     }
 
     /// Erase removes the durable sender mapping, idempotently; a volatile
-    /// sender owns nothing.
+    /// sender owns nothing. The SDK disposes only a stopped reaction, whose
+    /// Stop already released the mapping.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        self.release().await?;
         if ctx.erases_owned_state() {
             if let Some(mapping) = self.mapping()? {
                 tokio::task::spawn_blocking(move || mapping.erase())

@@ -339,7 +339,7 @@ async fn receiver_local_observer_observes_and_seals_but_never_sends() -> Result<
                     .expect("fixture UUID"),
                 epoch: 1,
             },
-            contract: reaction_config.contract(false).fingerprint(),
+            contract: reaction_config.contract(false).fingerprint()?,
         };
         write_message(&mut io, Lane::DataHello, &hello, CONTROL_BYTES).await?;
         read_message::<_, DataResponse>(&mut io, Lane::Receipt, CONTROL_BYTES).await

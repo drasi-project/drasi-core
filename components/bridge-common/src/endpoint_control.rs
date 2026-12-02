@@ -95,7 +95,9 @@ impl BridgeEndpointControl {
 
     async fn request(&mut self, request: ControlRequest) -> Result<ControlResponse> {
         self.reconnect().await?;
-        let mut io = self.io.take().expect("connected observer");
+        let mut io = self.io.take().ok_or_else(|| {
+            BridgeError::new(ErrorCode::Closed, "endpoint control is not connected")
+        })?;
         let response = deadline(self.config.limits.timeout(), async {
             write_message(&mut io, Lane::Control, &request, CONTROL_BYTES).await?;
             read_message(&mut io, Lane::Control, CONTROL_BYTES).await
@@ -110,7 +112,9 @@ impl BridgeEndpointControl {
 
     pub async fn seal(&mut self, timeout: Duration) -> Result<IngressCut> {
         deadline(timeout, async {
-            let epoch = self.receiver_epoch.expect("connected receiver epoch");
+            let epoch = self.receiver_epoch.ok_or_else(|| {
+                BridgeError::new(ErrorCode::Closed, "endpoint control is not connected")
+            })?;
             match self
                 .request(ControlRequest::Seal {
                     receiver_epoch: epoch,
@@ -143,6 +147,8 @@ impl BridgeEndpointControl {
         }
     }
 
+    /// Waits for the cut to drain. The receiver answers each wait when the
+    /// cut drains or after its drain wait, so this polls nothing.
     pub async fn wait_drained(
         &mut self,
         cut: &IngressCut,
@@ -150,11 +156,14 @@ impl BridgeEndpointControl {
     ) -> Result<IngressDrainStatus> {
         deadline(timeout, async {
             loop {
-                let status = self.drain_status(cut).await?;
-                if status.drained {
-                    return Ok(status);
+                match self
+                    .request(ControlRequest::WaitDrained { cut: cut.clone() })
+                    .await?
+                {
+                    ControlResponse::DrainStatus(status) if status.drained => return Ok(status),
+                    ControlResponse::DrainStatus(_) => {}
+                    _ => return Err(BridgeError::invalid("unexpected drain response")),
                 }
-                tokio::time::sleep(Duration::from_millis(5)).await;
             }
         })
         .await

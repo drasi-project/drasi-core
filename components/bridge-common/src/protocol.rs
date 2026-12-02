@@ -13,7 +13,7 @@ use crate::{
     IngressDrainStatus, Profile, Result,
 };
 
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 pub const CONTROL_BYTES: usize = 16 * 1024;
 const MAGIC: &[u8; 4] = b"DRBG";
 
@@ -65,6 +65,11 @@ pub enum ControlRequest {
         receiver_epoch: uuid::Uuid,
     },
     DrainStatus {
+        cut: IngressCut,
+    },
+    /// Answers with the drain status once the cut has drained, or after the
+    /// receiver's drain wait (half the link timeout) if it has not.
+    WaitDrained {
         cut: IngressCut,
     },
     /// The cut a peer has already sealed, if any. Never seals.
@@ -155,8 +160,7 @@ pub async fn write_message<W: AsyncWrite + Unpin + ?Sized, T: Serialize>(
     value: &T,
     limit: usize,
 ) -> Result<()> {
-    let bytes = encode_bounded_messagepack(value, limit)
-        .map_err(|error| BridgeError::invalid(error.to_string()))?;
+    let bytes = encode_bounded_messagepack(value, limit).map_err(BridgeError::invalid_cause)?;
     let length = u32::try_from(bytes.len())
         .map_err(|_| BridgeError::invalid("bridge frame length exceeds u32"))?;
     let mut header = [0u8; 12];
@@ -196,7 +200,7 @@ pub async fn read_message<R: AsyncRead + Unpin + ?Sized, T: DeserializeOwned>(
             "bridge framing, version or lane mismatch",
         ));
     }
-    let length = u32::from_be_bytes(header[8..].try_into().expect("four header bytes")) as usize;
+    let length = u32::from_be_bytes([header[8], header[9], header[10], header[11]]) as usize;
     if length == 0 || length > limit {
         return Err(BridgeError::invalid(
             "bridge frame length exceeds configured limit",
@@ -208,7 +212,7 @@ pub async fn read_message<R: AsyncRead + Unpin + ?Sized, T: DeserializeOwned>(
         .await
         .map_err(BridgeError::unknown)?;
     preflight_messagepack(&bytes, limit, 65_536)?;
-    rmp_serde::from_slice(&bytes).map_err(|error| BridgeError::invalid(error.to_string()))
+    rmp_serde::from_slice(&bytes).map_err(BridgeError::invalid_cause)
 }
 
 #[cfg(test)]

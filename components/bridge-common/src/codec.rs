@@ -15,6 +15,10 @@ use crate::{
     BridgeError, Limits, Namespace, PortableDelivery, Result,
 };
 
+/// How much larger the persisted JSON form of an envelope may be than its
+/// bridge wire form: JSON writes each byte of a byte array as a number.
+const LOGICAL_ENVELOPE_EXPANSION: usize = 8;
+
 /// Only the standard graph schema is installed. Peer metadata cannot cause
 /// discovery or loading of any plugin code.
 pub struct PortableEnvelopeCodec {
@@ -28,10 +32,10 @@ impl PortableEnvelopeCodec {
     pub fn new(delivery: PortableDelivery, namespace: Namespace, limits: Limits) -> Result<Self> {
         limits.validate()?;
         namespace.validate()?;
-        let mut binary = BinaryEnvelopeCodec::new(limits.envelope_limit());
+        let mut binary = BinaryEnvelopeCodec::new(limits.envelope_limit()?);
         binary
             .register_schema(delivery.schema())
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
+            .map_err(BridgeError::invalid_cause)?;
         Ok(Self {
             binary,
             delivery,
@@ -43,13 +47,16 @@ impl PortableEnvelopeCodec {
     pub(crate) fn logical_codec(&self) -> Result<EnvelopeCodec> {
         // The persisted JSON codec is used by the library's canonical identity,
         // never as the bridge wire. Its byte-array representation can be larger.
-        let mut codec = EnvelopeCodec::new(
-            std::num::NonZeroUsize::new(self.limits.max_envelope_bytes * 8)
-                .expect("nonzero canonical envelope limit"),
-        );
+        let limit = self
+            .limits
+            .max_envelope_bytes
+            .checked_mul(LOGICAL_ENVELOPE_EXPANSION)
+            .and_then(std::num::NonZeroUsize::new)
+            .ok_or_else(|| BridgeError::invalid("bridge envelope limit is out of range"))?;
+        let mut codec = EnvelopeCodec::new(limit);
         codec
             .register_schema(self.delivery.schema())
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
+            .map_err(BridgeError::invalid_cause)?;
         Ok(codec)
     }
 
@@ -57,7 +64,7 @@ impl PortableEnvelopeCodec {
         self.validate(envelope)?;
         self.binary
             .encode(envelope)
-            .map_err(|error| BridgeError::invalid(error.to_string()))
+            .map_err(BridgeError::invalid_cause)
     }
 
     pub fn decode(&self, bytes: &[u8]) -> Result<ChangeEnvelope> {
@@ -68,13 +75,13 @@ impl PortableEnvelopeCodec {
         )?;
         // This borrowed probe cannot build recursive values or lineage. It checks
         // every opaque record before the normal executable validator sees bytes.
-        let probe: EnvelopeProbe<'_> = rmp_serde::from_slice(bytes)
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
+        let probe: EnvelopeProbe<'_> =
+            rmp_serde::from_slice(bytes).map_err(BridgeError::invalid_cause)?;
         probe.validate(self)?;
         let envelope = self
             .binary
             .decode(bytes)
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
+            .map_err(BridgeError::invalid_cause)?;
         self.validate_semantics(&envelope)?;
         Ok(envelope)
     }
@@ -174,14 +181,11 @@ impl PortableEnvelopeCodec {
                 "query snapshot and progress frames are recovery controls, not portable bridge data",
             ));
         }
-        let invalid = |error: drasi_contracts::SourceTransactionError| {
-            BridgeError::invalid(error.to_string())
-        };
         match self.delivery {
             // A complete-transaction marker that is present must still be valid
             // for this very change set; absence is an ordinary event.
             PortableDelivery::Events => {
-                SourceTransactionCodec::metadata(envelope).map_err(invalid)?;
+                SourceTransactionCodec::metadata(envelope).map_err(BridgeError::invalid_cause)?;
             }
             // Atomic delivery is selected by configuration, never inferred from
             // the schema: every frame needs its own current, valid marker.
@@ -190,13 +194,16 @@ impl PortableEnvelopeCodec {
                     envelope,
                     SourceTransactionLimits {
                         max_changes: std::num::NonZeroUsize::new(self.limits.max_operations)
-                            .expect("validated operation limit"),
-                        max_bytes: self.limits.envelope_limit(),
-                        max_duration_ms: NonZeroU64::new(self.limits.timeout_ms)
-                            .expect("validated deadline"),
+                            .ok_or_else(|| {
+                                BridgeError::invalid("bridge operation limit must be positive")
+                            })?,
+                        max_bytes: self.limits.envelope_limit()?,
+                        max_duration_ms: NonZeroU64::new(self.limits.timeout_ms).ok_or_else(
+                            || BridgeError::invalid("bridge timeout must be positive"),
+                        )?,
                     },
                 )
-                .map_err(invalid)?;
+                .map_err(BridgeError::invalid_cause)?;
                 self.namespace
                     .validate_namespace(transaction.source_id().as_str())?;
             }

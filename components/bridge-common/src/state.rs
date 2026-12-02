@@ -45,7 +45,7 @@ impl LogicalInput {
             Profile::Durable => {
                 let identity =
                     DeliveryBatchIdentity::for_input(scope, input, &codec.logical_codec()?)
-                        .map_err(|error| BridgeError::invalid(error.to_string()))?;
+                        .map_err(BridgeError::invalid_cause)?;
                 Ok(Self {
                     stream: identity.stream().into(),
                     sequence: identity.sequence(),
@@ -246,7 +246,7 @@ impl SenderState {
         Ok(Self {
             ledger: Ledger {
                 version: 1,
-                contract: contract.fingerprint(),
+                contract: contract.fingerprint()?,
                 session: None,
                 last: None,
             },
@@ -278,7 +278,7 @@ impl SenderState {
     }
 
     fn validate(&self, ledger: &Ledger) -> Result<()> {
-        if ledger.version != 1 || ledger.contract != self.contract.fingerprint() {
+        if ledger.version != 1 || ledger.contract != self.contract.fingerprint()? {
             return Err(BridgeError::new(
                 ErrorCode::Incompatible,
                 "saved sender contract changed",

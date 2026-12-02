@@ -102,10 +102,10 @@ impl<'a> PayloadGuard<'a> {
 
     fn graph_identity(&mut self, namespace: &str, bytes: &[u8]) -> Result<ElementReference> {
         preflight_nested(bytes, 4096, 16, 1)?;
-        let reference: ElementReference = decode_bounded_messagepack(bytes, bytes.len())
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
+        let reference: ElementReference =
+            decode_bounded_messagepack(bytes, bytes.len()).map_err(BridgeError::invalid_cause)?;
         let expected = drasi_contracts::GraphChangeCodec::element_reference(&reference)
-            .map_err(|error| BridgeError::invalid(error.to_string()))?;
+            .map_err(BridgeError::invalid_cause)?;
         if expected.identity().namespace() != namespace || expected.identity().value() != bytes {
             return Err(BridgeError::invalid("graph element key is not canonical"));
         }
@@ -120,16 +120,17 @@ impl<'a> PayloadGuard<'a> {
         let nesting = GRAPH_WRAPPER_NESTING
             .saturating_add(GRAPH_LEVEL_NESTING.saturating_mul(self.limits.max_depth));
         preflight_nested(bytes, self.limits.max_envelope_bytes, nodes, nesting)?;
-        let invalid = |error: &dyn std::fmt::Display| BridgeError::invalid(error.to_string());
         match image {
             RecordImage::Full => {
-                let image = ElementImage::decode(bytes, bytes.len()).map_err(|e| invalid(&e))?;
+                let image =
+                    ElementImage::decode(bytes, bytes.len()).map_err(BridgeError::invalid_cause)?;
                 self.graph_image(&image)?;
                 Ok(image.metadata().reference.clone())
             }
             RecordImage::Patch => {
                 // The shared decoder rejects a property that is both set and removed.
-                let patch = ElementPatch::decode(bytes, bytes.len()).map_err(|e| invalid(&e))?;
+                let patch =
+                    ElementPatch::decode(bytes, bytes.len()).map_err(BridgeError::invalid_cause)?;
                 self.graph_image(patch.image())?;
                 for name in patch.removed_properties() {
                     self.text(name, 256)?;
@@ -137,9 +138,9 @@ impl<'a> PayloadGuard<'a> {
                 Ok(patch.reference().clone())
             }
             RecordImage::Partial => {
-                let before: ElementBeforeImage =
-                    decode_bounded_messagepack(bytes, bytes.len()).map_err(|e| invalid(&e))?;
-                before.validate().map_err(|e| invalid(&e))?;
+                let before: ElementBeforeImage = decode_bounded_messagepack(bytes, bytes.len())
+                    .map_err(BridgeError::invalid_cause)?;
+                before.validate().map_err(BridgeError::invalid_cause)?;
                 match &before {
                     ElementBeforeImage::Metadata(metadata) => self.graph_metadata(metadata)?,
                     ElementBeforeImage::Element(image) => self.graph_image(image)?,

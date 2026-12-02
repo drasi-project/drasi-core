@@ -164,7 +164,7 @@ impl Client {
         };
         if welcome.version != PROTOCOL_VERSION
             || welcome.generation == 0
-            || welcome.contract != self.contract.fingerprint()
+            || welcome.contract != self.contract.fingerprint()?
             || welcome.boundary != AcceptanceBoundary::for_contract(&self.contract)
         {
             return Err(BridgeError::new(
@@ -211,7 +211,7 @@ impl Client {
                 version: PROTOCOL_VERSION,
                 generation,
                 session: session.clone(),
-                contract: self.contract.fingerprint(),
+                contract: self.contract.fingerprint()?,
             };
             let response = deadline(timeout, async {
                 write_message(&mut io, Lane::DataHello, &hello, CONTROL_BYTES).await?;
@@ -244,7 +244,9 @@ impl Client {
             sequence,
             envelope,
         };
-        let mut io = self.data.take().expect("connected data lane");
+        let mut io = self.data.take().ok_or_else(|| {
+            BridgeError::new(ErrorCode::Closed, "bridge data lane is not connected")
+        })?;
         let response = deadline(timeout, async {
             write_message(
                 &mut io,

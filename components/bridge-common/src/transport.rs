@@ -315,7 +315,7 @@ pub async fn connect(
                 let stream = tls
                     .client
                     .as_ref()
-                    .expect("validated client")
+                    .ok_or_else(|| BridgeError::invalid("TLS identity has no client role"))?
                     .connect(name, stream)
                     .await
                     .map_err(BridgeError::unknown)?;
@@ -460,7 +460,7 @@ impl Listener {
                     let stream = identity
                         .server
                         .as_ref()
-                        .expect("validated server")
+                        .ok_or_else(|| BridgeError::invalid("TLS identity has no server role"))?
                         .accept(stream)
                         .await
                         .map_err(BridgeError::unknown)?;

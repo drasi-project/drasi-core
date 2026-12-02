@@ -11,9 +11,14 @@ use async_trait::async_trait;
 use drasi_bridge_common::{
     receiver::{Observations, Receiver},
     transport::Listener,
-    BridgeConfig, LinkStatus, Profile, TlsResource,
+    BridgeConfig, BridgeError, ErrorCode, LinkStatus, Profile, TlsResource,
 };
-use drasi_contracts::{ComponentDescriptor, ComponentRole, OutputEnvelope};
+use drasi_contracts::{
+    workers::{
+        join_owned_worker_gracefully, panic_message, spawn_component_worker, WorkerCleanupError,
+    },
+    ComponentDescriptor, ComponentRole, OutputEnvelope,
+};
 use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
@@ -27,11 +32,39 @@ use tokio::{
     task::JoinHandle,
 };
 
+/// The receiver's two I/O workers, one per listener.
+#[derive(Debug, Clone, Copy)]
+enum WorkerRole {
+    Data,
+    Control,
+}
+
+impl WorkerRole {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Data => "data",
+            Self::Control => "control",
+        }
+    }
+
+    async fn listen(
+        self,
+        receiver: Arc<Receiver>,
+        listener: Listener,
+    ) -> drasi_bridge_common::Result<()> {
+        match self {
+            Self::Data => receiver.listen_data(listener).await,
+            Self::Control => receiver.listen_control(listener).await,
+        }
+    }
+}
+
 struct Runtime {
     receiver: Arc<Receiver>,
     queue: Option<mpsc::Receiver<OutputEnvelope>>,
-    workers: Vec<JoinHandle<()>>,
-    failures: watch::Receiver<Option<String>>,
+    data: Option<JoinHandle<()>>,
+    control: Option<JoinHandle<()>>,
+    failures: watch::Receiver<Option<BridgeError>>,
 }
 
 /// The receiving endpoint. Construction binds nothing; Start binds the data
@@ -100,15 +133,22 @@ impl BridgeSource {
             return Ok(());
         };
         let deadline = tokio::time::Instant::now() + budget;
-        while let Some(worker) = runtime.workers.last_mut() {
-            match tokio::time::timeout_at(deadline, worker).await {
-                Ok(_) => {
-                    runtime.workers.pop();
+        for worker in [&mut runtime.data, &mut runtime.control] {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            match join_owned_worker_gracefully(worker, remaining).await {
+                Ok(_) => {}
+                Err(error @ WorkerCleanupError::TimedOut { .. }) => {
+                    return Err(LifecycleError::retryable(
+                        anyhow::Error::new(error)
+                            .context("bridge workers did not finish before the stop deadline"),
+                    ))
                 }
-                Err(_) => {
-                    return Err(LifecycleError::retryable(anyhow::anyhow!(
-                        "bridge workers did not finish before the stop deadline"
-                    )))
+                // The worker reports its own failures; a join failure is a
+                // panic that escaped it.
+                Err(error) => {
+                    return Err(anyhow::Error::new(error)
+                        .context("bridge worker failed")
+                        .into())
                 }
             }
         }
@@ -127,10 +167,9 @@ impl PluginComponent for BridgeSource {
         Ok(serde_json::to_value(&self.config)?)
     }
 
+    /// Configuration parsing validated the TLS recipe; nothing waits for
+    /// the Host.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        if let Some(recipe) = &self.config.tls {
-            recipe.validate()?;
-        }
         Ok(())
     }
 
@@ -179,36 +218,44 @@ impl PluginComponent for BridgeSource {
             self.observations.clone(),
         )?;
         let (failures, failure_receiver) = watch::channel(None);
-        let mut workers = Vec::with_capacity(2);
-        for (index, listener) in [data, control].into_iter().enumerate() {
+        let spawn = |role: WorkerRole, listener: Listener| {
             let receiver = receiver.clone();
             let admission = self.admission.clone();
             let failures = failures.clone();
-            workers.push(tokio::spawn(async move {
-                let operation = async {
-                    if index == 0 {
-                        receiver.listen_data(listener).await
-                    } else {
-                        receiver.listen_control(listener).await
-                    }
-                };
-                let failure = match std::panic::AssertUnwindSafe(operation).catch_unwind().await {
+            spawn_component_worker(async move {
+                let listening = std::panic::AssertUnwindSafe(role.listen(receiver, listener));
+                let failure = match listening.catch_unwind().await {
                     Ok(Ok(())) => None,
-                    Ok(Err(error)) => Some(error.to_string()),
-                    Err(_) => Some("bridge I/O worker panicked".into()),
+                    Ok(Err(error)) => Some(error),
+                    Err(payload) => Some(BridgeError::new(
+                        ErrorCode::Closed,
+                        format!(
+                            "bridge {} worker panicked: {}",
+                            role.name(),
+                            panic_message(payload.as_ref())
+                        ),
+                    )),
                 };
                 if let Some(failure) = failure {
                     if let Some(admission) = admission {
-                        let _ = admission.report_failure(&failure);
+                        let reason = format!(
+                            "{:#}",
+                            anyhow::Error::new(failure.clone())
+                                .context(format!("bridge {} worker failed", role.name()))
+                        );
+                        let _ = admission.report_failure(&reason);
                     }
                     failures.send_replace(Some(failure));
                 }
-            }));
-        }
+            })
+        };
+        let data = spawn(WorkerRole::Data, data);
+        let control = spawn(WorkerRole::Control, control);
         self.runtime = Some(Runtime {
             receiver,
             queue: receive,
-            workers,
+            data: Some(data),
+            control: Some(control),
             failures: failure_receiver,
         });
         Ok(())
@@ -296,7 +343,7 @@ impl PluginSource for BridgeSource {
         })?;
         loop {
             if let Some(failure) = runtime.failures.borrow().as_ref() {
-                anyhow::bail!("bridge worker failed: {failure}");
+                return Err(anyhow::Error::new(failure.clone()).context("bridge worker failed"));
             }
             tokio::select! {
                 biased;
@@ -304,7 +351,7 @@ impl PluginSource for BridgeSource {
                 changed = runtime.failures.changed() => { changed?; }
                 envelope = queue.recv() => {
                     let envelope = envelope.ok_or_else(|| anyhow::anyhow!("bridge ingress closed unexpectedly"))?;
-                    runtime.receiver.source_dequeued.store(envelope.envelope.system().sequence(), Ordering::Release);
+                    runtime.receiver.dequeued(envelope.envelope.system().sequence());
                     return Ok(Some(envelope));
                 },
             }

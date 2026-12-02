@@ -34,7 +34,7 @@ enforced by the receiver's admission journal and the sender's exactly-once
 input description. The reaction completes an input as `Handled` in both profiles
 (see below). Neither factory declares management, so every configuration
 change reconstructs the endpoint. The independently versioned bridge wire is
-**2** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
+**3** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
 **1**.
 
 ## Configuration and registration
@@ -324,6 +324,9 @@ refuses it for producer handshakes and data.
   lifetime and exact cut. Volatile: every accepted envelope has been dequeued
   by the source into the graph; the host must then quiesce the source to finish
   its in-flight forwarding and apply normal downstream drain rules.
+  `wait_drained` does not poll: each request waits on the receiver until the
+  source dequeues the cut's last envelope, or for at most half the link
+  timeout, and is repeated until `timeout`.
 - Durable receivers refuse drain status (`Incompatible`): their drain is the
   admission journal's subscriber progress, which only the graph that owns the
   journal can read. That host checks that the journal's accepted position

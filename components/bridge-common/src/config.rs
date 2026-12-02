@@ -249,8 +249,9 @@ impl Limits {
         }
     }
 
-    pub(crate) fn envelope_limit(&self) -> NonZeroUsize {
-        NonZeroUsize::new(self.max_envelope_bytes).expect("validated bridge byte limit")
+    pub(crate) fn envelope_limit(&self) -> Result<NonZeroUsize> {
+        NonZeroUsize::new(self.max_envelope_bytes)
+            .ok_or_else(|| BridgeError::invalid("bridge envelope limit must be positive"))
     }
 }
 
@@ -314,8 +315,7 @@ impl BridgeConfig {
             ));
         }
         if let Some(tls) = &self.tls {
-            tls.validate()
-                .map_err(|error| BridgeError::invalid(error.to_string()))?;
+            tls.validate().map_err(BridgeError::invalid_cause)?;
         }
         if self.transport.is_tls() != self.tls.is_some() {
             return Err(BridgeError::invalid(
@@ -462,8 +462,9 @@ pub struct LinkContract {
 }
 
 impl LinkContract {
-    pub fn fingerprint(&self) -> [u8; 32] {
-        Sha256::digest(serde_json::to_vec(self).expect("serializable bridge contract")).into()
+    pub fn fingerprint(&self) -> Result<[u8; 32]> {
+        let bytes = serde_json::to_vec(self).map_err(BridgeError::invalid_cause)?;
+        Ok(Sha256::digest(bytes).into())
     }
 
     pub(crate) fn check(&self, other: &Self) -> Result<()> {
