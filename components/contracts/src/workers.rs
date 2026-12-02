@@ -201,12 +201,16 @@ where
     Ok(())
 }
 
+/// Short-lived work, such as one query, that preserves the initiating
+/// context. A panic reaches the observer installed with
+/// [`observe_worker_panics`]. The caller owns the returned handle and joins
+/// it.
 pub fn spawn_scoped_worker<F>(future: F) -> JoinHandle<F::Output>
 where
     F: std::future::Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    tokio::spawn(crate::telemetry::ExecutionScope::capture().scope(future))
+    tokio::spawn(crate::telemetry::ExecutionScope::capture().scope(observed(future)))
 }
 
 /// Registers a component's long-lived worker after acquiring ownership.
