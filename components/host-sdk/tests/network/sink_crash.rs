@@ -387,7 +387,9 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
         .await?;
         let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
         let configuration = match kind {
-            NETWORK_HTTP_SINK => json!({"outputs":outputs,"url":format!("http://{address}/reaction")}),
+            NETWORK_HTTP_SINK => {
+                json!({"outputs":outputs,"url":format!("http://{address}/reaction")})
+            }
             _ => json!({"outputs":outputs}),
         };
         let mut pipe = definition.pipe(

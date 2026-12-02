@@ -67,7 +67,7 @@ pub fn plugin() -> Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
     FactoryMetadata::source(mode.implementation(), config::definition(mode).schema())

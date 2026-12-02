@@ -67,8 +67,8 @@ Implement the plugins **exactly as specified** in the plan:
 ### 3. Core Implementation
 
 #### Plugin crates
-- `[lib] crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature and `[package.metadata.drasi-plugin]` with `abi-family = "computation"`, `abi-version` and `kind`
-- A public `plugin()` returning the `PluginDefinition`; `export_computation_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
+- `[lib] crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature and `[package.metadata.drasi-plugin]` with `abi-version` and `kind`
+- A public `plugin()` returning the `PluginDefinition`; `export_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
 - Verify discovery with `cargo run -p xtask -- list-plugins`
 
 #### Factory and configuration
@@ -341,7 +341,7 @@ Implementation is complete when ALL are true:
   - [ ] quickstart.sh for one-command setup
   - [ ] diagnose.sh for troubleshooting
   - [ ] test-updates.sh to verify change detection
-- [ ] Plugin metadata, `plugin()` and gated `export_computation_plugin!` in place; `cargo run -p xtask -- list-plugins` lists the plugins
+- [ ] Plugin metadata, `plugin()` and gated `export_plugin!` in place; `cargo run -p xtask -- list-plugins` lists the plugins
 - [ ] Conformance kit passes statically linked and loaded, on both Tokio flavours
 - [ ] Recovery implemented as planned:
   - [ ] Committed progress: positions published and resumed; expired positions reported as typed failures

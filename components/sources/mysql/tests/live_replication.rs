@@ -1336,7 +1336,9 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 let provider_id = ComponentId::try_new("5f0a3c1e-8d2b-5c47-9e61-2a7b4d8c0f13")?;
                 let node = Arc::new(
                     drasi_host_sdk::computation::PluginBootstrapNodeFactory::new(
-                        plugin::bootstrap_factory(drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP)?,
+                        plugin::bootstrap_factory(
+                            drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP,
+                        )?,
                     ),
                 );
                 let provider =

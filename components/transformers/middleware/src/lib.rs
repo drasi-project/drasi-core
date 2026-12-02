@@ -39,7 +39,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for MiddlewareFactory {
     /// Outputs carry a new volatile producer identity on every construction.

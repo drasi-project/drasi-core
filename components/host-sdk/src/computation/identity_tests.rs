@@ -807,10 +807,10 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     let secrets_path = directory.path().join("secrets.json");
     std::fs::write(&secrets_path, r#"{"database-user":"provider-user"}"#)?;
     let mut registry = PluginRegistry::new();
-    registry.register_computation_plugin(PluginLibrary::from_definition(
+    registry.register_plugin(PluginLibrary::from_definition(
         drasi_identity_test_fixture::plugin()?,
     )?)?;
-    registry.register_computation_plugin(PluginLibrary::from_definition(
+    registry.register_plugin(PluginLibrary::from_definition(
         drasi_secret_store_file::plugin()?,
     )?)?;
     let resolver = HostManagementResources::new(

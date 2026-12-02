@@ -35,7 +35,7 @@ pub fn plugin() -> anyhow::Result<sdk::PluginDefinition> {
 }
 
 #[cfg(not(test))]
-sdk::export_computation_plugin!(plugin());
+sdk::export_plugin!(plugin());
 
 pub struct Factory;
 

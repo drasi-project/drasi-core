@@ -70,12 +70,12 @@ Next to component and bootstrap factories, a plugin can publish
 `ImplementationIdentity` (its kind, such as `drasi.file/secret-store`), a
 category (`secretStore`, `identity` or `indexes`), a configuration version and
 a described configuration schema. The loader reads secret-store and identity
-factories from the `drasi_computation_plugin_providers_v1` extension, for a
+factories from the `drasi_plugin_providers_v1` extension, for a
 loaded library and for `PluginLibrary::from_definition` alike. Index providers
 are in-process only: `from_definition` links them directly and a loaded
 library cannot publish them.
 
-`PluginRegistry::register_computation_plugin` registers providers atomically
+`PluginRegistry::register_plugin` registers providers atomically
 and refuses a provider identity another plugin already publishes; it lists
 them as `PluginKindEntry`s of category `SecretStore`, `IdentityProvider` or
 `IndexProvider`. `provider_registry()` returns the `computation::ProviderRegistry`
@@ -299,8 +299,8 @@ Each loaded bootstrap factory is registered as a graph component factory,
 `PluginBootstrapNodeFactory`, with the `BootstrapProvider` role. A provider node
 has one `snapshot` bootstrap output and no live ports. Connect it to a source's
 `bootstrap` input, or directly to a query's or transformer's `bootstrap` input
-as a local provider. `PluginRegistry` exposes `computation_bootstrap_factories()`
-and `computation_bootstrap_metadata()` from the already loaded libraries.
+as a local provider. `PluginRegistry` exposes `bootstrap_factories()`
+and `bootstrap_metadata()` from the already loaded libraries.
 
 A provider node serves one provider instance per bootstrap session, created for
 the consumer named in the session request. Its specification carries the
@@ -464,7 +464,7 @@ Resolver wrappers
 must forward `validate_transition` and `resolve_with_dependencies`.
 
 Load and verify libraries with the existing loader/lifecycle APIs, register
-them in `PluginRegistry`, and supply `computation_factory_registry()` to
+them in `PluginRegistry`, and supply `factory_registry()` to
 `DrasiLib::builder().with_component_factories(...)`. The registry includes
 standard graph factories and the loaded implementations. DrasiLib does
 not load library paths from stored definitions.
@@ -715,7 +715,7 @@ the loaded plugins and preserves reported loading failures; a library without
 the plugin ABI is reported as an unsupported plugin ABI.
 Verification/allowlisting must happen before this call.
 
-`PluginRegistry::register_computation_plugin` retains factories under a
+`PluginRegistry::register_plugin` retains factories under a
 family/version-qualified registration identity. The graph factory registry and
 optional transactional transformer registry can then be obtained from that
 same host registry. Metadata exposes each factory's role, ports, schemas,
@@ -737,7 +737,7 @@ let config = PluginLoaderConfig {
 let batch = PluginLoader::new(config).load_all()?;
 let mut registry = PluginRegistry::new();
 for loaded in batch.loaded {
-    let kinds = registry.register_computation_plugin(loaded.plugin)?;
+    let kinds = registry.register_plugin(loaded.plugin)?;
     println!("Loaded {}: {kinds:?}", loaded.file_path.display());
 }
 for (path, error) in batch.failures {
@@ -762,18 +762,17 @@ inferred from a package version, plugin type or missing field.
 
 | OCI annotation | Meaning |
 |---|---|
-| `io.drasi.plugin.abi-family` | `computation`; any other family is an unsupported plugin ABI |
 | `io.drasi.plugin.abi-version` | The plugin ABI, read from the binary's marker at build time |
 | `io.drasi.plugin.sdk-version` / `core-version` / `lib-version` | Cargo package versions |
 
-`PluginResolver` rejects an artifact before download when its family or ABI is
-missing, unknown or incompatible, using the same rule as the binary loader
+`PluginResolver` rejects an artifact before download when its ABI is
+missing or incompatible, using the same rule as the binary loader
 (`loader::supported_plugin_abi`): the host's plugin ABI version (the same major
 and minor before 1.0; afterwards the same major with an older or equal minor)
 and the host target. Explicitly pinned references are checked the same way, and
 the resolved digest is the one whose annotations were checked.
 `download_plugin` then requires the manifest annotation, metadata layer and the
-binary's own `drasi-computation-plugin-abi=` marker to agree exactly, and
+binary's own `drasi-plugin-abi=` marker to agree exactly, and
 re-checks host compatibility before writing anything. `HostVersionInfo` carries
 the host target; `abi_version()` reports the loader's plugin ABI. Artifacts
 without these declarations must be rebuilt and republished with
@@ -788,7 +787,7 @@ or uploading, any metadata that disagrees with it.
 3. **Library open** — `libloading::Library::new(path)` loads the `.so`/`.dylib`/`.dll`
 4. **Plugin ABI** — a library without the plugin ABI's symbols is refused as an unsupported plugin ABI; an identified plugin library is pinned for the process lifetime
 5. **Metadata validation** — the plugin's metadata, ABI version, target and declared capabilities are validated before its entry point runs
-6. **Registration** — `PluginRegistry::register_computation_plugin` registers its factories
+6. **Registration** — `PluginRegistry::register_plugin` registers its factories
 
 ### Plugin File Naming
 

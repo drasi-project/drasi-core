@@ -63,8 +63,8 @@ Implement the plugin **exactly as specified** in the plan:
 ### 3. Core Implementation
 
 #### Plugin crate
-- `[lib] crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature and `[package.metadata.drasi-plugin]` with `abi-family = "computation"`, `abi-version` and `kind`
-- A public `plugin()` returning the `PluginDefinition`; `export_computation_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
+- `[lib] crate-type = ["lib", "cdylib"]`, a `dynamic-plugin` feature and `[package.metadata.drasi-plugin]` with `abi-version` and `kind`
+- A public `plugin()` returning the `PluginDefinition`; `export_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
 
 #### Factory and configuration
 - A configuration-only `Factory` with `describe` (inputs, delivery profile and `onPermanentFailure` through `DescribeRequest::unkeyed_sink(policy)`), `configuration_details` for every field and `update_planner`

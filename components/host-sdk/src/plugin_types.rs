@@ -23,7 +23,7 @@ pub enum PluginCategory {
     Bootstrap,
     IdentityProvider,
     SecretStore,
-    Computation,
+    Component,
     IndexProvider,
 }
 
@@ -44,7 +44,7 @@ impl std::fmt::Display for PluginCategory {
             PluginCategory::Bootstrap => write!(f, "bootstrap"),
             PluginCategory::IdentityProvider => write!(f, "identity-provider"),
             PluginCategory::SecretStore => write!(f, "secret_store"),
-            PluginCategory::Computation => write!(f, "computation"),
+            PluginCategory::Component => write!(f, "component"),
             PluginCategory::IndexProvider => write!(f, "index-provider"),
         }
     }
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn plugin_category_display() {
-        assert_eq!(PluginCategory::Computation.to_string(), "computation");
+        assert_eq!(PluginCategory::Component.to_string(), "component");
         assert_eq!(PluginCategory::Bootstrap.to_string(), "bootstrap");
         assert_eq!(
             PluginCategory::IdentityProvider.to_string(),
@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn plugin_kind_entry_serde_roundtrip() {
         let entry = PluginKindEntry {
-            category: PluginCategory::Computation,
+            category: PluginCategory::Component,
             kind: "postgres".to_string(),
             config_version: "1.0.0".to_string(),
             config_schema_name: "PostgresSourceConfig".to_string(),

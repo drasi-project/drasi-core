@@ -661,8 +661,11 @@ impl Default for QueryResultsOutletFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("drasi.lib/query-results-outlet", "1")
-                    .expect("implementation"),
+                implementation: ImplementationIdentity::try_new(
+                    "drasi.lib/query-results-outlet",
+                    "1",
+                )
+                .expect("implementation"),
                 role: ComponentRole::Sink,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),

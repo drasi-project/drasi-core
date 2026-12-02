@@ -922,7 +922,11 @@ async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip(
     let mut config = base;
     config["onPermanentFailure"] = json!("skip");
     config["maxRetries"] = json!(0);
-    let mut skip = component(NETWORK_HTTP_SINK, "00000000-0000-0000-0000-000000000604", config)?;
+    let mut skip = component(
+        NETWORK_HTTP_SINK,
+        "00000000-0000-0000-0000-000000000604",
+        config,
+    )?;
     skip.initialize(&crate::hooks::initialize_ctx()).await?;
     skip.start(&crate::hooks::start_ctx()).await?;
     let error = skip.handle(result_input(3)?).await.unwrap_err();
@@ -1193,14 +1197,26 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             http_receiver().await?
         };
         let port = free_port();
-        let source_plugin = plugin(if grpc { NETWORK_GRPC_SOURCE } else { NETWORK_HTTP_SOURCE })?;
-        let sink_plugin = plugin(if grpc { NETWORK_GRPC_SINK } else { NETWORK_HTTP_SINK })?;
+        let source_plugin = plugin(if grpc {
+            NETWORK_GRPC_SOURCE
+        } else {
+            NETWORK_HTTP_SOURCE
+        })?;
+        let sink_plugin = plugin(if grpc {
+            NETWORK_GRPC_SINK
+        } else {
+            NETWORK_HTTP_SINK
+        })?;
         let source_factory = source_plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == if grpc { NETWORK_GRPC_SOURCE } else { NETWORK_HTTP_SOURCE }
+                    == if grpc {
+                        NETWORK_GRPC_SOURCE
+                    } else {
+                        NETWORK_HTTP_SOURCE
+                    }
             })
             .context("source factory")?
             .clone();
@@ -1209,7 +1225,11 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == if grpc { NETWORK_GRPC_SINK } else { NETWORK_HTTP_SINK }
+                    == if grpc {
+                        NETWORK_GRPC_SINK
+                    } else {
+                        NETWORK_HTTP_SINK
+                    }
             })
             .context("sink factory")?
             .clone();

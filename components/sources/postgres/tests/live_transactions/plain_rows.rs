@@ -88,7 +88,8 @@ async fn row_graph(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_postgres::POSTGRES_CHANGES
+            factory.metadata().implementation.name.as_ref()
+                == drasi_source_postgres::POSTGRES_CHANGES
         })
         .context("plain row factory")?
         .clone();

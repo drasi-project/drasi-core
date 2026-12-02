@@ -30,15 +30,15 @@ pub const ABI_MAJOR: u16 = 0;
 pub const ABI_MINOR: u16 = 1;
 pub const ABI_MAGIC: u64 = 0x4452_4153_4943_4730; // DRASICG0
 pub const WIRE_VERSION: u32 = 1;
-pub const METADATA_SYMBOL: &[u8] = b"drasi_computation_plugin_metadata\0";
-pub const ENTRY_SYMBOL: &[u8] = b"drasi_computation_plugin_entry\0";
+pub const METADATA_SYMBOL: &[u8] = b"drasi_plugin_metadata\0";
+pub const ENTRY_SYMBOL: &[u8] = b"drasi_plugin_entry\0";
 pub const MAX_METADATA_BYTES: usize = 1024 * 1024;
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 /// Prefix of the NUL-terminated plugin ABI version that
-/// `export_computation_plugin!` embeds in every plugin library, so build,
+/// `export_plugin!` embeds in every plugin library, so build,
 /// publication and registry tools identify the binary's ABI without loading it.
-pub const ABI_VERSION_MARKER_PREFIX: &[u8] = b"drasi-computation-plugin-abi=";
+pub const ABI_VERSION_MARKER_PREFIX: &[u8] = b"drasi-plugin-abi=";
 
 const ABI_VERSION_MARKER_LEN: usize = ABI_VERSION_MARKER_PREFIX.len() + ABI_VERSION.len() + 1;
 
@@ -157,38 +157,38 @@ pub trait Extension: Copy {
 macro_rules! extensions {
     ($($callback:tt)+) => {
         $($callback)+! {
-            configuration: drasi_computation_plugin_configuration_v1
+            configuration: drasi_plugin_configuration_v1
                 => $crate::configuration::ConfigurationMetadataV1,
-            info: drasi_computation_plugin_info_v1 => $crate::info::PluginInfoV1,
-            telemetry: drasi_computation_plugin_telemetry_v1
+            info: drasi_plugin_info_v1 => $crate::info::PluginInfoV1,
+            telemetry: drasi_plugin_telemetry_v1
                 => $crate::telemetry::PluginTelemetryV1,
-            telemetry_v2: drasi_computation_plugin_telemetry_v2
+            telemetry_v2: drasi_plugin_telemetry_v2
                 => $crate::telemetry::PluginTelemetryV2,
-            telemetry_v3: drasi_computation_plugin_telemetry_v3
+            telemetry_v3: drasi_plugin_telemetry_v3
                 => $crate::telemetry::PluginTelemetryV3,
-            telemetry_v4: drasi_computation_plugin_telemetry_v4
+            telemetry_v4: drasi_plugin_telemetry_v4
                 => $crate::telemetry::PluginTelemetryV4,
-            batching: drasi_computation_plugin_batching_v1 => $crate::batching::PluginBatchingV1,
-            recovery: drasi_computation_plugin_recovery_v1 => $crate::recovery::PluginRecoveryV1,
-            position_policy: drasi_computation_plugin_position_policy_v1
+            batching: drasi_plugin_batching_v1 => $crate::batching::PluginBatchingV1,
+            recovery: drasi_plugin_recovery_v1 => $crate::recovery::PluginRecoveryV1,
+            position_policy: drasi_plugin_position_policy_v1
                 => $crate::position_policy::PluginPositionPolicyV1,
-            activation_credentials: drasi_computation_plugin_activation_credentials_v1
+            activation_credentials: drasi_plugin_activation_credentials_v1
                 => $crate::activation_credentials::PluginActivationCredentialsV1,
-            source_schema: drasi_computation_plugin_source_schema_v1
+            source_schema: drasi_plugin_source_schema_v1
                 => $crate::source_schema::PluginSourceSchemaV1,
-            output_reads: drasi_computation_plugin_output_reads_v2
+            output_reads: drasi_plugin_output_reads_v2
                 => $crate::output_reads::PluginOutputReadsV2,
-            output_follow: drasi_computation_plugin_output_follow_v2
+            output_follow: drasi_plugin_output_follow_v2
                 => $crate::output_follow::PluginOutputFollowV2,
-            management: drasi_computation_plugin_management_v1
+            management: drasi_plugin_management_v1
                 => $crate::management::PluginManagementV1,
-            bootstrap_coordination: drasi_computation_plugin_bootstrap_coordination_v1
+            bootstrap_coordination: drasi_plugin_bootstrap_coordination_v1
                 => $crate::bootstrap_coordination::PluginBootstrapCoordinationV1,
-            bootstrap: drasi_computation_plugin_bootstrap_v1
+            bootstrap: drasi_plugin_bootstrap_v1
                 => $crate::bootstrap::PluginBootstrapV1,
-            providers: drasi_computation_plugin_providers_v1
+            providers: drasi_plugin_providers_v1
                 => $crate::providers::PluginProvidersV1,
-            consumer: drasi_computation_plugin_consumer_v1 => $crate::consumer::PluginConsumerV1,
+            consumer: drasi_plugin_consumer_v1 => $crate::consumer::PluginConsumerV1,
         }
     };
 }
@@ -680,9 +680,9 @@ mod tests {
         for invalid in [
             b"no marker".as_slice(),
             twice.as_slice(),
-            b"drasi-computation-plugin-abi=0.1.0",
-            b"drasi-computation-plugin-abi=\0",
-            b"drasi-computation-plugin-abi=\xff\0",
+            b"drasi-plugin-abi=0.1.0",
+            b"drasi-plugin-abi=\0",
+            b"drasi-plugin-abi=\xff\0",
         ] {
             assert!(read_abi_version_marker(invalid).is_err());
         }

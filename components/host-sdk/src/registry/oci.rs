@@ -14,7 +14,7 @@
 
 //! OCI registry client for pulling and inspecting plugin artifacts.
 
-use crate::loader::{supported_plugin_abi, COMPUTATION_ABI_FAMILY, PLUGIN_ABI_VERSION};
+use crate::loader::{supported_plugin_abi, PLUGIN_ABI_VERSION};
 use crate::registry::cosign::{CosignVerifier, SignatureStatus};
 use crate::registry::types::{
     annotations, media_types, PluginMetadataJson, PluginReference, RegistryAuth, RegistryConfig,
@@ -41,8 +41,8 @@ const PLUGIN_DIRECTORY_PACKAGE: &str = "drasi-plugin-directory";
 
 /// Validate a downloaded artifact before it is installed: the manifest
 /// annotations, the metadata layer and the binary's own ABI marker must declare
-/// exactly the same ABI version of the plugin ABI family this host loads, and
-/// the host must accept that ABI with the loader's rule.
+/// exactly the same plugin ABI version, and the host must accept that ABI with
+/// the loader's rule.
 fn validate_binary_abi(
     binary: &[u8],
     metadata: &PluginMetadataJson,
@@ -56,18 +56,10 @@ fn validate_binary_abi(
             .and_then(|annotations| annotations.get(key))
             .with_context(|| format!("missing ABI manifest annotation ({key})"))
     };
-    let manifest_family = declared(annotations::ABI_FAMILY)?;
     let manifest_abi = declared(annotations::ABI_VERSION)?;
     let missing_metadata =
         "missing ABI metadata; artifacts must be published with validated ABI metadata";
-    let metadata_family = metadata.abi_family.as_deref().context(missing_metadata)?;
     let metadata_abi = metadata.abi_version.as_deref().context(missing_metadata)?;
-    if manifest_family != metadata_family {
-        bail!("ABI family mismatch: manifest={manifest_family}, metadata={metadata_family}");
-    }
-    if manifest_family != COMPUTATION_ABI_FAMILY {
-        bail!("unsupported plugin ABI family {manifest_family}");
-    }
     let binary_abi = drasi_plugin_abi::read_abi_version_marker(binary)
         .map_err(|error| anyhow::anyhow!("unsupported plugin ABI: {error}"))?;
     if manifest_abi != metadata_abi || metadata_abi != binary_abi {
@@ -75,7 +67,7 @@ fn validate_binary_abi(
             "ABI metadata mismatch: manifest={manifest_abi}, metadata={metadata_abi}, binary={binary_abi}"
         );
     }
-    if !supported_plugin_abi(manifest_family, binary_abi) {
+    if !supported_plugin_abi(binary_abi) {
         bail!("unsupported plugin ABI version: host={PLUGIN_ABI_VERSION}, binary={binary_abi}");
     }
     Ok(())
@@ -432,28 +424,24 @@ mod abi_tests {
 
     const ABI: &str = drasi_plugin_abi::ABI_VERSION;
 
-    fn manifest(family: Option<&str>, abi: Option<&str>) -> OciImageManifest {
-        let annotations: std::collections::BTreeMap<_, _> = [
-            family.map(|family| (annotations::ABI_FAMILY.to_string(), family.to_string())),
-            abi.map(|abi| (annotations::ABI_VERSION.to_string(), abi.to_string())),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+    fn manifest(abi: Option<&str>) -> OciImageManifest {
+        let annotations: std::collections::BTreeMap<_, _> = abi
+            .map(|abi| (annotations::ABI_VERSION.to_string(), abi.to_string()))
+            .into_iter()
+            .collect();
         OciImageManifest {
             annotations: Some(annotations),
             ..Default::default()
         }
     }
 
-    fn metadata(family: Option<&str>, abi: Option<&str>) -> PluginMetadataJson {
+    fn metadata(abi: Option<&str>) -> PluginMetadataJson {
         PluginMetadataJson {
             name: "drasi-source-mock".into(),
             kind: "mock-source".into(),
-            plugin_type: "computation".into(),
+            plugin_type: "plugin".into(),
             version: "0.1.0".into(),
             sdk_version: "0.11.3".into(),
-            abi_family: family.map(str::to_string),
             abi_version: abi.map(str::to_string),
             filename: None,
             core_version: "0.5.10".into(),
@@ -465,14 +453,14 @@ mod abi_tests {
     }
 
     fn binary(abi: &str) -> String {
-        format!("binary\0drasi-computation-plugin-abi={abi}\0")
+        format!("binary\0drasi-plugin-abi={abi}\0")
     }
 
-    fn validate(binary: &str, family: &str, metadata_abi: &str, manifest_abi: &str) -> Result<()> {
+    fn validate(binary: &str, metadata_abi: &str, manifest_abi: &str) -> Result<()> {
         validate_binary_abi(
             binary.as_bytes(),
-            &metadata(Some(family), Some(metadata_abi)),
-            Some(&manifest(Some(family), Some(manifest_abi))),
+            &metadata(Some(metadata_abi)),
+            Some(&manifest(Some(manifest_abi))),
         )
     }
 
@@ -484,13 +472,13 @@ mod abi_tests {
 
     #[test]
     fn accepts_matching_manifest_metadata_binary_and_host_abi() {
-        validate(&binary(ABI), COMPUTATION_ABI_FAMILY, ABI, ABI).expect("matching ABI");
+        validate(&binary(ABI), ABI, ABI).expect("matching ABI");
     }
 
     #[test]
     fn allows_host_patch_differences_but_requires_exact_artifact_agreement() {
         let patch = patch();
-        validate(&binary(&patch), COMPUTATION_ABI_FAMILY, &patch, &patch)
+        validate(&binary(&patch), &patch, &patch)
             .expect("artifact agrees exactly, with a compatible host patch difference");
 
         for (manifest_abi, metadata_abi, binary_abi) in [
@@ -498,13 +486,8 @@ mod abi_tests {
             (ABI, patch.as_str(), ABI),
             (ABI, ABI, patch.as_str()),
         ] {
-            let error = validate(
-                &binary(binary_abi),
-                COMPUTATION_ABI_FAMILY,
-                metadata_abi,
-                manifest_abi,
-            )
-            .expect_err("patch-compatible but inconsistent artifact metadata");
+            let error = validate(&binary(binary_abi), metadata_abi, manifest_abi)
+                .expect_err("patch-compatible but inconsistent artifact metadata");
             let error = error.to_string();
             assert!(error.contains("ABI metadata mismatch"), "{error}");
             assert!(
@@ -522,7 +505,7 @@ mod abi_tests {
     #[test]
     fn rejects_missing_downloaded_manifest_or_abi_annotations() {
         let binary = binary(ABI);
-        let metadata = metadata(Some(COMPUTATION_ABI_FAMILY), Some(ABI));
+        let metadata = metadata(Some(ABI));
         let error = validate_binary_abi(binary.as_bytes(), &metadata, None)
             .expect_err("missing downloaded manifest");
         assert!(
@@ -537,13 +520,9 @@ mod abi_tests {
                     annotations: None,
                     ..Default::default()
                 },
-                annotations::ABI_FAMILY,
-            ),
-            (manifest(None, Some(ABI)), annotations::ABI_FAMILY),
-            (
-                manifest(Some(COMPUTATION_ABI_FAMILY), None),
                 annotations::ABI_VERSION,
             ),
+            (manifest(None), annotations::ABI_VERSION),
         ] {
             let error = validate_binary_abi(binary.as_bytes(), &metadata, Some(&manifest))
                 .expect_err("missing ABI annotation");
@@ -554,16 +533,9 @@ mod abi_tests {
     #[test]
     fn rejects_missing_or_incorrect_metadata_before_installation() {
         let binary = binary(ABI);
-        let manifest = manifest(Some(COMPUTATION_ABI_FAMILY), Some(ABI));
-        for metadata in [
-            metadata(None, Some(ABI)),
-            metadata(Some(COMPUTATION_ABI_FAMILY), None),
-            metadata(Some("other"), Some(ABI)),
-        ] {
-            assert!(validate_binary_abi(binary.as_bytes(), &metadata, Some(&manifest)).is_err());
-        }
-        let error = validate(&binary, COMPUTATION_ABI_FAMILY, "0.99.0", ABI)
-            .expect_err("incorrect metadata");
+        let manifest = manifest(Some(ABI));
+        assert!(validate_binary_abi(binary.as_bytes(), &metadata(None), Some(&manifest)).is_err());
+        let error = validate(&binary, "0.99.0", ABI).expect_err("incorrect metadata");
         assert!(
             error.to_string().contains("ABI metadata mismatch"),
             "{error}"
@@ -571,16 +543,8 @@ mod abi_tests {
     }
 
     #[test]
-    fn other_abi_families_and_binaries_without_the_plugin_abi_are_unsupported() {
-        let error = validate(&binary(ABI), "other", ABI, ABI).expect_err("other family");
-        assert!(
-            error
-                .to_string()
-                .contains("unsupported plugin ABI family other"),
-            "{error}"
-        );
-        let error = validate("binary without a marker", COMPUTATION_ABI_FAMILY, ABI, ABI)
-            .expect_err("no ABI marker");
+    fn binaries_without_the_plugin_abi_are_unsupported() {
+        let error = validate("binary without a marker", ABI, ABI).expect_err("no ABI marker");
         assert!(
             error.to_string().starts_with("unsupported plugin ABI"),
             "{error}"
@@ -591,8 +555,7 @@ mod abi_tests {
     fn rejects_incompatible_binary_even_when_metadata_agrees() {
         let abi = semver::Version::parse(ABI).expect("plugin ABI");
         let newer = format!("{}.{}.0", abi.major, abi.minor + 1);
-        let error = validate(&binary(&newer), COMPUTATION_ABI_FAMILY, &newer, &newer)
-            .expect_err("newer minor");
+        let error = validate(&binary(&newer), &newer, &newer).expect_err("newer minor");
         assert!(
             error
                 .to_string()

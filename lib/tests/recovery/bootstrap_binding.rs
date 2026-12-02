@@ -386,7 +386,10 @@ async fn a_paired_provider_on_the_wrong_source_is_refused_when_the_edge_binds() 
     )
     .await;
     observe(
-        provider_and_source(paired("drasi.protocol.test.coordinated"), source(None, None)),
+        provider_and_source(
+            paired("drasi.protocol.test.coordinated"),
+            source(None, None),
+        ),
         |observed| {
             assert_refused(observed, &provider_to_source(), |error| {
                 matches!(

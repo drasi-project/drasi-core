@@ -1142,7 +1142,8 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+            factory.metadata().implementation.name.as_ref()
+                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
         })
         .context("SQLite replay factory")?;
     let mut config = settings(path);

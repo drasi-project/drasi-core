@@ -39,7 +39,7 @@ fn factory_is_an_external_consumer_with_management_and_erase() -> Result<()> {
     let plugin = crate::plugin()?;
     ExportedPlugin::new(plugin)?;
     #[cfg(feature = "dynamic-plugin")]
-    assert!(!crate::drasi_computation_plugin_metadata().is_null());
+    assert!(!crate::drasi_plugin_metadata().is_null());
     let factory = MsSqlStoredProcFactory;
     let metadata = factory.metadata();
     assert_eq!(metadata.role, ComponentRole::Sink);

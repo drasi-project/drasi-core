@@ -89,19 +89,10 @@ impl PluginLifecycleManager {
         &self,
         plugin: Arc<crate::computation::PluginLibrary>,
     ) -> anyhow::Result<(String, Vec<PluginKindEntry>)> {
-        let plugin_id = crate::plugin_registry::computation_plugin_id(plugin.metadata());
+        let plugin_id = crate::plugin_registry::plugin_id(plugin.metadata());
         let version = plugin.metadata().plugin.version.to_string();
-        let metadata_info = format!(
-            "family={} abi={} plugin={}",
-            crate::loader::COMPUTATION_ABI_FAMILY,
-            plugin.metadata().abi_version,
-            version
-        );
-        let kinds = self
-            .registry
-            .write()
-            .await
-            .register_computation_plugin(plugin)?;
+        let metadata_info = format!("abi={} plugin={}", plugin.metadata().abi_version, version);
+        let kinds = self.registry.write().await.register_plugin(plugin)?;
         self.loaded_plugins.write().await.insert(
             plugin_id.clone(),
             LoadedPluginState {

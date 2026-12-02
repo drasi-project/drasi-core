@@ -432,7 +432,7 @@ async fn bootstrap_coordination_absent_and_opted_out_factories_preserve_uncoordi
             }
         };
         let mut registry = crate::PluginRegistry::new();
-        registry.register_computation_plugin(plugin.clone())?;
+        registry.register_plugin(plugin.clone())?;
         let factory = &plugin.factories()[0];
         assert!(!factory.supports_source_bootstrap());
         assert!(!factory

@@ -96,4 +96,4 @@ fn plugin() -> anyhow::Result<drasi_plugin_sdk::PluginDefinition> {
     drasi_transformer_query::plugin_with_middleware_registry(Arc::new(registry))
 }
 
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());

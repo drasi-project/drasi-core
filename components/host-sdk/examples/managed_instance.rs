@@ -24,14 +24,14 @@ async fn main() -> Result<()> {
         .map_err(|_| anyhow::anyhow!("key file must contain exactly 32 bytes"))?;
     let store = Arc::new(RedbConfigurationStore::new(&args[2], key)?);
     let mut plugins = PluginRegistry::new();
-    plugins.register_computation_plugin(computation::load(Path::new(&args[1]))?)?;
+    plugins.register_plugin(computation::load(Path::new(&args[1]))?)?;
     let resources = Arc::new(HostManagementResources::new(
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     )?);
     let instance = DrasiLib::builder()
         .with_id(&args[4])
-        .with_component_factories(plugins.computation_factory_registry()?)
+        .with_component_factories(plugins.factory_registry()?)
         .with_management_resources(resources)
         .with_configuration_store(store)
         .build()

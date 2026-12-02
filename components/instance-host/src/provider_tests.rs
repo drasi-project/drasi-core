@@ -95,7 +95,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     config.validate()?;
     let mut plugins = PluginRegistry::new();
     for package in ["drasi-secret-store-file", "drasi-identity-test-fixture"] {
-        plugins.register_computation_plugin(drasi_host_sdk::computation::load(staged(package))?)?;
+        plugins.register_plugin(drasi_host_sdk::computation::load(staged(package))?)?;
     }
     let resources = provider_resources(
         &config,

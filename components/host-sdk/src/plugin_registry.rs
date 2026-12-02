@@ -29,7 +29,7 @@ use std::sync::Arc;
 /// at runtime. The registry should be wrapped in `Arc<RwLock<PluginRegistry>>` for
 /// thread-safe access.
 pub struct PluginRegistry {
-    computation_plugins: std::collections::BTreeMap<String, Arc<crate::computation::PluginLibrary>>,
+    plugins: std::collections::BTreeMap<String, Arc<crate::computation::PluginLibrary>>,
     /// Monotonically increasing counter incremented on every mutation.
     /// Used by OpenAPI cache invalidation and other version-sensitive consumers.
     version: u64,
@@ -39,7 +39,7 @@ impl PluginRegistry {
     /// Create a new empty registry.
     pub fn new() -> Self {
         Self {
-            computation_plugins: std::collections::BTreeMap::new(),
+            plugins: std::collections::BTreeMap::new(),
             version: 0,
         }
     }
@@ -49,18 +49,18 @@ impl PluginRegistry {
         self.version
     }
 
-    pub fn register_computation_plugin(
+    pub fn register_plugin(
         &mut self,
         plugin: Arc<crate::computation::PluginLibrary>,
     ) -> anyhow::Result<Vec<crate::plugin_types::PluginKindEntry>> {
-        let id = computation_plugin_id(plugin.metadata());
+        let id = plugin_id(plugin.metadata());
         anyhow::ensure!(
-            !self.computation_plugins.contains_key(&id),
+            !self.plugins.contains_key(&id),
             "plugin {id} is already registered"
         );
-        let mut factories = self.computation_factory_registry()?;
+        let mut factories = self.factory_registry()?;
         plugin.register_factories(&mut factories)?;
-        let existing = self.computation_bootstrap_factories()?;
+        let existing = self.bootstrap_factories()?;
         for factory in plugin.bootstrap_factories() {
             anyhow::ensure!(
                 !existing.contains_key(&factory.metadata().implementation),
@@ -69,33 +69,31 @@ impl PluginRegistry {
         }
         self.provider_registry()?
             .register(plugin.provider_entries())?;
-        let kinds = computation_kind_entries(&plugin);
-        self.computation_plugins.insert(id, plugin);
+        let kinds = kind_entries(&plugin);
+        self.plugins.insert(id, plugin);
         self.version += 1;
         Ok(kinds)
     }
 
     /// Every component, bootstrap and provider kind of the registered
     /// computation-family plugins, with its presentation.
-    pub fn computation_kinds(&self) -> Vec<crate::plugin_types::PluginKindEntry> {
-        self.computation_plugins
+    pub fn kinds(&self) -> Vec<crate::plugin_types::PluginKindEntry> {
+        self.plugins
             .values()
-            .flat_map(|plugin| computation_kind_entries(plugin))
+            .flat_map(|plugin| kind_entries(plugin))
             .collect()
     }
 
-    pub fn computation_plugin_metadata(&self) -> Vec<crate::computation::PluginMetadata> {
-        self.computation_plugins
+    pub fn plugin_metadata(&self) -> Vec<crate::computation::PluginMetadata> {
+        self.plugins
             .values()
             .map(|plugin| plugin.metadata().clone())
             .collect()
     }
 
     /// Registered plugins, including their negotiated configuration details.
-    pub fn computation_plugins(
-        &self,
-    ) -> impl Iterator<Item = &Arc<crate::computation::PluginLibrary>> {
-        self.computation_plugins.values()
+    pub fn plugins(&self) -> impl Iterator<Item = &Arc<crate::computation::PluginLibrary>> {
+        self.plugins.values()
     }
 
     /// Resolve an unambiguous loaded query plugin for explicit host registration.
@@ -104,26 +102,20 @@ impl PluginRegistry {
         &self,
     ) -> anyhow::Result<Option<Arc<dyn drasi_lib::computation::v1::ComponentFactory>>> {
         crate::computation::select_query_factory(
-            self.computation_plugins
-                .values()
-                .flat_map(|plugin| plugin.factories()),
+            self.plugins.values().flat_map(|plugin| plugin.factories()),
         )
     }
 
-    pub fn computation_factory_registry(
-        &self,
-    ) -> anyhow::Result<drasi_lib::computation::v1::FactoryRegistry> {
+    pub fn factory_registry(&self) -> anyhow::Result<drasi_lib::computation::v1::FactoryRegistry> {
         let mut registry = drasi_lib::computation::v1::FactoryRegistry::standard();
-        for plugin in self.computation_plugins.values() {
+        for plugin in self.plugins.values() {
             plugin.register_factories(&mut registry)?;
         }
         Ok(registry)
     }
 
-    pub fn computation_bootstrap_metadata(
-        &self,
-    ) -> Vec<crate::computation::BootstrapFactoryMetadata> {
-        self.computation_plugins
+    pub fn bootstrap_metadata(&self) -> Vec<crate::computation::BootstrapFactoryMetadata> {
+        self.plugins
             .values()
             .flat_map(|plugin| {
                 plugin
@@ -134,10 +126,8 @@ impl PluginRegistry {
             .collect()
     }
 
-    pub fn computation_consumer_metadata(
-        &self,
-    ) -> Vec<crate::computation::PluginConsumerFactoryMetadata> {
-        self.computation_plugins
+    pub fn consumer_metadata(&self) -> Vec<crate::computation::PluginConsumerFactoryMetadata> {
+        self.plugins
             .values()
             .flat_map(|plugin| {
                 plugin.factories().iter().filter_map(|factory| {
@@ -152,11 +142,11 @@ impl PluginRegistry {
             .collect()
     }
 
-    pub fn computation_bootstrap_factories(
+    pub fn bootstrap_factories(
         &self,
     ) -> anyhow::Result<crate::computation::PluginBootstrapFactories> {
         let mut factories = crate::computation::PluginBootstrapFactories::new();
-        for plugin in self.computation_plugins.values() {
+        for plugin in self.plugins.values() {
             for factory in plugin.bootstrap_factories() {
                 anyhow::ensure!(
                     factories
@@ -173,7 +163,7 @@ impl PluginRegistry {
     /// and in-process index providers. Identities are unique across plugins.
     pub fn provider_registry(&self) -> anyhow::Result<crate::computation::ProviderRegistry> {
         let mut registry = crate::computation::ProviderRegistry::new();
-        for plugin in self.computation_plugins.values() {
+        for plugin in self.plugins.values() {
             registry.register(plugin.provider_entries())?;
         }
         Ok(registry)
@@ -181,7 +171,7 @@ impl PluginRegistry {
 
     /// Declarations of every registered provider factory.
     pub fn provider_metadata(&self) -> Vec<crate::computation::ProviderFactoryMetadata> {
-        self.computation_plugins
+        self.plugins
             .values()
             .flat_map(|plugin| {
                 plugin
@@ -215,7 +205,7 @@ impl PluginRegistry {
     ) -> anyhow::Result<Arc<drasi_lib::computation::v1::TransactionalTransformerRegistry>> {
         let mut registry =
             drasi_lib::computation::v1::TransactionalTransformerRegistry::standard(middleware);
-        for plugin in self.computation_plugins.values() {
+        for plugin in self.plugins.values() {
             for factory in plugin.transactional_factories() {
                 registry.register(factory)?;
             }
@@ -225,12 +215,12 @@ impl PluginRegistry {
 
     /// Returns true if no plugin is registered.
     pub fn is_empty(&self) -> bool {
-        self.computation_plugins.is_empty()
+        self.plugins.is_empty()
     }
 
     /// Returns the total number of registered component factories.
     pub fn descriptor_count(&self) -> usize {
-        self.computation_plugins
+        self.plugins
             .values()
             .map(|plugin| plugin.factories().len())
             .sum::<usize>()
@@ -240,7 +230,7 @@ impl PluginRegistry {
 /// The kinds a computation-family plugin provides: component factories,
 /// bootstrap factories and provider factories. A factory's presentation
 /// falls back, field by field, to the plugin's own presentation.
-fn computation_kind_entries(
+fn kind_entries(
     plugin: &crate::computation::PluginLibrary,
 ) -> Vec<crate::plugin_types::PluginKindEntry> {
     use crate::plugin_types::{PluginCategory, PluginKindEntry};
@@ -270,7 +260,7 @@ fn computation_kind_entries(
         .map(|factory| {
             let metadata = factory.metadata();
             entry(
-                PluginCategory::Computation,
+                PluginCategory::Component,
                 &metadata.implementation,
                 metadata.configuration_version.to_string(),
             )
@@ -294,13 +284,10 @@ fn computation_kind_entries(
         .collect()
 }
 
-/// Registration identity includes the ABI family and package version.
+/// Registration identity: the plugin ID and package version.
 /// Graph specifications keep the plugin's original implementation identity.
-pub fn computation_plugin_id(metadata: &crate::computation::PluginMetadata) -> String {
-    format!(
-        "computation:{}@{}",
-        metadata.plugin.id, metadata.plugin.version
-    )
+pub fn plugin_id(metadata: &crate::computation::PluginMetadata) -> String {
+    format!("{}@{}", metadata.plugin.id, metadata.plugin.version)
 }
 
 impl Default for PluginRegistry {
@@ -312,10 +299,7 @@ impl Default for PluginRegistry {
 impl std::fmt::Debug for PluginRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PluginRegistry")
-            .field(
-                "computation_plugins",
-                &self.computation_plugins.keys().collect::<Vec<_>>(),
-            )
+            .field("plugins", &self.plugins.keys().collect::<Vec<_>>())
             .field("version", &self.version)
             .finish()
     }

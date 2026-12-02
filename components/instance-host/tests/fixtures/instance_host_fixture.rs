@@ -209,4 +209,4 @@ fn plugin() -> Result<sdk::PluginDefinition> {
     )
 }
 
-sdk::export_computation_plugin!(plugin());
+sdk::export_plugin!(plugin());

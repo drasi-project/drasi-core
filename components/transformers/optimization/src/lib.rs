@@ -45,7 +45,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 #[allow(missing_docs, reason = "The shared SDK macro emits ABI entry points.")]
 mod plugin_exports {
-    drasi_plugin_sdk::export_computation_plugin!(super::plugin());
+    drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
 impl Factory for OptimizationFactory {
@@ -66,16 +66,19 @@ impl Factory for OptimizationFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_OPTIMIZATION, OptimizationConfig::definition().schema())
-            .with_capabilities(Capabilities {
-                wakeups: true,
-                output_snapshots: vec![PortId::output()],
-                output_progress: Some(OutputProgress::Origin),
-                erases_owned_state: true,
-                management: true,
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
-                ..Capabilities::default()
-            })
+        FactoryMetadata::transformer(
+            STANDARD_OPTIMIZATION,
+            OptimizationConfig::definition().schema(),
+        )
+        .with_capabilities(Capabilities {
+            wakeups: true,
+            output_snapshots: vec![PortId::output()],
+            output_progress: Some(OutputProgress::Origin),
+            erases_owned_state: true,
+            management: true,
+            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+            ..Capabilities::default()
+        })
     }
 
     fn create(

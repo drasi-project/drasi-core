@@ -147,7 +147,7 @@ test-host-sdk: build-test-plugins
 # Run each plugin's unit tests with its dynamic-library exports enabled. One
 # package per invocation: two exporting plugins must never be linked together.
 test-dynamic-plugins:
-	@set -e; plugins="$$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json, sys; print(" ".join(sorted(p["name"] for p in json.load(sys.stdin)["packages"] if (p.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation")))')"; \
+	@set -e; plugins="$$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json, sys; print(" ".join(sorted(p["name"] for p in json.load(sys.stdin)["packages"] if "drasi-plugin" in (p.get("metadata") or {}))))')"; \
 	test -n "$$plugins"; \
 	for plugin in $$plugins; do \
 		echo "=== $$plugin [dynamic-plugin]"; \

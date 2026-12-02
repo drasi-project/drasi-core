@@ -11,7 +11,7 @@
 
 use super::*;
 
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_logging_v1\0";
+pub const SYMBOL: &[u8] = b"drasi_plugin_logging_v1\0";
 /// Version of both tables. Version 1 had no plugin table.
 pub const VERSION: u32 = 2;
 /// Installs the borrowed host table, which the plugin copies, and on success

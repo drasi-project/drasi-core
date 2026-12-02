@@ -27,7 +27,7 @@ mod tests;
 
 pub use bootstrap::{
     bootstrap_changes, MockBootstrapFactory, MockBootstrapProvider, BOOTSTRAP_LABEL,
-    STANDARD_MOCK_BOOTSTRAP, MOCK_BOOTSTRAP_EVENT_COUNT,
+    MOCK_BOOTSTRAP_EVENT_COUNT, STANDARD_MOCK_BOOTSTRAP,
 };
 pub use config::{
     DataType, MockSourceConfig, DEFAULT_INTERVAL_MS, DEFAULT_SENSOR_COUNT, MAX_INTERVAL_MS,
@@ -68,7 +68,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for MockSourceFactory {
     /// Outputs carry no producer identity of their own unless published

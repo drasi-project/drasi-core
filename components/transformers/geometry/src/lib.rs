@@ -51,7 +51,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 #[allow(missing_docs, reason = "The shared SDK macro emits ABI entry points.")]
 mod plugin_exports {
-    drasi_plugin_sdk::export_computation_plugin!(super::plugin());
+    drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
 impl Factory for GeometryFactory {
@@ -71,12 +71,11 @@ impl Factory for GeometryFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_GEOMETRY, config::definition().schema()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::transformer(STANDARD_GEOMETRY, config::definition().schema())
+            .with_capabilities(Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..transformer::capabilities(true)
-            },
-        )
+            })
     }
 
     fn create(

@@ -101,7 +101,8 @@ async fn loaded_library_exports_the_source_and_its_bootstrap_factory() -> Result
         .collect();
     assert_eq!(bootstrap_factories, [STANDARD_MOCK_BOOTSTRAP]);
 
-    let suite = SourceConformance::with_target(LoadedTarget::select(plugin, STANDARD_MOCK)?, SOURCE_ID)?;
+    let suite =
+        SourceConformance::with_target(LoadedTarget::select(plugin, STANDARD_MOCK)?, SOURCE_ID)?;
     let configuration = json!({"stream": "mock", "intervalMs": 60_000});
     suite.dispose_matrix(configuration.clone()).await?;
     suite.erase(configuration.clone()).await?;

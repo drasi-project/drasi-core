@@ -311,7 +311,7 @@ impl HostManagementResources {
         Ok(Self {
             transactional: registry.transactional_transformer_registry(middleware.clone())?,
             middleware,
-            factories: registry.computation_factory_registry()?,
+            factories: registry.factory_registry()?,
             providers: registry.provider_registry()?,
             instances: BTreeMap::new(),
             storage_root: None,

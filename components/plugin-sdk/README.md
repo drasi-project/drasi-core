@@ -67,7 +67,7 @@ evaluator, query parsers or legacy plugin SDK.
 
 ```rust,ignore
 use std::sync::Arc;
-use drasi_plugin_sdk::{PluginDefinition, export_computation_plugin};
+use drasi_plugin_sdk::{PluginDefinition, export_plugin};
 use drasi_contracts::GraphChangeCodec;
 
 fn definition() -> anyhow::Result<PluginDefinition> {
@@ -80,7 +80,7 @@ fn definition() -> anyhow::Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-export_computation_plugin!(definition());
+export_plugin!(definition());
 ```
 
 ### Runtime-independent implementations
@@ -220,9 +220,9 @@ portable context adapter; it needs no OTel feature or exporter. The older V1
 path can still use the SDK's optional `otel-context` adapter with a plugin-local
 test/application tracing layer. No host globals are replaced in static builds.
 
-`export_computation_plugin!` advertises both the unchanged context-only
-`drasi_computation_plugin_telemetry_v1` and unified
-`drasi_computation_plugin_telemetry_v2` extensions. The host negotiates them
+`export_plugin!` advertises both the unchanged context-only
+`drasi_plugin_telemetry_v1` and unified
+`drasi_plugin_telemetry_v2` extensions. The host negotiates them
 independently of plugin ABI 0.1.0/base wire version 1. Contextual creation and
 operation capsules contain unchanged base payload bytes and separate bounded
 context records. Batch operation context is distinct from every input context.
@@ -230,7 +230,7 @@ Admission and handled-consumer callbacks use the same negotiated context family.
 V2 separately advertises context, span, log and metric capabilities.
 Malformed advertised extensions fail rather than falling back to another ABI.
 
-The optional `drasi_computation_plugin_telemetry_v3` extension transports
+The optional `drasi_plugin_telemetry_v3` extension transports
 handled-branch timing ownership through host callbacks and separate bounded
 frames. It leaves V1/V2/base tables and payload meanings unchanged. Only opaque
 owner/lease identities cross the boundary, never a clock, `Instant`, Rust
@@ -326,7 +326,6 @@ crate-type = ["lib", "cdylib"]
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-family = "computation"
 abi-version = "0.1.0"
 kind = "example-native"
 ```
@@ -875,7 +874,7 @@ configuration descriptions alone do not enable them.
 
 ## Presentation and build information
 
-The optional `info-v1` entry point (`drasi_computation_plugin_info_v1`) publishes a
+The optional `info-v1` entry point (`drasi_plugin_info_v1`) publishes a
 bounded JSON `PluginInfo`: an optional plugin `Presentation` (display name,
 description, icon name/URL/data URI), presentations of declared component,
 bootstrap or provider factories, and `BuildInfo` (SDK and `drasi-core-types`
@@ -1132,8 +1131,8 @@ classification: the `DeliveryRunner` makes one attempt per delivery and never
 retries by itself.
 
 Plugins write diagnostics and operator output with the `log` facade
-(re-exported as `drasi_plugin_sdk::log`). `export_computation_plugin!`
-exports `drasi_computation_plugin_logging_v1`; the Host calls it right after
+(re-exported as `drasi_plugin_sdk::log`). `export_plugin!`
+exports `drasi_plugin_logging_v1`; the Host calls it right after
 loading the library, and the SDK's `diagnostics` module installs a logger that
 forwards each record to the Host's logger at the Host's level at load. The
 install returns the library's `PluginLoggerV1` table, whose `set_max_level`
@@ -1812,7 +1811,7 @@ Ordinary factories and standalone file bootstrap need no coordinator.
 
 ## Optional query-owned bootstrap
 
-The independent `drasi_computation_plugin_bootstrap_v1` entry point exposes
+The independent `drasi_plugin_bootstrap_v1` entry point exposes
 `PluginDefinition::with_bootstrap_factories`. Bootstrap-only libraries use
 `PluginDefinition::new_with_bootstrap(id, version, Vec::new(), bootstrappers, schemas)`
 instead of registering a dummy processing component. Empty libraries still
@@ -1900,8 +1899,8 @@ and details (every field described, lowerCamelCase keys), `max_concurrency`
 (1..=64, default 16) and, for index providers only, `volatile`. Kinds follow
 `drasi.<family>/<name>`. `validate` is pure and `create` is
 configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
-`close`. The SDK exports them through `drasi_computation_plugin_providers_v1`
-(the `export_computation_plugin!` macro adds the symbol).
+`close`. The SDK exports them through `drasi_plugin_providers_v1`
+(the `export_plugin!` macro adds the symbol).
 
 | Category | Factory trait | Provider trait | Host resource |
 |---|---|---|---|

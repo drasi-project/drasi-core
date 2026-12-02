@@ -685,7 +685,7 @@ struct PluginState {
 }
 
 /// Immutable export backing. Keep it alive while metadata pointers or plugin
-/// handles are in use; `export_computation_plugin!` pins it for process lifetime.
+/// handles are in use; `export_plugin!` pins it for process lifetime.
 pub struct ExportedPlugin {
     metadata: abi::Metadata,
     _manifest: Box<[u8]>,

@@ -57,7 +57,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 #[allow(missing_docs, reason = "The shared SDK macro emits ABI entry points.")]
 mod plugin_exports {
-    drasi_plugin_sdk::export_computation_plugin!(super::plugin());
+    drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
 impl Factory for ViewFactory {

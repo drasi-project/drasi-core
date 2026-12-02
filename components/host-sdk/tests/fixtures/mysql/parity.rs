@@ -857,8 +857,7 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
         .bootstrap_factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
+            factory.metadata().implementation.name.as_ref() == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
         })
         .context("standalone factory")?;
     let provider = bootstrap_provider(

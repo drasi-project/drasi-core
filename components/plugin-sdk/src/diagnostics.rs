@@ -106,7 +106,7 @@ static PLUGIN_LOGGER: abi::logging::PluginLoggerV1 = abi::logging::PluginLoggerV
 
 /// Installs the host's logger as this library's `log` logger and writes the
 /// library's plugin table to `out`. Called once by the host through the
-/// exported `drasi_computation_plugin_logging_v1`; a repeated call keeps the
+/// exported `drasi_plugin_logging_v1`; a repeated call keeps the
 /// first host table.
 ///
 /// # Safety

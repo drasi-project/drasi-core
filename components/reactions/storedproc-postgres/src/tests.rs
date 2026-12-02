@@ -119,7 +119,7 @@ fn factory_metadata_declares_consumer_management_erase_and_secrets() -> Result<(
     let exported = ExportedPlugin::new(plugin()?)?;
     let _ = exported.metadata();
     #[cfg(feature = "dynamic-plugin")]
-    assert!(!drasi_computation_plugin_metadata().is_null());
+    assert!(!drasi_plugin_metadata().is_null());
     let factory = PostgresStoredProcFactory;
     let metadata = factory.metadata();
     assert_eq!(metadata.role, ComponentRole::Sink);

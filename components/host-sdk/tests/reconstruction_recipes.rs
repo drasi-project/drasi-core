@@ -90,17 +90,15 @@ impl drasi_plugin_sdk::SecretStore for MemorySecretsFactory {
 /// Host resources with the `secrets` secret-store instance over `secrets`.
 async fn host_resources(secrets: MemorySecrets) -> Result<HostManagementResources> {
     let mut registry = PluginRegistry::new();
-    registry.register_computation_plugin(
-        drasi_host_sdk::computation::PluginLibrary::from_definition(
-            drasi_plugin_sdk::PluginDefinition::new_with_providers(
-                "reconstruction-secrets",
-                "1",
-                vec![drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(
-                    MemorySecretsFactory(secrets),
-                ))],
-            )?,
+    registry.register_plugin(drasi_host_sdk::computation::PluginLibrary::from_definition(
+        drasi_plugin_sdk::PluginDefinition::new_with_providers(
+            "reconstruction-secrets",
+            "1",
+            vec![drasi_plugin_sdk::ProviderFactory::SecretStore(Arc::new(
+                MemorySecretsFactory(secrets),
+            ))],
         )?,
-    )?;
+    )?)?;
     HostManagementResources::new(
         &registry,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),

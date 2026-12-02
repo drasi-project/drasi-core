@@ -26,7 +26,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for CounterFactory {
     /// Outputs carry only source replay progress unless published through a Host admission channel.
@@ -45,15 +45,18 @@ impl Factory for CounterFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(STANDARD_VOLATILE_COUNTER, component::configuration_definition().schema())
-            .with_capabilities(Capabilities {
-                control: true,
-                management: true,
-                update_modes: vec![ComponentUpdateMode::InPlace],
-                // Outputs carry source replay progress, not a producer identity of their
-                // own (Host admission, when bound, publishes under its durable identity).
-                ..Capabilities::default()
-            })
+        FactoryMetadata::source(
+            STANDARD_VOLATILE_COUNTER,
+            component::configuration_definition().schema(),
+        )
+        .with_capabilities(Capabilities {
+            control: true,
+            management: true,
+            update_modes: vec![ComponentUpdateMode::InPlace],
+            // Outputs carry source replay progress, not a producer identity of their
+            // own (Host admission, when bound, publishes under its durable identity).
+            ..Capabilities::default()
+        })
     }
 
     fn create(

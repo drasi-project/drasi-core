@@ -86,11 +86,11 @@ async fn managed_update_case() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let destination = directory.path().join("captured.jsonl");
     let mut registry = PluginRegistry::new();
-    registry.register_computation_plugin(plugin)?;
-    registry.register_computation_plugin(capture_plugin)?;
+    registry.register_plugin(plugin)?;
+    registry.register_plugin(capture_plugin)?;
     let core = DrasiLib::builder()
         .with_id("plugin-component-update")
-        .with_component_factories(registry.computation_factory_registry()?)
+        .with_component_factories(registry.factory_registry()?)
         .build()
         .await?;
     let result = async {

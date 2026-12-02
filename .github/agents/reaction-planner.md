@@ -20,7 +20,7 @@ You are a planning specialist for Drasi reaction plugins. Your role is to create
 
 ### 1. Evaluate Existing Plugins & Standards
 
-A reaction is a plugin built with the plugin SDK: a sink (`PluginComponent` + `PluginSink`) or a handled consumer (`DeliveryHandler`), with a configuration-only `Factory`, exported with `export_computation_plugin!` and also linked statically through its `plugin()` function. Read, in order:
+A reaction is a plugin built with the plugin SDK: a sink (`PluginComponent` + `PluginSink`) or a handled consumer (`DeliveryHandler`), with a configuration-only `Factory`, exported with `export_plugin!` and also linked statically through its `plugin()` function. Read, in order:
 
 - `components/plugin-architecture.md` - the plugin model, host services and lifecycle
 - `components/reactions/REACTION-GUIDE.md` - what every production reaction must do (lifecycle, declared services, delivery profile, delivery failures, templates, management, tests, documentation)

@@ -712,7 +712,7 @@ pub(crate) async fn provider_resources(
         let budget = drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
             config.runtime.index_memory_bytes,
         )?;
-        plugins.register_computation_plugin(PluginLibrary::from_definition(
+        plugins.register_plugin(PluginLibrary::from_definition(
             drasi_index_rocksdb::computation::plugin_with(budget)?,
         )?)?;
     }
@@ -768,16 +768,16 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
             .unwrap_or_else(|e| e.into_inner())
             .plugins
             .push(loaded.metadata().plugin.id.to_string());
-        plugins.register_computation_plugin(loaded)?;
+        plugins.register_plugin(loaded)?;
     }
     // The bridge endpoints are statically linked plugins.
     for plugin in [
         drasi_source_bridge::plugin()?,
         drasi_reaction_bridge::plugin()?,
     ] {
-        plugins.register_computation_plugin(PluginLibrary::from_definition(plugin)?)?;
+        plugins.register_plugin(PluginLibrary::from_definition(plugin)?)?;
     }
-    let mut factories = plugins.computation_factory_registry()?;
+    let mut factories = plugins.factory_registry()?;
     factories.register(Arc::new(SupervisorFactory::new(shared.supervisor.clone())))?;
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(drasi_middleware::map::MapFactory::new()));

@@ -6,8 +6,7 @@
 use drasi_plugin_abi::{self as abi, bootstrap_coordination::*};
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_bootstrap_coordination_v1(
-) -> *const PluginBootstrapCoordinationV1 {
+pub extern "C" fn drasi_plugin_bootstrap_coordination_v1() -> *const PluginBootstrapCoordinationV1 {
     static TABLE: PluginBootstrapCoordinationV1 = PluginBootstrapCoordinationV1 {
         header: abi::Header::new::<PluginBootstrapCoordinationV1>(),
         version: VERSION,

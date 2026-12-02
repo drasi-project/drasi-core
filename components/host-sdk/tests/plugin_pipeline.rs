@@ -24,7 +24,7 @@ use drasi_core::{
 use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginLibrary};
 use drasi_host_sdk::{
     loader::{load_plugin_from_path, scan_plugin_metadata, LoadedPlugin},
-    plugin_registry::computation_plugin_id,
+    plugin_registry::plugin_id,
     PluginCategory, PluginLoader, PluginLoaderConfig, PluginRegistry,
 };
 use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
@@ -272,7 +272,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     )?);
     let mut plugins = PluginRegistry::new();
     for plugin in &plugin {
-        plugins.register_computation_plugin(plugin.clone())?;
+        plugins.register_plugin(plugin.clone())?;
     }
     let resources = Arc::new(drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
@@ -282,7 +282,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
         .with_allow_external_component_ids(true)
         .with_query_factory(query_factory())
         .with_id("managed-host")
-        .with_component_factories(plugins.computation_factory_registry()?)
+        .with_component_factories(plugins.factory_registry()?)
         .with_configuration_store(store.clone())
         .with_management_resources(resources.clone())
         .build()
@@ -320,7 +320,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
         .with_allow_external_component_ids(true)
         .with_query_factory(query_factory())
         .with_id("managed-host")
-        .with_component_factories(plugins.computation_factory_registry()?)
+        .with_component_factories(plugins.factory_registry()?)
         .with_configuration_store(store)
         .with_management_resources(resources)
         .build()
@@ -568,10 +568,10 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         .build()?;
     let mut plugins = PluginRegistry::new();
     for plugin in plugin {
-        plugins.register_computation_plugin(plugin)?;
+        plugins.register_plugin(plugin)?;
     }
-    plugins.register_computation_plugin(query_plugin())?;
-    let mut factories = plugins.computation_factory_registry()?;
+    plugins.register_plugin(query_plugin())?;
+    let mut factories = plugins.factory_registry()?;
     factories.register(sink)?;
     let resources = Arc::new(drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
@@ -653,17 +653,13 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     assert_eq!(file_path, path);
     assert_eq!(shared.metadata(), direct[0].metadata());
     assert_eq!(shared.factories().len(), 1);
-    let qualified_id = computation_plugin_id(shared.metadata());
+    let qualified_id = plugin_id(shared.metadata());
     assert_eq!(
         qualified_id,
-        format!(
-            "computation:drasi-source-counter@{}",
-            shared.metadata().plugin.version
-        )
+        format!("drasi-source-counter@{}", shared.metadata().plugin.version)
     );
     let summary = scan_plugin_metadata(&path).context("metadata-only scan")?;
     assert_eq!(summary.plugin_id, qualified_id);
-    assert_eq!(summary.abi_family, "computation");
     assert_eq!(summary.abi_version, drasi_plugin_abi::ABI_VERSION);
     assert_eq!(summary.version, shared.metadata().plugin.version.as_ref());
 
@@ -688,13 +684,13 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     assert_eq!(discovered.metadata(), shared.metadata());
 
     let mut registry = PluginRegistry::new();
-    let kinds = registry.register_computation_plugin(discovered.clone())?;
+    let kinds = registry.register_plugin(discovered.clone())?;
     assert_eq!(registry.version(), 1);
     assert!(!registry.is_empty());
     assert_eq!(registry.descriptor_count(), 1);
     assert_eq!(kinds.len(), 1);
     for kind in &kinds {
-        assert_eq!(kind.category, PluginCategory::Computation);
+        assert_eq!(kind.category, PluginCategory::Component);
         assert_eq!(kind.config_version, "1");
         assert_eq!(kind.config_schema_name, kind.kind);
     }
@@ -704,10 +700,10 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     expected.sort_unstable();
     assert_eq!(names, expected);
     assert_eq!(
-        registry.computation_plugin_metadata(),
+        registry.plugin_metadata(),
         vec![discovered.metadata().clone()]
     );
-    assert!(registry.register_computation_plugin(shared).is_err());
+    assert!(registry.register_plugin(shared).is_err());
     assert_eq!(
         registry.version(),
         1,
@@ -715,7 +711,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     );
     assert_eq!(registry.descriptor_count(), 1);
     for plugin in direct.iter().skip(1) {
-        let kinds = registry.register_computation_plugin(plugin.clone())?;
+        let kinds = registry.register_plugin(plugin.clone())?;
         assert!(!plugin.factories().is_empty());
         assert_eq!(kinds.len(), plugin.factories().len());
     }
@@ -759,7 +755,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
         "definition/export must not activate a sink"
     );
     let mut graph = desired.build(TopologyBindings {
-        factories: registry.computation_factory_registry()?,
+        factories: registry.factory_registry()?,
         ..TopologyBindings::default()
     })?;
     tokio::time::timeout(TIMEOUT, graph.start()?).await??;
@@ -1219,7 +1215,10 @@ fn transaction_registry(
         .flat_map(|plugin| plugin.transactional_factories())
         .collect();
     assert_eq!(factories.len(), 1);
-    assert_eq!(factories[0].implementation().name.as_ref(), STANDARD_ARITHMETIC);
+    assert_eq!(
+        factories[0].implementation().name.as_ref(),
+        STANDARD_ARITHMETIC
+    );
     let mut registry = TransactionalTransformerRegistry::default();
     for factory in factories {
         registry.register(factory)?;
@@ -1906,7 +1905,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
     let root = directory()?;
     let mut plugins = PluginRegistry::new();
     for plugin in &plugin {
-        plugins.register_computation_plugin(plugin.clone())?;
+        plugins.register_plugin(plugin.clone())?;
     }
     let resources = HostManagementResources::new(
         &plugins,

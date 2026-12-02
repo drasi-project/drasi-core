@@ -98,10 +98,10 @@ impl EnvelopeSource for BatchSource {
 pub(in crate::computation) fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
     unsafe {
         PluginLibrary::from_entry_points_with(
-            drasi_computation_plugin_metadata,
-            drasi_computation_plugin_entry,
+            drasi_plugin_metadata,
+            drasi_plugin_entry,
             crate::computation::EntryPoints {
-                consumer: Some(drasi_computation_plugin_consumer_v1),
+                consumer: Some(drasi_plugin_consumer_v1),
                 ..Default::default()
             },
         )
@@ -546,7 +546,7 @@ fn consumer_malformed_negotiation_rejects_before_entry() {
     }
     assert!(unsafe {
         PluginLibrary::from_entry_points_with(
-            drasi_computation_plugin_metadata,
+            drasi_plugin_metadata,
             entry,
             crate::computation::EntryPoints {
                 consumer: Some(extension),

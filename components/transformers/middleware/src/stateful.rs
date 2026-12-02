@@ -137,8 +137,11 @@ impl Factory for StatefulMiddlewareFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_STATEFUL_MIDDLEWARE, configuration_definition().schema())
-            .with_capabilities(transformer::capabilities(false))
+        FactoryMetadata::transformer(
+            STANDARD_STATEFUL_MIDDLEWARE,
+            configuration_definition().schema(),
+        )
+        .with_capabilities(transformer::capabilities(false))
     }
 
     fn create(

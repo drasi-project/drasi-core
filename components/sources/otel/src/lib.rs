@@ -59,7 +59,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for OtelSourceFactory {
     /// Without an `admission` binding, outputs carry a volatile producer

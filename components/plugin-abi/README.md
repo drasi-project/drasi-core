@@ -4,7 +4,7 @@ This dependency-free crate freezes the C layouts for plugins.
 The ABI version is **0.1.0**, independent of crate releases and of the
 Source/Reaction/Bootstrap SDK ABI **0.19.0**.
 Its two symbols are
-`drasi_computation_plugin_metadata` and `drasi_computation_plugin_entry`.
+`drasi_plugin_metadata` and `drasi_plugin_entry`.
 The optional extensions are listed once, with their symbols and table types, in
 `extensions!`: the plugin SDK generates its exported entry points from that list
 and the Host its symbol resolution and validation (each table implements
@@ -91,7 +91,7 @@ to assess is an error, never an implicit Replace. Boundaries are stored as
 `capabilities.update_modes` `InPlace`, `Restart` and `Recreate`; empty means no
 update support.
 
-`drasi_computation_plugin_management_v1` is an optional extension
+`drasi_plugin_management_v1` is an optional extension
 (`PluginManagementV1`) declared exactly when `capabilities.management` is set,
 which is required when `update_modes` names Pause or Stop. Its synchronous,
 side-effect-free `assess` uses the same JSON request/response with live instance
@@ -168,7 +168,7 @@ store, transaction owner or commit method in this interface.
 
 ## Recovery, version 1
 
-`drasi_computation_plugin_recovery_v1` is required when a factory declares
+`drasi_plugin_recovery_v1` is required when a factory declares
 `source_progress`. The bound `SourceProgressV1` arrives in `ServiceBindingsV1`;
 `PluginRecoveryV1` only inspects the immutable instance retention declaration. That declaration is not proof of a
 transaction owner; the host retains and validates its actual local resource.
@@ -185,7 +185,7 @@ An extension without base entry points is malformed, not a legacy fallback.
 
 ## Position policy, version 1
 
-`drasi_computation_plugin_position_policy_v1` is optional and needs no
+`drasi_plugin_position_policy_v1` is optional and needs no
 manifest declaration; the Host validates the table whenever a library exports
 it. `PluginPositionPolicyV1::inspect` returns the instance's immutable
 declaration (whether it has a policy), and `position_policy` returns a borrowed
@@ -200,7 +200,7 @@ Absence is valid and does not imply any generic ordering.
 
 ## Optional bootstrap and consumer services, version 1
 
-`drasi_computation_plugin_bootstrap_v1` negotiates bootstrap factories,
+`drasi_plugin_bootstrap_v1` negotiates bootstrap factories,
 bounded snapshot streaming and borrowed initialization-state calls. The Host
 publishes each bootstrap factory as a graph component with the
 `BootstrapProvider` role; a provider instance serves one bootstrap session for
@@ -208,7 +208,7 @@ the consumer named by the session request. Preparation,
 snapshot polling, completion and stop retain their provider/generation ownership.
 The query owns the final state/watermark commit; a stream end is not that commit.
 
-`drasi_computation_plugin_consumer_v1` is required when a factory declares
+`drasi_plugin_consumer_v1` is required when a factory declares
 `consumer` (external or transactional mode). Construction goes through the
 single create entry with `consumer` set; the extension carries inspection,
 batch/operation calls and batch release.
@@ -221,7 +221,7 @@ failure status whose JSON carries the sink's delivery-failure class (`delivery`:
 transient with an optional retry-after, or permanent), never an empty success
 response.
 
-`drasi_computation_plugin_logging_v1` (optional, `logging::HostLoggerV1`) is
+`drasi_plugin_logging_v1` (optional, `logging::HostLoggerV1`) is
 called once by the host right after loading a library. The plugin SDK installs
 a `log` logger that forwards each enabled record (level, target, message) to
 the host's callback, so a loaded library's diagnostics reach the host's logger.
@@ -237,8 +237,8 @@ recovery guarantees. See the SDK's authoring and lifecycle contracts.
 
 ## Optional output reads and follow, version 2
 
-`drasi_computation_plugin_output_reads_v2` and
-`drasi_computation_plugin_output_follow_v2` are independent extensions; base ABI
+`drasi_plugin_output_reads_v2` and
+`drasi_plugin_output_follow_v2` are independent extensions; base ABI
 0.2, wire 1 and every other table are unchanged. A factory declares the output
 ports it serves in manifest `capabilities.output_snapshots`, `output_replays` and
 `output_follows` (empty lists are omitted); the Host requires the matching

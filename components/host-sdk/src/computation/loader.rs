@@ -499,11 +499,12 @@ pub(super) unsafe fn read_extension<T: abi::Extension>(
 /// Load a plugin library. Accepted and rejected native candidates are pinned once
 /// identified; user code/OS loader initializers are trusted in-process code.
 pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Arc<PluginLibrary>> {
-    try_load(path)?
-        .ok_or_else(|| anyhow::anyhow!("library does not export the computation plugin family"))
+    try_load(path)?.ok_or_else(|| anyhow::anyhow!("library does not export the Drasi plugin ABI"))
 }
 
-/// None means neither native symbol exists. A partial/malformed family
+/// None means the library exports neither the plugin entry point nor an
+/// extension, including a library of the retired plugin model, whose own
+/// `drasi_plugin_metadata` symbol is never called. A partial/malformed plugin
 /// returns Err and must never be interpreted as a legacy plugin registration.
 pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
     let library = Arc::new(
@@ -526,7 +527,7 @@ pub(crate) fn try_load_library(
     let logging = unsafe { library.get::<abi::logging::InstallFn>(abi::logging::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
-    if metadata.is_none() && entry.is_none() && extensions.is_empty() {
+    if entry.is_none() && logging.is_none() && extensions.is_empty() {
         return Ok(None);
     }
 
@@ -537,9 +538,8 @@ pub(crate) fn try_load_library(
     if let Some(install) = logging {
         super::logging::install(install)?;
     }
-    let metadata =
-        metadata.ok_or_else(|| anyhow::anyhow!("computation metadata symbol is missing"))?;
-    let entry = entry.ok_or_else(|| anyhow::anyhow!("computation entry symbol is missing"))?;
+    let metadata = metadata.ok_or_else(|| anyhow::anyhow!("plugin metadata symbol is missing"))?;
+    let entry = entry.ok_or_else(|| anyhow::anyhow!("plugin entry symbol is missing"))?;
     Ok(Some(unsafe {
         PluginLibrary::from_entry_points_with(metadata, entry, extensions)?
     }))
@@ -762,13 +762,12 @@ pub(crate) fn try_read_metadata(
         .ok()
         .map(|symbol| *symbol);
     let has_entry = unsafe { library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL) }.is_ok();
-    if metadata.is_none() && !has_entry && extensions.is_empty() {
+    if !has_entry && extensions.is_empty() {
         return Ok(None);
     }
     std::mem::forget(library);
-    anyhow::ensure!(has_entry, "computation entry symbol is missing");
-    let metadata =
-        metadata.ok_or_else(|| anyhow::anyhow!("computation metadata symbol is missing"))?;
+    anyhow::ensure!(has_entry, "plugin entry symbol is missing");
+    let metadata = metadata.ok_or_else(|| anyhow::anyhow!("plugin metadata symbol is missing"))?;
     let manifest = unsafe { read_metadata(metadata())? };
     let tables = unsafe { extensions.resolve().read(&manifest)? };
     unsafe { read_configuration(tables.configuration, &manifest)? };

@@ -63,9 +63,7 @@ async fn transformed_bootstrap(
     let bootstrap = bootstrap_plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
-        })
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
         .context("missing file bootstrap")?
         .create_query_provider(
             ComponentId::try_new("3a11845b-6b1d-5d8c-bb88-0d719e15667a")?,

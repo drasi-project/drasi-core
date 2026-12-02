@@ -3,4 +3,4 @@
 
 #[path = "handled_branch_fixture_common.rs"]
 mod common;
-drasi_plugin_sdk::export_computation_plugin!(common::definition());
+drasi_plugin_sdk::export_plugin!(common::definition());

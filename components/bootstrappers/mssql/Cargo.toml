@@ -20,7 +20,6 @@ rustls = ["drasi-mssql-common/rustls"]
 dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
-abi-family = "computation"
 abi-version = "0.1.0"
 kind = "bootstrap-mssql"
 

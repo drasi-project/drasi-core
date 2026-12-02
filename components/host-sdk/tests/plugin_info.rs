@@ -49,13 +49,13 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     );
 
     let mut registry = PluginRegistry::new();
-    let kinds = registry.register_computation_plugin(plugin)?;
-    assert_eq!(kinds, registry.computation_kinds());
+    let kinds = registry.register_plugin(plugin)?;
+    assert_eq!(kinds, registry.kinds());
     let source = kinds
         .iter()
         .find(|kind| kind.kind == drasi_source_http::NETWORK_HTTP_SOURCE)
         .expect("component kind listed");
-    assert_eq!(source.category, PluginCategory::Computation);
+    assert_eq!(source.category, PluginCategory::Component);
     assert_eq!(source.display_name.as_deref(), Some("HTTP source"));
     // Unset factory fields fall back to the plugin's presentation.
     assert_eq!(source.icon.as_deref(), Some("https://example.com/http.svg"));
@@ -137,14 +137,13 @@ fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
     assert_eq!(build.build_timestamp, summary.build_timestamp);
     assert_eq!(build.sdk_version, summary.sdk_version);
     let mut registry = PluginRegistry::new();
-    let kinds = registry.register_computation_plugin(plugin)?;
+    let kinds = registry.register_plugin(plugin)?;
     assert!(kinds
         .iter()
         .any(|kind| kind.category == PluginCategory::Bootstrap
             && kind.kind == "drasi.standard/mock-bootstrap"));
-    assert!(kinds
-        .iter()
-        .any(|kind| kind.category == PluginCategory::Computation
-            && kind.kind == "drasi.standard/mock"));
+    assert!(kinds.iter().any(
+        |kind| kind.category == PluginCategory::Component && kind.kind == "drasi.standard/mock"
+    ));
     Ok(())
 }

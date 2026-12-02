@@ -50,7 +50,7 @@ acceptance; normalization never constructs components or providers.
 
 Dynamic libraries are **not required**. Static factories work equally well.
 For dynamic plugins, the application loads/verifies libraries with Host SDK at
-startup and passes `PluginRegistry::computation_factory_registry()`. Core never
+startup and passes `PluginRegistry::factory_registry()`. Core never
 downloads or opens an executable library based solely on persisted data.
 
 The Host SDK's

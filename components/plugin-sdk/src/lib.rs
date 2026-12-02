@@ -124,14 +124,13 @@ pub use wire::{
 /// evaluated once and must return `anyhow::Result<PluginDefinition>`. It must be
 /// configuration-only: no I/O, processing tasks or graph scheduling.
 #[macro_export]
-macro_rules! export_computation_plugin {
+macro_rules! export_plugin {
     ($definition:expr) => {
         /// Binary-inspectable plugin ABI declaration (read without loading).
         #[used]
-        static __DRASI_COMPUTATION_ABI_VERSION_MARKER: [u8; $crate::abi::ABI_VERSION_MARKER.len()] =
+        static __DRASI_PLUGIN_ABI_VERSION_MARKER: [u8; $crate::abi::ABI_VERSION_MARKER.len()] =
             $crate::abi::ABI_VERSION_MARKER;
-        fn __drasi_computation_export(
-        ) -> &'static std::result::Result<$crate::ExportedPlugin, String> {
+        fn __drasi_plugin_export() -> &'static std::result::Result<$crate::ExportedPlugin, String> {
             static EXPORT: std::sync::OnceLock<
                 std::result::Result<$crate::ExportedPlugin, String>,
             > = std::sync::OnceLock::new();
@@ -145,18 +144,18 @@ macro_rules! export_computation_plugin {
             })
         }
         #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_metadata() -> *const $crate::abi::Metadata {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
+        pub extern "C" fn drasi_plugin_metadata() -> *const $crate::abi::Metadata {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                || match __drasi_plugin_export() {
                     Ok(export) => export.metadata(),
                     Err(_) => std::ptr::null(),
-                }
-            }))
+                },
+            ))
             .unwrap_or(std::ptr::null())
         }
         $crate::abi::extensions!($crate::__export_extensions);
         #[no_mangle]
-        pub unsafe extern "C" fn drasi_computation_plugin_logging_v1(
+        pub unsafe extern "C" fn drasi_plugin_logging_v1(
             table: *const $crate::abi::logging::HostLoggerV1,
             out: *mut $crate::abi::logging::PluginLoggerV1,
         ) -> $crate::abi::Status {
@@ -165,10 +164,10 @@ macro_rules! export_computation_plugin {
             })
         }
         #[no_mangle]
-        pub unsafe extern "C" fn drasi_computation_plugin_entry(
+        pub unsafe extern "C" fn drasi_plugin_entry(
             out: *mut $crate::abi::PluginHandle,
         ) -> $crate::abi::Status {
-            $crate::transport::status_boundary(|| match __drasi_computation_export() {
+            $crate::transport::status_boundary(|| match __drasi_plugin_export() {
                 Ok(export) => unsafe { export.entry(out) },
                 Err(error) => Err($crate::transport::Failure::failed(error.clone())),
             })
@@ -201,7 +200,7 @@ macro_rules! __export_extensions {
         pub extern "C" fn $symbol() -> *const $table {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 $($prelude)*
-                match __drasi_computation_export() {
+                match __drasi_plugin_export() {
                     Ok(export) => export.$name(),
                     Err(_) => std::ptr::null(),
                 }

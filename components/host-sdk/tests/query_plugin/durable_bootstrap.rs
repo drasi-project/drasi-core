@@ -44,9 +44,7 @@ pub(super) fn file_provider(
     let bootstrap = bootstrap
         .bootstrap_factories()
         .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
-        })
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
         .context("missing SQLite file bootstrap")?;
     bootstrap.create_query_provider(
         component_id()?,

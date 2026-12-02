@@ -26,7 +26,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 impl Factory for ArithmeticFactory {
     /// Outputs carry a new volatile producer identity on every construction.
@@ -41,12 +41,15 @@ impl Factory for ArithmeticFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_ARITHMETIC, component::configuration_definition().schema())
-            .with_capabilities(Capabilities {
-                transactional: true,
-                // Outputs carry a producer identity that is new on every construction.
-                ..Capabilities::default()
-            })
+        FactoryMetadata::transformer(
+            STANDARD_ARITHMETIC,
+            component::configuration_definition().schema(),
+        )
+        .with_capabilities(Capabilities {
+            transactional: true,
+            // Outputs carry a producer identity that is new on every construction.
+            ..Capabilities::default()
+        })
     }
 
     fn create(

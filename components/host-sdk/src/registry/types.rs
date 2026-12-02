@@ -44,7 +44,7 @@ impl Default for RegistryConfig {
 }
 
 /// Host information used for compatibility checks. The host loads plugins of
-/// one ABI family ([`crate::loader::supported_plugin_abi`]) built for its
+/// a supported plugin ABI ([`crate::loader::supported_plugin_abi`]) built for its
 /// target; the ABI comes from the loader, never from a Cargo package version.
 #[derive(Debug, Clone)]
 pub struct HostVersionInfo {
@@ -74,9 +74,7 @@ pub struct ResolvedPlugin {
     pub version: String,
     /// SDK Cargo package version of the plugin.
     pub sdk_version: String,
-    /// Declared ABI family, validated during resolution.
-    pub abi_family: String,
-    /// Declared ABI version of that family, validated during resolution.
+    /// Declared plugin ABI version, validated during resolution.
     pub abi_version: String,
     /// Core version of the plugin.
     pub core_version: String,
@@ -97,18 +95,16 @@ pub struct PluginMetadataJson {
     pub name: String,
     /// Plugin kind (e.g., "postgres").
     pub kind: String,
-    /// Plugin type (`computation`).
+    /// Repository namespace of every Drasi plugin artifact (`plugin`).
     #[serde(rename = "type")]
     pub plugin_type: String,
     /// Plugin version (e.g., "0.1.8").
     pub version: String,
     /// SDK Cargo package version.
     pub sdk_version: String,
-    /// Declared ABI family. Metadata without it can be inspected, but an absent
-    /// family or ABI version never establishes compatibility.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub abi_family: Option<String>,
-    /// ABI version of that family, read from the binary's marker at build time.
+    /// Plugin ABI version, read from the binary's marker at build time.
+    /// Metadata without it can be inspected, but an absent ABI version never
+    /// establishes compatibility.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abi_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -287,7 +283,6 @@ pub mod annotations {
     pub const PLUGIN_KIND: &str = "io.drasi.plugin.kind";
     pub const PLUGIN_TYPE: &str = "io.drasi.plugin.type";
     pub const SDK_VERSION: &str = "io.drasi.plugin.sdk-version";
-    pub const ABI_FAMILY: &str = "io.drasi.plugin.abi-family";
     pub const ABI_VERSION: &str = "io.drasi.plugin.abi-version";
     pub const FILENAME: &str = "io.drasi.plugin.filename";
     pub const CORE_VERSION: &str = "io.drasi.plugin.core-version";
@@ -311,7 +306,7 @@ mod tests {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
             "name": "drasi-source-mock",
             "kind": "mock-source",
-            "type": "computation",
+            "type": "plugin",
             "version": "0.1.0",
             "sdk_version": "0.11.3",
             "core_version": "0.5.10",
@@ -319,11 +314,9 @@ mod tests {
             "target_triple": "aarch64-apple-darwin"
         }))
         .expect("inspect metadata without an ABI");
-        assert_eq!(metadata.abi_family, None);
         assert_eq!(metadata.abi_version, None);
         let serialized =
             serde_json::to_value(&metadata).expect("serialize metadata without an ABI");
-        assert!(serialized.get("abi_family").is_none());
         assert!(serialized.get("abi_version").is_none());
     }
 
@@ -332,10 +325,9 @@ mod tests {
         let metadata: PluginMetadataJson = serde_json::from_value(serde_json::json!({
             "name": "drasi-source-mock",
             "kind": "mock-source",
-            "type": "computation",
+            "type": "plugin",
             "version": "0.1.0",
             "sdk_version": "0.11.3",
-            "abi_family": "computation",
             "abi_version": "0.1.0",
             "core_version": "0.5.10",
             "lib_version": "0.9.3",
@@ -343,7 +335,6 @@ mod tests {
         }))
         .expect("new metadata");
         assert_eq!(metadata.sdk_version, "0.11.3");
-        assert_eq!(metadata.abi_family.as_deref(), Some("computation"));
         assert_eq!(metadata.abi_version.as_deref(), Some("0.1.0"));
         let serialized = serde_json::to_value(&metadata).expect("serialize metadata");
         assert_eq!(serialized["sdk_version"], "0.11.3");

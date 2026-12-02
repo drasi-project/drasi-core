@@ -16,7 +16,7 @@ use drasi_lib::computation::v1::*;
 use drasi_plugin_sdk::{self as sdk, Factory};
 use std::sync::Arc;
 
-sdk::export_computation_plugin!(sdk::PluginDefinition::new(
+sdk::export_plugin!(sdk::PluginDefinition::new(
     "fixture/plugin-recovery",
     env!("CARGO_PKG_VERSION"),
     vec![

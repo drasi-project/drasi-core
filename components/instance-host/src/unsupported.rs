@@ -16,11 +16,8 @@ impl Default for SupervisorFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(
-                    crate::HOST_LOCAL_CHILD,
-                    "1",
-                )
-                .expect("constant identity"),
+                implementation: ImplementationIdentity::try_new(crate::HOST_LOCAL_CHILD, "1")
+                    .expect("constant identity"),
                 role: ComponentRole::Service,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {

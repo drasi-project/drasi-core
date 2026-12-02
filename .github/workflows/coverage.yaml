@@ -220,7 +220,7 @@ jobs:
         run: |
           set -euo pipefail
           plugin_packages="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '
-            [.packages[] | select(.metadata["drasi-plugin"]["abi-family"] == "computation") | .name]
+            [.packages[] | select(.metadata["drasi-plugin"] != null) | .name]
             | if length == 0 then error("no plugins selected for coverage") else .[] end')"
           package_args=()
           while IFS= read -r package; do

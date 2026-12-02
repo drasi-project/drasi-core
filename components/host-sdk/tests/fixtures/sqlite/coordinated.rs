@@ -293,7 +293,8 @@ async fn graph_with_options(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
+            factory.metadata().implementation.name.as_ref()
+                == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
         })
         .cloned()
         .context("coordinated SQLite source factory")?;

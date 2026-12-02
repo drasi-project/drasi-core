@@ -19,22 +19,19 @@ fn exported() -> Result<&'static ExportedPlugin, &'static str> {
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_metadata() -> *const abi::Metadata {
+pub extern "C" fn drasi_plugin_metadata() -> *const abi::Metadata {
     exported().map_or(std::ptr::null(), ExportedPlugin::metadata)
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_telemetry_v2() -> *const abi::telemetry::PluginTelemetryV2
-{
+pub extern "C" fn drasi_plugin_telemetry_v2() -> *const abi::telemetry::PluginTelemetryV2 {
     exported().map_or(std::ptr::null(), ExportedPlugin::telemetry_v2)
 }
 
 /// # Safety
 /// `out` points to writable ABI plugin-handle storage.
 #[no_mangle]
-pub unsafe extern "C" fn drasi_computation_plugin_entry(
-    out: *mut abi::PluginHandle,
-) -> abi::Status {
+pub unsafe extern "C" fn drasi_plugin_entry(out: *mut abi::PluginHandle) -> abi::Status {
     transport::status_boundary(|| {
         let export = exported().map_err(transport::Failure::failed)?;
         unsafe { export.entry(out) }

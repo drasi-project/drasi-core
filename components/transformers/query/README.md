@@ -71,7 +71,7 @@ The continuous-query wrapper has the distinct implementation name
 from the raw plugin factory's schema.
 
 `PluginLibrary::register_factories` and
-`PluginRegistry::computation_factory_registry` include that supported authoring
+`PluginRegistry::factory_registry` include that supported authoring
 identity as well as the raw factories. Saved specifications can therefore
 be reconstructed and inspected through the same registry. Registration alone
 does not select an query default; the explicit instance/pipeline

@@ -104,11 +104,10 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
             .collect::<BTreeMap<_, _>>(),
         expected
     );
-    let metadata =
-        scan_plugin_metadata(&plugin_path(SQLITE_SNAPSHOT)).context("bootstrap-only metadata discovery")?;
-    assert_eq!(metadata.abi_family, "computation");
+    scan_plugin_metadata(&plugin_path(SQLITE_SNAPSHOT))
+        .context("bootstrap-only metadata discovery")?;
     let mut registry = PluginRegistry::new();
-    let kinds = registry.register_computation_plugin(sqlite_library.clone())?;
+    let kinds = registry.register_plugin(sqlite_library.clone())?;
     assert!(kinds
         .iter()
         .all(|kind| kind.category == drasi_host_sdk::plugin_types::PluginCategory::Bootstrap));
@@ -119,7 +118,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
             .collect::<std::collections::BTreeSet<_>>(),
         expected.keys().cloned().collect()
     );
-    let metadata = registry.computation_bootstrap_metadata();
+    let metadata = registry.bootstrap_metadata();
     assert_eq!(metadata.len(), expected.len());
     assert_eq!(
         metadata
@@ -134,7 +133,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
             .map(|(name, (progress, _))| (name.clone(), *progress))
             .collect::<BTreeMap<_, _>>()
     );
-    let factories = registry.computation_bootstrap_factories()?;
+    let factories = registry.bootstrap_factories()?;
     assert_eq!(factories.len(), expected.len());
     assert_eq!(
         factories

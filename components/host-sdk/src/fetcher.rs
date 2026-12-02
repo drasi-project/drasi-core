@@ -204,8 +204,6 @@ pub struct PluginBinaryMetadata {
     pub plugin_version: String,
     /// The plugin SDK package version the library was built with.
     pub sdk_version: String,
-    /// The plugin ABI family ([`crate::loader::COMPUTATION_ABI_FAMILY`]).
-    pub abi_family: String,
     /// The plugin ABI version.
     pub abi_version: String,
     /// The drasi-core-types version its SDK was built with.
@@ -228,7 +226,6 @@ pub fn read_plugin_metadata(path: &Path) -> Option<PluginBinaryMetadata> {
     Some(PluginBinaryMetadata {
         plugin_version: summary.version,
         sdk_version: summary.sdk_version,
-        abi_family: summary.abi_family,
         abi_version: summary.abi_version,
         core_version: summary.core_version,
         target_triple: summary.target_triple,

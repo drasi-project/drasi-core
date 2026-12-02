@@ -382,4 +382,4 @@ pub fn configuration() -> Value {
 }
 
 #[cfg(not(test))]
-sdk::export_computation_plugin!(definition());
+sdk::export_plugin!(definition());

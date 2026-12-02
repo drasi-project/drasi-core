@@ -42,7 +42,7 @@ async fn main() -> Result<()> {
 
     let mut plugins = PluginRegistry::new();
     for library in &args[3..] {
-        plugins.register_computation_plugin(
+        plugins.register_plugin(
             computation::load(Path::new(library)).with_context(|| format!("load {library}"))?,
         )?;
     }
@@ -60,7 +60,7 @@ async fn main() -> Result<()> {
 
     let mut builder = DrasiLib::builder()
         .with_id(INSTANCE)
-        .with_component_factories(plugins.computation_factory_registry()?)
+        .with_component_factories(plugins.factory_registry()?)
         .with_configuration_store(Arc::new(store));
     if let Some(queries) = plugins.query_factory()? {
         builder = builder.with_query_factory(queries);

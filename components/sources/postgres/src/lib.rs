@@ -59,7 +59,7 @@ pub fn plugin() -> Result<PluginDefinition> {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
     let (implementation, ports) = match mode {
@@ -248,7 +248,7 @@ mod tests {
     fn factory_metadata_constructs_without_database_io() -> Result<()> {
         ExportedPlugin::new(plugin()?)?;
         #[cfg(feature = "dynamic-plugin")]
-        assert!(!drasi_computation_plugin_metadata().is_null());
+        assert!(!drasi_plugin_metadata().is_null());
         for (name, metadata, ports) in [
             (
                 POSTGRES_TRANSACTIONS,

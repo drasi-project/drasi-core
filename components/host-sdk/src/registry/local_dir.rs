@@ -34,9 +34,8 @@ pub struct LocalPluginInfo {
     pub version: String,
     /// SDK version from embedded metadata (empty if metadata unavailable).
     pub sdk_version: String,
-    /// Plugin ABI family and version from embedded metadata (`None` if the
-    /// metadata is unavailable or the ABI is unsupported).
-    pub abi_family: Option<String>,
+    /// Plugin ABI version from embedded metadata (`None` if the metadata is
+    /// unavailable or the ABI is unsupported).
     pub abi_version: Option<String>,
     /// Full path to the plugin file.
     pub file_path: PathBuf,
@@ -98,15 +97,9 @@ impl LocalDirRegistry {
             }
 
             // Try to read embedded metadata for version info
-            let (version, sdk_version, abi_family, abi_version) = match scan_plugin_metadata(&path)
-            {
-                Some(meta) => (
-                    meta.version,
-                    meta.sdk_version,
-                    Some(meta.abi_family),
-                    Some(meta.abi_version),
-                ),
-                None => (String::new(), String::new(), None, None),
+            let (version, sdk_version, abi_version) = match scan_plugin_metadata(&path) {
+                Some(meta) => (meta.version, meta.sdk_version, Some(meta.abi_version)),
+                None => (String::new(), String::new(), None),
             };
 
             results.push(LocalPluginInfo {
@@ -114,7 +107,6 @@ impl LocalDirRegistry {
                 filename,
                 version,
                 sdk_version,
-                abi_family,
                 abi_version,
                 file_path: path,
             });

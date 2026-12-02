@@ -28,7 +28,7 @@ if args[0] == "metadata":
         "target_directory": str(root / "custom target"),
         "packages": [] if os.environ.get("TEST_NO_PLUGINS") else [{
             "name": name,
-            "metadata": {"drasi-plugin": {"abi-family": "computation"}},
+            "metadata": {"drasi-plugin": {"abi-version": "0.1.0", "kind": "fixture"}},
         } for name in ("drasi-source-counter", "drasi-reaction-capture")] + [{
             "name": "drasi-undeclared",
             "metadata": None,

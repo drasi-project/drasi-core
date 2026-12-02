@@ -50,7 +50,7 @@ pub fn plugin_with_middleware_registry(
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 /// The `middleware` field declares the registry's kinds, so the graph rejects a
 /// definition naming an unregistered kind when it binds the query.

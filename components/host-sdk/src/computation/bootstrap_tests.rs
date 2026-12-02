@@ -27,10 +27,10 @@ fn progress() -> Arc<QuerySourceProgress> {
 fn bootstrap_plugin() -> Arc<PluginLibrary> {
     unsafe {
         PluginLibrary::from_entry_points_with(
-            drasi_computation_plugin_metadata,
-            drasi_computation_plugin_entry,
+            drasi_plugin_metadata,
+            drasi_plugin_entry,
             crate::computation::EntryPoints {
-                bootstrap: Some(drasi_computation_plugin_bootstrap_v1),
+                bootstrap: Some(drasi_plugin_bootstrap_v1),
                 ..super::entry_points()
             },
         )
@@ -728,7 +728,7 @@ fn bootstrap_malformed_negotiation_rejects_before_entry() {
     }
     assert!(unsafe {
         PluginLibrary::from_entry_points_with(
-            drasi_computation_plugin_metadata,
+            drasi_plugin_metadata,
             entry,
             crate::computation::EntryPoints {
                 bootstrap: Some(extension),

@@ -710,7 +710,7 @@ independently of package versions.
 
 Factories retain implementation/plugin versions and configuration
 schemas. `PluginComponentFactory::specification` supplies the graph definition, and
-`PluginRegistry::computation_factory_registry` combines factories with
+`PluginRegistry::factory_registry` combines factories with
 the standard graph factories. The graph owns scheduling and cancellation;
 operations cross the boundary as poll/wake/cancel handles and owned serialized
 buffers. Control notifications do not wait behind mutable data processing.

@@ -103,7 +103,7 @@ fn info_extension_presents_factories_and_build_provenance() -> anyhow::Result<()
 fn libraries_without_info_load_without_presentation() -> anyhow::Result<()> {
     let plugin = unsafe { PluginLibrary::from_entry_points(metadata, entry)? };
     assert!(plugin.info().is_none() && plugin.build_info().is_none());
-    let kinds = crate::PluginRegistry::new().register_computation_plugin(plugin)?;
+    let kinds = crate::PluginRegistry::new().register_plugin(plugin)?;
     assert!(kinds.iter().all(|kind| kind.display_name.is_none()));
     Ok(())
 }

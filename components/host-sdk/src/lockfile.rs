@@ -48,10 +48,7 @@ pub struct LockedPlugin {
     pub digest: String,
     /// SDK Cargo package version of the plugin.
     pub sdk_version: String,
-    /// Declared ABI family. An absent value is not proof of compatibility.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub abi_family: Option<String>,
-    /// ABI version of that family. An absent value is never inferred from a
+    /// Plugin ABI version. An absent value is never inferred from a
     /// package version and is not proof of compatibility.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abi_version: Option<String>,
@@ -260,7 +257,6 @@ mod tests {
             version: "0.1.8".to_string(),
             digest: "sha256:abc123".to_string(),
             sdk_version: "0.3.1".to_string(),
-            abi_family: Some("computation".to_string()),
             abi_version: Some("0.1.0".to_string()),
             core_version: "0.3.3".to_string(),
             lib_version: "0.3.8".to_string(),
@@ -285,7 +281,6 @@ mod tests {
                 version: "0.1.7".to_string(),
                 digest: "sha256:def456".to_string(),
                 sdk_version: "0.3.1".to_string(),
-                abi_family: Some("computation".to_string()),
                 abi_version: Some("0.1.0".to_string()),
                 core_version: "0.3.3".to_string(),
                 lib_version: "0.3.8".to_string(),
@@ -311,19 +306,16 @@ mod tests {
         let dir = TempDir::new().expect("temporary plugin directory");
         let mut lockfile = PluginLockfile::new();
         let mut entry = sample_entry();
-        entry.abi_family = None;
         entry.abi_version = None;
         lockfile.insert("source/postgres".to_string(), entry);
         lockfile.write(dir.path()).expect("lockfile without an ABI");
         let content =
             std::fs::read_to_string(dir.path().join("plugins.lock")).expect("lockfile contents");
         assert!(!content.contains("abi_version"));
-        assert!(!content.contains("abi_family"));
         let loaded = PluginLockfile::read(dir.path())
             .expect("read lockfile without an ABI")
             .expect("existing lockfile");
         let locked = loaded.get("source/postgres").expect("locked plugin");
-        assert_eq!(locked.abi_family, None);
         assert_eq!(locked.abi_version, None);
         assert_eq!(locked.sdk_version, "0.3.1");
     }
@@ -362,7 +354,6 @@ reference = "ghcr.io/drasi-project/reaction/log@sha256:def456"
 version = "0.1.8"
 digest = "sha256:abc123"
 sdk_version = "0.3.1"
-abi_family = "computation"
 abi_version = "0.1.0"
 core_version = "0.3.3"
 lib_version = "0.3.8"
@@ -382,7 +373,6 @@ reference = "ghcr.io/drasi-project/source/postgres@sha256:abc123"
 version = "0.1.8"
 digest = "sha256:abc123"
 sdk_version = "0.3.1"
-abi_family = "computation"
 abi_version = "0.1.0"
 core_version = "0.3.3"
 lib_version = "0.3.8"
@@ -414,7 +404,6 @@ filename = "libdrasi_source_postgres.so"
                 version: "0.1.8".to_string(),
                 digest: String::new(),
                 sdk_version: "0.3.1".to_string(),
-                abi_family: Some("computation".to_string()),
                 abi_version: Some("0.1.0".to_string()),
                 core_version: "0.3.3".to_string(),
                 lib_version: "0.3.8".to_string(),

@@ -14,8 +14,8 @@
 
 //! Plugin loader — discovers and loads plugin libraries.
 //!
-//! The host loads one plugin family: libraries exporting the computation
-//! plugin ABI ([`COMPUTATION_ABI_FAMILY`], [`crate::computation::PluginLibrary`]).
+//! The host loads libraries exporting the Drasi plugin ABI
+//! ([`PLUGIN_ABI_VERSION`], [`crate::computation::PluginLibrary`]).
 //! Any other library fails with an "unsupported plugin ABI" error.
 
 use std::path::{Path, PathBuf};
@@ -24,16 +24,13 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 use libloading::Library;
 
-/// Declared ABI family of the plugins this host loads.
-pub const COMPUTATION_ABI_FAMILY: &str = "computation";
-
 /// The plugin ABI version this host implements.
 pub const PLUGIN_ABI_VERSION: &str = drasi_plugin_abi::ABI_VERSION;
 
-/// Whether this host loads a plugin declaring this ABI family and version.
+/// Whether this host loads a plugin declaring this ABI version.
 /// Registry resolution, artifact validation and binary loading share this rule.
-pub fn supported_plugin_abi(family: &str, abi_version: &str) -> bool {
-    family == COMPUTATION_ABI_FAMILY && drasi_plugin_abi::accepts_abi_version(abi_version)
+pub fn supported_plugin_abi(abi_version: &str) -> bool {
+    drasi_plugin_abi::accepts_abi_version(abi_version)
 }
 
 /// Configuration for the plugin loader.
@@ -162,7 +159,7 @@ pub fn load_plugin_from_path(path: &Path) -> anyhow::Result<LoadedPlugin> {
 
 fn unsupported_plugin_abi(path: &Path) -> anyhow::Error {
     anyhow::anyhow!(
-        "unsupported plugin ABI: {} does not export the {COMPUTATION_ABI_FAMILY} plugin ABI {PLUGIN_ABI_VERSION}",
+        "unsupported plugin ABI: {} does not export the Drasi plugin ABI {PLUGIN_ABI_VERSION}",
         path.display()
     )
 }
@@ -310,7 +307,6 @@ pub struct PluginMetadataSummary {
     /// The plugin SDK package version the library was built with, when it
     /// reports its build information.
     pub sdk_version: String,
-    pub abi_family: String,
     pub abi_version: String,
     pub core_version: String,
     pub target_triple: String,
@@ -334,13 +330,12 @@ pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
         Ok(Some((metadata, info))) => {
             let build = info.map(|info| info.build);
             Some(PluginMetadataSummary {
-                plugin_id: crate::plugin_registry::computation_plugin_id(&metadata),
+                plugin_id: crate::plugin_registry::plugin_id(&metadata),
                 version: metadata.plugin.version.to_string(),
                 sdk_version: build
                     .as_ref()
                     .map(|build| build.sdk_version.clone())
                     .unwrap_or_default(),
-                abi_family: COMPUTATION_ABI_FAMILY.into(),
                 abi_version: metadata.abi_version,
                 core_version: build
                     .as_ref()
@@ -372,29 +367,19 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn only_the_computation_family_and_its_abi_are_supported() {
-        assert!(supported_plugin_abi(
-            COMPUTATION_ABI_FAMILY,
-            PLUGIN_ABI_VERSION
-        ));
-        assert!(!supported_plugin_abi("other", PLUGIN_ABI_VERSION));
-        assert!(!supported_plugin_abi(COMPUTATION_ABI_FAMILY, "99.0.0"));
+    fn only_the_host_plugin_abi_is_supported() {
+        assert!(supported_plugin_abi(PLUGIN_ABI_VERSION));
+        assert!(!supported_plugin_abi("99.0.0"));
     }
 
-    #[test]
-    fn a_library_without_the_plugin_abi_is_an_unsupported_plugin_abi() {
-        let dir = tempfile::tempdir().unwrap();
-        let input = dir.path().join("fixture.rs");
-        let output = dir.path().join(format!(
+    fn build_fixture_library(dir: &Path, source: &str) -> PathBuf {
+        let input = dir.join("fixture.rs");
+        let output = dir.join(format!(
             "{}fixture{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
         ));
-        fs::write(
-            &input,
-            "#[no_mangle] pub extern \"C\" fn drasi_fixture() -> u32 { 7 }",
-        )
-        .unwrap();
+        fs::write(&input, source).unwrap();
         let build =
             std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
                 .args(["--crate-type", "cdylib", "--edition", "2021", "-o"])
@@ -407,14 +392,41 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&build.stderr)
         );
-        let error = load_plugin_from_path(&output)
+        output
+    }
+
+    fn assert_unsupported_plugin_abi(path: &Path) {
+        let error = load_plugin_from_path(path)
             .err()
             .expect("a library of another ABI must be refused");
         assert!(
             error.to_string().starts_with("unsupported plugin ABI"),
             "{error:#}"
         );
-        assert!(scan_plugin_metadata(&output).is_none());
+        assert!(scan_plugin_metadata(path).is_none());
+    }
+
+    #[test]
+    fn a_library_without_the_plugin_abi_is_an_unsupported_plugin_abi() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = build_fixture_library(
+            dir.path(),
+            "#[no_mangle] pub extern \"C\" fn drasi_fixture() -> u32 { 7 }",
+        );
+        assert_unsupported_plugin_abi(&output);
+    }
+
+    /// Libraries of the retired plugin model export their own
+    /// `drasi_plugin_metadata`, with another layout; the host must not call it.
+    #[test]
+    fn a_retired_model_library_is_an_unsupported_plugin_abi_without_calling_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = build_fixture_library(
+            dir.path(),
+            "#[no_mangle] pub extern \"C\" fn drasi_plugin_metadata() -> *const u8 { std::process::abort() }\n\
+             #[no_mangle] pub extern \"C\" fn drasi_plugin_init() -> *mut u8 { std::process::abort() }",
+        );
+        assert_unsupported_plugin_abi(&output);
     }
 
     /// Create a temp dir with the given filenames (empty files).

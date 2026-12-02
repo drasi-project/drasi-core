@@ -14,7 +14,7 @@
 
 //! Version resolver for finding compatible plugin versions from an OCI registry.
 
-use crate::loader::{supported_plugin_abi, COMPUTATION_ABI_FAMILY};
+use crate::loader::supported_plugin_abi;
 use crate::registry::oci::OciRegistryClient;
 use crate::registry::platform::{
     fallback_arch_suffixes, target_triple_to_arch_suffix, target_triple_to_oci_platform,
@@ -29,8 +29,8 @@ use std::collections::BTreeMap;
 ///
 /// Compatibility is decided only from the artifact's declared manifest
 /// annotations, before anything is downloaded: every artifact must declare its
-/// ABI family and that family's ABI version, which are checked with the same
-/// rule the binary loader applies. Package versions never stand in for an ABI.
+/// plugin ABI version, which is checked with the same rule the binary loader
+/// applies. Package versions never stand in for an ABI.
 pub struct PluginResolver<'a> {
     client: &'a OciRegistryClient,
     host_info: &'a HostVersionInfo,
@@ -181,10 +181,9 @@ impl<'a> PluginResolver<'a> {
         }
 
         bail!(
-            "no compatible version found for {} on platform {}\n  Host plugin ABI: {} {}\n  Checked tags across {} platform suffix(es). Every candidate must declare its ABI family and ABI version; artifacts without them must be republished with validated metadata.",
+            "no compatible version found for {} on platform {}\n  Host plugin ABI: {}\n  Checked tags across {} platform suffix(es). Every candidate must declare its ABI version; artifacts without it must be republished with validated metadata.",
             base_ref,
             arch_suffix,
-            COMPUTATION_ABI_FAMILY,
             self.host_info.abi_version(),
             suffixes.len()
         )
@@ -209,7 +208,6 @@ impl<'a> PluginResolver<'a> {
                 .get(annotations::SDK_VERSION)
                 .cloned()
                 .unwrap_or_default(),
-            abi_family: declared(annotations::ABI_FAMILY)?,
             abi_version: declared(annotations::ABI_VERSION)?,
             core_version: ann
                 .get(annotations::CORE_VERSION)
@@ -241,8 +239,7 @@ impl<'a> PluginResolver<'a> {
         }
         let declared = |key: &str| ann.get(key).map(String::as_str).unwrap_or("<missing>");
         bail!(
-            "plugin {reference} is incompatible with this host:\n  ABI family: {}\n  plugin ABI: host={}, plugin={}\n{}",
-            declared(annotations::ABI_FAMILY),
+            "plugin {reference} is incompatible with this host:\n  plugin ABI: host={}, plugin={}\n{}",
             self.host_info.abi_version(),
             declared(annotations::ABI_VERSION),
             mismatches.join("\n")
@@ -250,44 +247,28 @@ impl<'a> PluginResolver<'a> {
     }
 
     fn compatibility_mismatches(&self, ann: &BTreeMap<String, String>) -> Vec<String> {
-        let plugin_type = ann.get(annotations::PLUGIN_TYPE).map(String::as_str);
         let mut mismatches = Vec::new();
-        match ann.get(annotations::ABI_FAMILY).map(String::as_str) {
-            None => mismatches.push(format!(
-                "  ABI family: missing annotation ({}); artifacts must declare their plugin ABI family",
-                annotations::ABI_FAMILY
+        match ann.get(annotations::ABI_VERSION) {
+            Some(version) if supported_plugin_abi(version) => {}
+            Some(version) => mismatches.push(format!(
+                "  unsupported plugin ABI version: host={}, plugin={version} (requires the same major and minor before 1.0, then the same major and an older or equal minor)",
+                self.host_info.abi_version()
             )),
-            Some(COMPUTATION_ABI_FAMILY) => {
-                if plugin_type != Some("computation") {
-                    mismatches.push(format!(
-                        "  plugin type {} does not belong to the computation ABI family",
-                        plugin_type.unwrap_or("<missing>")
-                    ));
-                }
-                match ann.get(annotations::ABI_VERSION) {
-                    Some(version) if supported_plugin_abi(COMPUTATION_ABI_FAMILY, version) => {}
-                    Some(version) => mismatches.push(format!(
-                        "  unsupported plugin ABI version: host={}, plugin={version} (requires the same major and minor before 1.0, then the same major and an older or equal minor)",
-                        self.host_info.abi_version()
-                    )),
-                    None => mismatches.push(format!(
-                        "  plugin ABI version: missing annotation ({})",
-                        annotations::ABI_VERSION
-                    )),
-                }
-                let host_target = &self.host_info.target_triple;
-                match ann.get(annotations::TARGET_TRIPLE) {
-                    Some(target) if target == host_target => {}
-                    Some(target) => mismatches.push(format!(
-                        "  target: host={host_target}, plugin={target}"
-                    )),
-                    None => mismatches.push(format!(
-                        "  target: missing annotation ({})",
-                        annotations::TARGET_TRIPLE
-                    )),
-                }
+            None => mismatches.push(format!(
+                "  plugin ABI version: missing annotation ({})",
+                annotations::ABI_VERSION
+            )),
+        }
+        let host_target = &self.host_info.target_triple;
+        match ann.get(annotations::TARGET_TRIPLE) {
+            Some(target) if target == host_target => {}
+            Some(target) => {
+                mismatches.push(format!("  target: host={host_target}, plugin={target}"))
             }
-            Some(family) => mismatches.push(format!("  unsupported plugin ABI family {family}")),
+            None => mismatches.push(format!(
+                "  target: missing annotation ({})",
+                annotations::TARGET_TRIPLE
+            )),
         }
         mismatches
     }
@@ -365,9 +346,8 @@ mod tests {
 
     fn plugin_annotations(abi: &str) -> BTreeMap<String, String> {
         [
-            (annotations::ABI_FAMILY, COMPUTATION_ABI_FAMILY),
             (annotations::ABI_VERSION, abi),
-            (annotations::PLUGIN_TYPE, "computation"),
+            (annotations::PLUGIN_TYPE, "plugin"),
             (annotations::PLUGIN_KIND, "counter"),
             (annotations::TARGET_TRIPLE, TARGET),
             (annotations::FILENAME, "libdrasi_source_counter.dylib"),
@@ -564,11 +544,7 @@ mod tests {
         let client = test_client();
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
-        for key in [
-            annotations::ABI_FAMILY,
-            annotations::ABI_VERSION,
-            annotations::TARGET_TRIPLE,
-        ] {
+        for key in [annotations::ABI_VERSION, annotations::TARGET_TRIPLE] {
             let mut ann = plugin_annotations(ABI);
             ann.remove(key);
             assert!(!resolver.is_compatible(&ann), "{key}");
@@ -577,27 +553,6 @@ mod tests {
                 .expect_err("missing annotation");
             assert!(error.to_string().contains(key), "{error}");
         }
-    }
-
-    #[test]
-    fn families_are_declared_never_inferred_and_other_families_are_unsupported() {
-        let client = test_client();
-        let host = host();
-        let resolver = PluginResolver::new(&client, &host);
-        let mut ann = plugin_annotations(ABI);
-        ann.insert(annotations::PLUGIN_TYPE.into(), "source".into());
-        assert!(!resolver.is_compatible(&ann));
-        let mut ann = plugin_annotations(ABI);
-        ann.insert(annotations::ABI_FAMILY.into(), "unknown".into());
-        let error = resolver
-            .check_compatibility(&ann, "test")
-            .expect_err("other family");
-        assert!(
-            error
-                .to_string()
-                .contains("unsupported plugin ABI family unknown"),
-            "{error}"
-        );
     }
 
     #[test]
@@ -644,15 +599,12 @@ mod tests {
     async fn floating_resolution_skips_incompatible_and_undeclared_artifacts() {
         let mut undeclared_abi = plugin_annotations(ABI);
         undeclared_abi.remove(annotations::ABI_VERSION);
-        let mut undeclared_family = plugin_annotations(ABI);
-        undeclared_family.remove(annotations::ABI_FAMILY);
         let registry = TestRegistry::new(
-            "computation/counter",
+            "plugin/counter",
             &[
                 ("1.0.0-darwin-arm64", plugin_annotations(ABI)),
                 ("1.1.0-darwin-arm64", plugin_annotations(&newer_minor())),
                 ("1.2.0-darwin-arm64", undeclared_abi),
-                ("1.3.0-darwin-arm64", undeclared_family),
                 ("1.4.0-dev.1-darwin-arm64", plugin_annotations(ABI)),
                 ("9.0.0-linux-arm64", plugin_annotations(ABI)),
             ],
@@ -660,12 +612,11 @@ mod tests {
         let client = registry.client();
         let host = host();
         let resolved = PluginResolver::new(&client, &host)
-            .resolve("computation/counter", &registry.prefix)
+            .resolve("plugin/counter", &registry.prefix)
             .await
             .expect("older compatible artifact");
         assert_eq!(resolved.version, "1.0.0");
         assert_eq!(resolved.sdk_version, "99.1.0");
-        assert_eq!(resolved.abi_family, COMPUTATION_ABI_FAMILY);
         assert_eq!(resolved.abi_version, ABI);
         assert_eq!(resolved.platform, "darwin/arm64");
         assert_eq!(resolved.filename, "libdrasi_source_counter.dylib");
@@ -690,7 +641,7 @@ mod tests {
     async fn explicit_incompatible_pin_fails_during_resolution() {
         let incompatible = newer_minor();
         let registry = TestRegistry::new(
-            "computation/counter",
+            "plugin/counter",
             &[
                 ("1.0.0-darwin-arm64", plugin_annotations(ABI)),
                 ("1.1.0-darwin-arm64", plugin_annotations(&incompatible)),
@@ -700,7 +651,7 @@ mod tests {
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
         let error = resolver
-            .resolve("computation/counter:1.1.0", &registry.prefix)
+            .resolve("plugin/counter:1.1.0", &registry.prefix)
             .await
             .expect_err("explicit ABI mismatch");
         assert!(
@@ -710,7 +661,7 @@ mod tests {
             "{error}"
         );
         let compatible = resolver
-            .resolve("computation/counter:1.0.0", &registry.prefix)
+            .resolve("plugin/counter:1.0.0", &registry.prefix)
             .await
             .expect("compatible explicit pin");
         assert_eq!(compatible.abi_version, ABI);
@@ -722,7 +673,7 @@ mod tests {
         let mut undeclared = plugin_annotations(ABI);
         undeclared.remove(annotations::ABI_VERSION);
         let registry = TestRegistry::new(
-            "computation/counter",
+            "plugin/counter",
             &[
                 ("1.0.0-darwin-arm64", undeclared),
                 ("1.1.0-darwin-arm64", plugin_annotations(&newer_minor())),
@@ -732,7 +683,7 @@ mod tests {
         let host = host();
         let resolver = PluginResolver::new(&client, &host);
         let pinned = resolver
-            .resolve("computation/counter:1.0.0", &registry.prefix)
+            .resolve("plugin/counter:1.0.0", &registry.prefix)
             .await
             .expect_err("pin without an ABI version");
         assert!(
@@ -740,7 +691,7 @@ mod tests {
             "{pinned}"
         );
         let floating = resolver
-            .resolve("computation/counter", &registry.prefix)
+            .resolve("plugin/counter", &registry.prefix)
             .await
             .expect_err("no compatible artifact");
         assert!(
@@ -750,7 +701,7 @@ mod tests {
         assert!(
             floating
                 .to_string()
-                .contains(&format!("Host plugin ABI: {COMPUTATION_ABI_FAMILY} {ABI}")),
+                .contains(&format!("Host plugin ABI: {ABI}")),
             "{floating}"
         );
     }

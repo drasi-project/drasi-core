@@ -246,7 +246,7 @@ impl sdk::PluginService for Probe {
 fn definition() -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new("test/telemetry", "1", vec![Arc::new(Factory)], vec![])
 }
-sdk::export_computation_plugin!(definition());
+sdk::export_plugin!(definition());
 
 #[no_mangle]
 /// # Safety

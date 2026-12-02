@@ -449,8 +449,8 @@ mod tests {
             }),
         )?;
         let mut plugins = crate::PluginRegistry::new();
-        plugins.register_computation_plugin(plugin.clone())?;
-        let registry = plugins.computation_factory_registry()?;
+        plugins.register_plugin(plugin.clone())?;
+        let registry = plugins.factory_registry()?;
         let registered = registry
             .get(&specification.implementation)
             .ok_or_else(|| anyhow::anyhow!("query recipe factory is not registered"))?;
@@ -493,7 +493,7 @@ mod tests {
         );
         assert!(Arc::ptr_eq(&first, &plugin.query_factory()?));
         let mut registry = crate::PluginRegistry::new();
-        registry.register_computation_plugin(plugin.clone())?;
+        registry.register_plugin(plugin.clone())?;
         assert!(Arc::ptr_eq(
             &first,
             &registry.query_factory()?.expect("registered")

@@ -30,7 +30,7 @@ fn export() -> &'static sdk::ExportedPlugin {
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_metadata() -> *const abi::Metadata {
+pub extern "C" fn drasi_plugin_metadata() -> *const abi::Metadata {
     std::panic::catch_unwind(|| export().metadata()).unwrap_or(std::ptr::null())
 }
 
@@ -38,15 +38,13 @@ pub extern "C" fn drasi_computation_plugin_metadata() -> *const abi::Metadata {
 /// `out` must be writable and unowned; release the returned handle through its
 /// producer callback as required by the plugin ABI.
 #[no_mangle]
-pub unsafe extern "C" fn drasi_computation_plugin_entry(
-    out: *mut abi::PluginHandle,
-) -> abi::Status {
+pub unsafe extern "C" fn drasi_plugin_entry(out: *mut abi::PluginHandle) -> abi::Status {
     ENTERED.store(true, Ordering::Release);
     sdk::transport::status_boundary(|| unsafe { export().entry(out) })
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_position_policy_v1(
+pub extern "C" fn drasi_plugin_position_policy_v1(
 ) -> *const abi::position_policy::PluginPositionPolicyV1 {
     static TABLE: OnceLock<abi::position_policy::PluginPositionPolicyV1> = OnceLock::new();
     std::panic::catch_unwind(|| {

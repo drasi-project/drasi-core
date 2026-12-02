@@ -79,9 +79,9 @@ fn provider_plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
 fn registry(dynamic: bool) -> Result<PluginRegistry> {
     let mut registry = PluginRegistry::new();
     for plugin in provider_plugins(dynamic)? {
-        registry.register_computation_plugin(plugin)?;
+        registry.register_plugin(plugin)?;
     }
-    registry.register_computation_plugin(PluginLibrary::from_definition(
+    registry.register_plugin(PluginLibrary::from_definition(
         drasi_index_rocksdb::computation::plugin()?,
     )?)?;
     Ok(registry)
@@ -160,13 +160,11 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
     let mut registry = PluginRegistry::new();
     let mut kinds = Vec::new();
     for plugin in provider_plugins(dynamic)? {
-        kinds.extend(registry.register_computation_plugin(plugin)?);
+        kinds.extend(registry.register_plugin(plugin)?);
     }
-    kinds.extend(
-        registry.register_computation_plugin(PluginLibrary::from_definition(
-            drasi_index_rocksdb::computation::plugin()?,
-        )?)?,
-    );
+    kinds.extend(registry.register_plugin(PluginLibrary::from_definition(
+        drasi_index_rocksdb::computation::plugin()?,
+    )?)?);
     let categories: BTreeMap<_, _> = kinds
         .iter()
         .map(|kind| (kind.kind.as_str(), kind.category))
@@ -194,7 +192,7 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         ))],
     )?;
     assert!(registry
-        .register_computation_plugin(PluginLibrary::from_definition(duplicate)?)
+        .register_plugin(PluginLibrary::from_definition(duplicate)?)
         .is_err());
     assert_eq!(registry.provider_metadata().len(), 3);
     Ok(())
@@ -487,7 +485,7 @@ async fn unavailable_secrets_retry_panics_damage_and_retirement_closes() -> Resu
         "1",
         vec![sdk::ProviderFactory::SecretStore(Arc::new(ScriptedStore))],
     )?)?;
-    registry.register_computation_plugin(plugin.clone())?;
+    registry.register_plugin(plugin.clone())?;
     let resolver = HostManagementResources::new(&registry, middleware())?;
     let store = specification("store", ResourceRole::SecretStore);
     let recipe = json!({"kind":"secretStore","provider":{
@@ -558,7 +556,7 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
     }
     let mut registry = PluginRegistry::new();
     for version in ["1", "2"] {
-        registry.register_computation_plugin(PluginLibrary::from_definition(
+        registry.register_plugin(PluginLibrary::from_definition(
             sdk::PluginDefinition::new_with_providers(
                 format!("versioned-{version}"),
                 "1",
@@ -598,7 +596,7 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
 async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut registry = PluginRegistry::new();
-    registry.register_computation_plugin(PluginLibrary::from_definition(
+    registry.register_plugin(PluginLibrary::from_definition(
         drasi_index_rocksdb::computation::plugin()?,
     )?)?;
     let resolver = HostManagementResources::new(&registry, middleware())?

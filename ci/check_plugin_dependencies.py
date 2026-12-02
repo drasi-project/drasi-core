@@ -68,7 +68,7 @@ def main():
         package["name"]
         for package in metadata["packages"]
         if package["id"] in members
-        and (package.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation"
+        and "drasi-plugin" in (package.get("metadata") or {})
     )
     if not plugins:
         raise RuntimeError("No plugin declarations were found; isolation was not checked.")

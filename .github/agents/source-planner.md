@@ -21,7 +21,7 @@ You are a planning specialist for Drasi source plugins. Your role is to create c
 
 ### 1. Evaluate Existing Plugins & Standards
 
-A source is a plugin built with the plugin SDK: a `PluginComponent` + `PluginSource` and its configuration-only `Factory`, exported with `export_computation_plugin!` and also linked statically through its `plugin()` function. Its initial data comes from a bootstrap provider plugin, usually paired with the source. Read, in order:
+A source is a plugin built with the plugin SDK: a `PluginComponent` + `PluginSource` and its configuration-only `Factory`, exported with `export_plugin!` and also linked statically through its `plugin()` function. Its initial data comes from a bootstrap provider plugin, usually paired with the source. Read, in order:
 
 - `components/plugin-architecture.md` - the plugin model, host services and lifecycle
 - `components/sources/SOURCE-GUIDE.md` - what every production source must do (lifecycle hooks, declared services, management, configuration, tests, documentation)

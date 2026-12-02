@@ -46,7 +46,7 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 #[allow(missing_docs, reason = "The shared SDK macro emits ABI entry points.")]
 mod plugin_exports {
-    drasi_plugin_sdk::export_computation_plugin!(super::plugin());
+    drasi_plugin_sdk::export_plugin!(super::plugin());
 }
 
 impl Factory for PolicyFactory {
@@ -63,8 +63,8 @@ impl Factory for PolicyFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_POLICY, PolicyConfig::definition().schema()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::transformer(STANDARD_POLICY, PolicyConfig::definition().schema())
+            .with_capabilities(Capabilities {
                 continuations: true,
                 output_snapshots: vec![PortId::output()],
                 output_progress: Some(OutputProgress::Origin),
@@ -72,8 +72,7 @@ impl Factory for PolicyFactory {
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..Capabilities::default()
-            },
-        )
+            })
     }
 
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {

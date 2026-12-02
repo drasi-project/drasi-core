@@ -516,11 +516,11 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
         Arc::new(bootstrap_fixture::Factory { progress: true }),
     ])
 }
-sdk::export_computation_plugin!(definition());
+sdk::export_plugin!(definition());
 /// The extensions the shared test definition's declared services require.
 fn entry_points() -> crate::computation::EntryPoints {
     crate::computation::EntryPoints {
-        consumer: Some(drasi_computation_plugin_consumer_v1),
+        consumer: Some(drasi_plugin_consumer_v1),
         ..Default::default()
     }
 }
@@ -528,8 +528,8 @@ fn entry_points() -> crate::computation::EntryPoints {
 fn plugin() -> Arc<PluginLibrary> {
     unsafe {
         PluginLibrary::from_entry_points_with(
-            drasi_computation_plugin_metadata,
-            drasi_computation_plugin_entry,
+            drasi_plugin_metadata,
+            drasi_plugin_entry,
             entry_points(),
         )
     }

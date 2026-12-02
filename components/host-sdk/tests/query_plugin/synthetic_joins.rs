@@ -414,9 +414,7 @@ fn file_bootstrap(database: &Path, generation: u64) -> Result<Arc<PluginBootstra
     let factory = plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
-        })
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
         .context("missing file bootstrap factory")?;
     let mut configuration = sqlite::provider_configuration(database);
     configuration["tables"] = json!(["orders", "customers"]);

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Optional, read-only plugin information published through the
-//! `drasi_computation_plugin_info_v1` extension: presentation (display name,
+//! `drasi_plugin_info_v1` extension: presentation (display name,
 //! description, icon) of the plugin and of its factories, and build provenance.
 //! It never affects construction, compatibility or graph behaviour; Hosts use it
 //! for listings and may read it without calling the plugin entry.

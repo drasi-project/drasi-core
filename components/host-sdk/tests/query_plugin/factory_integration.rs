@@ -139,11 +139,9 @@ async fn builder(
         return Ok(builder);
     }
     let mut registry = drasi_host_sdk::PluginRegistry::new();
-    registry.register_computation_plugin(
-        drasi_host_sdk::computation::PluginLibrary::from_definition(
-            drasi_index_rocksdb::computation::plugin()?,
-        )?,
-    )?;
+    registry.register_plugin(drasi_host_sdk::computation::PluginLibrary::from_definition(
+        drasi_index_rocksdb::computation::plugin()?,
+    )?)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &registry,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),

@@ -46,13 +46,19 @@ fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
 /// Paired with `drasi.postgres/transactions` configured with
 /// `coordinatedSnapshot: true`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
-    paired(POSTGRES_COORDINATED_BOOTSTRAP, coordination::COORDINATED_TRANSACTIONS)
+    paired(
+        POSTGRES_COORDINATED_BOOTSTRAP,
+        coordination::COORDINATED_TRANSACTIONS,
+    )
 }
 
 /// Paired with `drasi.postgres/changes` configured with
 /// `coordinatedSnapshot: true`.
 pub fn coordinated_row_factory() -> PairedBootstrapFactory {
-    paired(POSTGRES_COORDINATED_ROW_BOOTSTRAP, coordination::COORDINATED_ROWS)
+    paired(
+        POSTGRES_COORDINATED_ROW_BOOTSTRAP,
+        coordination::COORDINATED_ROWS,
+    )
 }
 
 pub fn plugin() -> Result<PluginDefinition> {
@@ -114,7 +120,7 @@ impl BootstrapFactory for StandalonePostgresBootstrapFactory {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 #[cfg(test)]
 mod tests {

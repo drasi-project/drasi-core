@@ -31,28 +31,25 @@ fn export() -> &'static sdk::ExportedPlugin {
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_metadata() -> *const abi::Metadata {
+pub extern "C" fn drasi_plugin_metadata() -> *const abi::Metadata {
     std::panic::catch_unwind(|| export().metadata()).unwrap_or(std::ptr::null())
 }
 
 /// # Safety
 /// `out` must be writable and unowned; release the returned handle.
 #[no_mangle]
-pub unsafe extern "C" fn drasi_computation_plugin_entry(
-    out: *mut abi::PluginHandle,
-) -> abi::Status {
+pub unsafe extern "C" fn drasi_plugin_entry(out: *mut abi::PluginHandle) -> abi::Status {
     ENTERED.store(true, Ordering::Release);
     sdk::transport::status_boundary(|| unsafe { export().entry(out) })
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_bootstrap_v1() -> *const abi::bootstrap::PluginBootstrapV1
-{
+pub extern "C" fn drasi_plugin_bootstrap_v1() -> *const abi::bootstrap::PluginBootstrapV1 {
     export().bootstrap()
 }
 
 #[no_mangle]
-pub extern "C" fn drasi_computation_plugin_bootstrap_coordination_v1(
+pub extern "C" fn drasi_plugin_bootstrap_coordination_v1(
 ) -> *const abi::bootstrap_coordination::PluginBootstrapCoordinationV1 {
     static TABLE: OnceLock<abi::bootstrap_coordination::PluginBootstrapCoordinationV1> =
         OnceLock::new();

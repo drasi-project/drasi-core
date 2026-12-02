@@ -23,7 +23,7 @@ plugin_package_names="$(printf '%s' "$metadata" | python3 -c '
 import json,sys
 packages = json.load(sys.stdin)["packages"]
 names = sorted(p["name"] for p in packages
-               if (p.get("metadata") or {}).get("drasi-plugin", {}).get("abi-family") == "computation")
+               if "drasi-plugin" in (p.get("metadata") or {}))
 if not names:
     sys.exit("No plugins found in workspace metadata")
 print("\n".join(names))

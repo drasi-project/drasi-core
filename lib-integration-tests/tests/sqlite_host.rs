@@ -85,9 +85,7 @@ async fn snapshot_then_live(
     let file_bootstrap = bootstrap_plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
-        })
+        .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
         .context("missing SQLite file bootstrap factory")?;
     let instance = format!("sqlite-file-{name}");
     let core = lib_integration_tests::query_builder()

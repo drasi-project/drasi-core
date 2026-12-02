@@ -217,7 +217,7 @@ impl SourceBootstrapCoordination for MsSqlSourceFactory {
 }
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 
 #[cfg(test)]
 mod tests {
@@ -228,7 +228,7 @@ mod tests {
     fn factory_metadata_constructs_without_database_io() -> Result<()> {
         drasi_plugin_sdk::ExportedPlugin::new(plugin()?)?;
         #[cfg(feature = "dynamic-plugin")]
-        assert!(!drasi_computation_plugin_metadata().is_null());
+        assert!(!drasi_plugin_metadata().is_null());
         let metadata = MsSqlSourceFactory.metadata();
         assert_eq!(metadata.role, ComponentRole::Source);
         assert_eq!(metadata.completion, None);
