@@ -1022,7 +1022,10 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                 continue;
             };
             let implementation = spec.implementation.name.as_ref();
-            if !matches!(implementation, "drasi.bridge/source" | "drasi.bridge/sink") {
+            if !matches!(
+                implementation,
+                "drasi.bridge/source" | "drasi.bridge/reaction"
+            ) {
                 continue;
             }
             let config = bridge_config(spec)?;
@@ -1100,7 +1103,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                         // its receiver's cut is the egress frontier.
                         let mut endpoint = BridgeEndpointControl::connect(
                             output.clone(),
-                            ComponentRole::Sink,
+                            ComponentRole::Reaction,
                             output
                                 .tls
                                 .as_ref()

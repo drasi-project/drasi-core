@@ -156,7 +156,7 @@ fn bindings(journal: uuid::Uuid) -> OutputBindings {
         consumer: component(101),
         input: port("in"),
         journal,
-        subscriber: "sink".into(),
+        subscriber: "reaction".into(),
     }])
     .expect("destination binding")
 }
@@ -223,7 +223,7 @@ async fn durable_output_cannot_connect_to_a_volatile_pipe() {
     let merge = config.id.clone();
     let source_a = source_id("a");
     let source_b = source_id("b");
-    let sink = component(101);
+    let reaction = component(101);
     let merger = create(directory.path(), config).await;
     let graph = Graph::builder("merge-test")
         .source(
@@ -238,11 +238,11 @@ async fn durable_output_cannot_connect_to_a_volatile_pipe() {
             ComponentName::try_new("merge").expect("merger name"),
             Box::new(merger),
         )
-        .sink(
-            ComponentName::try_new("sink").expect("sink name"),
-            Box::new(CollectSink::new(
-                sink.clone(),
-                "sink",
+        .reaction(
+            ComponentName::try_new("reaction").expect("reaction name"),
+            Box::new(CollectReaction::new(
+                reaction.clone(),
+                "reaction",
                 &["in"],
                 Received::default(),
             )),
@@ -259,7 +259,7 @@ async fn durable_output_cannot_connect_to_a_volatile_pipe() {
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            edge(&merge, &sink),
+            edge(&merge, &reaction),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build();

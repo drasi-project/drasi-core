@@ -29,8 +29,8 @@ mod database;
 mod identity;
 #[path = "fixtures/mysql/parity.rs"]
 mod parity;
-#[path = "fixtures/sink_inputs.rs"]
-mod sink_inputs;
+#[path = "fixtures/reaction_inputs.rs"]
+mod reaction_inputs;
 #[path = "fixtures/mysql/storedproc.rs"]
 mod storedproc;
 #[path = "fixtures/mysql/subscribers.rs"]
@@ -73,9 +73,9 @@ impl Component for Capture {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.sender.send(input.envelope).await?;
@@ -93,13 +93,13 @@ async fn next(receiver: &mut mpsc::Receiver<ChangeEnvelope>) -> Result<ChangeEnv
 /// fields are secret references; everything else is literal.
 struct Settings {
     source: Value,
-    sink: Value,
+    reaction: Value,
 }
 #[async_trait]
 impl ConfigurationResolver for Settings {
     fn validate_reference(&self, key: &str) -> Result<()> {
         anyhow::ensure!(
-            matches!(key, "source-password" | "sink-password"),
+            matches!(key, "source-password" | "reaction-password"),
             "unknown MySQL settings"
         );
         Ok(())
@@ -108,7 +108,7 @@ impl ConfigurationResolver for Settings {
         self.validate_reference(key)?;
         Ok(match key {
             "source-password" => self.source["password"].clone(),
-            _ => self.sink["password"].clone(),
+            _ => self.reaction["password"].clone(),
         })
     }
 }
@@ -381,13 +381,13 @@ fn query_definition(label: &str) -> ContinuousQueryDefinition {
     }
 }
 
-/// A query's output stream, `<component ID>/out`, as the procedure sink's
+/// A query's output stream, `<component ID>/out`, as the procedure reaction's
 /// producer identities expect.
 fn output_stream(label: &str) -> StreamId {
     stream(&format!("{}/out", id(label)))
 }
 
-/// Adds one query (named by its label), its capture sink and its edges from
+/// Adds one query (named by its label), its capture reaction and its edges from
 /// `source`, to `procedures` and to the capture.
 fn query_branch(
     builder: ComponentBatchBuilder,
@@ -399,7 +399,7 @@ fn query_branch(
     let capture = format!("{label}-capture");
     Ok(builder
         .transformer(name(label), Box::new(query))
-        .sink(
+        .reaction(
             name(&capture),
             Box::new(Capture {
                 descriptor: ComponentDescriptor::try_new(
@@ -430,7 +430,7 @@ fn query_branch(
 }
 
 /// A `transactions` source owned by the single query `left`, initialized
-/// by the coordinated bootstrap, with the procedure sink on the query.
+/// by the coordinated bootstrap, with the procedure reaction on the query.
 struct TrackedGraph {
     core: DrasiLib,
     owners: Vec<Arc<QuerySourceProgress>>,
@@ -460,21 +460,21 @@ async fn tracked_graph(
                 == drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP
         })
         .context("transaction bootstrap")?;
-    let sink_factory = plugin_libraries[2]
+    let reaction_factory = plugin_libraries[2]
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
-        .context("transaction result sink")?
+        .context("transaction result reaction")?
         .clone();
     let mut settings = database.source_settings();
     settings["retention"] = json!("untilProcessed");
     let limits = source_limits(&settings)?;
     let names = ["left"];
-    let mut sink_settings = database.sink_settings();
-    sink_settings["outputs"] = names
+    let mut reaction_settings = database.reaction_settings();
+    reaction_settings["outputs"] = names
         .iter()
         .map(|name| {
             (
@@ -484,7 +484,7 @@ async fn tracked_graph(
         })
         .collect::<serde_json::Map<_, _>>()
         .into();
-    let sink_settings_value = sink_settings.clone();
+    let reaction_settings_value = reaction_settings.clone();
     let owners = names
         .iter()
         .map(|name| {
@@ -511,7 +511,7 @@ async fn tracked_graph(
                 ResourceRole::SecretStore,
                 Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                     source: settings.clone(),
-                    sink: sink_settings.clone(),
+                    reaction: reaction_settings.clone(),
                 }))),
             ),
         ),
@@ -526,14 +526,14 @@ async fn tracked_graph(
             .provide_resource(resource(name), handle)?;
     }
     let source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;
-    let sink = storedproc::sink_specification(&sink_factory, &sink_settings_value)?;
+    let reaction = storedproc::reaction_specification(&reaction_factory, &reaction_settings_value)?;
     builder = storedproc::declare_delivery(
         builder,
         &PathBuf::from(format!("{}-delivery", path.display())),
     )?;
     builder = builder
         .component(name("source"), source, source_factory)
-        .component(name("procedures"), sink, sink_factory)
+        .component(name("procedures"), reaction, reaction_factory)
         .bind_stream(endpoint("source", "out"), stream("changes"));
     // The paired provider on the source's bootstrap input serves each query's
     // snapshot and catch-up through the graph.
@@ -846,7 +846,7 @@ fn combine<const N: usize>(operation: &str, outcomes: [Result<()>; N]) -> Result
 
 async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
     // Without transactions the test also runs the procedure lifecycle, which
-    // kills the sink's sessions, on a server of its own.
+    // kills the reaction's sessions, on a server of its own.
     let mut database = if transactions {
         Database::shared(false, false).await?
     } else {
@@ -873,14 +873,14 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
         .find(|factory| factory.metadata().implementation.name.as_ref() == source_name)
         .context("untracked source")?
         .clone();
-    let sink_factory = plugin_libraries[2]
+    let reaction_factory = plugin_libraries[2]
         .factories()
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
-        .context("untracked output sink")?
+        .context("untracked output reaction")?
         .clone();
     let mut settings = database.source_settings();
     let settings_object = settings.as_object_mut().context("source settings")?;
@@ -892,7 +892,8 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
     let limits = source_limits(&settings)?;
     let source = source_specification(&source_factory, &settings, json!({"stream":"changes"}))?;
     let path = tempfile::tempdir()?;
-    let sink = storedproc::sink_specification(&sink_factory, &database.sink_settings())?;
+    let reaction =
+        storedproc::reaction_specification(&reaction_factory, &database.reaction_settings())?;
     let mut builder =
         storedproc::declare_delivery(ComponentBatch::builder(), &path.path().join("delivery"))?
             .declare_resource(ResourceSpecification {
@@ -907,14 +908,14 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
                     ResourceRole::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                         source: settings,
-                        sink: database.sink_settings(),
+                        reaction: database.reaction_settings(),
                     }))),
                 ),
             )?
             .component(name("source"), source, source_factory)
-            .component(name("procedures"), sink, sink_factory.clone())
+            .component(name("procedures"), reaction, reaction_factory.clone())
             .bind_stream(endpoint("source", "out"), stream("changes"));
-    // The consumer sink requires persistent producer identities.
+    // The consumer reaction requires persistent producer identities.
     let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         path.path().join("queries"),
         RocksIndexOptions::new(
@@ -988,8 +989,8 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             "left\t100\tchanged\nright\t100\tchanged");
         for query in &results { assert_eq!(rows(query).await?,[json!({"id":100,"value":"changed"})]); }
         if actual_input.is_some() {
-            storedproc::procedure_lifecycle(&database, &sink_factory).await?;
-            identity::rotation(&sink_factory).await?;
+            storedproc::procedure_lifecycle(&database, &reaction_factory).await?;
+            identity::rotation(&reaction_factory).await?;
         }
         Result::<()>::Ok(())
     }.await;

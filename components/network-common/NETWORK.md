@@ -3,7 +3,7 @@
 The six [independent network component crates](../PLUGINS.md) provide
 ComputationGraph HTTP/gRPC transport, HTTP bootstrap and browser SSE delivery. Each library
 registers its own factories and uses its package name as its plugin identity. The
-HTTP sink library registers two: the ordinary sink and the opt-in
+HTTP reaction library registers two: the ordinary reaction and the opt-in
 `drasi.network/http-delivery` consumer.
 Plugin ABI is **0.1.0**, independently of the workspace package version.
 Wire version is **1**, using binary computation envelopes
@@ -17,16 +17,16 @@ ordinary layouts are rejected.
 |---|---|---|
 | `drasi.network/http-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
 | `drasi.network/grpc-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
-| `drasi.network/http-sink` | `EnvelopeSink` | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/http-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-delivery` | consumer (`External`) | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/grpc-sink` | `EnvelopeSink` | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/sse-sink` | `EnvelopeSink` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/grpc-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/sse-reaction` | `EnvelopeReaction` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-bootstrap` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
 
 HTTP webhook/auth/mapping, REST bootstrap, HTTP/gRPC rendering and protocol
-helpers live in shared crates. The HTTP, gRPC and SSE sinks accept the standard graph-change
+helpers live in shared crates. The HTTP, gRPC and SSE reactions accept the standard graph-change
 schema from **any** producer — a source, a transformer or a query — through one
-decoder (see [Sink input](../reactions/REACTION-INPUT.md)). They project typed changes to the
+decoder (see [Reaction input](../reactions/REACTION-INPUT.md)). They project typed changes to the
 truthful change JSON at the actual network boundary (`operation`, canonical
 `identity`, only the images the record carries), using the same core JSON value
 projection as the existing output codecs. No query annotation is required, no
@@ -35,7 +35,7 @@ scheduler and fanout owner.
 
 ## Browser SSE
 
-[`drasi-reaction-sse`](../reactions/sse) supplies `drasi.network/sse-sink`,
+[`drasi-reaction-sse`](../reactions/sse) supplies `drasi.network/sse-reaction`,
 consuming standard graph-change envelopes from any producer directly from graph edges:
 
 ```json
@@ -54,18 +54,18 @@ output alias. No listener setting is required; the default host is `127.0.0.1`, 
 defaults shown above. A non-loopback host requires `authToken`, or an explicit
 `allowUnauthenticated: true` behind an authenticating proxy. Each input's stream selects the declared incoming output
 (a real component and output port of a source, transformer or query); a stream
-that is not a declared edge fails. Connect every output to the sink's `in` port. The untemplated data frame is
+that is not a declared edge fails. Connect every output to the reaction's `in` port. The untemplated data frame is
 `{"output":{"alias","component","port"},"sequence","publishedAt","changes":[…]}`
 where each change states its real `operation` (`ADD`, `REPLACE`, `PATCH`,
 `DELETE`), canonical `identity` and only the images the record carries (see
-[Sink input](../reactions/REACTION-INPUT.md)); `publishedAt` is the sink's own wall clock in
+[Reaction input](../reactions/REACTION-INPUT.md)); `publishedAt` is the reaction's own wall clock in
 milliseconds, not an event time. Heartbeat frames are `{"type":"heartbeat","ts":…}`.
-Patches and identity-only deletes are transmitted as such: the sink keeps no row
+Patches and identity-only deletes are transmitted as such: the reaction keeps no row
 cache, and the `@drasi/react` client owns applying them to its identity-keyed
 rows. The optional `output_snapshots` dependency exposes `/snapshot/:alias` for any
 bound output (source, transformer or query) as a JSON array of canonical `ADD`
 changes, read through the graph's output catalogue; an output without a snapshot
-provider, or a sink without the capability, answers `501`. It adds no result
+provider, or a reaction without the capability, answers `501`. It adds no result
 cache or query executor. The Server query-results and snapshot-first
 subscription APIs remain available separately.
 
@@ -81,7 +81,7 @@ connections immediately, and a timed-out Drain retains ownership so a later
 Stop finishes it. Restart requires that cleanup. Construction binds no socket
 or worker.
 
-The sink renders per-output/default templates and static/dynamic paths
+The reaction renders per-output/default templates and static/dynamic paths
 with the shared template engine, with explicit path-count bounds; a
 render failure is permanent and never falls back.
 Output snapshot readers have bounded admission, cancellation and host
@@ -104,8 +104,8 @@ The `drasi_reaction_http::delivery` module provides `HttpDeliveryHandler` and
 `HttpDeliveryHandler` as a `ConsumerMode::External` consumer, so the host's shared
 [`DeliveryRunner`](../../lib/docs/computation-graph-qos.md#opt-in-operation-completion)
 drives it; configuration (URL, secret token, timeouts, message limit, client TLS)
-is listed in [the HTTP sink configuration](../reactions/http/CONFIGURATION.md#http-delivery-consumer-fields).
-The ordinary `drasi.network/http-sink` never uses it. `HttpDeliveryEndpoint` is a
+is listed in [the HTTP reaction configuration](../reactions/http/CONFIGURATION.md#http-delivery-consumer-fields).
+The ordinary `drasi.network/http-reaction` never uses it. `HttpDeliveryEndpoint` is a
 reference receiver that an application hosts itself (feature `delivery-receiver`).
 
 The handler can also be constructed directly: supply a reqwest client, the
@@ -330,7 +330,7 @@ separately from event publication and are joined during cleanup.
 ### Fast-mode volatility, ordering and lifetime
 
 Without an admission binding, ingress is **volatile**. Successful network submission means acceptance into the
-bounded component queue, not persistent storage, query completion or sink
+bounded component queue, not persistent storage, query completion or reaction
 completion. Every event carries a real nonpersistent `GraphProducerProgress`
 identity; existing persistent graph processing can reject this upstream.
 No WAL, resume position, source recovery handle, durable input or bootstrap claim
@@ -339,11 +339,11 @@ is made. Initial performance-test graph data is ordinary ordered insert traffic.
 For the paired comparison, bind the source stream to its source ID
 (`facilities-db`, without `/out`). Queries use the single
 `ContinuousQueryFactory` execution path, without a compatibility switch.
-Query results reach HTTP/gRPC as ordinary result nodes; the sinks state each
+Query results reach HTTP/gRPC as ordinary result nodes; the reactions state each
 change's real `operation` and canonical `identity`, and no `source_id`,
 `processed_by`, `result_count` or query identity is synthesized. The loopback graph
 test covers this exact configuration.
-Receivers must be listening before starting gRPC sinks. Single-query timing is
+Receivers must be listening before starting gRPC reactions. Single-query timing is
 the closest scheduling comparison; multi-query runs also include differences
 in input/output component wiring and queue policies, not a different query engine.
 
@@ -363,7 +363,7 @@ over every registered user of its actual storage domain, then clean up and
 reconstruct before resolving the original session/sequence. Forced interruption
 is not a successful graceful drain or proof that the write rolled back.
 
-## HTTP sink configuration
+## HTTP reaction configuration
 
 ```json
 {
@@ -407,15 +407,15 @@ output. `maxBatchBytes` bounds collected inputs; `maxRequestBytes` splits
 rendered requests. See [DESIGN.md](../reactions/http/DESIGN.md) and
 [CONFIGURATION.md](../reactions/http/CONFIGURATION.md).
 
-**One adaptive batching object.** The HTTP source, HTTP sink and gRPC sink
+**One adaptive batching object.** The HTTP source, HTTP reaction and gRPC reaction
 publish the same nested `adaptive` object
 (`network-common::batching::AdaptiveBatchSettings`: `minBatchSize`,
 `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`, all defaulted, unknown
 keys rejected), checked by one validator and mapped onto the same throughput
-tiers. Sinks are bounded by the host's 65536-operation limit and publish at
+tiers. Reactions are bounded by the host's 65536-operation limit and publish at
 most 1024 inputs per batch; the source is bounded by its `ingressCapacity`.
 
-## gRPC sink configuration
+## gRPC reaction configuration
 
 ```json
 {
@@ -444,7 +444,7 @@ in the secret `secretMetadata` field.
 The new `drasi.v1.ChangeService/ProcessChanges` protocol carries an
 `OutputIdentity` (`alias`, `component`, `port`) and ordered `Change` items; the
 legacy `ReactionService/ProcessResults` query-result protocol is not used by the
-sink. It supports fixed and adaptive batches: the flat
+reaction. It supports fixed and adaptive batches: the flat
 `batchSize`/`batchFlushTimeoutMs` settings or the `adaptive` object.
 Count, byte and timeout limits flush real batches; output or rendered-metadata
 changes split RPCs without reordering items.
@@ -468,9 +468,9 @@ first delivery connects within `connectTimeoutMs` and the retry budget. With
 `requireConnectedAtStart: true`, Start connects with retries bounded by its own
 cancellation and deadline, and fails rather than reporting a lazy success.
 
-### Sink completion, retry, skip and cancellation
+### Reaction completion, retry, skip and cancellation
 
-Both sinks validate the input port, exact schema and declared incoming stream.
+Both reactions validate the input port, exact schema and declared incoming stream.
 They reject scheduling controls and snapshot/progress-only recovery control
 messages because they do not implement snapshot/recovery replacement. No query
 annotation is read.
@@ -495,17 +495,17 @@ multi-change envelope can already have partially delivered before a later change
 fails, and retries or cancellation can duplicate external effects.
 
 A template that fails to render is a permanent failure of that change; it
-never falls back to the default body. Every sink follows the graph's
+never falls back to the default body. Every reaction follows the graph's
 [delivery-failure model](../reactions/REACTION-GUIDE.md#delivery-failures): an
 exhausted transient failure fails the input transiently and the graph retries
 it in place with backoff (no manual Retry); a permanent failure follows
 `onPermanentFailure` — `stall` (default) records a terminal failure on the
-sink, `skip` logs the change with component/output/sequence/error, still
+reaction, `skip` logs the change with component/output/sequence/error, still
 delivers the input's other changes, and the graph counts the input as skipped.
 `skip` drops only permanently rejected changes, never an outage. Healthy paired runs should not measure failed
 request/retry timings.
 
-Client requests live in host-polled operation futures, not background sink
+Client requests live in host-polled operation futures, not background reaction
 processing queues. Cancellation drops pending calls/backoff, so `Abort` ends an
 in-flight delivery at once and `Drain` waits at most for the retry budget; stop drops owned
 client/channel handles after the host drains/cancels operations. The plugin's I/O

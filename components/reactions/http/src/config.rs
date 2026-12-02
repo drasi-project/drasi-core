@@ -1,12 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration of the HTTP sink (`drasi.network/http-sink`): fields,
+//! Configuration of the HTTP reaction (`drasi.network/http-reaction`): fields,
 //! published defaults and every check that does not need the graph's edges.
 
 use anyhow::{ensure, Context, Result};
 pub use drasi_contracts::PermanentFailurePolicy;
-use drasi_contracts::{OutputAliases, SinkOutputs};
+use drasi_contracts::{OutputAliases, ReactionOutputs};
 pub use drasi_http_common::reaction::config::HttpOutputTemplates;
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
@@ -81,13 +81,13 @@ impl UnroutedChanges {
     }
 }
 
-/// Settings of the HTTP graph-change sink. Each bound output may be a
+/// Settings of the HTTP graph-change reaction. Each bound output may be a
 /// source, a transformer or a query port. Secret values never print through
 /// `Debug`; serialization returns them because `configuration()` is the
 /// persistence hook.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HttpSinkConfig {
+pub struct HttpReactionConfig {
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -138,7 +138,7 @@ pub struct HttpSinkConfig {
     pub tls_client_private_key_pem: Option<SecretString>,
 }
 
-impl HttpSinkConfig {
+impl HttpReactionConfig {
     /// Field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
@@ -149,9 +149,9 @@ impl HttpSinkConfig {
             Field::new("url", String, false, "Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.").default_description("None; url or baseUrl is required."),
             Field::new("baseUrl", String, false, "Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint. Defaults to the origin of url.").default_description("The origin of url."),
             Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret(),
-            Field::new("headers", Object, false, "Static request headers. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied by the sink and may not be set. content-type defaults to application/json.").default(json!({})),
+            Field::new("headers", Object, false, "Static request headers. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied by the reaction and may not be set. content-type defaults to application/json.").default(json!({})),
             Field::map("secretHeaders", false, "Secret static request headers (for example API keys), merged into headers. The same naming rules apply and a name may not also appear in headers.", Field::item(String, "One header value; a secret reference.").secret()),
-            Field::new("outputTemplates", Object, false, "Per-output-alias (routes) and default (defaultTemplate) Handlebars templates for each operation (added, updated, deleted): body template, url, method and headers. Template headers may not name the sink's reserved headers."),
+            Field::new("outputTemplates", Object, false, "Per-output-alias (routes) and default (defaultTemplate) Handlebars templates for each operation (added, updated, deleted): body template, url, method and headers. Template headers may not name the reaction's reserved headers."),
             Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Adaptive host batching; requires batchEndpoint. The host retains inputs until delivery completes.", "65536")),
             Field::new("batchEndpoint", String, false, "Path relative to the base URL for POST {\"batch\":[...]} delivery; requires adaptive."),
             Field::new("maxBatchBytes", Integer, false, "Host collection byte bound for one batch of inputs.").default(batch_bytes()).minimum(1).maximum(MAX_BATCH_BYTES as u64),
@@ -168,7 +168,7 @@ impl HttpSinkConfig {
         ]
         .into_iter()
         .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
-        .expect("constant HTTP sink configuration")
+        .expect("constant HTTP reaction configuration")
     }
 
     /// Deserializes and validates everything that does not depend on the
@@ -294,7 +294,7 @@ impl HttpSinkConfig {
             (Some(adaptive), Some(endpoint)) => {
                 drasi_http_common::reaction::config::validate_batch_endpoint(endpoint)
                     .context("batchEndpoint")?;
-                adaptive.validate(drasi_network_common::batching::BatchLimit::SINK)?;
+                adaptive.validate(drasi_network_common::batching::BatchLimit::REACTION)?;
                 Ok(())
             }
         }
@@ -319,7 +319,7 @@ impl HttpSinkConfig {
                     let name: reqwest::header::HeaderName = name.parse()?;
                     ensure!(
                         !RESERVED_HEADERS.contains(&name.as_str()),
-                        "template header {name} is supplied by the sink and may not be templated"
+                        "template header {name} is supplied by the reaction and may not be templated"
                     );
                 }
                 let url = &spec.extension.url;
@@ -333,9 +333,9 @@ impl HttpSinkConfig {
     }
 
     /// Checks that depend on the incoming edges: template routes must name
-    /// an output of this sink, fully or by its last dotted segment (the rule
+    /// an output of this reaction, fully or by its last dotted segment (the rule
     /// changes are routed with).
-    pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
+    pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         let routes = self
             .output_templates
             .iter()
@@ -410,8 +410,9 @@ mod tests {
 
     #[test]
     fn defaults_are_published_exactly() -> Result<()> {
-        let config =
-            HttpSinkConfig::parse(json!({"outputs": outputs(), "url": "http://localhost/events"}))?;
+        let config = HttpReactionConfig::parse(
+            json!({"outputs": outputs(), "url": "http://localhost/events"}),
+        )?;
         assert_eq!(
             serde_json::to_value(config)?,
             json!({
@@ -427,7 +428,7 @@ mod tests {
 
     #[test]
     fn outputs_are_optional_aliases_and_old_keys_are_gone() -> Result<()> {
-        let config = HttpSinkConfig::parse(json!({"url": "http://localhost/events"}))?;
+        let config = HttpReactionConfig::parse(json!({"url": "http://localhost/events"}))?;
         assert!(config.outputs.is_empty());
         assert!(serde_json::to_value(&config)?.get("outputs").is_none());
         for stale in [
@@ -437,7 +438,7 @@ mod tests {
             json!({"outputs": {"bad id": {"component": OUTPUT_COMPONENT_ID}}, "url": "http://localhost/events"}),
             json!({}),
         ] {
-            assert!(HttpSinkConfig::parse(stale.clone()).is_err(), "{stale}");
+            assert!(HttpReactionConfig::parse(stale.clone()).is_err(), "{stale}");
         }
         Ok(())
     }
@@ -478,13 +479,13 @@ mod tests {
             json!({"outputTemplates":{"defaultTemplate":{"added":{"method":"TRACE"}}}}),
         ] {
             let value = with(field);
-            assert!(HttpSinkConfig::parse(value.clone()).is_err(), "{value}");
+            assert!(HttpReactionConfig::parse(value.clone()).is_err(), "{value}");
         }
     }
 
     #[test]
     fn secrets_normalize_and_never_print() -> Result<()> {
-        let config = HttpSinkConfig::parse(with(json!({
+        let config = HttpReactionConfig::parse(with(json!({
             "token": "super-secret-token",
             "secretHeaders": {"X-Api-Key": "super-secret-key"},
             "headers": {"X-Visible": "plain"}

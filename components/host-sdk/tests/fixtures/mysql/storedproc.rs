@@ -35,7 +35,7 @@ fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
     )))
 }
 
-/// Declares the graph-owned delivery resource every consumer sink needs.
+/// Declares the graph-owned delivery resource every consumer reaction needs.
 pub(crate) fn declare_delivery(
     builder: ComponentBatchBuilder,
     path: &Path,
@@ -59,29 +59,30 @@ pub(crate) fn declare_delivery(
         )?)
 }
 
-/// The flat sink specification: literal fields, the password as a secret
-/// reference to `sink-password`, and the delivery dependency.
-pub(crate) fn sink_specification(
+/// The flat reaction specification: literal fields, the password as a secret
+/// reference to `reaction-password`, and the delivery dependency.
+pub(crate) fn reaction_specification(
     factory: &plugins::PluginComponentFactory,
     settings: &Value,
 ) -> Result<ComponentSpecification> {
     let mut literal = settings.clone();
     literal
         .as_object_mut()
-        .context("sink settings object")?
+        .context("reaction settings object")?
         .remove("password");
-    let mut sink = factory.specification(id("procedures"), literal)?;
-    sink.configuration.insert(
+    let mut reaction = factory.specification(id("procedures"), literal)?;
+    reaction.configuration.insert(
         "password".into(),
         ConfigurationValue::Reference {
             resource: resource("settings"),
-            key: "sink-password".into(),
+            key: "reaction-password".into(),
             secret: true,
         },
     );
-    sink.dependencies
+    reaction
+        .dependencies
         .insert("consumer".into(), vec![resource("delivery")]);
-    Ok(sink)
+    Ok(reaction)
 }
 
 pub(crate) async fn consumer(
@@ -90,7 +91,7 @@ pub(crate) async fn consumer(
     configuration: Value,
     path: &Path,
 ) -> Result<plugins::PluginConsumerProxy> {
-    let inputs = sink_inputs::inputs_for(&configuration);
+    let inputs = reaction_inputs::inputs_for(&configuration);
     let mut consumer = factory
         .create_consumer(
             id(component),
@@ -142,7 +143,7 @@ pub(crate) fn input(
 }
 
 fn settings(database: &Database, template: &str) -> Value {
-    let mut settings = database.sink_settings();
+    let mut settings = database.reaction_settings();
     for event in ["added", "updated", "deleted"] {
         settings["defaultTemplate"][event]["template"] = json!(template);
     }
@@ -158,7 +159,7 @@ fn factory(plugin: &[Arc<PluginLibrary>]) -> Result<Arc<plugins::PluginComponent
                 == drasi_reaction_storedproc_mysql::MYSQL_STOREDPROC
         })
         .cloned()
-        .context("procedure sink")
+        .context("procedure reaction")
 }
 
 fn owner(component: &str) -> String {
@@ -183,16 +184,16 @@ pub(crate) async fn procedure_lifecycle(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let wait = input("left", 1, &[item(900, "held")])?;
-    let mut sink = consumer(
+    let mut reaction = consumer(
         factory,
         "held-procedure",
         settings(database, "CALL wait_effect({{param output.alias}})"),
         &directory.path().join("held"),
     )
     .await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
     {
-        let mut pending = Box::pin(sink.handle(wait.clone()));
+        let mut pending = Box::pin(reaction.handle(wait.clone()));
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 tokio::select! {
@@ -213,14 +214,15 @@ pub(crate) async fn procedure_lifecycle(
         .await??;
     }
     assert!(
-        sink.handle(wait.clone()).await.is_err(),
+        reaction.handle(wait.clone()).await.is_err(),
         "the host fences a cancelled delivery until Stop"
     );
-    sink.stop(&StopContext::new(
-        crate::hooks::scope("abort"),
-        StopMode::Abort,
-    ))
-    .await?;
+    reaction
+        .stop(&StopContext::new(
+            crate::hooks::scope("abort"),
+            StopMode::Abort,
+        ))
+        .await?;
     database
         .expect_count(
             "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE STATE='User sleep'",
@@ -234,9 +236,9 @@ pub(crate) async fn procedure_lifecycle(
         "0",
         "the KILLed CALL rolled back"
     );
-    sink.start(&crate::hooks::start_ctx()).await?;
-    sink.handle(wait.clone()).await?;
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.handle(wait.clone()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM audit WHERE operation='wait'")
@@ -273,17 +275,17 @@ async fn large_input(database: &Database, factory: &plugins::PluginComponentFact
     let directory = tempfile::tempdir()?;
     let changes: Vec<_> = (1..=5000).map(|id| item(id, "bulk")).collect();
     let large = input("left", 10, &changes)?;
-    let mut sink = consumer(
+    let mut reaction = consumer(
         factory,
         "bulk-procedures",
         settings(database, CALL),
         directory.path(),
     )
     .await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    tokio::time::timeout(Duration::from_secs(600), sink.handle(large)).await??;
-    assert_eq!(sink.progress().await?[0].completed_operations, 5000);
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    tokio::time::timeout(Duration::from_secs(600), reaction.handle(large)).await??;
+    assert_eq!(reaction.progress().await?[0].completed_operations, 5000);
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM effects WHERE value='bulk'")
@@ -330,16 +332,16 @@ async fn partial_failure_replay(
             .map(|id| item(id, "gated"))
             .collect::<Vec<_>>(),
     )?;
-    let mut sink = consumer(
+    let mut reaction = consumer(
         factory,
         "gated-procedures",
         settings(database, template),
         &directory.path().join("ledger"),
     )
     .await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    assert!(sink.handle(batch.clone()).await.is_err());
-    assert_eq!(sink.progress().await?[0].completed_operations, 2);
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    assert!(reaction.handle(batch.clone()).await.is_err());
+    assert_eq!(reaction.progress().await?[0].completed_operations, 2);
     let audited = "SELECT COUNT(*) FROM audit WHERE id BETWEEN 7001 AND 7005";
     assert_eq!(
         database.sql(audited).await?,
@@ -352,8 +354,8 @@ async fn partial_failure_replay(
     database
         .sql("UPDATE failure_gate SET enabled=false")
         .await?;
-    sink.handle(batch.clone()).await?;
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.handle(batch.clone()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     assert_eq!(database.sql(audited).await?, "5");
     // A fresh local ledger models a crash after the destination commit but
     // before the host recorded completion: the cursor skips every effect.
@@ -378,29 +380,31 @@ async fn reconnect_after_kill(
     factory: &plugins::PluginComponentFactory,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let mut sink = consumer(
+    let mut reaction = consumer(
         factory,
         "killed-procedures",
         settings(database, CALL),
         directory.path(),
     )
     .await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    sink.handle(input("left", 30, &[item(8001, "before-kill")])?)
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction
+        .handle(input("left", 30, &[item(8001, "before-kill")])?)
         .await?;
     let sessions = database
         .sql("SELECT GROUP_CONCAT(ID) FROM information_schema.PROCESSLIST WHERE USER='root' AND ID<>CONNECTION_ID() AND COMMAND='Sleep'")
         .await?;
     anyhow::ensure!(
         sessions != "NULL" && !sessions.is_empty(),
-        "sink session not found"
+        "reaction session not found"
     );
     for session in sessions.split(',') {
         database.sql(&format!("KILL {session}")).await?;
     }
-    sink.handle(input("left", 31, &[item(8002, "after-kill")])?)
+    reaction
+        .handle(input("left", 31, &[item(8002, "after-kill")])?)
         .await?;
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM effects WHERE id IN (8001,8002)")
@@ -414,26 +418,27 @@ async fn reconnect_after_kill(
 async fn erase_twice(database: &Database, factory: &plugins::PluginComponentFactory) -> Result<()> {
     let directory = tempfile::tempdir()?;
     for (component, sequence) in [("erased-procedures", 40), ("kept-procedures", 41)] {
-        let mut sink = consumer(
+        let mut reaction = consumer(
             factory,
             component,
             settings(database, CALL),
             &directory.path().join(component),
         )
         .await?;
-        sink.start(&crate::hooks::start_ctx()).await?;
-        sink.handle(input(
-            "left",
-            sequence,
-            &[item(9000 + sequence as i64, "erase")],
-        )?)
-        .await?;
-        sink.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction
+            .handle(input(
+                "left",
+                sequence,
+                &[item(9000 + sequence as i64, "erase")],
+            )?)
+            .await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
         assert_eq!(rows_of(database, component).await?, "1");
         if component == "erased-procedures" {
-            sink.dispose(&crate::hooks::erase_ctx()).await?;
+            reaction.dispose(&crate::hooks::erase_ctx()).await?;
         } else {
-            sink.dispose(&crate::hooks::dispose_ctx()).await?;
+            reaction.dispose(&crate::hooks::dispose_ctx()).await?;
         }
     }
     assert_eq!(rows_of(database, "erased-procedures").await?, "0");
@@ -458,22 +463,23 @@ async fn stream_capacity(
     let directory = tempfile::tempdir()?;
     let mut configuration = settings(database, CALL);
     configuration["maxStreams"] = json!(1);
-    let mut sink = consumer(
+    let mut reaction = consumer(
         factory,
         "capped-procedures",
         configuration,
         directory.path(),
     )
     .await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    sink.handle(input("left", 50, &[item(9501, "cap")])?)
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction
+        .handle(input("left", 50, &[item(9501, "cap")])?)
         .await?;
-    let error = sink
+    let error = reaction
         .handle(input("right", 51, &[item(9502, "cap")])?)
         .await
         .expect_err("a second stream exceeds maxStreams");
     assert!(format!("{error:#}").contains("maxStreams"), "{error:#}");
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     assert_eq!(rows_of(database, "capped-procedures").await?, "1");
     Ok(())
 }
@@ -495,7 +501,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
     );
     let factory = drasi_reaction_storedproc_mysql::MySqlStoredProcFactory;
     let request = CreateRequest {
-        inputs: sink_inputs::inputs_for(&configuration),
+        inputs: reaction_inputs::inputs_for(&configuration),
         id: id("retry-procedures"),
         implementation: factory.metadata().implementation,
         configuration_version: 1,
@@ -504,7 +510,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         activation_credentials_bound: false,
         update_directive: None,
     };
-    let Component::Consumer(mut sink) = factory
+    let Component::Consumer(mut reaction) = factory
         .create(
             &request,
             ControlSender::default(),
@@ -526,8 +532,8 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         input("left", 60, &[item(9601, "retry")])?,
         &codec,
     )?;
-    sink.start(&mut crate::hooks::sdk::start_ctx()).await?;
-    let first = sink.handle(batch.item(0)?).await;
+    reaction.start(&mut crate::hooks::sdk::start_ctx()).await?;
+    let first = reaction.handle(batch.item(0)?).await;
     assert!(first.is_err());
     assert_eq!(
         drasi_contracts::delivery_failure_class(first.as_ref().expect_err("failed")),
@@ -535,9 +541,9 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         "a procedure SIGNAL is permanent"
     );
     database.sql("UPDATE retry_gate SET enabled=false").await?;
-    sink.handle(batch.item(0)?).await?;
-    sink.handle(batch.item(0)?).await?;
-    sink.stop(&crate::hooks::sdk::stop_ctx()).await?;
+    reaction.handle(batch.item(0)?).await?;
+    reaction.handle(batch.item(0)?).await?;
+    reaction.stop(&crate::hooks::sdk::stop_ctx()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM effects WHERE id=9601")
@@ -629,18 +635,19 @@ async fn volatile_queries(
 
     let mut configuration = settings(database, CALL);
     configuration["deliveryGuarantee"] = json!("atLeastOnce");
-    let mut sink = consumer(
+    let mut reaction = consumer(
         factory,
         "volatile-procedures",
         configuration,
         &directory.path().join("volatile"),
     )
     .await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
     let first = volatile_input(FIRST, 1, 9701, "first")?;
-    sink.handle(first.clone()).await?;
-    sink.handle(first).await?;
-    sink.handle(volatile_input(FIRST, 2, 9702, "second")?)
+    reaction.handle(first.clone()).await?;
+    reaction.handle(first).await?;
+    reaction
+        .handle(volatile_input(FIRST, 2, 9702, "second")?)
         .await?;
     assert_eq!(
         database.sql(audited).await?,
@@ -648,7 +655,8 @@ async fn volatile_queries(
         "deduplicated within a run"
     );
     // A restarted producer reuses low sequences under a new epoch.
-    sink.handle(volatile_input(SECOND, 1, 9703, "restarted")?)
+    reaction
+        .handle(volatile_input(SECOND, 1, 9703, "restarted")?)
         .await?;
     assert_eq!(database.sql(audited).await?, "3");
     assert_eq!(rows_of(database, "volatile-procedures").await?, "1");
@@ -661,7 +669,7 @@ async fn volatile_queries(
             .await?,
         "64\t4"
     );
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     graph_refuses_volatile_queries(database, factory).await?;
     Ok(())
 }
@@ -690,8 +698,8 @@ impl EnvelopeSource for IdleFeed {
 }
 
 /// The graph refuses, when it binds the edge, to connect an exactly-once
-/// procedure sink to a query on an in-memory index provider: the edge fails
-/// and the sink node carries the terminal binding failure while both nodes
+/// procedure reaction to a query on an in-memory index provider: the edge fails
+/// and the reaction node carries the terminal binding failure while both nodes
 /// stay in the graph. With `deliveryGuarantee: atLeastOnce` the edge binds.
 async fn graph_refuses_volatile_queries(
     database: &Database,
@@ -699,7 +707,7 @@ async fn graph_refuses_volatile_queries(
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let build = |mut configuration: Value| -> Result<Graph> {
-        // The sink's output aliases select this graph's query.
+        // The reaction's output aliases select this graph's query.
         configuration["outputs"] = json!({
             "query": {"component": database::fixture_id("graph-query"), "port": "out"}
         });
@@ -712,7 +720,7 @@ async fn graph_refuses_volatile_queries(
             .dependencies
             .insert("indexes".into(), vec![resource("memory")]);
         // The password is a secret reference, as in the other graph proofs.
-        let sink = sink_specification(factory, &configuration)?;
+        let reaction = reaction_specification(factory, &configuration)?;
         let edge =
             EdgeDefinition::new(endpoint("graph-query", "out"), endpoint("procedures", "in"));
         let builder = Graph::builder(ComponentBatch::GRAPH_ID)
@@ -741,7 +749,7 @@ async fn graph_refuses_volatile_queries(
                     ResourceRole::SecretStore,
                     Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                         source: database.source_settings(),
-                        sink: database.sink_settings(),
+                        reaction: database.reaction_settings(),
                     }))),
                 ),
             )?
@@ -779,7 +787,7 @@ async fn graph_refuses_volatile_queries(
                 Box::new(BoundedPipeConfig { capacity: 4 }),
             )
             .component(name("graph-query"), query, queries)
-            .component(name("procedures"), sink, factory.clone())
+            .component(name("procedures"), reaction, factory.clone())
             .bind_stream(edge.from.clone(), stream("graph-query/out"))
             .connect(edge, Box::new(BoundedPipeConfig { capacity: 4 }));
         Ok(builder.build()?)
@@ -827,16 +835,16 @@ async fn graph_refuses_volatile_queries(
             observed.components[&id("graph-query")].clone(),
         ))
     };
-    let (relationship, sink, query) =
+    let (relationship, reaction, query) =
         deployed(build(settings(database, CALL))?, edge.clone()).await?;
     anyhow::ensure!(
         relationship.binding == BindingState::Failed,
         "{relationship:?}"
     );
-    let failure = sink
+    let failure = reaction
         .failure
         .clone()
-        .context("the sink carries the binding failure")?;
+        .context("the reaction carries the binding failure")?;
     anyhow::ensure!(
         failure.phase == FailurePhase::Binding
             && failure.disposition == FailureDisposition::Terminal
@@ -849,14 +857,17 @@ async fn graph_refuses_volatile_queries(
             ),
         "{failure:?}"
     );
-    anyhow::ensure!(sink.realization == RealizationState::Blocked, "{sink:?}");
+    anyhow::ensure!(
+        reaction.realization == RealizationState::Blocked,
+        "{reaction:?}"
+    );
     anyhow::ensure!(query.failure.is_none(), "{query:?}");
     let mut opted = settings(database, CALL);
     opted["deliveryGuarantee"] = json!("atLeastOnce");
-    let (relationship, sink, _) = deployed(build(opted)?, edge).await?;
+    let (relationship, reaction, _) = deployed(build(opted)?, edge).await?;
     anyhow::ensure!(
-        relationship.binding == BindingState::Bound && sink.failure.is_none(),
-        "{relationship:?} {sink:?}"
+        relationship.binding == BindingState::Bound && reaction.failure.is_none(),
+        "{relationship:?} {reaction:?}"
     );
     Ok(())
 }

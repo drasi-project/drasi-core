@@ -81,8 +81,8 @@ pub const SPANS: &[SpanDefinition] = &[
     span!("transformer.confirm_outputs", Debug, "graph transformer delivery_completed invocation", "One transformer confirmation hook after outgoing acceptance, not downstream handling completion; an empty emission batch is allowed", ["output_count"]),
     span!("component.confirm_outputs", Debug, "unclassified graph delivery_completed invocation", "One confirmation hook after outgoing acceptance, not downstream handling completion; an empty emission batch is allowed", ["output_count"]),
     span!("pipe.send", Debug, "physical pipe provider", "One acceptance attempt including capacity wait, not one per logical edge; partial or uncertain acceptance is not rollback", ["queue_id", "output_port", "acceptance"]),
-    span!("sink.handle", Basic, "graph sink execution", "One input handler call to its declared accepted or handled boundary", ["input_port", "input_count", "change_count", "completion"]),
-    span!("sink.handle_batch", Basic, "graph sink execution", "One actual batch handler call, excluding batch collection", ["input_port", "input_count", "change_count", "completion", "links_truncated"]),
+    span!("reaction.handle", Basic, "graph reaction execution", "One input handler call to its declared accepted or handled boundary", ["input_port", "input_count", "change_count", "completion"]),
+    span!("reaction.handle_batch", Basic, "graph reaction execution", "One actual batch handler call, excluding batch collection", ["input_port", "input_count", "change_count", "completion", "links_truncated"]),
     span!("pipe.acknowledge", Debug, "acknowledgement provider", "One supported acknowledgement completion; dropping a delivery is not acknowledgement", ["queue_id", "input_port", "handling_outcome"]),
     span!("query.bootstrap", Basic, "query bootstrap owner", "One aggregate bootstrap run, not a span per snapshot row", ["query_id", "source_count", "input_count", "change_count"]),
     span!("component.scheduled", Basic, "graph/query scheduled execution", "One actual due-work unit, not an idle wakeup; do not duplicate query.process, transformer.process or component.process", ["work_kind", "output_count"]),
@@ -140,7 +140,7 @@ pub const METRICS: &[MetricDefinition] = &[
     metric!("drasi.queue.blocked_enqueues", Counter, One, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed blocking events, not reconstructed from coalescing inspection"),
     metric!("drasi.queue.drops", Counter, One, Basic, false, ["queue_id"], "physical queue provider", "Provider-observed discarded deliveries; lossy acceptance can still discard"),
     metric!("drasi.queue.edge_info", Gauge, One, Basic, false, ["queue_id", "from_component_id", "to_component_id"], "physical queue provider", "One for each graph edge bound to the physical queue; zero once that edge or the queue's binding is gone"),
-    metric!("drasi.reaction.checkpoint_lag_events", Gauge, One, Persistence, true, ["reaction_id", "query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque sinks"),
+    metric!("drasi.reaction.checkpoint_lag_events", Gauge, One, Persistence, true, ["reaction_id", "query_id"], "reaction checkpoint owner", "Known checkpoint lag only; no fabricated zero for opaque reactions"),
     metric!("drasi.errors", Counter, One, Basic, true, ["error_kind"], "failed operation owner", "One failed operation, not each reporting or propagation of its cause"),
     metric!("drasi.query.engine.duration", Histogram, Seconds, Basic, true, ["query_id", "phase"], "query evaluator", "Actual inner evaluation duration, excluding result hooks/commit and output-only replay"),
     metric!("drasi.query.commit.duration", Histogram, Seconds, Persistence, true, ["query_id", "phase", "outcome"], "query transaction owner", "Actual session commit attempt duration, including failure/cancellation, excluding evaluation and result hooks"),
@@ -149,7 +149,7 @@ pub const METRICS: &[MetricDefinition] = &[
     metric!("drasi.reaction.dedup_skips", Counter, One, Persistence, true, ["reaction_id", "query_id"], "reaction dedup owner", "Actual skipped result envelopes, once at the deciding adapter or worker"),
     metric!("drasi.reaction.gaps_detected", Counter, One, Persistence, true, ["reaction_id", "query_id"], "reaction recovery owner", "Actual gap detections, not coalesced inspection reports"),
     metric!("drasi.reaction.recovery_triggers", Counter, One, Persistence, true, ["reaction_id", "query_id", "policy"], "reaction recovery owner", "Actual recovery-policy invocations, not reset completions"),
-    metric!("drasi.pipeline.end_to_end.duration", Histogram, Seconds, Deferred, true, ["query_id", "phase"], "host handled-branch timing owner", "Explicit opt-in; successful fully handled query-output envelope per sink from a valid live source origin; not graph-wide completion"),
+    metric!("drasi.pipeline.end_to_end.duration", Histogram, Seconds, Deferred, true, ["query_id", "phase"], "host handled-branch timing owner", "Explicit opt-in; successful fully handled query-output envelope per reaction from a valid live source origin; not graph-wide completion"),
 ];
 
 pub fn metric_definition(name: &str) -> Option<&'static MetricDefinition> {

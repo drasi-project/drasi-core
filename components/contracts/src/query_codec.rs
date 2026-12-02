@@ -449,7 +449,7 @@ impl QueryChangeCodec {
     }
 
     /// Describe an explicit recovery skip without pretending to replace rows.
-    /// This is not a handled checkpoint until a recovery-aware sink accepts it.
+    /// This is not a handled checkpoint until a recovery-aware reaction accepts it.
     /// The explicit output scope is required even though no rows are carried.
     pub fn progress_envelope(
         projector: &ResultNodeProjector,

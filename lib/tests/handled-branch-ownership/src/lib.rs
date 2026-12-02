@@ -57,7 +57,7 @@ pub struct Diagnostics {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BranchKey {
     pub output: u64,
-    pub sink: u64,
+    pub reaction: u64,
 }
 
 struct Branch {

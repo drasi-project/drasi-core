@@ -14,7 +14,7 @@ use drasi_storedproc_common::driver::Connector;
 use tokio_postgres::{Client, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
-/// The fixed `application_name`, so operators can find the sink's sessions.
+/// The fixed `application_name`, so operators can find the reaction's sessions.
 pub const APPLICATION_NAME: &str = "drasi-plugin-storedproc-postgres";
 
 pub(crate) type DriverResult = Result<(), tokio_postgres::Error>;
@@ -28,7 +28,7 @@ pub struct Login {
 }
 
 /// Opens sessions for one activation: the configuration's endpoint with
-/// the activation's login, bound to this sink's owner and progress table.
+/// the activation's login, bound to this reaction's owner and progress table.
 pub struct PgConnector {
     config: PostgresStoredProcConfig,
     login: Login,
@@ -130,7 +130,7 @@ async fn drive(
 ) -> DriverResult {
     let result = connection.await;
     if let Err(error) = &result {
-        log::warn!("PostgreSQL sink connection ended: {error}");
+        log::warn!("PostgreSQL reaction connection ended: {error}");
     }
     result
 }

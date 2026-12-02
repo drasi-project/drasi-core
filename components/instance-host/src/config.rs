@@ -318,7 +318,7 @@ impl HostConfig {
                 };
                 matches!(
                     spec.implementation.name.as_ref(),
-                    "drasi.bridge/source" | "drasi.bridge/sink"
+                    "drasi.bridge/source" | "drasi.bridge/reaction"
                 )
                 .then_some((component, spec))
             })

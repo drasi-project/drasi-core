@@ -14,7 +14,7 @@
 
 //! OpenTelemetry getting-started example: the OTel source plugin projects
 //! telemetry forwarded by a Collector into a live graph, a continuous query
-//! reads service latencies from it, and the log sink prints each change.
+//! reads service latencies from it, and the log reaction prints each change.
 
 use anyhow::Result;
 use drasi_host_sdk::plugins::PluginLibrary;

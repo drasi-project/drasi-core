@@ -565,7 +565,7 @@ async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> any
         .dependencies
         .insert("consumer".into(), vec![resource.clone()]);
     factory.validate(&specification)?;
-    // A sink that does not declare Host-owned delivery refuses the binding.
+    // A reaction that does not declare Host-owned delivery refuses the binding.
     let plain = super::plugin().factories()[2].clone();
     let mut plain_specification = plain.specification(id(424), json!({}))?;
     plain_specification
@@ -831,7 +831,7 @@ fn consumer_factory_contract_rejects_acceptance_snapshot_and_independent_control
         .validate_factory(&metadata)
         .is_err());
     metadata.capabilities.snapshot_inputs.clear();
-    metadata.completion = Some(SinkCompletion::Accepted);
+    metadata.completion = Some(ReactionCompletion::Accepted);
     assert!(sdk::ConsumerMode::External
         .validate_factory(&metadata)
         .is_err());
@@ -892,7 +892,7 @@ async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> an
         let mut scope = scope();
         scope.instance_id = instance.into();
         let factory = factory(&plugin, sdk::ConsumerMode::Transactional);
-        let mut sink = initialized_consumer(
+        let mut reaction = initialized_consumer(
             factory.as_ref(),
             id(423),
             json!({}),
@@ -901,9 +901,13 @@ async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> an
             resource.options.clone(),
         )
         .await?;
-        sink.start(&crate::plugins::test_hooks::start_ctx()).await?;
-        sink.handle(batch()?).await?;
-        sink.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+        reaction
+            .start(&crate::plugins::test_hooks::start_ctx())
+            .await?;
+        reaction.handle(batch()?).await?;
+        reaction
+            .stop(&crate::plugins::test_hooks::stop_ctx())
+            .await?;
         assert_eq!(
             count(resource.provider.as_ref()).await?,
             Some(ElementValue::Integer(3))

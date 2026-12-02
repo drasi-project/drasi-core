@@ -70,9 +70,9 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -175,7 +175,7 @@ async fn measure(
     }
     let last = sequence;
     let source = fixture_support::component_id(2);
-    let sink = fixture_support::component_id(3);
+    let reaction = fixture_support::component_id(3);
     let owner = Arc::new(QuerySourceProgress::new(
         "memory-provider-isolation",
         id.clone(),
@@ -213,11 +213,11 @@ async fn measure(
             .progress(owner.clone())
             .catalog(catalog.clone()),
     )?
-    .sink(
-        ComponentName::try_new("sink")?,
+    .reaction(
+        ComponentName::try_new("reaction")?,
         Box::new(Collect {
             descriptor: descriptor(
-                sink.clone(),
+                reaction.clone(),
                 "in",
                 PortDirection::Input,
                 &QueryChangeCodec::schema(),
@@ -235,7 +235,7 @@ async fn measure(
     .connect(
         EdgeDefinition::new(
             Endpoint::new(id.clone(), PortId::try_new("out")?),
-            Endpoint::new(sink, PortId::try_new("in")?),
+            Endpoint::new(reaction, PortId::try_new("in")?),
         ),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );

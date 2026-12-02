@@ -402,9 +402,9 @@ impl Component for RecordingReaction {
 }
 
 #[async_trait]
-impl EnvelopeSink for RecordingReaction {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for RecordingReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let sequence = QueryChangeCodec::query_sequence(&input.envelope)?;
@@ -428,7 +428,7 @@ impl ReactionFactory {
     fn new() -> Result<Self> {
         Ok(Self(FactoryDescriptor {
             implementation: ImplementationIdentity::try_new("test/checkpointed-reaction", "1")?,
-            role: ComponentRole::Sink,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema {
                 fields: BTreeMap::from([(
@@ -479,7 +479,7 @@ impl ComponentFactory for ReactionFactory {
             .as_str()
             .context("reaction path")
             .map_err(ComponentCreationError::terminal)?;
-        let reaction = CheckpointedSink::new(
+        let reaction = CheckpointedReaction::new(
             Box::new(RecordingReaction {
                 descriptor: context.specification.descriptor.clone(),
                 path: PathBuf::from(path),
@@ -487,7 +487,7 @@ impl ComponentFactory for ReactionFactory {
             progress.0.clone(),
         )
         .map_err(ComponentCreationError::terminal)?;
-        Ok(ConstructedComponent::sink(Box::new(reaction)))
+        Ok(ConstructedComponent::reaction(Box::new(reaction)))
     }
 }
 
@@ -596,8 +596,8 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
                 PipeRequirements::default(),
             )],
         )?,
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
+        role: ComponentRole::Reaction,
+        completion: Some(ReactionCompletion::Handled),
         implementation: ReactionFactory::new()?.descriptor().implementation.clone(),
         configuration_version: 1,
         configuration: BTreeMap::from([(
@@ -840,7 +840,7 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     );
     resources.append("left", 6).await?;
     wait_query(&resources, "left", 6).await?;
-    // The stopped sink keeps this journal full: interrupt, rather than request
+    // The stopped reaction keeps this journal full: interrupt, rather than request
     // a drain, to recover the producer's retained output in the next instance.
     core.graph_control()?.cancel();
     tokio::time::timeout(DEADLINE, core.shutdown()).await??;

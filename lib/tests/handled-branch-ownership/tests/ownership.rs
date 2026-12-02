@@ -27,8 +27,8 @@ fn rig() -> Rig {
     (registry, clock)
 }
 
-fn key(output: u64, sink: u64) -> BranchKey {
-    BranchKey { output, sink }
+fn key(output: u64, reaction: u64) -> BranchKey {
+    BranchKey { output, reaction }
 }
 
 fn advance(clock: &AtomicU64, milliseconds: u64) {

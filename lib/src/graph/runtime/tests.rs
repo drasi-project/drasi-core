@@ -199,7 +199,7 @@ async fn graph_registry_is_authoritative_for_owned_components() {
         .await
         .unwrap();
     let (reaction, _output) = core
-        .add_graph_reaction("reaction", &["query"], false)
+        .add_application_reaction("reaction", &["query"], false)
         .await
         .unwrap();
     let source_id = core
@@ -330,7 +330,7 @@ async fn public_operations_share_the_single_graph_runtime() {
         .await
         .unwrap();
     let (_reaction, _output) = core
-        .add_graph_reaction("reaction", &["query"], false)
+        .add_application_reaction("reaction", &["query"], false)
         .await
         .unwrap();
     for id in ["source", "query", "reaction"] {
@@ -2878,7 +2878,7 @@ async fn source_retirement_rejects_bound_queries_without_retargeting_by_name() {
         .await
         .unwrap();
     let (_, mut output) = core
-        .add_graph_reaction("reaction", &["query"], false)
+        .add_application_reaction("reaction", &["query"], false)
         .await
         .unwrap();
     let source_id = component_id_by_name(&core, "source");
@@ -2946,7 +2946,7 @@ async fn recreated_consumers_release_the_retired_source_and_query_dependencies()
         .build()
         .await
         .unwrap();
-    core.add_graph_reaction("reaction", &["q1"], false)
+    core.add_application_reaction("reaction", &["q1"], false)
         .await
         .unwrap();
     let old_reaction = component_id_by_name(&core, "reaction");
@@ -2971,7 +2971,7 @@ async fn recreated_consumers_release_the_retired_source_and_query_dependencies()
     .await
     .unwrap();
     let (reaction, _) = core
-        .add_graph_reaction("reaction", &["q2"], false)
+        .add_application_reaction("reaction", &["q2"], false)
         .await
         .unwrap();
     reaction.wait_created().await.unwrap();
@@ -3314,7 +3314,7 @@ async fn quiescing_a_query_pauses_its_independently_driven_graph() {
         .await
         .unwrap();
     let (reaction, mut output) = core
-        .add_graph_reaction("reaction", &["query"], false)
+        .add_application_reaction("reaction", &["query"], false)
         .await
         .unwrap();
     core.start().await.unwrap();

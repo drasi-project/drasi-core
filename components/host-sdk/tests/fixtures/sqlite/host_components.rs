@@ -43,9 +43,9 @@ impl Component for Capture {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let mut events = self
@@ -77,8 +77,8 @@ fn id(value: &str) -> ComponentId {
         "first" => "00000000-0000-0000-0000-000000000081",
         "second" => "00000000-0000-0000-0000-000000000082",
         "third" => "00000000-0000-0000-0000-000000000083",
-        "first-sink" => "00000000-0000-0000-0000-000000000181",
-        "second-sink" => "00000000-0000-0000-0000-000000000182",
+        "first-reaction" => "00000000-0000-0000-0000-000000000181",
+        "second-reaction" => "00000000-0000-0000-0000-000000000182",
         "first-results" => "00000000-0000-0000-0000-000000000281",
         "second-results" => "00000000-0000-0000-0000-000000000282",
         "third-results" => "00000000-0000-0000-0000-000000000283",
@@ -344,11 +344,11 @@ async fn plain_graph(
         )?;
         query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(bootstrap)))?;
         results.push(result_reader(&query)?);
-        let sink = format!("{name}-sink");
+        let reaction = format!("{name}-reaction");
         let events: Events = Arc::default();
         let capture = Capture {
             descriptor: ComponentDescriptor::try_new(
-                id(&sink),
+                id(&reaction),
                 vec![PortDescriptor::new(
                     PortId::try_new("in")?,
                     PortDirection::Input,
@@ -364,8 +364,8 @@ async fn plain_graph(
                 drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 Box::new(query),
             )
-            .sink(
-                drasi_lib::graph::ComponentName::try_new(sink.as_str())
+            .reaction(
+                drasi_lib::graph::ComponentName::try_new(reaction.as_str())
                     .expect("fixture component name"),
                 Box::new(capture),
             )
@@ -378,7 +378,7 @@ async fn plain_graph(
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             )
             .connect(
-                EdgeDefinition::new(endpoint(name, "out"), endpoint(&sink, "in")),
+                EdgeDefinition::new(endpoint(name, "out"), endpoint(&reaction, "in")),
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             );
     }
@@ -553,7 +553,13 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
         } = plain_graph(&plugins, &path, port, Vec::new()).await?;
         let result = async {
             core.start().await?;
-            for name in ["first", "second", "source", "first-sink", "second-sink"] {
+            for name in [
+                "first",
+                "second",
+                "source",
+                "first-reaction",
+                "second-reaction",
+            ] {
                 let component_name =
                     drasi_core_types::ComponentName::try_new(name).expect("fixture component name");
                 tokio::time::timeout(
@@ -924,7 +930,7 @@ async fn transaction_graph(
             Some(owner.clone()),
         )?;
         results.push(result_reader(&query)?);
-        let sink = format!("{name}-sink");
+        let reaction = format!("{name}-reaction");
         let events: Events = Arc::default();
         handled.push(events.clone());
         builder = builder
@@ -932,12 +938,12 @@ async fn transaction_graph(
                 drasi_lib::graph::ComponentName::try_new(*name).expect("fixture component name"),
                 Box::new(query),
             )
-            .sink(
-                drasi_lib::graph::ComponentName::try_new(sink.as_str())
+            .reaction(
+                drasi_lib::graph::ComponentName::try_new(reaction.as_str())
                     .expect("fixture component name"),
                 Box::new(Capture {
                     descriptor: ComponentDescriptor::try_new(
-                        id(&sink),
+                        id(&reaction),
                         vec![PortDescriptor::new(
                             PortId::try_new("in")?,
                             PortDirection::Input,
@@ -955,7 +961,7 @@ async fn transaction_graph(
             .connect(live.clone(), Box::new(BoundedPipeConfig { capacity: 8 }))
             .relationship_policy(live, RelationshipPolicy::live_only())
             .connect(
-                EdgeDefinition::new(endpoint(name, "out"), endpoint(&sink, "in")),
+                EdgeDefinition::new(endpoint(name, "out"), endpoint(&reaction, "in")),
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             );
     }

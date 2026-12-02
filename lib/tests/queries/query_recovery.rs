@@ -137,13 +137,13 @@ struct ConsumerState {
     handled: AtomicUsize,
 }
 
-struct RecoverySink {
+struct RecoveryReaction {
     descriptor: ComponentDescriptor,
     state: Arc<ConsumerState>,
     batching: bool,
 }
 
-impl RecoverySink {
+impl RecoveryReaction {
     fn new(state: Arc<ConsumerState>) -> Self {
         Self {
             descriptor: ComponentDescriptor::try_new(
@@ -179,7 +179,7 @@ impl RecoverySink {
 }
 
 #[async_trait]
-impl Component for RecoverySink {
+impl Component for RecoveryReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -190,17 +190,17 @@ impl Component for RecoverySink {
 }
 
 #[async_trait]
-impl EnvelopeSink for RecoverySink {
-    fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
-        Ok(self.batching.then_some(SinkBatching {
+impl EnvelopeReaction for RecoveryReaction {
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
+        Ok(self.batching.then_some(ReactionBatching {
             max_inputs: 4,
             max_operations: 16,
             max_bytes: 65536,
             max_delay_ms: 10,
         }))
     }
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         Some(self)
@@ -213,7 +213,7 @@ impl EnvelopeSink for RecoverySink {
 }
 
 #[async_trait]
-impl SnapshotConsumer for RecoverySink {
+impl SnapshotConsumer for RecoveryReaction {
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         if self.state.fail_snapshot.swap(false, Ordering::SeqCst) {
             anyhow::bail!("snapshot handler failed");
@@ -267,9 +267,9 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -314,7 +314,7 @@ async fn run(
     let definition = definition(text);
     let query = definition.id.clone();
     let source = fixture_support::component_id(77);
-    let sink = fixture_support::component_id(101);
+    let reaction = fixture_support::component_id(101);
     let catalog = QueryResultsCatalog::new("recovery").unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let endpoint =
@@ -342,11 +342,11 @@ async fn run(
         bindings.catalog(catalog.clone()),
     )
     .expect("plugin query")
-    .sink(
-        ComponentName::try_new("sink").unwrap(),
+    .reaction(
+        ComponentName::try_new("reaction").unwrap(),
         Box::new(Collect {
             descriptor: single_port(
-                sink.clone(),
+                reaction.clone(),
                 "in",
                 PortDirection::Input,
                 &QueryChangeCodec::schema(),
@@ -359,7 +359,7 @@ async fn run(
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint(&query, "out"), endpoint(&sink, "in")),
+        EdgeDefinition::new(endpoint(&query, "out"), endpoint(&reaction, "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let published = events.clone();
@@ -384,7 +384,7 @@ async fn run(
                 .await
                 .ok();
             if failure.is_none() {
-                // The sink can record an output before the query durably
+                // The reaction can record an output before the query durably
                 // confirms its handoff; a cancellation in that window replays
                 // the output on the next run. Stop first so later runs see
                 // only confirmed history.
@@ -552,10 +552,10 @@ async fn checkpointed_batches_record_each_handled_prefix_and_deduplicate_replay(
         .collect();
     assert_eq!(inputs.len(), 2);
     let state = Arc::new(ConsumerState::default());
-    let mut inner = RecoverySink::new(state.clone());
+    let mut inner = RecoveryReaction::new(state.clone());
     inner.batching = true;
     let progress = Arc::new(MemoryConsumerProgress::default());
-    let mut sink = CheckpointedSink::new(Box::new(inner), progress.clone()).unwrap();
+    let mut reaction = CheckpointedReaction::new(Box::new(inner), progress.clone()).unwrap();
     let retry = inputs
         .iter()
         .map(|input| InputEnvelope {
@@ -564,7 +564,7 @@ async fn checkpointed_batches_record_each_handled_prefix_and_deduplicate_replay(
             envelope: input.envelope.clone(),
         })
         .collect();
-    sink.handle_batch(inputs).await.unwrap();
+    reaction.handle_batch(inputs).await.unwrap();
     assert_eq!(
         progress
             .load(
@@ -577,7 +577,7 @@ async fn checkpointed_batches_record_each_handled_prefix_and_deduplicate_replay(
             .sequence,
         2
     );
-    sink.handle_batch(retry).await.unwrap();
+    reaction.handle_batch(retry).await.unwrap();
     assert_eq!(state.handled.load(Ordering::SeqCst), 2);
 }
 
@@ -608,13 +608,13 @@ impl EnvelopeSource for LateBindingSource {
     }
 }
 
-struct LateBindingSink {
+struct LateBindingReaction {
     descriptor: ComponentDescriptor,
     sender: tokio::sync::mpsc::UnboundedSender<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for LateBindingSink {
+impl Component for LateBindingReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -625,9 +625,9 @@ impl Component for LateBindingSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for LateBindingSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Accepted
+impl EnvelopeReaction for LateBindingReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Accepted
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.sender.send(input.envelope).map_err(Into::into)
@@ -648,13 +648,13 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                     PortDescriptor::new(PortId::try_new("out")?, PortDirection::Output, GraphChangeCodec::schema().descriptor().clone(), PipeRequirements::default()),
                 ])?, receiver: receive_input,
             };
-            let sink = |id: u128, sender| -> anyhow::Result<LateBindingSink> {
-                Ok(LateBindingSink { descriptor: ComponentDescriptor::try_new(fixture_support::component_id(id), vec![
+            let reaction = |id: u128, sender| -> anyhow::Result<LateBindingReaction> {
+                Ok(LateBindingReaction { descriptor: ComponentDescriptor::try_new(fixture_support::component_id(id), vec![
                     PortDescriptor::new(PortId::try_new("in")?, PortDirection::Input, QueryChangeCodec::schema().descriptor().clone(), PipeRequirements::default()),
                 ])?, sender })
             };
             let mut first = ComponentBatch::builder().source(ComponentName::try_new("source")?, Box::new(source))
-                .sink(ComponentName::try_new("early")?, Box::new(sink(1, early_sender)?));
+                .reaction(ComponentName::try_new("early")?, Box::new(reaction(1, early_sender)?));
             let mut quiet_definition = definition("MATCH (n:Person) RETURN count(n) AS count");
             quiet_definition.id = fixture_support::component_id(754);
             quiet_definition.output_stream = StreamId::try_new("quiet/out")?;
@@ -698,7 +698,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                 assert_eq!(snapshot.as_of_sequence, 0);
             }
             let (late_sender, mut late_receiver) = tokio::sync::mpsc::unbounded_channel();
-            let mut second = ComponentBatch::builder().sink(ComponentName::try_new("late")?, Box::new(sink(2, late_sender)?)).build()?;
+            let mut second = ComponentBatch::builder().reaction(ComponentName::try_new("late")?, Box::new(reaction(2, late_sender)?)).build()?;
             for producer in [46, 754] {
                 second.definition.relationships.push(DesiredRelationship {
                     definition: EdgeDefinition::new(endpoint(producer,"out"),endpoint(2,"in")),

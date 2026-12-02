@@ -10,7 +10,7 @@ changes using `GraphChangeCodec`.
 
 ```text
 Producer A --\
-             >-- MiddlewareTransformer --> query, transformer or sink
+             >-- MiddlewareTransformer --> query, transformer or reaction
 Producer B --/
 ```
 
@@ -129,7 +129,7 @@ let mut graph = Graph::builder("normalization")
     .source(producer_a)
     .source(producer_b)
     .transformer(Box::new(transformer))
-    .sink(consumer)
+    .reaction(consumer)
     .bind_stream(endpoint("a", "out")?, StreamId::try_new("a/out")?)
     .bind_stream(endpoint("b", "out")?, StreamId::try_new("b/out")?)
     .bind_stream(endpoint("normalize", "out")?, StreamId::try_new("normalize/out")?)

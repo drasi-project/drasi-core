@@ -93,13 +93,13 @@ impl ControlHandler for Handler {
         Ok(())
     }
 }
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<ChangeEnvelope>,
     handler: Arc<Handler>,
 }
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -112,9 +112,9 @@ impl Component for Sink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.output.send(input.envelope).await?;
@@ -142,13 +142,13 @@ async fn scenario(invalid_emission: bool) {
         (
             "bad",
             fixture_support::component_id(453),
-            "bad-sink",
+            "bad-reaction",
             fixture_support::component_id(2),
         ),
         (
             "good",
             fixture_support::component_id(463),
-            "good-sink",
+            "good-reaction",
             fixture_support::component_id(727),
         ),
     ] {
@@ -165,9 +165,9 @@ async fn scenario(invalid_emission: bool) {
                     starts: starts.clone(),
                 }),
             )
-            .sink(
+            .reaction(
                 ComponentName::try_new(target).unwrap(),
-                Box::new(Sink {
+                Box::new(Reaction {
                     descriptor: descriptor(&target_id, &["in"], &[]),
                     output,
                     handler: handler.clone(),

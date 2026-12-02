@@ -20,7 +20,7 @@
 //! - Using the HTTP source plugin to receive price updates
 //! - Loading initial data with the built-in application bootstrap provider
 //! - Defining multiple Cypher queries for continuous monitoring
-//! - Attaching one log sink to all three queries
+//! - Attaching one log reaction to all three queries
 //!
 //! ## Running
 //!
@@ -233,9 +233,9 @@ async fn run(
     core.add_components(pipeline.build()?).await?;
 
     // =========================================================================
-    // Step 5: Attach the Log Sink
+    // Step 5: Attach the Log Reaction
     // =========================================================================
-    // The log sink prints query results directly to the console. Templates
+    // The log reaction prints query results directly to the console. Templates
     // use Handlebars syntax; `output.alias` names the query that produced
     // each result.
 
@@ -267,7 +267,7 @@ async fn run(
     // Step 6: Start Processing
     // =========================================================================
     // Starting the core starts the source, bootstraps the queries from the
-    // application provider and then delivers live changes to the log sink.
+    // application provider and then delivers live changes to the log reaction.
 
     core.start().await?;
 

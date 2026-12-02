@@ -314,14 +314,14 @@ impl EnvelopeSource for ReplaySource {
     }
 }
 
-struct CrashSink {
+struct CrashReaction {
     descriptor: ComponentDescriptor,
     root: PathBuf,
     crash: bool,
 }
 
 #[async_trait]
-impl Component for CrashSink {
+impl Component for CrashReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -332,9 +332,9 @@ impl Component for CrashSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for CrashSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for CrashReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let mut external = OpenOptions::new()
@@ -370,7 +370,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     let source_id = ComponentId::try_new("ba12c37d-5d98-534f-b2d1-8d22f57cba08")?;
     let transaction_id = ComponentId::try_new(TRANSACTION_ID)?;
     let query_id = ComponentId::try_new(CONNECTED_QUERY_ID)?;
-    let sink_id = ComponentId::try_new("04136f2d-e10f-57e8-a2ff-d8150254a16f")?;
+    let reaction_id = ComponentId::try_new("04136f2d-e10f-57e8-a2ff-d8150254a16f")?;
     let mut builder = Graph::builder("transaction-crash")
         .transformer(
             drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
@@ -382,12 +382,12 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
                 .expect("fixture component name"),
             Box::new(query_unstarted(root, "connected-query", query_id.clone()).await?),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(CrashSink {
+            Box::new(CrashReaction {
                 descriptor: ComponentDescriptor::try_new(
-                    sink_id.clone(),
+                    reaction_id.clone(),
                     vec![PortDescriptor::new(
                         PortId::try_new("in")?,
                         PortDirection::Input,
@@ -423,7 +423,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
         (
             "connected-query",
             &query_id,
-            &sink_id,
+            &reaction_id,
             QueryChangeCodec::schema(),
             profiles[1],
             "00000000-0000-0000-0000-000000000402",
@@ -518,7 +518,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     tokio::time::timeout(Duration::from_secs(20), graph.start()?).await??;
     anyhow::ensure!(
         !crash,
-        "seed must terminate inside the sink, before acknowledgement"
+        "seed must terminate inside the reaction, before acknowledgement"
     );
     assert_eq!(graph.state(), GraphState::Completed);
     graph.dispose().await?;
@@ -527,7 +527,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     let mut restored = query(root, "connected-query", query_id).await?;
     assert_eq!(rows(&restored).await?, [(20, 1, 1), (24, 2, 2), (28, 3, 3)]);
     // The plugin finishes its activation in a continuation; it must not
-    // re-emit output the sink already handled.
+    // re-emit output the reaction already handled.
     if restored.has_pending_emissions() {
         assert!(restored.continue_transform().await?.is_empty());
     }
@@ -538,7 +538,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
         assert_eq!(
             trace.lines().filter(|line| *line == committed).count(),
             1,
-            "the first transaction demonstrably committed before the sink crashed"
+            "the first transaction demonstrably committed before the reaction crashed"
         );
     }
     // Trace writes are outside the transaction: a later, interrupted transaction

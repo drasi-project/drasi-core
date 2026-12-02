@@ -135,7 +135,7 @@ impl HttpDeliveryHandler {
     }
 }
 
-/// Classifies a failed batch delivery with the same rules as the HTTP sink
+/// Classifies a failed batch delivery with the same rules as the HTTP reaction
 /// ([`crate::transport::transient_status`]): transport failures and 5xx, 408,
 /// 409, 425 and 429 rejections are transient, honouring `Retry-After`;
 /// another rejection or a confirmation mismatch is permanent.

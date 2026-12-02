@@ -49,8 +49,8 @@ pub(crate) use registry::GraphRegistrySnapshot;
 pub(crate) use retirement::RecoveryFreeze;
 #[cfg(test)]
 mod qos_subscription_tests;
-mod sink_batching;
-mod sink_delivery;
+mod reaction_batching;
+mod reaction_delivery;
 mod specification;
 mod topology;
 pub use controller::reconcile::{DesiredMutation, ReconciliationPreview, ReconciliationReport};
@@ -59,13 +59,13 @@ pub use topology::*;
 
 use super::{
     data::{validate_identifier, validate_schema},
-    validate_connection, validate_sink_completion, ComponentDescriptor, ComponentGeneration,
-    ComponentId, ComponentName, ContractError, Delivery, EnvelopeMessage, EnvelopeReceiver,
-    EnvelopeSender, EnvelopeSink, EnvelopeSource, ExecutionContext, GraphRevision, InputEnvelope,
-    InputMergePolicy, LifecyclePolicy, ObservedGraph, OutputEnvelope, OutputProgress,
-    PipeCapabilities, PipeCapability, PipeControl, PipeError, PipeProvider, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, PortKind, RelationshipPolicy, ResourceId, SendFailure,
-    SinkCompletion, StreamId, Transformer,
+    validate_connection, validate_reaction_completion, ComponentDescriptor, ComponentGeneration,
+    ComponentId, ComponentName, ContractError, Delivery, EnvelopeMessage, EnvelopeReaction,
+    EnvelopeReceiver, EnvelopeSender, EnvelopeSource, ExecutionContext, GraphRevision,
+    InputEnvelope, InputMergePolicy, LifecyclePolicy, ObservedGraph, OutputEnvelope,
+    OutputProgress, PipeCapabilities, PipeCapability, PipeControl, PipeError, PipeProvider,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, PortKind, ReactionCompletion,
+    RelationshipPolicy, ResourceId, SendFailure, StreamId, Transformer,
 };
 
 pub type GraphResult<T> = std::result::Result<T, GraphError>;
@@ -222,7 +222,7 @@ impl From<drasi_core_types::ComponentIdentityError> for GraphError {
 fn validate_role(
     descriptor: &ComponentDescriptor,
     role: ComponentRole,
-    completion: Option<SinkCompletion>,
+    completion: Option<ReactionCompletion>,
 ) -> GraphResult<()> {
     let count = |direction, kind| {
         descriptor
@@ -249,13 +249,13 @@ fn validate_role(
         && match role {
             ComponentRole::Source => inputs == 0 && outputs > 0,
             ComponentRole::Transformer => inputs > 0 && outputs > 0,
-            ComponentRole::Sink => inputs > 0 && outputs == 0 && bootstrap_outputs == 0,
+            ComponentRole::Reaction => inputs > 0 && outputs == 0 && bootstrap_outputs == 0,
             ComponentRole::Service => descriptor.ports().is_empty(),
             ComponentRole::BootstrapProvider => {
                 inputs == 0 && outputs == 0 && bootstrap_inputs == 0 && bootstrap_outputs > 0
             }
         };
-    if !valid || (role == ComponentRole::Sink) != completion.is_some() {
+    if !valid || (role == ComponentRole::Reaction) != completion.is_some() {
         return Err(topology(format!(
             "invalid role/ports/completion for {}",
             descriptor.id()
@@ -275,19 +275,19 @@ fn validate_role(
 fn validate_edge_contract(
     output: &PortDescriptor,
     input: &PortDescriptor,
-    completion: Option<SinkCompletion>,
+    completion: Option<ReactionCompletion>,
     capabilities: &PipeCapabilities,
     requirements: &PipeRequirements,
 ) -> GraphResult<()> {
     if let Some(completion) = completion {
         for requirements in [requirements, output.requirements(), input.requirements()] {
-            validate_sink_completion(completion, requirements)?;
+            validate_reaction_completion(completion, requirements)?;
         }
         if capabilities
             .supported()
             .contains(&PipeCapability::ExplicitAcknowledgement)
         {
-            validate_sink_completion(
+            validate_reaction_completion(
                 completion,
                 &PipeRequirements::new([PipeCapability::ExplicitAcknowledgement]),
             )?;
@@ -430,7 +430,7 @@ pub struct NodeSnapshot {
     pub name: ComponentName,
     pub descriptor: ComponentDescriptor,
     pub role: ComponentRole,
-    pub completion: Option<SinkCompletion>,
+    pub completion: Option<ReactionCompletion>,
     pub output_streams: BTreeMap<PortId, StreamId>,
     pub input_merge: InputMergePolicy,
 }
@@ -532,7 +532,7 @@ impl GraphSnapshot {
 enum NodeObject {
     Source(Box<dyn EnvelopeSource>),
     Transformer(Box<dyn Transformer>),
-    Sink(Box<dyn EnvelopeSink>),
+    Reaction(Box<dyn EnvelopeReaction>),
     Service(Box<dyn super::Service>),
     BootstrapProvider(Box<dyn super::BootstrapProvider>),
     Deferred {
@@ -549,7 +549,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => Some(component.description()),
             Self::Transformer(component) => Some(component.description()),
-            Self::Sink(component) => Some(component.description()),
+            Self::Reaction(component) => Some(component.description()),
             Self::Service(component) => Some(component.description()),
             Self::BootstrapProvider(component) => Some(component.description()),
             Self::Deferred { .. } | Self::Unresolved(_) => None,
@@ -564,7 +564,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => Ok(component.as_mut()),
             Self::Transformer(component) => Ok(component.as_mut()),
-            Self::Sink(component) => Ok(component.as_mut()),
+            Self::Reaction(component) => Ok(component.as_mut()),
             Self::Service(component) => Ok(component.as_mut()),
             Self::BootstrapProvider(component) => Ok(component.as_mut()),
             Self::Deferred { .. } | Self::Unresolved(_) => {
@@ -620,7 +620,7 @@ impl NodeObject {
                 }
                 contract
             }
-            Self::Sink(component) => component.recovery_contract(),
+            Self::Reaction(component) => component.recovery_contract(),
             Self::Service(component) => component.recovery_contract(),
             Self::BootstrapProvider(component) => component.recovery_contract(),
             Self::Deferred { .. } | Self::Unresolved(_) => super::ComponentRecovery::default(),
@@ -631,7 +631,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.query_api(),
             Self::Transformer(component) => component.query_api(),
-            Self::Sink(component) => component.query_api(),
+            Self::Reaction(component) => component.query_api(),
             Self::Service(component) => component.query_api(),
             Self::BootstrapProvider(component) => component.query_api(),
             Self::Deferred { .. } | Self::Unresolved(_) => None,
@@ -642,7 +642,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.source_schema_reader(),
             Self::Transformer(component) => component.source_schema_reader(),
-            Self::Sink(component) => component.source_schema_reader(),
+            Self::Reaction(component) => component.source_schema_reader(),
             Self::Service(component) => component.source_schema_reader(),
             Self::BootstrapProvider(component) => component.source_schema_reader(),
             Self::Deferred { .. } | Self::Unresolved(_) => None,
@@ -653,7 +653,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.output_readers(),
             Self::Transformer(component) => component.output_readers(),
-            Self::Sink(component) => component.output_readers(),
+            Self::Reaction(component) => component.output_readers(),
             Self::Service(component) => component.output_readers(),
             Self::BootstrapProvider(component) => component.output_readers(),
             Self::Deferred { .. } | Self::Unresolved(_) => super::OutputReaders::default(),
@@ -664,7 +664,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.descriptor(),
             Self::Transformer(component) => component.descriptor(),
-            Self::Sink(component) => component.descriptor(),
+            Self::Reaction(component) => component.descriptor(),
             Self::Service(component) => component.descriptor(),
             Self::BootstrapProvider(component) => component.descriptor(),
             Self::Deferred { specification, .. } => &specification.descriptor,
@@ -676,7 +676,7 @@ impl NodeObject {
         match self {
             Self::Source(_) => ComponentRole::Source,
             Self::Transformer(_) => ComponentRole::Transformer,
-            Self::Sink(_) => ComponentRole::Sink,
+            Self::Reaction(_) => ComponentRole::Reaction,
             Self::Service(_) => ComponentRole::Service,
             Self::BootstrapProvider(_) => ComponentRole::BootstrapProvider,
             Self::Deferred { specification, .. } => specification.role,
@@ -684,9 +684,9 @@ impl NodeObject {
         }
     }
 
-    fn completion(&self) -> Option<SinkCompletion> {
+    fn completion(&self) -> Option<ReactionCompletion> {
         match self {
-            Self::Sink(component) => Some(component.completion()),
+            Self::Reaction(component) => Some(component.completion()),
             Self::Deferred { specification, .. } => specification.completion,
             Self::Unresolved(definition) => definition.completion,
             _ => None,
@@ -701,7 +701,7 @@ impl NodeObject {
         match self {
             Self::Source(_) | Self::Deferred { .. } | Self::Unresolved(_) => false,
             Self::Transformer(component) => component.binds_inputs(),
-            Self::Sink(component) => component.binds_inputs(),
+            Self::Reaction(component) => component.binds_inputs(),
             Self::Service(component) => component.binds_inputs(),
             Self::BootstrapProvider(component) => component.binds_inputs(),
         }
@@ -711,7 +711,7 @@ impl NodeObject {
         match self {
             Self::Source(_) | Self::Deferred { .. } | Self::Unresolved(_) => Ok(()),
             Self::Transformer(component) => component.bind_inputs(bindings).await,
-            Self::Sink(component) => component.bind_inputs(bindings).await,
+            Self::Reaction(component) => component.bind_inputs(bindings).await,
             Self::Service(component) => component.bind_inputs(bindings).await,
             Self::BootstrapProvider(component) => component.bind_inputs(bindings).await,
         }
@@ -730,7 +730,7 @@ impl NodeObject {
         let component: &dyn super::Component = match self {
             Self::Source(component) => component.as_ref(),
             Self::Transformer(component) => component.as_ref(),
-            Self::Sink(component) => component.as_ref(),
+            Self::Reaction(component) => component.as_ref(),
             Self::Service(component) => component.as_ref(),
             Self::BootstrapProvider(component) => component.as_ref(),
             Self::Deferred { .. } | Self::Unresolved(_) => return Ok(None),
@@ -761,7 +761,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.bind_control(control),
             Self::Transformer(component) => component.bind_control(control),
-            Self::Sink(component) => component.bind_control(control),
+            Self::Reaction(component) => component.bind_control(control),
             Self::Service(component) => component.bind_control(control),
             Self::BootstrapProvider(component) => component.bind_control(control),
             Self::Deferred { .. } | Self::Unresolved(_) => {}
@@ -772,7 +772,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.bind_bootstrap(ports),
             Self::Transformer(component) => component.bind_bootstrap(ports),
-            Self::Sink(component) => component.bind_bootstrap(ports),
+            Self::Reaction(component) => component.bind_bootstrap(ports),
             Self::Service(component) => component.bind_bootstrap(ports),
             Self::BootstrapProvider(component) => component.bind_bootstrap(ports),
             Self::Deferred { .. } | Self::Unresolved(_) => {}
@@ -794,7 +794,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.control_handler(),
             Self::Transformer(component) => component.control_handler(),
-            Self::Sink(component) => component.control_handler(),
+            Self::Reaction(component) => component.control_handler(),
             Self::Service(component) => component.control_handler(),
             Self::BootstrapProvider(component) => component.control_handler(),
             Self::Deferred { .. } | Self::Unresolved(_) => None,
@@ -805,7 +805,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.worker_failures(),
             Self::Transformer(component) => component.worker_failures(),
-            Self::Sink(component) => component.worker_failures(),
+            Self::Reaction(component) => component.worker_failures(),
             Self::Service(component) => component.worker_failures(),
             Self::BootstrapProvider(component) => component.worker_failures(),
             Self::Deferred { .. } | Self::Unresolved(_) => None,
@@ -816,7 +816,7 @@ impl NodeObject {
         match self {
             Self::Source(component) => component.requires_readiness_confirmation(),
             Self::Transformer(component) => component.requires_readiness_confirmation(),
-            Self::Sink(component) => component.requires_readiness_confirmation(),
+            Self::Reaction(component) => component.requires_readiness_confirmation(),
             Self::Service(component) => component.requires_readiness_confirmation(),
             Self::BootstrapProvider(component) => component.requires_readiness_confirmation(),
             Self::Deferred { .. } | Self::Unresolved(_) => false,
@@ -825,7 +825,7 @@ impl NodeObject {
 
     fn observer_delivery(&self) -> Option<Arc<dyn super::ObserverDelivery>> {
         match self {
-            Self::Sink(component) => component.observer_delivery(),
+            Self::Reaction(component) => component.observer_delivery(),
             _ => None,
         }
     }
@@ -837,7 +837,7 @@ impl NodeObject {
 /// component, edges and output stream IDs within the graph. Unused ports do
 /// not prevent startup. Required connections to undeclared components wait for
 /// their bindings. Outputs require a stream before connection. Sources have
-/// only outputs, sinks only inputs, transformers both. Graph IDs
+/// only outputs, reactions only inputs, transformers both. Graph IDs
 /// are local descriptive IDs (there is no process-wide graph registry).
 /// One producer output cannot route to multiple input ports of the same component:
 /// independent queues would not preserve component-wide FIFO for that stream.
@@ -1013,8 +1013,8 @@ impl GraphBuilder {
         self
     }
 
-    pub fn sink(mut self, name: ComponentName, sink: Box<dyn EnvelopeSink>) -> Self {
-        self.components.push((name, NodeObject::Sink(sink)));
+    pub fn reaction(mut self, name: ComponentName, reaction: Box<dyn EnvelopeReaction>) -> Self {
+        self.components.push((name, NodeObject::Reaction(reaction)));
         self
     }
 
@@ -2907,7 +2907,7 @@ fn check_descriptor(component: &NodeObject, node: &NodeSnapshot) -> GraphResult<
     if component.descriptor() != &node.descriptor || component.completion() != node.completion {
         return Err(emission_error(
             node,
-            "descriptor or sink completion changed",
+            "descriptor or reaction completion changed",
         ));
     }
     if let Err(error) = component.output_readers().validate(&node.descriptor) {
@@ -3177,26 +3177,26 @@ async fn run_node(
     quiesce: &mut watch::Receiver<bool>,
     routing: SourceRouting<'_>,
     budget: &NodeWorkBudget,
-    sink_batch: &mut Option<Box<sink_batching::SinkBatchState>>,
+    reaction_batch: &mut Option<Box<reaction_batching::ReactionBatchState>>,
     input_progress: &mut Option<Box<input_progress::InputProgress>>,
-    delivery: &sink_delivery::SinkDeliveryStatus,
+    delivery: &reaction_delivery::ReactionDeliveryStatus,
     mut startup_work: Option<super::feedback::Work>,
     released_sends: &std::sync::atomic::AtomicBool,
 ) -> GraphResult<()> {
     let execution_scope =
         crate::observability::ExecutionScope::capture().with_context(ExecutionContext::default());
     validate_source_progress(component, routing.graph_id)?;
-    if matches!(component, NodeObject::Sink(_)) {
-        // Every sink retains its unacknowledged inputs on the instance lease,
+    if matches!(component, NodeObject::Reaction(_)) {
+        // Every reaction retains its unacknowledged inputs on the instance lease,
         // so a failed delivery is retried in place across pause and resume.
         drop(startup_work.take());
-        return Box::pin(sink_batching::run(
+        return Box::pin(reaction_batching::run(
             component,
             node,
             inputs,
             quiesce,
             budget,
-            sink_batch,
+            reaction_batch,
             input_progress,
             delivery,
         ))
@@ -3398,9 +3398,9 @@ async fn run_node(
                     .find(|port| port.id() == &incoming.port)
                     .ok_or_else(|| topology("delivery targets an undeclared input port"))?;
                 validate_schema(port.schema(), envelope.changes().schema())?;
-                if completion.is_some() && node.completion == Some(SinkCompletion::Accepted) {
+                if completion.is_some() && node.completion == Some(ReactionCompletion::Accepted) {
                     return Err(topology(
-                        "acceptance-only sink cannot acknowledge completed handling",
+                        "acceptance-only reaction cannot acknowledge completed handling",
                     ));
                 }
                 acknowledgement = completion.map(|completion| {
@@ -3486,7 +3486,7 @@ async fn run_node(
                         }
                     }
                     NodeObject::Source(_)
-                    | NodeObject::Sink(_)
+                    | NodeObject::Reaction(_)
                     | NodeObject::Service(_)
                     | NodeObject::BootstrapProvider(_) => unreachable!(),
                     NodeObject::Deferred { .. } | NodeObject::Unresolved(_) => {

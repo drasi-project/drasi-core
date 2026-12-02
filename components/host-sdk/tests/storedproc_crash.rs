@@ -33,8 +33,8 @@ mod hooks;
 #[allow(dead_code)]
 #[path = "fixtures/mysql/database.rs"]
 mod mysql;
-#[path = "fixtures/sink_inputs.rs"]
-mod sink_inputs;
+#[path = "fixtures/reaction_inputs.rs"]
+mod reaction_inputs;
 
 use shared_tests::databases::{postgres, DatabaseContainer, MYSQL_PASSWORD, POSTGRES_PASSWORD};
 use std::{
@@ -107,7 +107,7 @@ struct Case {
     guarantee: Guarantee,
     point: Point,
     producer: Producer,
-    /// The sink's configuration (connection, templates, output alias).
+    /// The reaction's configuration (connection, templates, output alias).
     configuration: Value,
     ledger: PathBuf,
     alias: String,
@@ -119,7 +119,7 @@ const BATCH: i64 = 3;
 
 impl Case {
     fn component(&self) -> ComponentId {
-        id(&format!("{}-sink", self.alias))
+        id(&format!("{}-reaction", self.alias))
     }
     fn producer_id(&self) -> ComponentId {
         id(&format!("{}-producer", self.alias))
@@ -253,7 +253,7 @@ async fn consumer(case: &Case, provider: Arc<dyn IndexProvider>) -> Result<Plugi
                 max_streams: NonZeroUsize::new(4).expect("streams"),
                 receipts_per_stream: NonZeroUsize::new(4).expect("receipts"),
             },
-            sink_inputs::inputs_for(&case.configuration),
+            reaction_inputs::inputs_for(&case.configuration),
         )
         .await?;
     consumer.initialize(&hooks::initialize_ctx()).await?;
@@ -373,7 +373,7 @@ async fn storedproc_crash_child() -> Result<()> {
         after: case.point == Point::BeforeAcknowledgement,
         code: case.exit_code(),
     });
-    let mut sink = consumer(
+    let mut reaction = consumer(
         &case,
         Arc::new(ExitProvider {
             inner: rocks(&case.ledger)?,
@@ -391,11 +391,11 @@ async fn storedproc_crash_child() -> Result<()> {
                 Point::BeforeAcknowledgement => 1 + BATCH as usize,
             };
             exit.remaining.store(at, Ordering::Release);
-            let result = sink.handle(input).await;
+            let result = reaction.handle(input).await;
             anyhow::bail!("the exactly-once delivery passed its exit boundary: {result:?}")
         }
         Guarantee::AtLeastOnce => {
-            let result = sink.handle(input).await;
+            let result = reaction.handle(input).await;
             match (case.point, result) {
                 // The second operation failed at the destination after the
                 // first one committed; the process dies before any retry or
@@ -658,11 +658,11 @@ async fn qualify(
     if producer == Producer::Volatile {
         case.incarnation = fresh_incarnation();
     }
-    let mut sink = consumer(&case, rocks(&case.ledger)?).await?;
-    sink.handle(case.input()?).await?;
+    let mut reaction = consumer(&case, rocks(&case.ledger)?).await?;
+    reaction.handle(case.input()?).await?;
     // A repeat after acknowledgement changes nothing.
-    sink.handle(case.input()?).await?;
-    sink.stop(&hooks::stop_ctx()).await?;
+    reaction.handle(case.input()?).await?;
+    reaction.stop(&hooks::stop_ctx()).await?;
     let applied = destination.applied(&case).await?;
     let epochs = destination.epochs(&case).await?;
     assert_eq!(epochs.len(), 1, "one cursor row per stream: {epochs:?}");

@@ -680,14 +680,14 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     received: Arc<Mutex<Vec<ChangeEnvelope>>>,
     notification: Arc<Notify>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -698,9 +698,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.received
@@ -755,11 +755,11 @@ async fn graph_query(
         .clone();
     let source = ComponentId::try_new("6bd7483a-29cf-5f73-8a11-3f5b33affcdb")?;
     let query = ComponentId::try_new("3283a204-e18e-5bf6-8246-51c299f70b09")?;
-    let sink = ComponentId::try_new("7da5f70b-67c3-5ecf-8373-7ab9232ffb4b")?;
+    let reaction = ComponentId::try_new("7da5f70b-67c3-5ecf-8373-7ab9232ffb4b")?;
     let source_endpoint = Endpoint::new(source.clone(), PortId::try_new("out")?);
     let query_input = Endpoint::new(query.clone(), PortId::try_new("in")?);
     let query_output = Endpoint::new(query.clone(), PortId::try_new("out")?);
-    let sink_endpoint = Endpoint::new(sink.clone(), PortId::try_new("in")?);
+    let reaction_endpoint = Endpoint::new(reaction.clone(), PortId::try_new("in")?);
     let received = Arc::new(Mutex::new(Vec::new()));
     let notification = Arc::new(Notify::new());
     let directory = tempfile::tempdir()?;
@@ -830,12 +830,12 @@ async fn graph_query(
             specification,
             factory,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(Sink {
+            Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
-                    sink,
+                    reaction,
                     vec![port("in", PortDirection::Input)?],
                 )?,
                 received: received.clone(),
@@ -847,7 +847,7 @@ async fn graph_query(
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(query_output.clone(), sink_endpoint),
+            EdgeDefinition::new(query_output.clone(), reaction_endpoint),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .bind_stream(source_endpoint, StreamId::try_new("source/out")?)

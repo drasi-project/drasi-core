@@ -202,7 +202,7 @@ mod tests {
         for consumer in [2, 3] {
             topology.components.push(component(
                 id(consumer),
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 port(PortDirection::Input, "in"),
                 BTreeMap::new(),
             )?);
@@ -329,7 +329,7 @@ mod tests {
         let mut after = topology()?;
         after.components.push(component(
             id(4),
-            ComponentRole::Sink,
+            ComponentRole::Reaction,
             port(PortDirection::Input, "in"),
             BTreeMap::new(),
         )?);

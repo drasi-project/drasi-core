@@ -1002,9 +1002,9 @@ impl EnvelopeSource for GraphSource {
 }
 
 #[async_trait]
-impl EnvelopeSink for GraphCollector {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for GraphCollector {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -1055,7 +1055,7 @@ async fn two_producer_graph(
             started: false,
         }))
         .fixture_transformer(Box::new(subject))
-        .fixture_sink(Box::new(GraphCollector {
+        .fixture_reaction(Box::new(GraphCollector {
             descriptor: graph_descriptor("collector", "in", PortDirection::Input),
             events: received.clone(),
             started: false,

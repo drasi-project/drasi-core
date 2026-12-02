@@ -1,7 +1,7 @@
-# Browser SSE sink
+# Browser SSE reaction
 
 `drasi-reaction-sse` contains the configuration, factory, implementation
-and plugin export for **one** component: `drasi.network/sse-sink`
+and plugin export for **one** component: `drasi.network/sse-reaction`
 (implementation `"1"`, configuration `1`, plugin ABI 0.1).
 
 It serves graph changes from any output (source, transformer or query) to
@@ -24,7 +24,7 @@ Load `libdrasi_reaction_sse.dylib` (macOS), `.so` (Linux) or
 `drasi_reaction_sse.dll` (Windows) from `target/debug`. No other
 plugin library, gRPC or `protoc` is required. For static hosting, pass
 `plugin()?` to `drasi_host_sdk::plugins::PluginLibrary::from_definition`.
-The crate also exposes `SseFactory`, `SseSinkConfig` and `sse_payload`.
+The crate also exposes `SseFactory`, `SseReactionConfig` and `sse_payload`.
 
 ## Quick start
 
@@ -33,6 +33,6 @@ The crate also exposes `SseFactory`, `SseSinkConfig` and `sse_payload`.
 ```
 
 This listens on `127.0.0.1:8080` with no authentication and no CORS headers;
-open `new EventSource("http://127.0.0.1:8080/events")`. Exposing the sink on
+open `new EventSource("http://127.0.0.1:8080/events")`. Exposing the reaction on
 another address requires `authToken` (or `allowUnauthenticated: true` behind
 an authenticating proxy); see [CONFIGURATION.md](CONFIGURATION.md#exposure).

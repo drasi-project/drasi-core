@@ -2,12 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
-use drasi_plugin_sdk::{PluginComponent, PluginSink};
+use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 
 use async_trait::async_trait;
 use drasi_contracts::{
     ComponentDescriptor, EnvelopeCodec, GraphChangeCodec, InputEnvelope, PermanentFailurePolicy,
-    SinkCompletion,
+    ReactionCompletion,
 };
 use serde::{Deserialize, Serialize};
 use std::{io::SeekFrom, num::NonZeroUsize};
@@ -191,9 +191,9 @@ impl Capture {
     }
 }
 #[async_trait]
-impl PluginSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl PluginReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     /// Appends one newline-terminated frame. A write that fails (for example
     /// on a full disk) or is cancelled is cut back before the next write, so
@@ -271,7 +271,7 @@ mod tests {
         std::fs::create_dir_all(&directory)?;
         let path = directory.join("frames.jsonl");
         let configuration = serde_json::json!({"path": path, "append": true});
-        let mut sink = Capture::new(
+        let mut reaction = Capture::new(
             crate::CaptureFactory
                 .metadata()
                 .descriptor(ComponentId::try_new(
@@ -279,32 +279,33 @@ mod tests {
                 )?)?,
             configuration,
         )?;
-        sink.start(&mut contexts::start()).await?;
-        sink.handle(input(1, 16)?).await?;
+        reaction.start(&mut contexts::start()).await?;
+        reaction.handle(input(1, 16)?).await?;
         // Larger than one buffered file write, so the frame is still partial
         // when the cancelled future is dropped.
         let large = input(2, 8 * 1024 * 1024)?;
         assert!(
-            tokio::time::timeout(std::time::Duration::ZERO, sink.handle(large.clone()))
+            tokio::time::timeout(std::time::Duration::ZERO, reaction.handle(large.clone()))
                 .await
                 .is_err()
         );
-        sink.handle(large).await?;
-        assert_eq!(frames(&path, &sink.codec)?, [1, 2]);
+        reaction.handle(large).await?;
+        assert_eq!(frames(&path, &reaction.codec)?, [1, 2]);
 
         // A crash mid-frame leaves a partial tail; restarting in append mode
         // continues from the last complete frame.
-        sink.stop(&contexts::stop(
-            drasi_plugin_sdk::lifecycle::StopMode::Drain,
-        ))
-        .await?;
+        reaction
+            .stop(&contexts::stop(
+                drasi_plugin_sdk::lifecycle::StopMode::Drain,
+            ))
+            .await?;
         std::fs::OpenOptions::new()
             .append(true)
             .open(&path)
             .and_then(|mut file| std::io::Write::write_all(&mut file, b"{\"partial"))?;
-        sink.start(&mut contexts::start()).await?;
-        sink.handle(input(3, 16)?).await?;
-        assert_eq!(frames(&path, &sink.codec)?, [1, 2, 3]);
+        reaction.start(&mut contexts::start()).await?;
+        reaction.handle(input(3, 16)?).await?;
+        assert_eq!(frames(&path, &reaction.codec)?, [1, 2, 3]);
         std::fs::remove_dir_all(&directory)?;
         Ok(())
     }

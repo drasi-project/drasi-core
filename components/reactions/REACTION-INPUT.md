@@ -1,13 +1,13 @@
-# Sink input: standard graph changes from any producer
+# Reaction input: standard graph changes from any producer
 
-Every sink accepts the **default graph-change schema**
+Every reaction accepts the **default graph-change schema**
 (`GraphChangeCodec::schema()`) on its `in` port. A source, a transformer and a
-continuous query publish the same records, so the same sink configuration,
+continuous query publish the same records, so the same reaction configuration,
 decoder and processing path serve all three. Connecting a PostgreSQL source
-directly to the HTTP sink needs no query, no query annotation and no conversion
-stage; connecting a query to the same sink needs nothing more.
+directly to the HTTP reaction needs no query, no query annotation and no conversion
+stage; connecting a query to the same reaction needs nothing more.
 
-## What a sink may rely on
+## What a reaction may rely on
 
 | Information | Where it comes from |
 |---|---|
@@ -17,12 +17,12 @@ stage; connecting a query to the same sink needs nothing more.
 | Add / replace / patch / delete | The operation and its record image: a full after-image replaces, an explicit patch changes only the stated properties and lists removed names, a delete may have a full, partial or identity-only before image |
 | Event time | `SystemMetadata.timestamp`, optional. Absent means unknown: it is never replaced by the element's business time (`effectiveFrom`, a separate optional fact), a sequence or a clock reading |
 | Sequence | The producing stream's own `SystemMetadata.sequence` |
-| Producing output | The sink's **configured output binding**: a real component and output port (below) |
+| Producing output | The reaction's **configured output binding**: a real component and output port (below) |
 
 A query result row is an ordinary `Result` (or configured-label) node whose
 properties are the `RETURN` columns and whose identity is the query evaluator's
 opaque scoped row identity. Query annotations (`drasi.query-output.v1` and
-friends) are optional context. No sink needs them to decode, acknowledge or
+friends) are optional context. No reaction needs them to decode, acknowledge or
 deliver default input, and **none invents a query identity for a source**.
 
 `GraphChangeBatch::from_envelope` (in `drasi-contracts`) is the one
@@ -31,17 +31,17 @@ producer-neutral decoder. It fails clearly — never drops or defaults — for:
 * a schema other than the graph-change schema;
 * an event-local scheduling control (`SystemMetadata.control`), which is not data;
 * a query snapshot or progress-only recovery frame, which are recovery
-  controls that no ordinary sink implements;
+  controls that no ordinary reaction implements;
 * a record image that is not valid for its operation.
 
 An empty change set with no control is valid and delivers nothing.
 
 ## Output bindings
 
-A sink accepts the **output ports** of every component the graph connects to
-its input. The graph supplies each incoming edge to the sink at construction:
+A reaction accepts the **output ports** of every component the graph connects to
+its input. The graph supplies each incoming edge to the reaction at construction:
 the producing component, its actual output port and the stream that carries that
-port's data (`InputBinding`). Nothing is written by hand, and a sink with no
+port's data (`InputBinding`). Nothing is written by hand, and a reaction with no
 declared incoming edge fails to construct.
 
 The optional `outputs` setting only **names** incoming outputs. It maps an
@@ -61,22 +61,22 @@ and an alias that selects no incoming edge fails.
 * The alias is a route/display name, not an identity. Protocol bodies, headers,
   snapshot lookup and gRPC batches always carry the real `component` and `port`
   as well, and two outputs of one component stay distinct.
-* The port comes from the graph's declared edge. A sink never infers it from a
+* The port comes from the graph's declared edge. A reaction never infers it from a
   stream name and never chooses a component's first port; an alias without a
   `port` selects the only incoming output of its component.
 * A component may be a source, a transformer or a query. An input whose stream
   is not a declared incoming edge fails. When an incoming edge or stream changes
-  the graph reconstructs the sink with the new bindings; it never keeps serving
+  the graph reconstructs the reaction with the new bindings; it never keeps serving
   stale ones.
-* Template `routes` are keyed by alias. Every templating sink chooses a
+* Template `routes` are keyed by alias. Every templating reaction chooses a
   template by one rule (`drasi_template_common::routing`): per operation, the
   route named by the full alias, then the route named by its last dotted
   segment, then `defaultTemplate`. The first that configures the operation
-  wins, even with an empty template, whose meaning is the sink's (no call, or
+  wins, even with an empty template, whose meaning is the reaction's (no call, or
   its default payload). Route validation uses the same candidates, so every
   accepted route can fire.
 
-| Sink | Incoming outputs |
+| Reaction | Incoming outputs |
 |---|---|
 | HTTP, gRPC, SSE | declared edges; optional `outputs` aliases |
 | PostgreSQL, MySQL, SQL Server stored procedures | declared edges; optional `outputs` aliases |
@@ -84,7 +84,7 @@ and an alias that selects no incoming edge fails.
 ## Truthful change projection
 
 Protocols still differ, and the shared decoder does not force one body, but no
-protocol is shaped like a query result. Every sink states, per change:
+protocol is shaped like a query result. Every reaction states, per change:
 
 | Field | Meaning |
 |---|---|
@@ -101,13 +101,13 @@ protocol is shaped like a query result. Every sink states, per change:
 
 A valid identity-only deletion with no before image and no envelope timestamp is
 delivered as `{operation: "DELETE", identity, output, sequence}` and nothing
-else. Every templating sink (HTTP, gRPC, SSE, log and the stored-procedure
-sinks) renders through one engine, `drasi-template-common`
+else. Every templating reaction (HTTP, gRPC, SSE, log and the stored-procedure
+reactions) renders through one engine, `drasi-template-common`
 ([semantics](../template-common/README.md)): templates compile once and every
 helper call is checked statically; rendering is strict, so a template that
 reads an absent field fails to render; values are never HTML-escaped (use
 `{{json x}}` inside JSON); the helper set is the same everywhere. A render
-failure is a per-change failure under the sink's failure policy, never a silent
+failure is a per-change failure under the reaction's failure policy, never a silent
 fallback to another body.
 
 Template routes use the operation's group: `added` (ADD), `updated` (REPLACE
@@ -115,7 +115,7 @@ and PATCH; the context's `operation` tells them apart) and `deleted` (DELETE).
 The template context is the same object as the default body.
 
 Where a protocol needs a publication or observation time (SSE frames), it uses
-an explicitly named field (`publishedAt`, the sink's own wall clock in
+an explicitly named field (`publishedAt`, the reaction's own wall clock in
 milliseconds), never a sequence or an invented event time.
 
 Queries keep their useful tabular display and `before`/`after` diffs through
@@ -125,38 +125,38 @@ before image when the evaluator has one and otherwise states none.
 
 ## Materialization owner
 
-Sinks are stateless. They transmit changes truthfully and never keep a
+Reactions are stateless. They transmit changes truthfully and never keep a
 second copy of the table. Whoever already owns row state applies the changes:
 the `@drasi/react` client applies `ADD`/`REPLACE`/`PATCH`/`DELETE` to its
 identity-keyed rows. A patch with no base row is an explicit retryable
 `MISSING_BASE_ROW` error that triggers a fresh snapshot; a delete of an absent
 element is a no-op.
 
-## Per-sink behavior
+## Per-reaction behavior
 
-| Sink | Input handling | Delivery |
+| Reaction | Input handling | Delivery |
 |---|---|---|
 | `drasi.standard/capture` | Writes the complete envelope frame; needs no decoding | `Handled` after write and flush |
-| `drasi.network/http-sink` | One request per ordered change (or one `{"batch":[…]}` request per output) | `Handled` after every request returns a configured success status (`202` is not success by default) or is deliberately skipped |
+| `drasi.network/http-reaction` | One request per ordered change (or one `{"batch":[…]}` request per output) | `Handled` after every request returns a configured success status (`202` is not success by default) or is deliberately skipped |
 | `drasi.network/http-delivery` | One batch-confirming request per delivery batch | Consumer (`External`): completes only on an exact `200` echoing the batch identity |
-| `drasi.network/grpc-sink` | One `ChangeService.ProcessChanges` item per ordered change, batched per output and rendered metadata | `Handled` after an exact acknowledgement |
-| `drasi.network/sse-sink` | One browser frame per envelope (or one event per routed change); empty envelopes publish nothing | `Accepted` (volatile broadcast) |
+| `drasi.network/grpc-reaction` | One `ChangeService.ProcessChanges` item per ordered change, batched per output and rendered metadata | `Handled` after an exact acknowledgement |
+| `drasi.network/sse-reaction` | One browser frame per envelope (or one event per routed change); empty envelopes publish nothing | `Accepted` (volatile broadcast) |
 | `drasi.standard/log` | One line per change (template, `json` or `compact` format), optionally under a header line | `Handled` after the records are emitted (`log`) or written and flushed (`stdout`/`stderr`) |
 | `drasi.postgres/storedproc`, `drasi.mysql/storedproc`, `drasi.mssql/storedproc` | Each change selects the output alias's `added`/`updated`/`deleted` template | `Handled` after the commands complete; PostgreSQL may also use transactional delivery |
-| `drasi.bridge/sink` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
+| `drasi.bridge/reaction` | Forwards graph records unchanged, including patches and removals | Per its transport contract |
 
-Sinks do not use the query-result wire of the retired legacy reactions
+Reactions do not use the query-result wire of the retired legacy reactions
 (`ReactionService`, query-only SSE/HTTP reactions).
 
 PostgreSQL and MySQL live qualification against the new shapes is pending final
 qualification. SQL Server is compile- and unit-tested only; its live
 qualification is explicitly deferred.
 
-## Testing a producer against a sink
+## Testing a producer against a reaction
 
 Use `GraphChangeCodec::encode_changes` for a source-shaped envelope. It has no
 query annotation, and `QueryChangeCodec::is_query_output` on it is `false`. The
 host-sdk `network_loopback` test delivers such envelopes through the real
-HTTP and gRPC sink libraries, and `network_wire` projects the same
+HTTP and gRPC reaction libraries, and `network_wire` projects the same
 records from a source and from a query, including a second output port of one
 component and an untimed identity-only deletion.

@@ -1,12 +1,12 @@
-# gRPC sink: design
+# gRPC reaction: design
 
-`drasi.network/grpc-sink` sends graph changes to a gRPC receiver. This
+`drasi.network/grpc-reaction` sends graph changes to a gRPC receiver. This
 document describes how it works. [CONFIGURATION.md](CONFIGURATION.md) lists
-every setting and how to operate the sink.
+every setting and how to operate the reaction.
 
 ## Purpose and scope
 
-The sink is a client of one unary RPC from `drasi-grpc-common`'s reaction
+The reaction is a client of one unary RPC from `drasi-grpc-common`'s reaction
 protocol:
 
 ```
@@ -24,7 +24,7 @@ canonical `identity`, optional `element` shape, optional typed `before` and
 patch's `removed_properties`, the producer `sequence`, the envelope
 `timestamp` when there is one, and a `payload` (the canonical change JSON, a
 rendered template, or nothing; see `outputFormat`). The projection is the
-shared truthful change projection of [SINKS.md](../REACTION-INPUT.md); no query
+shared truthful change projection of [REACTION-INPUT.md](../REACTION-INPUT.md); no query
 annotation is read, so source, transformer and query outputs are sent the same
 way.
 
@@ -53,9 +53,9 @@ The legacy `drasi.v1.ReactionService` is not used.
 
 | Piece | Location | Responsibility |
 |---|---|---|
-| `GrpcSinkFactory` | `src/lib.rs` | Metadata, capabilities, creation, factory assessment |
-| `GrpcSinkConfig` | `src/config.rs` | Fields, defaults, validation, published definition |
-| `GrpcSink` | `src/component.rs` | Lifecycle, management, projection, grouping, delivery loop |
+| `GrpcReactionFactory` | `src/lib.rs` | Metadata, capabilities, creation, factory assessment |
+| `GrpcReactionConfig` | `src/config.rs` | Fields, defaults, validation, published definition |
+| `GrpcReaction` | `src/component.rs` | Lifecycle, management, projection, grouping, delivery loop |
 | `Renderer` | `src/render.rs` | Templates compiled at construction; routing; strict rendering |
 | Transport | `src/transport.rs` | tonic endpoint (TLS, keepalive, timeouts), client, status classification |
 | Retry policy | `network-common/src/retry.rs` | Jittered exponential backoff, requested delay, time budget |
@@ -83,12 +83,12 @@ acknowledge before its effect is durable if the deployment relies on
 
 ## Batching
 
-Batching is host-owned (`PluginSink::batching`): the sink never queues an
+Batching is host-owned (`PluginReaction::batching`): the reaction never queues an
 input privately or acknowledges it early.
 
 - Fixed mode (`batchSize` > 1, `batchFlushTimeoutMs`) and adaptive mode
   (the shared `adaptive` object, throughput-driven between the minimum and
-  maximum by the same `AdaptivePolicy` as the HTTP sink) publish a `SinkBatching` policy. The host re-reads it before each
+  maximum by the same `AdaptivePolicy` as the HTTP reaction) publish a `ReactionBatching` policy. The host re-reads it before each
   batch, so an in-place update takes effect at the next batch. The host
   contract caps one batch at 1024 inputs; `batchSize` above 1024 still caps the
   changes per request at `batchSize`.
@@ -106,7 +106,7 @@ input privately or acknowledges it early.
 
 ## Delivery profile: `Handled`
 
-The sink declares `SinkCompletion::Handled`: the receiver confirmed the
+The reaction declares `ReactionCompletion::Handled`: the receiver confirmed the
 effect before `handle` returned. It is at-least-once, not exactly-once.
 
 **Duplicate windows** (the same delivery id is sent again):
@@ -194,14 +194,14 @@ Failures are classified by `tonic::Code`, never by message text
 | Hook | Behaviour |
 |---|---|
 | `initialize` | Nothing to contact. Templates, routes, metadata and TLS material are compiled and validated at construction, so an invalid configuration fails creation. |
-| `start` | A pre-cancelled Start returns a `Cancelled` lifecycle error and leaves the sink startable. A second Start while running is refused. By default (`requireConnectedAtStart: false`) Start builds a lazy channel and returns without contacting the receiver: a receiver that is down is a delivery failure, not a Start failure. With `requireConnectedAtStart: true`, Start connects, retrying within `maxRetries`/`retryBudgetMs`, and returns `Cancelled` when its cancellation is requested or a retryable error when its deadline passes or retries are exhausted; the sink then stays stopped and startable. |
-| `pause` | Succeeds (host-driven, D-6). The sink owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight delivery's retries are bounded by `retryBudgetMs`. |
+| `start` | A pre-cancelled Start returns a `Cancelled` lifecycle error and leaves the reaction startable. A second Start while running is refused. By default (`requireConnectedAtStart: false`) Start builds a lazy channel and returns without contacting the receiver: a receiver that is down is a delivery failure, not a Start failure. With `requireConnectedAtStart: true`, Start connects, retrying within `maxRetries`/`retryBudgetMs`, and returns `Cancelled` when its cancellation is requested or a retryable error when its deadline passes or retries are exhausted; the reaction then stays stopped and startable. |
+| `pause` | Succeeds (host-driven, D-6). The reaction owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight delivery's retries are bounded by `retryBudgetMs`. |
 | `resume` | Clears the pause flag. |
 | `stop` | Closes the channel. `Drain` and `Abort` both complete at once, because no delivery runs concurrently with Stop: the host awaits (Drain) or drops (Abort) the in-flight `handle` first. Stop before Start succeeds. A later `handle` is refused until Start. |
-| `dispose` | The sink owns no destination-side state. `Preserve` and `Erase` are idempotent no-ops; `erases_owned_state` is declared (D-1). |
-| `handle` / `handle_batch` | As above. A failure leaves the sink able to retry the same input without Stop/Start: nothing is latched, and a broken channel is rebuilt by the next attempt. |
+| `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are idempotent no-ops; `erases_owned_state` is declared (D-1). |
+| `handle` / `handle_batch` | As above. A failure leaves the reaction able to retry the same input without Stop/Start: nothing is latched, and a broken channel is rebuilt by the next attempt. |
 
-Readiness is not reported through a status channel: the SDK offers sinks no
+Readiness is not reported through a status channel: the SDK offers reactions no
 status API besides upstream control notifications, which are not used. A
 receiver that is down is visible as failing deliveries and warning logs.
 
@@ -223,9 +223,9 @@ receiver that is down is visible as failing deliveries and warning logs.
 The factory and the live object use the same pure assessment. `apply`
 re-parses both configurations, refuses if the live configuration is not the
 assessed current one, re-assesses and refuses with `now_requires` if the plan
-changed, requires a completed Pause (or a stopped sink) for in-place updates
-and a stopped sink for restart updates, and builds the complete new delivery
-settings before changing anything, so a refused apply leaves the sink
+changed, requires a completed Pause (or a stopped reaction) for in-place updates
+and a stopped reaction for restart updates, and builds the complete new delivery
+settings before changing anything, so a refused apply leaves the reaction
 unchanged.
 
 ## Security model
@@ -242,7 +242,7 @@ unchanged.
   as request headers, never in the request's `metadata` map and never logged.
   `configuration()` returns them because it is the persistence hook.
 - **Reserved metadata:** `x-drasi-component`, `x-drasi-port` and
-  `x-drasi-delivery-id` are set by the sink; configuration and templates
+  `x-drasi-delivery-id` are set by the reaction; configuration and templates
   cannot set them. Template metadata names are checked at construction;
   rendered values are checked per change.
 - **Logs:** receiver error text, status messages and output names are

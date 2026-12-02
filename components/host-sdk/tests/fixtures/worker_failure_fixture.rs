@@ -1,14 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Test-only sink whose owned worker panics on request (RCA-8).
+//! Test-only reaction whose owned worker panics on request (RCA-8).
 //!
 //! `handle` records every input in the configured file before it returns, so
-//! the sink's `Handled` completion is honest. For the input whose sequence is
+//! the reaction's `Handled` completion is honest. For the input whose sequence is
 //! `panic_at`, `handle` also tells its owned worker to panic and returns
 //! without waiting: the panic happens while no operation of the component is
 //! in flight, exactly like a failing listener or replication task of an idle
-//! production sink. After recording an input the sink notifies its upstream
+//! production reaction. After recording an input the reaction notifies its upstream
 //! peer (`fixture.handled`), so a test observes completion without polling.
 
 use std::{io::Write, path::PathBuf, sync::Arc, time::Duration};
@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use drasi_contracts::{
     workers::{join_owned_worker, spawn_owned_component_worker, WorkerCleanupError},
     ComponentDescriptor, ComponentRole, GraphChangeCodec, ImplementationIdentity, InputEnvelope,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, SinkCompletion,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion,
 };
 use drasi_plugin_sdk::{self as sdk, lifecycle};
 use tokio::{
@@ -26,7 +26,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-pub const IMPLEMENTATION: &str = "fixture/worker-failure-sink";
+pub const IMPLEMENTATION: &str = "fixture/worker-failure-reaction";
 
 pub fn plugin() -> anyhow::Result<sdk::PluginDefinition> {
     sdk::PluginDefinition::new(
@@ -70,7 +70,7 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new(IMPLEMENTATION, "1")
                 .expect("fixture identity"),
-            role: ComponentRole::Sink,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::ConfigSchema::from_fields([
                 ("path", sdk::ConfigType::String, true),
@@ -82,7 +82,7 @@ impl sdk::Factory for Factory {
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-            completion: Some(SinkCompletion::Handled),
+            completion: Some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 control: true,
                 ..Default::default()
@@ -105,7 +105,7 @@ impl sdk::Factory for Factory {
             .as_u64()
             .context("worker fixture requires panic_at")?;
         Ok(sdk::CreatedComponent {
-            component: sdk::Component::Sink(Box::new(WorkerSink {
+            component: sdk::Component::Reaction(Box::new(WorkerReaction {
                 descriptor: sdk::Factory::metadata(self).descriptor(request.id.clone())?,
                 configuration,
                 path,
@@ -119,7 +119,7 @@ impl sdk::Factory for Factory {
     }
 }
 
-/// Peer readiness messages need no reaction from this sink.
+/// Peer readiness messages need no reaction from this reaction.
 struct IgnorePeers;
 #[async_trait]
 impl sdk::PluginControlHandler for IgnorePeers {
@@ -132,7 +132,7 @@ impl sdk::PluginControlHandler for IgnorePeers {
     }
 }
 
-struct WorkerSink {
+struct WorkerReaction {
     descriptor: ComponentDescriptor,
     configuration: serde_json::Value,
     path: PathBuf,
@@ -143,7 +143,7 @@ struct WorkerSink {
 }
 
 #[async_trait]
-impl sdk::PluginComponent for WorkerSink {
+impl sdk::PluginComponent for WorkerReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -179,9 +179,9 @@ impl sdk::PluginComponent for WorkerSink {
 }
 
 #[async_trait]
-impl sdk::PluginSink for WorkerSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl sdk::PluginReaction for WorkerReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let sequence = input.envelope.system().sequence();

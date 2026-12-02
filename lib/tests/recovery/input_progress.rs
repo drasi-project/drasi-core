@@ -19,7 +19,7 @@ fn named_component(name: &str) -> ComponentId {
         "left" => 743,
         "right" => 465,
         "wrong" => 5,
-        "sink" => 101,
+        "reaction" => 101,
         "source" => 77,
         "relay" => 462,
         "expand" => 428,
@@ -104,12 +104,12 @@ impl<T: Transformer> Transformer for Tracked<T> {
 }
 
 #[async_trait]
-impl<T: EnvelopeSink> EnvelopeSink for Tracked<T> {
-    fn completion(&self) -> SinkCompletion {
+impl<T: EnvelopeReaction> EnvelopeReaction for Tracked<T> {
+    fn completion(&self) -> ReactionCompletion {
         self.inner.completion()
     }
 
-    fn batching(&self) -> Result<Option<SinkBatching>> {
+    fn batching(&self) -> Result<Option<ReactionBatching>> {
         self.inner.batching()
     }
 
@@ -155,13 +155,13 @@ fn replayed_inputs() -> Result<Vec<OutputEnvelope>> {
 
 type Batches = Arc<Mutex<Vec<Vec<InputEnvelope>>>>;
 
-struct BatchSink {
+struct BatchReaction {
     descriptor: ComponentDescriptor,
     batches: Batches,
 }
 
 #[async_trait]
-impl Component for BatchSink {
+impl Component for BatchReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -172,12 +172,12 @@ impl Component for BatchSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for BatchSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for BatchReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    fn batching(&self) -> Result<Option<SinkBatching>> {
-        Ok(Some(SinkBatching {
+    fn batching(&self) -> Result<Option<ReactionBatching>> {
+        Ok(Some(ReactionBatching {
             max_inputs: 3,
             max_operations: 3,
             max_bytes: 64 * 1024,
@@ -246,8 +246,8 @@ async fn fanout(batched: bool) -> Result<()> {
             inner: transformer,
             progress: Some(transform_progress.clone()),
         }))
-        .fixture_sink(Box::new(Tracked {
-            inner: CollectSink::new(
+        .fixture_reaction(Box::new(Tracked {
+            inner: CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000002e7")
                     .expect("fixture UUID"),
                 "left",
@@ -256,8 +256,8 @@ async fn fanout(batched: bool) -> Result<()> {
             ),
             progress: Some(left_progress.clone()),
         }))
-        .fixture_sink(Box::new(Tracked {
-            inner: CollectSink::new(
+        .fixture_reaction(Box::new(Tracked {
+            inner: CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000001d1")
                     .expect("fixture UUID"),
                 "right",
@@ -268,8 +268,8 @@ async fn fanout(batched: bool) -> Result<()> {
         }));
     let direct_received = Received::default();
     if batched {
-        builder = builder.fixture_sink(Box::new(Tracked {
-            inner: BatchSink {
+        builder = builder.fixture_reaction(Box::new(Tracked {
+            inner: BatchReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001cd")
                         .expect("fixture UUID"),
@@ -281,8 +281,8 @@ async fn fanout(batched: bool) -> Result<()> {
             progress: Some(direct_progress.clone()),
         }));
     } else {
-        builder = builder.fixture_sink(Box::new(Tracked {
-            inner: CollectSink::new(
+        builder = builder.fixture_reaction(Box::new(Tracked {
+            inner: CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000001cd")
                     .expect("fixture UUID"),
                 "direct",
@@ -405,7 +405,7 @@ async fn fanout(batched: bool) -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn source_transformer_and_sink_groups_use_actual_volatile_boundaries_current_thread(
+async fn source_transformer_and_reaction_groups_use_actual_volatile_boundaries_current_thread(
 ) -> Result<()> {
     for batched in [false, true] {
         tokio::time::timeout(Duration::from_secs(10), fanout(batched)).await??;
@@ -414,7 +414,7 @@ async fn source_transformer_and_sink_groups_use_actual_volatile_boundaries_curre
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn source_transformer_and_sink_groups_use_actual_volatile_boundaries_multi_thread(
+async fn source_transformer_and_reaction_groups_use_actual_volatile_boundaries_multi_thread(
 ) -> Result<()> {
     for batched in [false, true] {
         tokio::time::timeout(Duration::from_secs(10), fanout(batched)).await??;
@@ -510,10 +510,10 @@ async fn handled_progress_waits_for_every_output_and_continuation_callback() -> 
             },
             progress: Some(owner.clone()),
         }))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         )))
@@ -571,7 +571,7 @@ async fn handled_progress_waits_for_every_output_and_continuation_callback() -> 
         owner.snapshot().checkpoints[&SourceProgressKey::Stream(stream("source"))].sequence,
         1
     );
-    assert_eq!(received.lock().expect("sink").len(), 2);
+    assert_eq!(received.lock().expect("reaction").len(), 2);
     Ok(())
 }
 
@@ -579,17 +579,17 @@ async fn handled_progress_waits_for_every_output_and_continuation_callback() -> 
 fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
     for (owner, accepted, component_owned) in [
         (progress("wrong"), false, false),
-        (progress("sink"), true, false),
-        (progress("sink"), false, true),
+        (progress("reaction"), true, false),
+        (progress("reaction"), false, true),
     ] {
-        struct InvalidSink {
+        struct InvalidReaction {
             descriptor: ComponentDescriptor,
             progress: Arc<QuerySourceProgress>,
             accepted: bool,
             component_owned: bool,
         }
         #[async_trait]
-        impl Component for InvalidSink {
+        impl Component for InvalidReaction {
             fn description(&self) -> drasi_lib::graph::ComponentDescription {
                 drasi_lib::graph::ComponentDescription::undeclared()
             }
@@ -625,12 +625,12 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
             }
         }
         #[async_trait]
-        impl EnvelopeSink for InvalidSink {
-            fn completion(&self) -> SinkCompletion {
+        impl EnvelopeReaction for InvalidReaction {
+            fn completion(&self) -> ReactionCompletion {
                 if self.accepted {
-                    SinkCompletion::Accepted
+                    ReactionCompletion::Accepted
                 } else {
-                    SinkCompletion::Handled
+                    ReactionCompletion::Handled
                 }
             }
             async fn handle(&mut self, _: InputEnvelope) -> Result<()> {
@@ -638,7 +638,7 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
             }
         }
         assert!(Graph::builder(GRAPH)
-            .fixture_sink(Box::new(InvalidSink {
+            .fixture_reaction(Box::new(InvalidReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
@@ -666,10 +666,10 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
         .is_err());
     let foreign = Arc::new(QuerySourceProgress::new("foreign", component(101)).expect("foreign"));
     assert!(Graph::builder(GRAPH)
-        .fixture_sink(Box::new(Tracked {
-            inner: CollectSink::new(
-                named_component("sink"),
-                "sink",
+        .fixture_reaction(Box::new(Tracked {
+            inner: CollectReaction::new(
+                named_component("reaction"),
+                "reaction",
                 &["in"],
                 Received::default(),
             ),
@@ -679,7 +679,7 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
         .is_err());
 }
 
-struct InterruptedSink {
+struct InterruptedReaction {
     descriptor: ComponentDescriptor,
     entered: mpsc::Sender<&'static str>,
     processing: Arc<Notify>,
@@ -687,7 +687,7 @@ struct InterruptedSink {
 }
 
 #[async_trait]
-impl Component for InterruptedSink {
+impl Component for InterruptedReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -714,9 +714,9 @@ impl Component for InterruptedSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for InterruptedSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for InterruptedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> Result<()> {
         self.entered.send("handle").await?;
@@ -727,7 +727,7 @@ impl EnvelopeSink for InterruptedSink {
 }
 
 async fn interrupted(fail: bool) -> Result<()> {
-    let owner = progress("sink");
+    let owner = progress("reaction");
     let (entered, mut events) = mpsc::channel(2);
     let processing = Arc::new(Notify::new());
     let stopping = Arc::new(Notify::new());
@@ -743,8 +743,8 @@ async fn interrupted(fail: bool) -> Result<()> {
                 &[1],
             ))],
         )))
-        .fixture_sink(Box::new(Tracked {
-            inner: InterruptedSink {
+        .fixture_reaction(Box::new(Tracked {
+            inner: InterruptedReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
@@ -862,7 +862,7 @@ mod query_row_provenance {
         /// Declare an ordering rule over its own output positions.
         positions: Option<Arc<InputPositionPolicy>>,
     }
-    struct Sink {
+    struct Reaction {
         descriptor: ComponentDescriptor,
         received: Received,
         batching: bool,
@@ -882,7 +882,7 @@ mod query_row_provenance {
         };
     }
     lifecycle!(Source);
-    lifecycle!(Sink);
+    lifecycle!(Reaction);
     #[async_trait]
     impl Component for Expand {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
@@ -938,12 +938,12 @@ mod query_row_provenance {
         }
     }
     #[async_trait]
-    impl EnvelopeSink for Sink {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for Reaction {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
-        fn batching(&self) -> Result<Option<SinkBatching>> {
-            Ok(self.batching.then_some(SinkBatching {
+        fn batching(&self) -> Result<Option<ReactionBatching>> {
+            Ok(self.batching.then_some(ReactionBatching {
                 max_inputs: 2,
                 max_operations: 2,
                 max_bytes: 64 * 1024,
@@ -991,7 +991,7 @@ mod query_row_provenance {
                 )?,
                 outputs: vec![output(input)].into(),
             }))
-            .fixture_sink(Box::new(Sink {
+            .fixture_reaction(Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
                     component(47),
                     vec![PortDescriptor::new(
@@ -1054,7 +1054,7 @@ mod query_row_provenance {
             (true, true, true),
         ] {
             let received = Received::default();
-            let owner = progress("sink");
+            let owner = progress("reaction");
             let mut builder = Graph::builder(GRAPH)
                 .fixture_source(Box::new(Source {
                     descriptor: descriptor("source", false, true),
@@ -1064,9 +1064,9 @@ mod query_row_provenance {
                         vec![outputs[0].clone(), output(outputs[0].envelope.reemit(2)?)].into()
                     },
                 }))
-                .fixture_sink(Box::new(Tracked {
-                    inner: Sink {
-                        descriptor: descriptor("sink", true, false),
+                .fixture_reaction(Box::new(Tracked {
+                    inner: Reaction {
+                        descriptor: descriptor("reaction", true, false),
                         received: received.clone(),
                         batching,
                     },
@@ -1223,7 +1223,7 @@ mod query_row_provenance {
         .expect("graph descriptor")
     }
 
-    /// A sink behind a stateless relay keeps the source's original position
+    /// A reaction behind a stateless relay keeps the source's original position
     /// and logical sequence, not the relay's or the replay's transport, and
     /// a re-emitted change reaches it once: the edge drops the repeat.
     #[tokio::test(flavor = "current_thread")]
@@ -1257,7 +1257,7 @@ mod query_row_provenance {
         )?;
         for batching in [false, true] {
             let received = Received::default();
-            let owner = progress("sink");
+            let owner = progress("reaction");
             let mut graph = Graph::builder(GRAPH)
                 .fixture_source(Box::new(PositionedSource {
                     descriptor: graph_descriptor("source", false, true),
@@ -1268,9 +1268,9 @@ mod query_row_provenance {
                     descriptor: graph_descriptor("relay", true, true),
                     sequence: 0,
                 }))
-                .fixture_sink(Box::new(Tracked {
-                    inner: Sink {
-                        descriptor: graph_descriptor("sink", true, false),
+                .fixture_reaction(Box::new(Tracked {
+                    inner: Reaction {
+                        descriptor: graph_descriptor("reaction", true, false),
                         received: received.clone(),
                         batching,
                     },
@@ -1283,14 +1283,14 @@ mod query_row_provenance {
                     Box::new(BoundedPipeConfig { capacity: 2 }),
                 )
                 .connect(
-                    edge(&named_component("relay"), &named_component("sink")),
+                    edge(&named_component("relay"), &named_component("reaction")),
                     Box::new(BoundedPipeConfig { capacity: 2 }),
                 )
                 .build()?;
             graph.start()?.await?;
             assert_eq!(received.lock().expect("rows").len(), 1);
             let state = owner.snapshot();
-            // The source's original position, under the sink's entry for its
+            // The source's original position, under the reaction's entry for its
             // path through the relay.
             let checkpoint = &state.checkpoints[&SourceProgressKey::Path {
                 producer: source.clone(),

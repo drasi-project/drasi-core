@@ -18,7 +18,7 @@
 //! responsibility. Plugins use the ABI 0.1.0 contract and envelope wire
 //! version 1; rebuild plugins against the matching SDK when upgrading.
 //!
-//! [`Graph`] runs owned sources, transformers and sinks without
+//! [`Graph`] runs owned sources, transformers and reactions without
 //! a Continuous Query. [`BoundedPipe`] supplies volatile FIFO/backpressure.
 //! It also powers every [`crate::DrasiLib`] source, query and reaction API.
 //!
@@ -88,7 +88,7 @@
 //! [`GraphControl::preview`] and [`GraphControl::reconcile`] apply revision-bound
 //! desired mutations without restarting unaffected upstream components. Mutable
 //! processing is parked at safe boundaries; retained input ownership survives
-//! sink replacement. Changed bindings use provider-backed drain checks, not
+//! reaction replacement. Changed bindings use provider-backed drain checks, not
 //! metrics or generation-local send counts. Cleanup failures preserve desired
 //! specifications and keep invalidated bindings quiesced. [`RemovalPolicy`]
 //! makes rejection, dependent cascade, permissible orphaning and handled drain
@@ -155,7 +155,7 @@
 //! duplicates within a result are rejected, but there is no unbounded global ID
 //! deduplication index. [`emission_id`] is an optional stream/sequence ID convention.
 //!
-//! Every declared data port must connect; sources have data outputs only, sinks
+//! Every declared data port must connect; sources have data outputs only, reactions
 //! data inputs only, and transformers both. Bootstrap ports
 //! ([`PortKind::Bootstrap`]) are optional and are described under
 //! [Bootstrap on the graph](#bootstrap-on-the-graph). Complete disconnected

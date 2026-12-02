@@ -76,7 +76,7 @@ jobs:
           # Host SDK without registry, fetcher or watcher (polling watcher fallback),
           # in the Cargo profile of the fixtures `make build-test-plugins` built.
           - make build-test-plugins && cargo nextest run --locked --cargo-profile test-host-base -p drasi-host-sdk --lib
-          # Host-side HTTP delivery receiver of the HTTP sink.
+          # Host-side HTTP delivery receiver of the HTTP reaction.
           - >-
             cargo nextest run --locked -p drasi-reaction-http --features delivery-receiver
             && cargo test --locked -p drasi-reaction-http --features delivery-receiver --doc

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Authored, not yet qualified (CW-78): the SQL Server sink is an
+//! Authored, not yet qualified (CW-78): the SQL Server reaction is an
 //! external consumer whose operations each commit with a destination cursor
 //! row in `<schema>.drasi_delivery_progress`. The fixture must pre-create that
 //! table and grant the application login SELECT, INSERT, UPDATE and DELETE on
@@ -36,7 +36,7 @@ fn input(
         None,
         &id(query),
         SystemMetadata::new(stream(query), sequence),
-        &ResultNodeProjector::try_new(&format!("test/plugin-mssql-sink/{query}"), None)?,
+        &ResultNodeProjector::try_new(&format!("test/plugin-mssql-reaction/{query}"), None)?,
         &results,
         QueryOutputMetadata {
             query_id: id(query),
@@ -96,10 +96,10 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
         "{{param (json before)}}",
         "{{param before.nullable}}",
     );
-    let (mut sink, _sink_state) = crate::create_sink(
+    let (mut reaction, _reaction_state) = crate::create_reaction(
         factory,
-        id("sink"),
-        crate::sink_settings(
+        id("reaction"),
+        crate::reaction_settings(
             &db,
             json!({
                 "outputs":{"source.q":{"component":"source.q","port":"out"},"other.q":{"component":"other.q","port":"out"},"unmatched":{"component":"unmatched","port":"out"}},
@@ -110,19 +110,19 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
         ),
     )
     .await?;
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
     let proof = async {
         for (index,query) in ["source.q","other.q","unmatched"].into_iter().enumerate() {
-            sink.handle(added(query,index as u64+1,data.clone())?).await?;
+            reaction.handle(added(query,index as u64+1,data.clone())?).await?;
         }
         let before = variables(data.clone());
         let mut changed = data.clone(); changed["text"]=json!("updated 雪");
-        sink.handle(input("source.q",4,vec![QueryPartEvaluationContext::Updating {
+        reaction.handle(input("source.q",4,vec![QueryPartEvaluationContext::Updating {
             before:before.clone(),after:variables(changed.clone()),row_signature:1,
         }])?).await?;
-        sink.handle(input("source.q",5,vec![QueryPartEvaluationContext::Removing { before:before.clone(),row_signature:1 }])?).await?;
-        sink.handle(input("source.q",6,vec![QueryPartEvaluationContext::Aggregation {
+        reaction.handle(input("source.q",5,vec![QueryPartEvaluationContext::Removing { before:before.clone(),row_signature:1 }])?).await?;
+        reaction.handle(input("source.q",6,vec![QueryPartEvaluationContext::Aggregation {
             before:Some(before.clone()),after:variables(changed),grouping_keys:vec!["u".into()],
             default_before:false,default_after:false,row_signature:1,
         }])?).await?;
@@ -149,19 +149,19 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
             QueryPartEvaluationContext::Adding { after:before.clone(),row_signature:7 },
             QueryPartEvaluationContext::Adding { after:variables(missing),row_signature:8 },
         ])?;
-        ensure!(sink.handle(invalid).await.is_err(),"strict missing field silently succeeded");
+        ensure!(reaction.handle(invalid).await.is_err(),"strict missing field silently succeeded");
         ensure!(db.sql("SET NOCOUNT ON; SELECT COUNT(*) FROM {{schema}}.Parameters")?=="7",
             "the completed operation prefix was not committed exactly once");
         Ok::<_,anyhow::Error>(())
     }.await;
-    let cleanup = sink.stop(&crate::hooks::stop_ctx()).await;
+    let cleanup = reaction.stop(&crate::hooks::stop_ctx()).await;
     proof?;
     cleanup?;
 
-    let (mut scalar, _scalar_state) = crate::create_sink(
+    let (mut scalar, _scalar_state) = crate::create_reaction(
         factory,
         id("scalars"),
-        crate::sink_settings(&db, json!({
+        crate::reaction_settings(&db, json!({
             "outputs":{"scalars":{"component":"scalars","port":"out"}},
             "defaultTemplate":{"added":{"template":db.scoped_sql("EXEC {{schema}}.BindScalars {{param after.flag}},{{param after.signed}},{{param after.floating}},{{param (json after.payload)}}")}}
         })),
@@ -185,10 +185,10 @@ pub(super) async fn parameters_and_failure(dynamic: bool) -> Result<()> {
     proof?;
     cleanup?;
 
-    let (mut failing, _failing_state) = crate::create_sink(
+    let (mut failing, _failing_state) = crate::create_reaction(
         factory,
         id("failure"),
-        crate::sink_settings(&db, json!({
+        crate::reaction_settings(&db, json!({
             "outputs":{"q":{"component":"q","port":"out"}},
             "defaultTemplate":{"added":{"template":db.scoped_sql("EXEC {{schema}}.PartialFailure {{param after.id}}")}}
         })),
@@ -241,19 +241,19 @@ pub(super) async fn retained_work(dynamic: bool) -> Result<()> {
     let factory = &plugin[2].factories()[0];
     db.sql("DELETE FROM {{schema}}.Signals WHERE name=N'release-procedure'")?;
     let row = 201;
-    let (mut sink, _sink_state) = crate::create_sink(
+    let (mut reaction, _reaction_state) = crate::create_reaction(
         factory,
         id("retained"),
-        crate::sink_settings(&db, json!({
+        crate::reaction_settings(&db, json!({
             "outputs":{"q":{"component":"q","port":"out"}},"commandTimeoutMs":15000,"shutdownTimeoutMs":5000,
             "defaultTemplate":{"added":{"template":db.scoped_sql("EXEC {{schema}}.DelayedEffect {{param after.id}}")}}
         })),
     )
     .await?;
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
     let proof = async {
-        let mut handle = Box::pin(sink.handle(added("q",1,json!({"id":row}))?));
+        let mut handle = Box::pin(reaction.handle(added("q",1,json!({"id":row}))?));
         // The uncommitted ENTERED row is visible only to a dirty read.
         let entered = format!("SET NOCOUNT ON; SELECT COUNT(*) FROM {{{{schema}}}}.Effects WITH (NOLOCK) WHERE operation=N'ENTERED' AND id={row}");
         tokio::select! {
@@ -261,7 +261,7 @@ pub(super) async fn retained_work(dynamic: bool) -> Result<()> {
             observation=db.wait_sql(&entered,"1") => observation?,
         }
         drop(handle);
-        tokio::time::timeout(Duration::from_secs(2),sink.stop(&crate::hooks::stop_ctx())).await??;
+        tokio::time::timeout(Duration::from_secs(2),reaction.stop(&crate::hooks::stop_ctx())).await??;
         Ok::<_,anyhow::Error>(())
     }.await;
     db.sql("INSERT INTO {{schema}}.Signals VALUES(N'release-procedure')")?;
@@ -272,9 +272,9 @@ pub(super) async fn retained_work(dynamic: bool) -> Result<()> {
     )
     .await?;
     proof?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    sink.handle(added("q", 1, json!({"id":row}))?).await?;
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.handle(added("q", 1, json!({"id":row}))?).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     ensure!(
         db.sql(&format!(
             "SET NOCOUNT ON; SELECT COUNT(*) FROM {{{{schema}}}}.Effects WHERE id={row}"

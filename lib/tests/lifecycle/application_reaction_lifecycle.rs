@@ -113,8 +113,8 @@ fn graph(reaction: ApplicationReaction, source: OneEvent) -> GraphBuilder {
                 .expect("fixture component name"),
             Box::new(source),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
             Box::new(reaction),
         )
@@ -334,7 +334,7 @@ fn graph_rejects_acknowledgement_claims_for_application_channel() {
                 .requirements(PipeRequirements::new([capability]))
                 .build(),
             Err(GraphError::Contract(
-                ContractError::InsufficientSinkCompletion { .. }
+                ContractError::InsufficientReactionCompletion { .. }
             ))
         ));
     }

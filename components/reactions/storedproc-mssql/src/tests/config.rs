@@ -79,7 +79,7 @@ fn configuration_round_trips_through_construction() -> Result<()> {
     let schema = MsSqlStoredProcFactory.metadata().configuration;
     for configuration in [config(), full] {
         schema.validate(&configuration)?;
-        let exposed = sink(configuration.clone())?.configuration()?;
+        let exposed = reaction(configuration.clone())?.configuration()?;
         assert!(
             details.equivalent_with_defaults(&schema, &configuration, &exposed)?,
             "{configuration} vs {exposed}"
@@ -88,7 +88,7 @@ fn configuration_round_trips_through_construction() -> Result<()> {
             exposed["password"], "p",
             "configuration() is the persistence hook"
         );
-        assert_eq!(sink(exposed.clone())?.configuration()?, exposed);
+        assert_eq!(reaction(exposed.clone())?.configuration()?, exposed);
     }
     Ok(())
 }
@@ -202,11 +202,11 @@ fn literal_credentials_are_required_without_an_identity_binding() -> Result<()> 
             "{user}/{password}"
         );
         parsed.validate_credentials(true)?;
-        assert!(sink(configuration).is_err());
+        assert!(reaction(configuration).is_err());
     }
     let mut missing = config();
     missing.as_object_mut().expect("object").remove("password");
-    assert!(sink(missing).is_err());
+    assert!(reaction(missing).is_err());
     Ok(())
 }
 
@@ -214,12 +214,12 @@ fn literal_credentials_are_required_without_an_identity_binding() -> Result<()> 
 fn routes_must_name_a_bound_output() {
     let mut configuration = config();
     configuration["routes"] = json!({"other": {"added": {"template": "EXEC dbo.p"}}});
-    assert!(sink(configuration).is_err());
+    assert!(reaction(configuration).is_err());
     let mut short = config();
     short["outputs"] = json!({"source.q": {"component": OUTPUT_ID, "port": "out"}});
     short["routes"] = json!({"q": {"added": {"template": "EXEC dbo.p"}}});
-    assert!(sink(short).is_ok(), "the last dotted segment matches");
-    assert!(sink_with(config(), &[], false).is_err());
+    assert!(reaction(short).is_ok(), "the last dotted segment matches");
+    assert!(reaction_with(config(), &[], false).is_err());
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn routes_fall_back_per_operation_and_an_empty_template_calls_nothing() -> Resul
     let mut deep = super::config();
     deep["outputs"] = json!({"app.east.q": {"component": OUTPUT_ID, "port": "out"}});
     deep["routes"] = json!({"east.q": {"added": {"template": "EXEC dbo.p"}}});
-    assert!(sink(deep).is_err());
+    assert!(reaction(deep).is_err());
     Ok(())
 }
 

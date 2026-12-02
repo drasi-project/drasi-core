@@ -150,7 +150,7 @@ impl sdk::Factory for TestFactory {
             ComponentRole::Transformer => {
                 vec![port(PortDirection::Input), port(PortDirection::Output)]
             }
-            ComponentRole::Sink => vec![port(PortDirection::Input)],
+            ComponentRole::Reaction => vec![port(PortDirection::Input)],
             ComponentRole::Service | ComponentRole::BootstrapProvider => vec![],
         };
         FactoryMetadata {
@@ -173,7 +173,8 @@ impl sdk::Factory for TestFactory {
                 conditions: Vec::new(),
             },
             ports,
-            completion: (self.role == ComponentRole::Sink).then_some(SinkCompletion::Handled),
+            completion: (self.role == ComponentRole::Reaction)
+                .then_some(ReactionCompletion::Handled),
             capabilities: Capabilities {
                 control: self.controlled,
                 transactional: self.transactional,
@@ -210,7 +211,7 @@ impl sdk::Factory for TestFactory {
                     sdk::Component::Transactional(component)
                 }
                 ComponentRole::Transformer => sdk::Component::Transformer(component),
-                ComponentRole::Sink => sdk::Component::Sink(component),
+                ComponentRole::Reaction => sdk::Component::Reaction(component),
                 ComponentRole::Service => sdk::Component::Service(component),
                 _ => unreachable!(),
             },
@@ -308,9 +309,9 @@ impl sdk::PluginTransformer for TestComponent {
     }
 }
 #[async_trait]
-impl sdk::PluginSink for TestComponent {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl sdk::PluginReaction for TestComponent {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.seen += GraphChangeCodec::decode_changes(&input.envelope)?.len() as u64;
@@ -482,8 +483,8 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
                 transactional: false,
             }),
             Arc::new(TestFactory {
-                role: ComponentRole::Sink,
-                name: "test/sink",
+                role: ComponentRole::Reaction,
+                name: "test/reaction",
                 controlled: false,
                 transactional: false,
             }),
@@ -827,7 +828,7 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
     )
     .await
     .unwrap();
-    let mut sink = initialized_component(
+    let mut reaction = initialized_component(
         plugin.factories()[2]
             .create_component(
                 ComponentId::try_new("5c20e1ac-6325-5907-95da-f24b88eb0ad4").unwrap(),
@@ -850,7 +851,8 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .unwrap();
-    sink.start(&crate::plugins::test_hooks::start_ctx())
+    reaction
+        .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .unwrap();
     for sequence in 1..=2 {
@@ -869,18 +871,19 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
             original.envelope.id()
         );
         assert_eq!(outputs[0].envelope.annotations().entries().count(), 1);
-        sink.handle(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in").unwrap(),
-            envelope: outputs[0].envelope.clone(),
-        })
-        .await
-        .unwrap();
+        reaction
+            .handle(InputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("in").unwrap(),
+                envelope: outputs[0].envelope.clone(),
+            })
+            .await
+            .unwrap();
         transformer.delivery_completed(&outputs).await.unwrap();
     }
     assert!(source.next().await.unwrap().is_none());
     assert_eq!(source.configuration().unwrap()["seen"], 2);
-    assert_eq!(sink.configuration().unwrap()["seen"], 2);
+    assert_eq!(reaction.configuration().unwrap()["seen"], 2);
     source
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await
@@ -889,7 +892,8 @@ async fn real_c_interfaces_preserve_envelopes_configuration_and_service_lifecycl
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await
         .unwrap();
-    sink.stop(&crate::plugins::test_hooks::stop_ctx())
+    reaction
+        .stop(&crate::plugins::test_hooks::stop_ctx())
         .await
         .unwrap();
     let mut service = initialized_component(
@@ -1044,7 +1048,7 @@ async fn failures_cancellation_and_schema_validation_are_not_success() {
 #[tokio::test]
 async fn deferred_operation_owns_input_after_the_begin_call_returns() {
     let plugin = plugin();
-    let mut sink = initialized_component(
+    let mut reaction = initialized_component(
         plugin.factories()[2]
             .create_component(
                 ComponentId::try_new("e3f53a0e-18cd-5e38-8f12-4f71f18141c8").unwrap(),
@@ -1054,7 +1058,8 @@ async fn deferred_operation_owns_input_after_the_begin_call_returns() {
     )
     .await
     .unwrap();
-    sink.start(&crate::plugins::test_hooks::start_ctx())
+    reaction
+        .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .unwrap();
     let input = InputEnvelope {
@@ -1066,27 +1071,28 @@ async fn deferred_operation_owns_input_after_the_begin_call_returns() {
         ),
     };
     let mut bytes =
-        sdk::wire::encode(&sdk::wire::Envelope::input(&input, &sink.codec).unwrap()).unwrap();
-    let operation = sink
+        sdk::wire::encode(&sdk::wire::Envelope::input(&input, &reaction.codec).unwrap()).unwrap();
+    let operation = reaction
         .inner
         .begin(abi::operation::HANDLE, &bytes, None)
         .unwrap();
     bytes.fill(255);
     drop(bytes);
     assert!(operation.await.unwrap().is_empty());
-    assert_eq!(sink.configuration().unwrap()["seen"], 1);
-    sink.stop(&crate::plugins::test_hooks::stop_ctx())
+    assert_eq!(reaction.configuration().unwrap()["seen"], 1);
+    reaction
+        .stop(&crate::plugins::test_hooks::stop_ctx())
         .await
         .unwrap();
 }
 
-struct NotifyingSink {
+struct NotifyingReaction {
     descriptor: ComponentDescriptor,
     control: Option<ComponentControl>,
     seen: Arc<AtomicUsize>,
 }
 #[async_trait]
-impl Component for NotifyingSink {
+impl Component for NotifyingReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1099,9 +1105,9 @@ impl Component for NotifyingSink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for NotifyingSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for NotifyingReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         self.seen.fetch_add(1, Ordering::SeqCst);
@@ -1124,7 +1130,7 @@ async fn host_graph_factories_and_control_progress_while_data_is_pending() {
         )
         .unwrap();
     let seen = Arc::new(AtomicUsize::new(0));
-    let sink = NotifyingSink {
+    let reaction = NotifyingReaction {
         descriptor: ComponentDescriptor::try_new(
             ComponentId::try_new("d3125ca4-de71-5853-baf7-cb13e4e5490d").unwrap(),
             vec![port(PortDirection::Input)],
@@ -1138,7 +1144,10 @@ async fn host_graph_factories_and_control_progress_while_data_is_pending() {
     assert!(plugin.register_factories(&mut registry).is_err());
     let mut graph = Graph::builder("plugin-control-test")
         .component(ComponentName::try_new("plugin").unwrap(), spec, source)
-        .sink(ComponentName::try_new("sink").unwrap(), Box::new(sink))
+        .reaction(
+            ComponentName::try_new("reaction").unwrap(),
+            Box::new(reaction),
+        )
         .connect(
             EdgeDefinition {
                 from: Endpoint::new(
@@ -1219,12 +1228,12 @@ fn strict_metadata_roles_versions_schema_and_required_fields() {
     source.capabilities.output_progress = Some(OutputProgress::Relay);
     assert!(metadata.validate().is_err());
     let mut metadata = plugin.metadata().clone();
-    let sink = metadata
+    let reaction = metadata
         .factories
         .iter_mut()
-        .find(|factory| factory.role == ComponentRole::Sink)
-        .expect("fixture sink factory");
-    sink.capabilities.output_progress = Some(OutputProgress::Origin);
+        .find(|factory| factory.role == ComponentRole::Reaction)
+        .expect("fixture reaction factory");
+    reaction.capabilities.output_progress = Some(OutputProgress::Origin);
     assert!(metadata.validate().is_err());
     let mut metadata = plugin.metadata().clone();
     metadata.factories[0].capabilities.transactional = true;

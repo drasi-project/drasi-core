@@ -518,8 +518,8 @@ impl PipelineBuilder {
                     descriptor: QueryResultsOutlet::new(outlet_id.clone(), self.catalog.clone())
                         .descriptor()
                         .clone(),
-                    role: ComponentRole::Sink,
-                    completion: Some(SinkCompletion::Handled),
+                    role: ComponentRole::Reaction,
+                    completion: Some(ReactionCompletion::Handled),
                     implementation: outlet_factory.descriptor().implementation.clone(),
                     configuration_version: 1,
                     configuration: BTreeMap::new(),

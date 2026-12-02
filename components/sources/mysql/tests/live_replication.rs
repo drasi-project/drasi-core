@@ -1237,14 +1237,14 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         if factory_created {
             query = query.with_graph_bootstrap()?;
         }
-        let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
+        let (reaction, mut received) = drasi_lib::application::ApplicationReaction::channel(
             drasi_core::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
             QueryChangeCodec::schema().descriptor().clone(),
             NonZeroUsize::new(1).unwrap(),
         )?;
         let query_id = query.descriptor().id().clone();
-        let sink_id = sink.descriptor().id().clone();
+        let reaction_id = reaction.descriptor().id().clone();
         let endpoint = |component: &ComponentId, port: &str| {
             Endpoint::new(component.clone(), PortId::try_new(port).unwrap())
         };
@@ -1254,10 +1254,10 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                     .expect("fixture component name"),
                 Box::new(query.into_component()),
             )
-            .sink(
-                drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+            .reaction(
+                drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                     .expect("fixture component name"),
-                Box::new(sink),
+                Box::new(reaction),
             );
         let graph = if factory_created {
             let factory = plugin::source_factory(drasi_source_mysql::MYSQL_TRANSACTIONS)?;
@@ -1375,7 +1375,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .connect(
-                EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&sink_id, "in")),
+                EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&reaction_id, "in")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .build()?;
@@ -1427,7 +1427,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                         .execute("UPDATE items SET value='last' WHERE id=1")
                         .await?;
                     database.admin.execute("COMMIT").await?;
-                    let output = received.recv().await.context("sink closed")?;
+                    let output = received.recv().await.context("reaction closed")?;
                     let [ChangeOperation::Added { after, .. }] =
                         output.envelope.changes().operations()
                     else {

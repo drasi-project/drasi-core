@@ -58,13 +58,13 @@ impl Drop for Pending {
         }
     }
 }
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     gate: Arc<Gate>,
     output: mpsc::Sender<u64>,
 }
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -89,9 +89,9 @@ impl Component for Sink {
     }
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let mut pending = Pending(self.gate.clone(), false);
@@ -121,9 +121,9 @@ async fn in_flight_stop(single: bool) {
                 input: events,
             }),
         )
-        .sink(
-            ComponentName::try_new("sink").unwrap(),
-            Box::new(Sink {
+        .reaction(
+            ComponentName::try_new("reaction").unwrap(),
+            Box::new(Reaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
@@ -165,14 +165,18 @@ async fn in_flight_stop(single: bool) {
     gate.entered.notified().await;
     let control = drasi.graph_control().unwrap();
     let mut observed = control.subscribe_observed();
-    let sink = drasi
+    let reaction = drasi
         .component_by_name(
-            &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),
+            &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
         )
         .unwrap();
     let stop = async {
         if single {
-            sink.stop().await.map(|_| ()).map_err(anyhow::Error::from)
+            reaction
+                .stop()
+                .await
+                .map(|_| ())
+                .map_err(anyhow::Error::from)
         } else {
             drasi.stop().await.map_err(anyhow::Error::from)
         }
@@ -196,7 +200,7 @@ async fn in_flight_stop(single: bool) {
     assert_eq!(gate.completed.load(Ordering::SeqCst), 1);
     assert_eq!(gate.dropped.load(Ordering::SeqCst), 0);
     if single {
-        sink.start().await.unwrap();
+        reaction.start().await.unwrap();
     } else {
         drasi.start().await.unwrap();
     }
@@ -250,7 +254,7 @@ async fn graceful_deadline_refuses_stop_without_aborting_the_in_flight_handler()
             ),
             input: events,
         }))
-        .fixture_sink(Box::new(Sink {
+        .fixture_reaction(Box::new(Reaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -449,10 +453,10 @@ mod durable {
                 query,
                 pending: false,
             }))
-            .fixture_sink(Box::new(CollectSink::new(
+            .fixture_reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 &["in"],
                 received.clone(),
             )))

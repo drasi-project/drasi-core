@@ -80,6 +80,13 @@ async fn subscription_and_restart() -> Result<()> {
                 .keys()
                 .cloned()
                 .collect::<Vec<_>>();
+            let reaction_ids = |entries: Vec<drasi_lib::config::ComponentListEntry>| {
+                entries
+                    .into_iter()
+                    .map(|entry| entry.id)
+                    .collect::<Vec<_>>()
+            };
+            let reactions = reaction_ids(graph.core.list_reactions().await?);
             let subscription = graph
                 .core
                 .subscribe_query_results_by_name(&component_name()?)
@@ -102,7 +109,7 @@ async fn subscription_and_restart() -> Result<()> {
                 before,
                 "readers must not create query, reaction or forwarding components"
             );
-            assert!(graph.core.list_reactions().await?.is_empty());
+            assert_eq!(reaction_ids(graph.core.list_reactions().await?), reactions);
 
             update(&graph, 1).await?;
             next(&mut first, 1).await?;

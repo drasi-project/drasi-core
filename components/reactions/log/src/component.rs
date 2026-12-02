@@ -1,35 +1,35 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The log sink component: lifecycle, management and input handling.
+//! The log reaction component: lifecycle, management and input handling.
 
-use crate::config::LogSinkConfig;
+use crate::config::LogReactionConfig;
 use crate::output::Emitter;
 use crate::render::Renderer;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
-    ComponentDescriptor, ComponentUpdateData, GraphChangeBatch, InputEnvelope, SinkCompletion,
-    SinkOutputs,
+    ComponentDescriptor, ComponentUpdateData, GraphChangeBatch, InputEnvelope, ReactionCompletion,
+    ReactionOutputs,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSink, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginReaction, UpdateRequest,
 };
 
 /// Everything derived from the configuration that `handle` reads. Replaced
 /// as a whole by an in-place update.
 struct Live {
-    config: LogSinkConfig,
+    config: LogReactionConfig,
     renderer: Renderer,
     emitter: Emitter,
 }
 
 impl Live {
-    fn new(config: LogSinkConfig, outputs: &SinkOutputs) -> Result<Self> {
+    fn new(config: LogReactionConfig, outputs: &ReactionOutputs) -> Result<Self> {
         Ok(Self {
             renderer: Renderer::new(&config, outputs)?,
             emitter: Emitter {
@@ -42,19 +42,19 @@ impl Live {
     }
 }
 
-pub(crate) struct LogSink {
+pub(crate) struct LogReaction {
     descriptor: ComponentDescriptor,
-    outputs: SinkOutputs,
+    outputs: ReactionOutputs,
     live: Live,
     started: bool,
     paused: bool,
 }
 
-impl LogSink {
+impl LogReaction {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
-        config: LogSinkConfig,
-        outputs: SinkOutputs,
+        config: LogReactionConfig,
+        outputs: ReactionOutputs,
     ) -> Result<Self> {
         Ok(Self {
             descriptor,
@@ -112,12 +112,12 @@ impl LogSink {
 /// * Replace: the `outputs` aliases, the incoming bindings, or
 ///   `onPermanentFailure`. Live input rebinding is a host decision, never an
 ///   in-place update, and the permanent-failure policy is part of the
-///   description the graph captured when it constructed the sink.
+///   description the graph captured when it constructed the reaction.
 /// * Pause (in place): everything else (routes, templates, format, header,
 ///   level, target, output, render policy). All are read per input.
 pub(crate) fn plan(
-    current: &LogSinkConfig,
-    proposed: &LogSinkConfig,
+    current: &LogReactionConfig,
+    proposed: &LogReactionConfig,
     inputs_changed: bool,
 ) -> Assessment {
     let boundary = if inputs_changed
@@ -142,14 +142,14 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
             && request.current.configuration_version == request.proposed.configuration_version,
         "updates cannot change component identity, implementation or configuration version"
     );
-    let current = LogSinkConfig::parse(request.current.configuration.clone())
+    let current = LogReactionConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
-    let proposed = LogSinkConfig::parse(request.proposed.configuration.clone())
+    let proposed = LogReactionConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
     if request.proposed.inputs.is_empty() {
         Renderer::compile(&proposed)?;
     } else {
-        let outputs = SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
+        let outputs = ReactionOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
         Renderer::new(&proposed, &outputs)?;
     }
     Ok(plan(
@@ -167,7 +167,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl PluginComponent for LogSink {
+impl PluginComponent for LogReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -187,20 +187,20 @@ impl PluginComponent for LogSink {
     }
 
     /// Opens input handling. A Start cancelled before it runs reports
-    /// `Cancelled` and leaves the sink startable.
+    /// `Cancelled` and leaves the reaction startable.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
         }
         if self.started {
-            return Err(anyhow::anyhow!("log sink already started").into());
+            return Err(anyhow::anyhow!("log reaction already started").into());
         }
         self.started = true;
         self.paused = false;
         Ok(())
     }
 
-    /// The sink owns no worker: `handle` runs only when the host calls it and
+    /// The reaction owns no worker: `handle` runs only when the host calls it and
     /// completes before returning. Pause therefore succeeds immediately once
     /// the host has settled the in-flight `handle`; input offered while paused
     /// is refused.
@@ -224,19 +224,19 @@ impl PluginComponent for LogSink {
         Ok(())
     }
 
-    /// The sink owns no state: emitted lines belong to the log destination.
+    /// The reaction owns no state: emitted lines belong to the log destination.
     /// `Preserve` and `Erase` are idempotent no-ops. Dispose is refused while
-    /// the sink is running.
+    /// the reaction is running.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         if self.started {
-            return Err(anyhow::anyhow!("dispose requires a stopped log sink").into());
+            return Err(anyhow::anyhow!("dispose requires a stopped log reaction").into());
         }
         Ok(())
     }
 }
 
 #[async_trait]
-impl PluginManagement for LogSink {
+impl PluginManagement for LogReaction {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         let assessment = assess(request)?;
         // The live bound outputs are the facts an in-place update relies on.
@@ -248,7 +248,7 @@ impl PluginManagement for LogSink {
             }
         ) {
             Renderer::new(
-                &LogSinkConfig::parse(request.proposed.configuration.clone())?,
+                &LogReactionConfig::parse(request.proposed.configuration.clone())?,
                 &self.outputs,
             )?;
         }
@@ -260,13 +260,13 @@ impl PluginManagement for LogSink {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current =
-            LogSinkConfig::parse(update.request.current.configuration.clone()).map_err(refused)?;
-        let proposed =
-            LogSinkConfig::parse(update.request.proposed.configuration.clone()).map_err(refused)?;
+        let current = LogReactionConfig::parse(update.request.current.configuration.clone())
+            .map_err(refused)?;
+        let proposed = LogReactionConfig::parse(update.request.proposed.configuration.clone())
+            .map_err(refused)?;
         if current != self.live.config {
             return Err(refused(
-                "the sink configuration changed after the update was assessed",
+                "the reaction configuration changed after the update was assessed",
             ));
         }
         let assessment = plan(
@@ -291,28 +291,28 @@ impl PluginManagement for LogSink {
             }
             UpdateBoundary::Stop => {
                 if self.started {
-                    return Err(refused("restart updates require a stopped sink"));
+                    return Err(refused("restart updates require a stopped reaction"));
                 }
             }
             UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
         }
-        // Built completely before the swap, so a failure leaves the sink unchanged.
+        // Built completely before the swap, so a failure leaves the reaction unchanged.
         self.live = Live::new(proposed, &self.outputs).map_err(refused)?;
         Ok(())
     }
 }
 
 #[async_trait]
-impl PluginSink for LogSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl PluginReaction for LogReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     /// Renders every change, then emits all lines. Returns `Ok` only after
     /// the lines were handed to the host's logger or written and flushed.
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        ensure!(self.started, "log sink is not running");
-        ensure!(!self.paused, "log sink is paused");
+        ensure!(self.started, "log reaction is not running");
+        ensure!(!self.paused, "log reaction is paused");
         let lines = self.lines(&input)?;
         self.live.emitter.emit(&lines).await
     }

@@ -32,7 +32,7 @@ fn id(name: &str) -> ComponentId {
     component(match name {
         "source" => 1,
         "query" => 2,
-        "sink" => 3,
+        "reaction" => 3,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
@@ -67,7 +67,7 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     received: Arc<Mutex<Vec<ChangeEnvelope>>>,
     expected: usize,
@@ -75,7 +75,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -86,9 +86,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let mut received = self.received.lock().unwrap();
@@ -226,11 +226,11 @@ async fn run(
                 inputs: inputs.into(),
             }),
         )
-        .sink(
-            name("sink"),
-            Box::new(Sink {
+        .reaction(
+            name("reaction"),
+            Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
-                    id("sink"),
+                    id("reaction"),
                     vec![PortDescriptor::new(
                         port("in"),
                         PortDirection::Input,
@@ -250,7 +250,7 @@ async fn run(
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            edge(&id("query"), &id("sink")),
+            edge(&id("query"), &id("reaction")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
     let mut graph = query(builder, bootstrap).build().unwrap();

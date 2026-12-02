@@ -21,10 +21,10 @@ fn owner_is_the_shared_digest_of_graph_and_component() {
         Sha256::digest(format!(
             "drasi.storedproc/owner/v1\0{}\0{}",
             super::GRAPH,
-            super::SINK_ID
+            super::REACTION_ID
         ))
     );
-    assert_eq!(owner(super::GRAPH, super::SINK_ID), expected);
+    assert_eq!(owner(super::GRAPH, super::REACTION_ID), expected);
 }
 
 #[test]

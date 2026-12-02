@@ -63,7 +63,7 @@ fn named_id(value: &str) -> ComponentId {
     id(match value {
         "source" => 77,
         "query" => 46,
-        "sink" => 78,
+        "reaction" => 78,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
@@ -393,9 +393,9 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
     Ok(())
 }
 
-struct Sink(ComponentDescriptor);
+struct Reaction(ComponentDescriptor);
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -405,16 +405,16 @@ impl Component for Sink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> Result<()> {
         Ok(())
     }
 }
-fn sink(name: &str, schema: Arc<Schema>) -> Result<Sink> {
-    Ok(Sink(ComponentDescriptor::try_new(
+fn reaction(name: &str, schema: Arc<Schema>) -> Result<Reaction> {
+    Ok(Reaction(ComponentDescriptor::try_new(
         named_id(name),
         vec![PortDescriptor::new(
             PortId::try_new("in")?,
@@ -455,9 +455,9 @@ async fn recovery_graph_requires_the_sources_own_port_view_not_a_subscribers_pro
         let graph = Graph::builder(GRAPH)
             .source(ComponentName::try_new("source")?, Box::new(source))
             .transformer(ComponentName::try_new("query")?, Box::new(query))
-            .sink(
-                ComponentName::try_new("sink")?,
-                Box::new(sink("sink", QueryChangeCodec::schema())?),
+            .reaction(
+                ComponentName::try_new("reaction")?,
+                Box::new(reaction("reaction", QueryChangeCodec::schema())?),
             )
             .bind_stream(endpoint("source", "out"), stream("changes"))
             .bind_stream(endpoint("query", "out"), stream("results"))
@@ -466,7 +466,7 @@ async fn recovery_graph_requires_the_sources_own_port_view_not_a_subscribers_pro
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .connect(
-                EdgeDefinition::new(endpoint("query", "out"), endpoint("sink", "in")),
+                EdgeDefinition::new(endpoint("query", "out"), endpoint("reaction", "in")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .build();
@@ -862,9 +862,9 @@ async fn recovery_graph_source_reads_its_own_port_view_and_revokes_it_after_shut
         }
         let built = builder
             .component(ComponentName::try_new("source")?, specification, factory)
-            .sink(
+            .reaction(
                 ComponentName::try_new("query")?,
-                Box::new(sink("query", GraphChangeCodec::schema())?),
+                Box::new(reaction("query", GraphChangeCodec::schema())?),
             )
             .bind_stream(endpoint("source", "out"), stream("changes"))
             .connect(

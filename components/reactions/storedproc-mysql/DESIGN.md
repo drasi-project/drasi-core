@@ -1,4 +1,4 @@
-# MySQL stored-procedure sink: design
+# MySQL stored-procedure reaction: design
 
 `drasi.mysql/storedproc` (crate `drasi-reaction-storedproc-mysql`,
 implementation `1`, configuration version `1`, plugin ABI 0.1) calls MySQL
@@ -8,8 +8,8 @@ query. It is an **external consumer** of the host `DeliveryRunner`
 procedure effect and its receipt commit in one MySQL transaction.
 
 The factory, lifecycle, management, erase and delivery are the shared
-stored-procedure sink (`drasi-storedproc-common`'s `StoredProcFactory` and
-`StoredProcSink`, [README](../../storedproc-common/README.md)), as are the
+stored-procedure reaction (`drasi-storedproc-common`'s `StoredProcFactory` and
+`StoredProcReaction`, [README](../../storedproc-common/README.md)), as are the
 cursor protocol, its failure rules and the atomic skip. This crate supplies
 the `MySql` backend (`src/backend.rs`: configuration in `src/config.rs`, the
 endpoint login, `?` parameters) and its update planning
@@ -29,7 +29,7 @@ proof, error codes).
 ## Architecture
 
 ```text
-host DeliveryRunner ──item──▶ MySqlStoredProcSink (plugin, DeliveryHandler)
+host DeliveryRunner ──item──▶ MySqlStoredProcReaction (plugin, DeliveryHandler)
    records input,              │ render (compiled templates, strict)
    advances completed prefix   ▼
                          activation session (one persistent MySQL connection)
@@ -60,18 +60,18 @@ host DeliveryRunner ──item──▶ MySqlStoredProcSink (plugin, DeliveryHan
   retries the delivery (or the host lifecycle policy the Start).
   Authentication and authorization failures are permanent.
 - **Timeouts per command.** The protocol layer runs with a one-day I/O bound;
-  the sink bounds every statement with `commandTimeoutMs` and every attempt
+  the reaction bounds every statement with `commandTimeoutMs` and every attempt
   with `connectTimeoutMs`, so those settings change in place.
 
 ## Input decoding and change projection
 
 The host hands the consumer one `DeliveryItem` per operation of an input. The
-sink maps the item's stream to its bound output (`SinkOutputs`), decodes the
+reaction maps the item's stream to its bound output (`ReactionOutputs`), decodes the
 operation with `GraphChangeBatch::operation_notification`, and renders the
 truthful change context (`operation`, `output`, `sequence`, `timestamp`,
 `identity`, only the `element`, `before`, `after`, `removedProperties` and
 `effectiveFrom` the record carries, and `deliveryId`, the host's stable
-operation identity; see [SINKS.md](../REACTION-INPUT.md)). `ADD`
+operation identity; see [REACTION-INPUT.md](../REACTION-INPUT.md)). `ADD`
 selects `added`, `REPLACE` and `PATCH` select `updated`, `DELETE` selects
 `deleted`. A scheduling control or recovery frame fails.
 
@@ -100,7 +100,7 @@ Completion: `handle` returns `Ok` only after `COMMIT` succeeded.
 
 ## Destination cursor protocol (format version 4)
 
-Shared by the three stored-procedure sinks and documented once in the
+Shared by the three stored-procedure reactions and documented once in the
 [storedproc-common README](../../storedproc-common/README.md). The tables
 live in the configured `database` unless `progressTable` names
 `schema.table`:
@@ -126,15 +126,15 @@ formats are refused at Start, not migrated.
 
 ### Delivery guarantee and producer epochs
 
-The factory's pure describer (`Factory::describe`) reads the sink's own
+The factory's pure describer (`Factory::describe`) reads the reaction's own
 `deliveryGuarantee` and declares it as the input's `InputDelivery` in the
-sink's `ComponentDescription`; the Host forwards the description unchanged.
+reaction's `ComponentDescription`; the Host forwards the description unchanged.
 The graph compares it with the producer's declared output when it binds the
 edge (`check_edge`). `deliveryGuarantee: exactlyOnce` (the default) accepts
 only a `Durable`, replayable producer; a `Volatile` one fails the edge with
 `Incompatibility::ProducerIdentity`, and an `Untracked` or undeclared producer
 fails under either guarantee. The failure is recorded on the edge
-(`BindingState::Failed`) and on the sink node (terminal `Binding` failure);
+(`BindingState::Failed`) and on the reaction node (terminal `Binding` failure);
 the graph change itself is accepted. The plugin's own check at delivery is an
 internal invariant guard, not the compatibility check.
 
@@ -180,7 +180,7 @@ transient failure with its bounded backoff. The only immediate retry is a
 reconnect when the idle session turned out to be dead before its transaction
 started (restart, `wait_timeout`, `KILL`), because nothing executed.
 
-No error latches the sink: after any failure the same input can be retried
+No error latches the reaction: after any failure the same input can be retried
 without Stop and Start (SP-03).
 
 ## Templates
@@ -198,7 +198,7 @@ bytes, objects and arrays → their JSON text.
 
 ## Batching
 
-The host's input is the batch; the sink never rejects an input for its size
+The host's input is the batch; the reaction never rejects an input for its size
 (SMY-01 removed the 4 096-change and whole-input byte caps). Each operation is
 its own transaction, bounded by `commandTimeoutMs` per statement and
 `maxProtocolBytes` per packet. Host batching (`handle_batch`) is not used.
@@ -231,13 +231,13 @@ absent, never dropped).
 
 The factory's `UpdatePlanner::assess` and `PluginManagement` classify every
 field (see [CONFIGURATION.md](CONFIGURATION.md#updates)). In-place updates
-require a completed pause; restart updates require a stopped sink; Replace is
+require a completed pause; restart updates require a stopped reaction; Replace is
 never an instance update. `host`, `port`, `database`, `progressTable` and the
 graph identity are Unsupported: they locate the receipts (the graph identity
 names their owner), so moving them would drop the receipt of an in-flight
 operation and orphan this owner's rows. Remove the component (Erase) and add
 it again. Reconstruction accepts only `Recreate` with `Preserve`. These rules
-and the proposed-output check are shared by the three stored-procedure sinks
+and the proposed-output check are shared by the three stored-procedure reactions
 (`drasi_storedproc_common::update`).
 
 ## Security model
@@ -251,7 +251,7 @@ and the proposed-output check are shared by the three stored-procedure sinks
   certificate (mutual TLS).
   `sslMode: disable` is refused at construction for a host other than
   `localhost` or a loopback address unless `allowRemotePlaintext` is set, as
-  in the PostgreSQL sink. `prefer` is refused for the same reason as there.
+  in the PostgreSQL reaction. `prefer` is refused for the same reason as there.
 - KILL is issued only after the per-connection nonce proves ownership; a
   reused connection ID is never killed.
 - The cursor table name is a validated identifier; every cursor write is a
@@ -291,7 +291,7 @@ and the proposed-output check are shared by the three stored-procedure sinks
 
 ## Delivery failures in the graph
 
-The sink follows the graph's
+The reaction follows the graph's
 [delivery-failure model](../REACTION-GUIDE.md#delivery-failures) through
 the shared protocol: one attempt per `handle`, a transient failure (rolled
 back, session lost, commit outcome unknown, deadlock, lock wait) retried by

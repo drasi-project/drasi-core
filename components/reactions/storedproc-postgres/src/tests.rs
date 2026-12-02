@@ -8,7 +8,7 @@ use drasi_contracts::{
     lifecycle::{DisposeReason, StateIntent, StopMode},
     ComponentId, InputBinding, OutputEndpoint, PortId, StreamId,
 };
-use drasi_contracts::{ComponentRole, SinkCompletion};
+use drasi_contracts::{ComponentRole, ReactionCompletion};
 use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{
     lifecycle::Assessment, ActivationCredentialContext, ConsumerMode, CreateRequest, Factory,
@@ -22,7 +22,7 @@ use drasi_reaction_common::OperationType;
 use serde_json::{json, Value};
 
 const OUTPUT_COMPONENT_ID: &str = "6439b52f-06c0-5e90-8905-d736f18e34ee";
-const SINK_ID: &str = "a21a4fde-f642-54e1-93cf-bb9e177949d7";
+const REACTION_ID: &str = "a21a4fde-f642-54e1-93cf-bb9e177949d7";
 const GRAPH: &str = "graph-under-test";
 
 fn config() -> Value {
@@ -77,7 +77,7 @@ fn inputs() -> Vec<InputBinding> {
 fn request(configuration: Value) -> CreateRequest {
     let metadata = PostgresStoredProcFactory.metadata();
     CreateRequest {
-        id: ComponentId::try_new(SINK_ID).unwrap(),
+        id: ComponentId::try_new(REACTION_ID).unwrap(),
         implementation: metadata.implementation,
         configuration_version: metadata.configuration_version,
         configuration,
@@ -92,7 +92,7 @@ fn request(configuration: Value) -> CreateRequest {
     }
 }
 
-fn sink(configuration: Value) -> Result<PostgresStoredProcSink> {
+fn reaction(configuration: Value) -> Result<PostgresStoredProcReaction> {
     PostgresStoredProcFactory.build(&request(configuration))
 }
 
@@ -122,8 +122,8 @@ fn factory_metadata_declares_consumer_management_erase_and_secrets() -> Result<(
     assert!(!drasi_plugin_metadata().is_null());
     let factory = PostgresStoredProcFactory;
     let metadata = factory.metadata();
-    assert_eq!(metadata.role, ComponentRole::Sink);
-    assert_eq!(metadata.completion, Some(SinkCompletion::Handled));
+    assert_eq!(metadata.role, ComponentRole::Reaction);
+    assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     assert_eq!(
         factory.metadata().capabilities.services.consumer,
         Some(ConsumerMode::External)
@@ -175,21 +175,21 @@ fn configuration_round_trips_with_published_defaults() -> Result<()> {
     let metadata = PostgresStoredProcFactory.metadata();
     let details = PostgresStoredProcFactory.configuration_details();
     for configuration in [config(), full_config()] {
-        let exposed = sink(configuration.clone())?.configuration()?;
+        let exposed = reaction(configuration.clone())?.configuration()?;
         assert!(
             details.equivalent_with_defaults(&metadata.configuration, &configuration, &exposed)?,
             "{configuration} vs {exposed}"
         );
-        assert_eq!(sink(exposed.clone())?.configuration()?, exposed);
+        assert_eq!(reaction(exposed.clone())?.configuration()?, exposed);
         assert_eq!(exposed["password"], "secret");
     }
-    let exposed = sink(config())?.configuration()?;
+    let exposed = reaction(config())?.configuration()?;
     assert_eq!(exposed["port"], 5432);
     assert_eq!(exposed["sslMode"], "require");
     assert_eq!(exposed["progressTable"], DEFAULT_PROGRESS_TABLE);
     assert_eq!(exposed["commandTimeoutMs"], 30_000);
     assert_eq!(exposed["deliveryGuarantee"], "exactlyOnce");
-    let opted = sink(with(config(), "deliveryGuarantee", json!("atLeastOnce")))?;
+    let opted = reaction(with(config(), "deliveryGuarantee", json!("atLeastOnce")))?;
     assert_eq!(opted.configuration()?["deliveryGuarantee"], "atLeastOnce");
     assert!(PostgresStoredProcConfig::parse(with(
         config(),
@@ -204,7 +204,7 @@ fn configuration_round_trips_with_published_defaults() -> Result<()> {
 }
 
 /// `prefer` would silently send data unencrypted to a server without TLS,
-/// so the sink refuses it, even to a loopback host with plaintext allowed.
+/// so the reaction refuses it, even to a loopback host with plaintext allowed.
 #[test]
 fn prefer_is_refused() {
     let prefer = with(
@@ -216,7 +216,7 @@ fn prefer_is_refused() {
         "sslMode",
         json!("prefer"),
     );
-    let error = sink(prefer).err().expect("prefer is refused");
+    let error = reaction(prefer).err().expect("prefer is refused");
     assert!(format!("{error:#}").contains("sslMode prefer"), "{error:#}");
 }
 
@@ -227,8 +227,8 @@ fn configuration_rejects_injection_unknown_fields_and_invalid_bounds() {
         "sslMode",
         json!("disable"),
     );
-    sink(loopback_plaintext.clone()).expect("plaintext to loopback is allowed");
-    sink(with(
+    reaction(loopback_plaintext.clone()).expect("plaintext to loopback is allowed");
+    reaction(with(
         with(config(), "sslMode", json!("disable")),
         "allowRemotePlaintext",
         json!(true),
@@ -405,7 +405,7 @@ fn configuration_rejects_injection_unknown_fields_and_invalid_bounds() {
         ),
     ];
     for (name, configuration) in cases {
-        assert!(sink(configuration).is_err(), "{name}");
+        assert!(reaction(configuration).is_err(), "{name}");
     }
     let mut unscoped = request(config());
     unscoped.scope = None;
@@ -417,13 +417,13 @@ fn configuration_rejects_injection_unknown_fields_and_invalid_bounds() {
 
 #[test]
 fn owner_is_derived_from_graph_and_component() -> Result<()> {
-    let sink = sink(config())?;
-    assert_eq!(sink.owner(), owner(GRAPH, SINK_ID));
+    let reaction = reaction(config())?;
+    assert_eq!(reaction.owner(), owner(GRAPH, REACTION_ID));
     let mut other = request(config());
     other.scope.as_mut().unwrap().graph_id = "another-graph".into();
     assert_ne!(
         PostgresStoredProcFactory.build(&other)?.owner(),
-        sink.owner()
+        reaction.owner()
     );
     Ok(())
 }
@@ -505,7 +505,7 @@ fn route_keys_are_validated_with_the_routing_rule() {
         configuration["outputs"] =
             json!({"app.east.people": {"component": OUTPUT_COMPONENT_ID, "port": "out"}});
         configuration["routes"] = json!({route: {"added": {"template": "CALL x()"}}});
-        assert_eq!(sink(configuration).is_ok(), accepted, "{route}");
+        assert_eq!(reaction(configuration).is_ok(), accepted, "{route}");
     }
 }
 
@@ -681,30 +681,32 @@ async fn lifecycle_without_a_database_fails_retryably_and_stays_startable() -> R
         "port",
         json!(1),
     );
-    let mut sink = sink(configuration.clone())?;
-    sink.initialize(&contexts::initialize()).await?;
-    sink.stop(&contexts::stop(StopMode::Drain))
+    let mut reaction = reaction(configuration.clone())?;
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction
+        .stop(&contexts::stop(StopMode::Drain))
         .await
         .context("stop before start")?;
-    let error = sink
+    let error = reaction
         .start(&mut contexts::cancelled_start())
         .await
         .unwrap_err();
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
     for _ in 0..2 {
-        let error = sink.start(&mut contexts::start()).await.unwrap_err();
+        let error = reaction.start(&mut contexts::start()).await.unwrap_err();
         assert!(error.is_retryable(), "{error:?}");
     }
-    sink.pause(&contexts::pause()).await?;
-    sink.resume(&contexts::resume()).await?;
-    sink.dispose(&contexts::dispose(
-        DisposeReason::Shutdown,
-        StateIntent::Preserve,
-        1,
-    )?)
-    .await?;
+    reaction.pause(&contexts::pause()).await?;
+    reaction.resume(&contexts::resume()).await?;
+    reaction
+        .dispose(&contexts::dispose(
+            DisposeReason::Shutdown,
+            StateIntent::Preserve,
+            1,
+        )?)
+        .await?;
     // Erase needs the database: it fails retryably and may be repeated.
-    let mut erasing = self::sink(configuration)?;
+    let mut erasing = self::reaction(configuration)?;
     for attempt in 1..=2 {
         let error = erasing
             .dispose(&contexts::dispose(
@@ -720,8 +722,8 @@ async fn lifecycle_without_a_database_fails_retryably_and_stays_startable() -> R
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn in_place_and_restart_updates_apply_to_a_stopped_sink() -> Result<()> {
-    let mut sink = sink(full_config())?;
+async fn in_place_and_restart_updates_apply_to_a_stopped_reaction() -> Result<()> {
+    let mut reaction = reaction(full_config())?;
     let apply = |current: Value, proposed: Value| {
         let request = update(current, proposed);
         let plan = PostgresStoredProcFactory
@@ -743,28 +745,30 @@ async fn in_place_and_restart_updates_apply_to_a_stopped_sink() -> Result<()> {
         "defaultTemplate",
         json!({"added": {"template": "CALL replaced({{param after.id}})"}}),
     );
-    sink.apply(
-        &contexts::apply(UpdateBoundary::Pause),
-        &apply(full_config(), templates.clone()),
-    )
-    .await
-    .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    reaction
+        .apply(
+            &contexts::apply(UpdateBoundary::Pause),
+            &apply(full_config(), templates.clone()),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     assert_eq!(
-        sink.configuration()?["defaultTemplate"],
+        reaction.configuration()?["defaultTemplate"],
         templates["defaultTemplate"]
     );
     let moved = with(templates.clone(), "user", json!("rotated"));
     let stop = apply(templates.clone(), moved.clone());
-    assert!(sink
+    assert!(reaction
         .apply(&contexts::apply(UpdateBoundary::Pause), &stop)
         .await
         .is_err());
-    sink.apply(&contexts::apply(UpdateBoundary::Stop), &stop)
+    reaction
+        .apply(&contexts::apply(UpdateBoundary::Stop), &stop)
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-    assert_eq!(sink.configuration()?["user"], "rotated");
+    assert_eq!(reaction.configuration()?["user"], "rotated");
     // A stale current configuration is refused.
-    assert!(sink
+    assert!(reaction
         .apply(
             &contexts::apply(UpdateBoundary::Pause),
             &apply(full_config(), full_config())

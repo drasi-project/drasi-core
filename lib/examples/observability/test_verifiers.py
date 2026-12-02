@@ -108,7 +108,7 @@ class TraceProfileTests(unittest.TestCase):
         spans = [
             span("source.publish", 1, None, component_id="http", output_count=1),
             span("query.process", 2, 1, component_id="http-query", input_count=1, output_count=1),
-            span("sink.handle", 3, 2, component_id="http-output", component_kind="reaction", completion="handled", input_count=1, change_count=1),
+            span("reaction.handle", 3, 2, component_id="http-output", component_kind="reaction", completion="handled", input_count=1, change_count=1),
         ]
         if transformer:
             spans.append(span("transformer.process", 4, 1, component_id="http-transform", component_kind="transformer", implementation="drasi.standard/arithmetic", input_count=1, output_count=1))
@@ -155,7 +155,7 @@ class TraceProfileTests(unittest.TestCase):
     def test_reaction_inherits_query_output_context(self):
         data, trace_id = self.trace()
         next(span for span in data["result"]["resourceSpans"][0]["scopeSpans"][0]["spans"]
-             if span["name"] == "sink.handle")["parentSpanId"] = "1".zfill(16)
+             if span["name"] == "reaction.handle")["parentSpanId"] = "1".zfill(16)
         with self.assertRaisesRegex(ValueError, "query output context"):
             verify(data, "http", trace_id, "basic", "controls")
 

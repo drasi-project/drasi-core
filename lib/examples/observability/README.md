@@ -16,7 +16,7 @@ For a single-command presentation of tracing and metrics, use the
 | Main: follow one HTTP change | `make observability-demo` | Dashboard buttons send real HTTP inserts, updates, and deletes through an arithmetic transformer, query, and reaction. |
 | Main: continue an upstream trace | `make observability-demo-incoming-trace` | Seed an HTTP event with W3C context; assert the supplied trace ID and remote parent survive through handled reaction completion. |
 | Main: signal controls | `make observability-demo-controls` | Compare the same HTTP workload under tracing, sampling, metrics, and logging policies. |
-| Main: latency/bottleneck lab | `make observability-demo-latency` | Pause the slow sink, send up to four HTTP inputs, and release it; acceptance is not handling. |
+| Main: latency/bottleneck lab | `make observability-demo-latency` | Pause the slow reaction, send up to four HTTP inputs, and release it; acceptance is not handling. |
 | Optional: PostgreSQL CDC | `make observability-demo-postgres` | Execute SQL and follow one PostgreSQL replication pipeline. No HTTP source runs. |
 
 All main HTTP scenarios start only Jaeger, not a PostgreSQL container.
@@ -60,14 +60,14 @@ DEMO_LOG_LEVEL=off make observability-demo-controls
 **Latency lab:** ten `demo_copies` nodes prepare a real query fan-out. After
 preparation, one inserted `trace_items` node triggers **one input envelope,
 ten result-row changes, and one output envelope handled independently by two
-sinks**. Query output goes directly to the two application reactions.
-Both sinks return actual callback completion; neither is acceptance-only.
+reactions**. Query output goes directly to the two application reactions.
+Both reactions return actual callback completion; neither is acceptance-only.
 The slow callback waits at a controllable gate and then performs a 300 ms delay.
 Its physical pipe has capacity two, so a four-input burst retains queued work.
 
 While slow handling is paused, fast samples advance and slow samples do not.
 After release, four inputs yield forty result rows and **four latency samples
-per sink**, not forty. Update diffs can emit paired changes; the ten-row
+per reaction**, not forty. Update diffs can emit paired changes; the ten-row
 assertion deliberately uses inserts. Timing is in seconds, starts at framework
 source admission, includes downstream queue/pause/handling time, and excludes
 upstream HTTP/database time. It remains explicitly enabled only in the latency
@@ -130,7 +130,7 @@ source.publish                         (http)
     query.finalize
     pipe.send                          (http-query)
     query.confirm_outputs              (http-query)
-    sink.handle                        (http-output; completion=handled)
+    reaction.handle                        (http-output; completion=handled)
 ```
 
 The transformer explicitly preserves its **input execution context** on output.
@@ -413,7 +413,7 @@ source.publish
     query.finalize
     pipe.send
     query.confirm_outputs
-    sink.handle (application reaction, completion=handled)
+    reaction.handle (application reaction, completion=handled)
 ```
 
 The verifier checks exact span counts, parent relationships, identities, numeric
@@ -421,7 +421,7 @@ counts, successful outcomes, and handled completion. Query output carries its
 processing context directly to the application reaction, which remains connected
 even after the query's processing span has finished. A default trace has fourteen
 spans; Basic/Persistence omit Debug spans and have four. The unchanged direct
-latency pipeline has two sinks and thirteen Debug spans; optional PostgreSQL has
+latency pipeline has two reactions and thirteen Debug spans; optional PostgreSQL has
 eleven Debug spans and no arithmetic transformer.
 
 This follows [graph_runtime](../graph_runtime.rs), statically hosting

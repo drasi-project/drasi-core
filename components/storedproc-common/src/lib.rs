@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The destination-cursor delivery protocol of the stored-procedure
-//! sinks (PostgreSQL, MySQL, SQL Server), implemented once.
+//! reactions (PostgreSQL, MySQL, SQL Server), implemented once.
 //!
 //! * [`cursor`]: the format-4 cursor row, its owner digest, the progress and
 //!   dead-letter table names and the pure per-operation decision.
@@ -13,11 +13,11 @@
 //! * [`context`]: the template context (including `deliveryId`).
 //! * [`commands`]: the command templates, compiled once with the database's
 //!   placeholder.
-//! * [`sink`]: the sink itself, implemented once over a database
-//!   [`sink::StoredProcBackend`]: factory, update planning, lifecycle,
+//! * [`reaction`]: the reaction itself, implemented once over a database
+//!   [`reaction::StoredProcBackend`]: factory, update planning, lifecycle,
 //!   erase and delivery.
-//! * [`settings`]: configuration rules every sink applies the same way.
-//! * [`update`]: the update rules every sink applies before it classifies
+//! * [`settings`]: configuration rules every reaction applies the same way.
+//! * [`update`]: the update rules every reaction applies before it classifies
 //!   its fields (graph identity, outputs, reconstruction directive).
 //!
 //! Each database implements only its `Session` (SQL and error
@@ -29,8 +29,8 @@ pub mod commands;
 pub mod context;
 pub mod cursor;
 pub mod driver;
+pub mod reaction;
 pub mod settings;
-pub mod sink;
 pub mod update;
 
 #[cfg(any(test, feature = "conformance"))]
@@ -43,4 +43,4 @@ pub use driver::{
     CommitError, Connector, Delivery, ErrorClass, EscapedEffect, Outcome, Session, SessionLost,
     TransactionEnded,
 };
-pub use sink::{Settings, StoredProcBackend, StoredProcFactory, StoredProcSink};
+pub use reaction::{Settings, StoredProcBackend, StoredProcFactory, StoredProcReaction};

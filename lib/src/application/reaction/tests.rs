@@ -54,8 +54,8 @@ fn descriptor_and_completion_do_not_invent_recovery_or_configuration() {
             .unwrap();
     let callback =
         ApplicationReaction::callback(component_id(290), schema(), |_| async { Ok(()) }).unwrap();
-    assert_eq!(channel.completion(), SinkCompletion::Accepted);
-    assert_eq!(callback.completion(), SinkCompletion::Handled);
+    assert_eq!(channel.completion(), ReactionCompletion::Accepted);
+    assert_eq!(callback.completion(), ReactionCompletion::Handled);
     for reaction in [&channel, &callback] {
         assert_eq!(reaction.descriptor().ports().len(), 1);
         assert_eq!(reaction.descriptor().ports()[0].schema(), &schema());
@@ -66,7 +66,7 @@ fn descriptor_and_completion_do_not_invent_recovery_or_configuration() {
         assert_eq!(reaction.recovery_contract(), ComponentRecovery::default());
         assert!(reaction.configuration().is_err());
     }
-    assert!(validate_sink_completion(
+    assert!(validate_reaction_completion(
         channel.completion(),
         &PipeRequirements::new([PipeCapability::ExplicitAcknowledgement])
     )

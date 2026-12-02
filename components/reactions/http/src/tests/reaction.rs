@@ -2,23 +2,23 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::{plugin, HttpDeliveryFactory, HttpSinkFactory};
+use crate::{plugin, HttpDeliveryFactory, HttpReactionFactory};
 use async_trait::async_trait;
 use drasi_network_common::config::{SecretString, TlsMaterial};
 use drasi_plugin_sdk::lifecycle::{ApplyError, LifecycleErrorKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{
-    contexts, create_sink,
+    contexts, create_reaction,
     network::{CertifiedPem, TestCa, Usage},
-    update_request, SinkConformance, SinkProbe,
+    update_request, ReactionConformance, ReactionProbe,
 };
-use drasi_plugin_sdk::{ApplyUpdateRequest, ConsumerMode, ExportedPlugin, Factory, PluginSink};
+use drasi_plugin_sdk::{ApplyUpdateRequest, ConsumerMode, ExportedPlugin, Factory, PluginReaction};
 use serde_json::{json, Value};
 use std::time::Instant;
 
 struct Probe(Arc<Destination>);
 
 #[async_trait]
-impl SinkProbe for Probe {
+impl ReactionProbe for Probe {
     fn input(&self, sequence: u64) -> Result<InputEnvelope> {
         input(sequence)
     }
@@ -33,8 +33,8 @@ impl SinkProbe for Probe {
     }
 }
 
-fn conformance() -> SinkConformance<'static> {
-    SinkConformance::new(&HttpSinkFactory, SINK_ID, inputs()).expect("conformance")
+fn conformance() -> ReactionConformance<'static> {
+    ReactionConformance::new(&HttpReactionFactory, REACTION_ID, inputs()).expect("conformance")
 }
 
 fn base(server: &Server) -> Value {
@@ -48,32 +48,32 @@ fn with(mut value: Value, extra: Value) -> Value {
     value
 }
 
-fn sink(configuration: Value) -> Result<Box<dyn PluginSink>> {
-    create_sink(
-        &HttpSinkFactory,
-        &ComponentId::try_new(SINK_ID)?,
+fn reaction(configuration: Value) -> Result<Box<dyn PluginReaction>> {
+    create_reaction(
+        &HttpReactionFactory,
+        &ComponentId::try_new(REACTION_ID)?,
         configuration,
         &inputs(),
     )
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn PluginSink>> {
-    let mut sink = sink(configuration)?;
-    sink.initialize(&contexts::initialize()).await?;
-    sink.start(&mut contexts::start()).await?;
-    Ok(sink)
+async fn started(configuration: Value) -> Result<Box<dyn PluginReaction>> {
+    let mut reaction = reaction(configuration)?;
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction.start(&mut contexts::start()).await?;
+    Ok(reaction)
 }
 
 #[test]
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
-    let sink = HttpSinkFactory.metadata();
-    assert!(sink.capabilities.management && sink.capabilities.erases_owned_state);
-    assert!(sink.capabilities.binds_inputs);
+    let reaction = HttpReactionFactory.metadata();
+    assert!(reaction.capabilities.management && reaction.capabilities.erases_owned_state);
+    assert!(reaction.capabilities.binds_inputs);
     for secret in ["token", "tlsClientPrivateKeyPem"] {
-        assert!(sink.configuration.fields[secret].secret, "{secret}");
+        assert!(reaction.configuration.fields[secret].secret, "{secret}");
     }
-    let headers = &sink.configuration.fields["secretHeaders"];
+    let headers = &reaction.configuration.fields["secretHeaders"];
     assert!(!headers.secret && headers.items.as_ref().is_some_and(|value| value.secret));
     let consumer = HttpDeliveryFactory.metadata();
     assert_eq!(
@@ -126,26 +126,29 @@ async fn erase_is_idempotent() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn pre_cancelled_start_leaves_the_sink_startable() -> Result<()> {
+async fn pre_cancelled_start_leaves_the_reaction_startable() -> Result<()> {
     let server = Server::start().await?;
-    let mut sink = sink(base(&server))?;
-    sink.initialize(&contexts::initialize()).await?;
-    let error = sink
+    let mut reaction = reaction(base(&server))?;
+    reaction.initialize(&contexts::initialize()).await?;
+    let error = reaction
         .start(&mut contexts::cancelled_start())
         .await
         .err()
         .context("a pre-cancelled start must fail")?;
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
-    assert!(sink.handle(input(1)?).await.is_err(), "nothing was started");
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(input(1)?).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert!(
+        reaction.handle(input(1)?).await.is_err(),
+        "nothing was started"
+    );
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(1)?).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 #[test]
 fn configuration_round_trips() -> Result<()> {
-    let ca = TestCa::new("Drasi HTTP sink fixture CA");
+    let ca = TestCa::new("Drasi HTTP reaction fixture CA");
     let CertifiedPem {
         certificate,
         private_key: key,
@@ -170,7 +173,7 @@ fn configuration_round_trips() -> Result<()> {
 
 #[test]
 fn assessment_matrix() -> Result<()> {
-    let ca = TestCa::new("Drasi HTTP sink fixture CA");
+    let ca = TestCa::new("Drasi HTTP reaction fixture CA");
     let current = json!({"url": "http://127.0.0.1:9/events"});
     let case = |extra: Value| with(current.clone(), extra);
     let adaptive = json!({"baseUrl": "http://127.0.0.1:9", "batchEndpoint": "/batch",
@@ -207,7 +210,7 @@ fn assessment_matrix() -> Result<()> {
             (case(json!({"timeoutMs": 0})), None),
             (case(json!({"headers": {"x-drasi-port": "x"}})), None),
             (
-                case(json!({"outputs": {"q": {"component": SINK_ID}}})),
+                case(json!({"outputs": {"q": {"component": REACTION_ID}}})),
                 None,
             ),
         ],
@@ -235,15 +238,20 @@ fn assessment_matrix() -> Result<()> {
 }
 
 #[test]
-fn changed_input_bindings_replace_the_sink() -> Result<()> {
+fn changed_input_bindings_replace_the_reaction() -> Result<()> {
     let configuration = json!({"url": "http://127.0.0.1:9/events"});
-    let id = ComponentId::try_new(SINK_ID)?;
-    let mut request = update_request(&HttpSinkFactory, &id, configuration.clone(), configuration);
+    let id = ComponentId::try_new(REACTION_ID)?;
+    let mut request = update_request(
+        &HttpReactionFactory,
+        &id,
+        configuration.clone(),
+        configuration,
+    );
     request.current.inputs = inputs();
     let mut moved = inputs();
     moved[0].stream = StreamId::try_new("q/other")?;
     request.proposed.inputs = moved;
-    let assessment = HttpSinkFactory
+    let assessment = HttpReactionFactory
         .update_planner()
         .expect("factory planner")
         .assess(&request)?;
@@ -292,10 +300,10 @@ async fn restart_update_applies_at_stop() -> Result<()> {
 async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
     let server = Server::start().await?;
     let current = base(&server);
-    let mut sink = started(current.clone()).await?;
-    let id = ComponentId::try_new(SINK_ID)?;
+    let mut reaction = started(current.clone()).await?;
+    let id = ComponentId::try_new(REACTION_ID)?;
     let request = |from: Value, to: Value| {
-        let mut request = update_request(&HttpSinkFactory, &id, from, to);
+        let mut request = update_request(&HttpReactionFactory, &id, from, to);
         request.current.inputs = inputs();
         request.proposed.inputs = inputs();
         request
@@ -304,7 +312,10 @@ async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
         current.clone(),
         with(current.clone(), json!({"timeoutMs": 10})),
     );
-    let assessment = sink.management().context("management")?.assess(&in_place)?;
+    let assessment = reaction
+        .management()
+        .context("management")?
+        .assess(&in_place)?;
     let update = ApplyUpdateRequest {
         operation_id: "test".into(),
         request: in_place,
@@ -313,7 +324,7 @@ async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
     };
     let refused =
         |result: Result<(), ApplyError>| matches!(result, Err(ApplyError::Refused { .. }));
-    let management = sink.management().context("management")?;
+    let management = reaction.management().context("management")?;
     assert!(
         refused(
             management
@@ -329,8 +340,8 @@ async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
         ),
         ..update.clone()
     };
-    sink.pause(&contexts::pause()).await?;
-    let management = sink.management().context("management")?;
+    reaction.pause(&contexts::pause()).await?;
+    let management = reaction.management().context("management")?;
     assert!(
         refused(
             management
@@ -356,9 +367,9 @@ async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
         .apply(&contexts::apply(UpdateBoundary::Pause), &update)
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    sink.resume(&contexts::resume()).await?;
-    assert_eq!(sink.configuration()?["timeoutMs"], 10);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.resume(&contexts::resume()).await?;
+    assert_eq!(reaction.configuration()?["timeoutMs"], 10);
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -368,9 +379,9 @@ async fn delivery_id_is_stable_across_retries_and_retry_after_is_honoured() -> R
     server
         .state
         .push(Reply::status(503).header("retry-after", "1"));
-    let mut sink = started(with(base(&server), json!({"maxRetries": 2}))).await?;
+    let mut reaction = started(with(base(&server), json!({"maxRetries": 2}))).await?;
     let started_at = Instant::now();
-    sink.handle(input(7)?).await?;
+    reaction.handle(input(7)?).await?;
     assert!(
         started_at.elapsed() >= Duration::from_millis(900),
         "Retry-After: 1 must delay the retry"
@@ -397,13 +408,13 @@ async fn retry_after_beyond_the_budget_stops_retrying() -> Result<()> {
     server
         .state
         .push(Reply::status(429).header("retry-after", "30"));
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(&server),
         json!({"maxRetries": 5, "retryBudgetMs": 2000}),
     ))
     .await?;
     let started_at = Instant::now();
-    let error = sink.handle(input(1)?).await.unwrap_err();
+    let error = reaction.handle(input(1)?).await.unwrap_err();
     assert!(started_at.elapsed() < Duration::from_secs(2));
     assert_eq!(server.state.requests().len(), 1);
     // The graph retries the input in place no sooner than the receiver asked.
@@ -419,8 +430,12 @@ async fn retry_after_beyond_the_budget_stops_retrying() -> Result<()> {
 async fn permanent_rejections_are_not_retried() -> Result<()> {
     let server = Server::start().await?;
     server.state.push(Reply::status(400).body("bad\nrequest"));
-    let mut sink = started(with(base(&server), json!({"maxRetries": 3}))).await?;
-    let error = sink.handle(input(1)?).await.err().context("400 fails")?;
+    let mut reaction = started(with(base(&server), json!({"maxRetries": 3}))).await?;
+    let error = reaction
+        .handle(input(1)?)
+        .await
+        .err()
+        .context("400 fails")?;
     let status = error
         .chain()
         .find_map(|cause| cause.downcast_ref::<crate::StatusError>())
@@ -437,8 +452,11 @@ async fn permanent_rejections_are_not_retried() -> Result<()> {
 async fn accepted_is_not_success_unless_configured() -> Result<()> {
     let server = Server::start().await?;
     server.state.status.store(202, Ordering::Release);
-    let mut sink = started(with(base(&server), json!({"maxRetries": 3}))).await?;
-    assert!(sink.handle(input(1)?).await.is_err(), "202 is not Handled");
+    let mut reaction = started(with(base(&server), json!({"maxRetries": 3}))).await?;
+    assert!(
+        reaction.handle(input(1)?).await.is_err(),
+        "202 is not Handled"
+    );
     assert_eq!(server.state.requests().len(), 1, "202 is not retried");
     let mut accepting = started(with(
         base(&server),
@@ -447,7 +465,7 @@ async fn accepted_is_not_success_unless_configured() -> Result<()> {
     .await?;
     accepting.handle(input(2)?).await?;
     server.state.status.store(204, Ordering::Release);
-    sink.handle(input(3)?).await?;
+    reaction.handle(input(3)?).await?;
     Ok(())
 }
 
@@ -457,8 +475,8 @@ async fn redirects_are_not_followed() -> Result<()> {
     server
         .state
         .push(Reply::status(302).header("location", server.url("/elsewhere")));
-    let mut sink = started(base(&server)).await?;
-    assert!(sink.handle(input(1)?).await.is_err());
+    let mut reaction = started(base(&server)).await?;
+    assert!(reaction.handle(input(1)?).await.is_err());
     let requests = server.state.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].path, "/events");
@@ -470,25 +488,25 @@ fn reserved_template_headers_reject_at_construction() {
     for name in ["x-drasi-delivery-id", "X-Drasi-Component", "x-drasi-port"] {
         let configuration = json!({"url": "http://127.0.0.1:9/events",
             "outputTemplates": {"defaultTemplate": {"added": {"headers": {name: "{{sequence}}"}}}}});
-        assert!(sink(configuration).is_err(), "{name}");
+        assert!(reaction(configuration).is_err(), "{name}");
     }
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn secret_headers_and_token_are_sent() -> Result<()> {
     let server = Server::start().await?;
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(&server),
         json!({"token": "tok", "headers": {"x-tenant": "t1"},
             "secretHeaders": {"X-Api-Key": "key-1"}}),
     ))
     .await?;
-    sink.handle(input(1)?).await?;
+    reaction.handle(input(1)?).await?;
     let request = &server.state.requests()[0];
     assert_eq!(request.header("authorization"), Some("Bearer tok"));
     assert_eq!(request.header("x-api-key"), Some("key-1"));
     assert_eq!(request.header("x-tenant"), Some("t1"));
-    let config = crate::HttpSinkConfig::parse(with(
+    let config = crate::HttpReactionConfig::parse(with(
         base(&server),
         json!({"token": "tok-secret", "secretHeaders": {"x-api-key": "key-secret"}}),
     ))?;
@@ -504,7 +522,7 @@ async fn secret_headers_and_token_are_sent() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn templates_render_url_method_headers_and_body() -> Result<()> {
     let server = Server::start().await?;
-    let mut sink = started(json!({
+    let mut reaction = started(json!({
         "baseUrl": server.url(""),
         "outputs": {"rooms": {"component": OUTPUT_ID, "port": "out"}},
         "outputTemplates": {"routes": {"rooms": {"added": {
@@ -514,7 +532,7 @@ async fn templates_render_url_method_headers_and_body() -> Result<()> {
         }}}}
     }))
     .await?;
-    sink.handle(input(3)?).await?;
+    reaction.handle(input(3)?).await?;
     let request = &server.state.requests()[0];
     assert_eq!(request.method, Method::PUT);
     assert_eq!(request.path, "/rooms/room-3");
@@ -619,7 +637,7 @@ async fn routes_fall_back_per_operation_and_validate_with_the_same_rule() -> Res
             "outputs": outputs,
             "outputTemplates": {"routes": {route: {"added": {"url": "/r"}}}}
         });
-        assert_eq!(sink(configuration).is_ok(), accepted, "{route}");
+        assert_eq!(reaction(configuration).is_ok(), accepted, "{route}");
     }
     Ok(())
 }
@@ -678,17 +696,18 @@ async fn batch_template_failures_follow_on_permanent_failure() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn batches_split_at_max_request_bytes() -> Result<()> {
     let server = Server::start().await?;
-    let mut sink = started(batch_config(
+    let mut reaction = started(batch_config(
         &server,
         json!({"outputTemplates": {"defaultTemplate": {"added": {"template": "{\"n\":{{json after.name}}}"}}},
             "maxRequestBytes": 30}),
     ))
     .await?;
-    sink.handle_batch(vec![envelope(
-        4,
-        &[insert("a", "one"), insert("b", "two"), insert("c", "six")],
-    )?])
-    .await?;
+    reaction
+        .handle_batch(vec![envelope(
+            4,
+            &[insert("a", "one"), insert("b", "two"), insert("c", "six")],
+        )?])
+        .await?;
     let requests = server.state.requests();
     assert!(requests.len() >= 2, "{requests:?}");
     let mut items = Vec::new();
@@ -714,25 +733,25 @@ async fn batches_split_at_max_request_bytes() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_dropped_in_flight_delivery_leaves_the_sink_usable() -> Result<()> {
+async fn a_dropped_in_flight_delivery_leaves_the_reaction_usable() -> Result<()> {
     let server = Server::start().await?;
     server.state.stall.store(true, Ordering::Release);
-    let mut sink = started(base(&server)).await?;
+    let mut reaction = started(base(&server)).await?;
     assert!(
-        tokio::time::timeout(Duration::from_millis(100), sink.handle(input(1)?))
+        tokio::time::timeout(Duration::from_millis(100), reaction.handle(input(1)?))
             .await
             .is_err(),
         "a stalled destination cannot complete the delivery"
     );
     server.state.stall.store(false, Ordering::Release);
-    sink.handle(input(1)?).await?;
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.handle(input(1)?).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn private_ca_and_client_certificate() -> Result<()> {
-    let ca = TestCa::new("Drasi HTTP sink fixture CA");
+    let ca = TestCa::new("Drasi HTTP reaction fixture CA");
     let server_pem = ca.issue(&["localhost", "127.0.0.1"], Usage::Server);
     let client_pem = ca.issue(&["localhost", "127.0.0.1"], Usage::Client);
     let server = Server::start_with(
@@ -747,8 +766,8 @@ async fn private_ca_and_client_certificate() -> Result<()> {
     let url = format!("https://127.0.0.1:{}/events", server.address.port());
     let mutual = json!({"url": url, "maxRetries": 0, "tlsCaPem": ca.certificate_pem(),
         "tlsClientCertificatePem": client_pem.certificate, "tlsClientPrivateKeyPem": client_pem.private_key});
-    let mut sink = started(mutual.clone()).await?;
-    sink.handle(input(1)?).await?;
+    let mut reaction = started(mutual.clone()).await?;
+    reaction.handle(input(1)?).await?;
     assert_eq!(server.state.requests().len(), 1);
     let mut untrusted = started(json!({"url": url, "maxRetries": 0})).await?;
     assert!(untrusted.handle(input(2)?).await.is_err(), "unknown CA");

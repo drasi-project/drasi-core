@@ -295,7 +295,7 @@ Factory-created declarations retain their configuration when construction
 fails. Wrappers can forward the optional `QueryApi` read capability from
 their query implementation; declaring a query role alone does not manufacture
 result access.
-Source and sink roles also participate in the per-kind inventory, status,
+Source and reaction roles also participate in the per-kind inventory, status,
 diagnostics, start/stop and removal APIs. Internal subscription readers and
 timer helpers are not extra public Sources. Available configuration is read
 from the graph's captured values or factory recipe; an opaque external binding
@@ -351,7 +351,7 @@ advanced operations described in the
 
 ## Build a custom graph
 
-You can connect sources, transformers and sinks directly; a continuous query is
+You can connect sources, transformers and reactions directly; a continuous query is
 not mandatory. Components declare input/output ports and the data they accept.
 The graph validates the connections before starting them.
 
@@ -387,11 +387,11 @@ use drasi_lib::graph::{ComponentBatch, ComponentName};
 let batch = ComponentBatch::builder()
     .source(ComponentName::try_new("orders")?, source)
     .transformer(ComponentName::try_new("enrich")?, transformer)
-    .sink(ComponentName::try_new("audit")?, sink)
+    .reaction(ComponentName::try_new("audit")?, reaction)
     .bind_stream(source_output, source_stream)
     .bind_stream(transformer_output, transformer_stream)
     .connect(source_to_transformer, input_pipe)
-    .connect(transformer_to_sink, output_pipe)
+    .connect(transformer_to_reaction, output_pipe)
     .build()?;
 let report = drasi.add_components(batch).await?;
 ```

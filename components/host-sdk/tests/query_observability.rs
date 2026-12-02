@@ -899,9 +899,9 @@ mod traces {
             Ok(self.1.take())
         }
     }
-    struct OutputSink(ComponentDescriptor, Arc<tokio::sync::Notify>);
+    struct OutputReaction(ComponentDescriptor, Arc<tokio::sync::Notify>);
     #[async_trait::async_trait]
-    impl Component for OutputSink {
+    impl Component for OutputReaction {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -911,9 +911,9 @@ mod traces {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait::async_trait]
-    impl EnvelopeSink for OutputSink {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for OutputReaction {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
         async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
             assert_eq!(
@@ -948,7 +948,7 @@ mod traces {
                 .clone();
             let query = ComponentId::try_new(QUERY_ID)?;
             let source = ComponentId::generate();
-            let sink = ComponentId::generate();
+            let reaction = ComponentId::generate();
             let resource = ResourceId::try_new("processing")?;
             let mut specification = factory.specification(
                 query.clone(),
@@ -1010,11 +1010,11 @@ mod traces {
                     )),
                 )
                 .component(ComponentName::try_new("query")?, specification, factory)
-                .sink(
-                    ComponentName::try_new("sink")?,
-                    Box::new(OutputSink(
+                .reaction(
+                    ComponentName::try_new("reaction")?,
+                    Box::new(OutputReaction(
                         ComponentDescriptor::try_new(
-                            sink.clone(),
+                            reaction.clone(),
                             vec![port(
                                 "in",
                                 PortDirection::Input,
@@ -1042,7 +1042,7 @@ mod traces {
                 .connect(
                     EdgeDefinition::new(
                         Endpoint::new(query, PortId::try_new("out")?),
-                        Endpoint::new(sink, PortId::try_new("in")?),
+                        Endpoint::new(reaction, PortId::try_new("in")?),
                     ),
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 )

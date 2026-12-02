@@ -172,7 +172,7 @@ fn id(name: &str) -> ComponentId {
         "query" => "00000000-0000-4000-8000-00000000000c",
         "right" => "00000000-0000-4000-8000-00000000000d",
         "second" => "00000000-0000-4000-8000-00000000000e",
-        "sink" => "00000000-0000-4000-8000-00000000000f",
+        "reaction" => "00000000-0000-4000-8000-00000000000f",
         "source" => "00000000-0000-4000-8000-000000000010",
         "spare" => "00000000-0000-4000-8000-000000000011",
         "stable" => "00000000-0000-4000-8000-000000000012",
@@ -212,7 +212,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let directory = directory()?;
     let output_path = directory.path().join("managed.jsonl");
     let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
-    let sink = factory(&plugin, STANDARD_CAPTURE)?;
+    let reaction = factory(&plugin, STANDARD_CAPTURE)?;
     let graph = Graph::builder("managed-plugin")
         .component(
             name("counter"),
@@ -226,8 +226,8 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
         )
         .component(
             name("capture"),
-            sink.specification(id("capture"), json!({"path":output_path}))?,
-            sink,
+            reaction.specification(id("capture"), json!({"path":output_path}))?,
+            reaction,
         )
         .bind_stream(endpoint("counter", "out"), stream("counter/out"))
         .connect(
@@ -416,12 +416,12 @@ fn captured(path: &Path) -> Result<Vec<ChangeEnvelope>> {
 async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recipes() -> Result<()> {
     use drasi_config_store_redb::RedbConfigurationStore;
     use drasi_lib::{management::*, DrasiLib};
-    struct Sink {
+    struct Reaction {
         descriptor: ComponentDescriptor,
         values: Arc<Mutex<Vec<Value>>>,
     }
     #[async_trait]
-    impl Component for Sink {
+    impl Component for Reaction {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -434,9 +434,9 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSink for Sink {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for Reaction {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
         async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
             for operation in input.envelope.changes().operations() {
@@ -454,12 +454,12 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
             Ok(())
         }
     }
-    struct SinkFactory {
+    struct ReactionFactory {
         descriptor: FactoryDescriptor,
         values: Arc<Mutex<Vec<Value>>>,
     }
     #[async_trait]
-    impl ComponentFactory for SinkFactory {
+    impl ComponentFactory for ReactionFactory {
         fn describe(
             &self,
             _context: &drasi_lib::graph::ConstructionContext,
@@ -476,7 +476,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
             &self,
             context: ConstructionContext,
         ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-            Ok(ConstructedComponent::sink(Box::new(Sink {
+            Ok(ConstructedComponent::reaction(Box::new(Reaction {
                 descriptor: context.specification.descriptor.clone(),
                 values: self.values.clone(),
             })))
@@ -486,10 +486,10 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
     let query = query_factory();
     let values = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::new(SinkFactory {
+    let reaction = Arc::new(ReactionFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/query-sink", "1")?,
-            role: ComponentRole::Sink,
+            implementation: ImplementationIdentity::try_new("test/query-reaction", "1")?,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema::default(),
             dependencies: Default::default(),
@@ -507,9 +507,9 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     query_spec
         .dependencies
         .insert(Arc::from("indexes"), vec![indexes.clone()]);
-    let sink_spec = ComponentSpecification {
+    let reaction_spec = ComponentSpecification {
         descriptor: ComponentDescriptor::try_new(
-            id("sink"),
+            id("reaction"),
             vec![PortDescriptor::new(
                 PortId::try_new("in")?,
                 PortDirection::Input,
@@ -517,9 +517,9 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
                 PipeRequirements::default(),
             )],
         )?,
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
-        implementation: sink.descriptor.implementation.clone(),
+        role: ComponentRole::Reaction,
+        completion: Some(ReactionCompletion::Handled),
+        implementation: reaction.descriptor.implementation.clone(),
         configuration_version: 1,
         configuration: Default::default(),
         dependencies: Default::default(),
@@ -549,8 +549,8 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         .component(
             drasi_lib::graph::ComponentName::try_new("fixture-component-2")
                 .expect("fixture component name"),
-            sink_spec,
-            sink.clone(),
+            reaction_spec,
+            reaction.clone(),
         )
         .bind_stream(endpoint("counter", "out"), stream("counter/out"))
         .bind_stream(endpoint("query", "out"), stream("query/out"))
@@ -560,7 +560,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         )
         .relationship_policy(edge("counter", "query"), RelationshipPolicy::live_only())
         .connect(
-            edge("query", "sink"),
+            edge("query", "reaction"),
             Box::new(BoundedPipeConfig { capacity: 4 }),
         )
         .build()?;
@@ -570,7 +570,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     }
     plugins.register_plugin(query_plugin())?;
     let mut factories = plugins.factory_registry()?;
-    factories.register(sink)?;
+    factories.register(reaction)?;
     let resources = Arc::new(drasi_host_sdk::management::HostManagementResources::new(
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
@@ -725,7 +725,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     let directory = directory()?;
     let capture_path = directory.path().join("shared-loader.jsonl");
     let source = factory(std::slice::from_ref(&discovered), STANDARD_VOLATILE_COUNTER)?;
-    let sink = factory(&direct, STANDARD_CAPTURE)?;
+    let reaction = factory(&direct, STANDARD_CAPTURE)?;
     let desired = Graph::builder("shared-family")
         .component(
             name("counter"),
@@ -737,8 +737,8 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
         )
         .component(
             name("capture"),
-            sink.specification(id("capture"), json!({"path":capture_path}))?,
-            sink,
+            reaction.specification(id("capture"), json!({"path":capture_path}))?,
+            reaction,
         )
         .connect(
             edge("counter", "capture"),
@@ -750,7 +750,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
         .topology;
     assert!(
         !capture_path.exists(),
-        "definition/export must not activate a sink"
+        "definition/export must not activate a reaction"
     );
     let mut graph = desired.build(TopologyBindings {
         factories: registry.factory_registry()?,
@@ -828,9 +828,9 @@ impl Component for HostCapture {
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
 #[async_trait]
-impl EnvelopeSink for HostCapture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for HostCapture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.envelopes
@@ -856,7 +856,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
     assert!(plugin.iter().all(|plugin| !plugin.factories().is_empty()));
     let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
     let middleware = factory(&plugin, STANDARD_MIDDLEWARE)?;
-    let sink = factory(&plugin, STANDARD_CAPTURE)?;
+    let reaction = factory(&plugin, STANDARD_CAPTURE)?;
     let directory = directory()?;
     let path = directory.path().join("captured.jsonl");
     let source_config = json!({"stream":"counter/out","count":4,"start":2,"step":3,"intervalMs":1});
@@ -878,11 +878,11 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         )
         .component(
             name("capture"),
-            sink.specification(id("capture"), json!({"path":path}))?,
-            sink,
+            reaction.specification(id("capture"), json!({"path":path}))?,
+            reaction,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
             Box::new(HostCapture::new(host_outputs.clone(), stopped.clone())),
         )
@@ -992,7 +992,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
     };
     bindings.components.insert(
         host_binding,
-        ConstructedComponent::sink(Box::new(HostCapture::new(
+        ConstructedComponent::reaction(Box::new(HostCapture::new(
             restored_outputs.clone(),
             Arc::new(AtomicBool::new(false)),
         ))),
@@ -1058,10 +1058,10 @@ async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifec
             .create_component(id("invalid"), configuration)
             .is_err());
     }
-    let sink = factory(&plugin, STANDARD_CAPTURE)?;
+    let reaction = factory(&plugin, STANDARD_CAPTURE)?;
     let directory = directory()?;
     let bad_path = directory.path().join("missing-parent/capture.jsonl");
-    let mut failed = sink.create_component(id("failed"), json!({"path":bad_path}))?;
+    let mut failed = reaction.create_component(id("failed"), json!({"path":bad_path}))?;
     assert!(!bad_path.exists(), "constructor must not open files");
     failed.initialize(&crate::hooks::initialize_ctx()).await?;
     assert!(failed.start(&crate::hooks::start_ctx()).await.is_err());
@@ -1071,8 +1071,8 @@ async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifec
     );
     assert!(failed.handle(insert(1, 3)?).await.is_err());
     failed.stop(&crate::hooks::stop_ctx()).await?;
-    let path = directory.path().join("sink.jsonl");
-    let mut capture = sink.create_component(id("sink"), json!({"path":path}))?;
+    let path = directory.path().join("reaction.jsonl");
+    let mut capture = reaction.create_component(id("reaction"), json!({"path":path}))?;
     assert!(capture.handle(insert(1, 3)?).await.is_err());
     capture.initialize(&crate::hooks::initialize_ctx()).await?;
     capture.start(&crate::hooks::start_ctx()).await?;
@@ -1107,12 +1107,12 @@ async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifec
     capture.stop(&crate::hooks::stop_ctx()).await?;
     assert!(capture.handle(insert(2, 4)?).await.is_err());
     assert_eq!(values(&captured(&path)?)?, [3]);
-    let mut invalid = sink.specification(id("sink"), json!({"path":path}))?;
+    let mut invalid = reaction.specification(id("reaction"), json!({"path":path}))?;
     invalid.configuration_version += 1;
-    assert!(ComponentFactory::validate(sink.as_ref(), &invalid).is_err());
-    let mut wrong_port = sink.specification(id("sink"), json!({"path":path}))?;
-    wrong_port.descriptor = ComponentDescriptor::try_new(id("sink"), vec![])?;
-    assert!(ComponentFactory::validate(sink.as_ref(), &wrong_port).is_err());
+    assert!(ComponentFactory::validate(reaction.as_ref(), &invalid).is_err());
+    let mut wrong_port = reaction.specification(id("reaction"), json!({"path":path}))?;
+    wrong_port.descriptor = ComponentDescriptor::try_new(id("reaction"), vec![])?;
+    assert!(ComponentFactory::validate(reaction.as_ref(), &wrong_port).is_err());
     Ok(())
 }
 
@@ -1122,7 +1122,7 @@ async fn control_and_configuration_progress_while_next_is_pending_and_cancel_cle
     let plugin = plugin()?;
     for cancel in [false, true] {
         let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
-        let sink = factory(&plugin, STANDARD_CAPTURE)?;
+        let reaction = factory(&plugin, STANDARD_CAPTURE)?;
         let directory = directory()?;
         let path = directory.path().join("controlled.jsonl");
         let mut graph = Graph::builder("controlled")
@@ -1138,8 +1138,8 @@ async fn control_and_configuration_progress_while_next_is_pending_and_cancel_cle
             )
             .component(
                 name("capture"),
-                sink.specification(id("capture"), json!({"path":path}))?,
-                sink,
+                reaction.specification(id("capture"), json!({"path":path}))?,
+                reaction,
             )
             .connect(
                 edge("counter", "capture"),
@@ -1955,7 +1955,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
     let mut pipe = definition
         .pipe(
             specification.id.clone(),
-            "sink",
+            "reaction",
             SubscriptionStart::Earliest,
         )
         .bind(&[(specification.id.clone(), handle.clone())].into())
@@ -1969,7 +1969,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         .context("acknowledgement")?
         .complete(HandlingOutcome::Handled)
         .await?;
-    assert_eq!(channel.progress().await?.processed["sink"], 1);
+    assert_eq!(channel.progress().await?.processed["reaction"], 1);
     channel.shutdown().await?;
     Ok(())
 }

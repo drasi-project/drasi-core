@@ -9,10 +9,10 @@
 use super::*;
 use crate::graph::{
     ComponentAddition, ComponentDescriptor, ComponentGeneration, ConstructedComponent,
-    EdgeDefinition, Endpoint, EnvelopeSink, Graph, GraphChangeCodec, GraphControl, GraphSelection,
-    InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, QosChannel,
-    QosChannelDefinition, RelationshipPolicy, ResourceOwnership, ResourceSpecification,
-    SinkCompletion, StreamId, SubscriptionStart,
+    EdgeDefinition, Endpoint, EnvelopeReaction, Graph, GraphChangeCodec, GraphControl,
+    GraphSelection, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    QosChannel, QosChannelDefinition, ReactionCompletion, RelationshipPolicy, ResourceOwnership,
+    ResourceSpecification, StreamId, SubscriptionStart,
 };
 use crate::test_helpers::eventually;
 use crate::test_helpers::replayable_source::{position_value, ReplayLog, ReplayableSource};
@@ -99,7 +99,7 @@ impl Collect {
                     PipeRequirements::default(),
                 )],
             )
-            .expect("sink descriptor"),
+            .expect("reaction descriptor"),
             received: received.clone(),
         }
     }
@@ -125,9 +125,9 @@ impl crate::graph::Component for Collect {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let at = input
@@ -179,7 +179,7 @@ fn graph(log: &Arc<ReplayLog>, channel: &Arc<QosChannel>, first: &Received) -> G
             Endpoint::new(id(SOURCE), port("out")),
             StreamId::try_new("source/out").expect("stream"),
         )
-        .sink(name("first"), Box::new(Collect::new(FIRST, first)))
+        .reaction(name("first"), Box::new(Collect::new(FIRST, first)))
         .connect(
             edge(SOURCE, FIRST),
             qos(channel, FIRST, SubscriptionStart::Earliest),
@@ -215,7 +215,7 @@ async fn add_subscriber(
     let handle = control
         .add_component(ComponentAddition::new(
             name("late"),
-            ConstructedComponent::sink(Box::new(Collect::new(LATE, received))),
+            ConstructedComponent::reaction(Box::new(Collect::new(LATE, received))),
         ))
         .await
         .expect("add subscriber");

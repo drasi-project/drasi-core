@@ -308,9 +308,9 @@ impl Component for Capture {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.held.wait_for(|held| !*held).await?;
@@ -468,8 +468,8 @@ fn subscribe(
         )
         .descriptor()
         .clone(),
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
+        role: ComponentRole::Reaction,
+        completion: Some(ReactionCompletion::Handled),
         implementation: outlet.descriptor().implementation.clone(),
         configuration_version: 1,
         configuration: BTreeMap::new(),
@@ -491,7 +491,7 @@ fn subscribe(
     Ok(builder
         .component(name(label), query, query_factory()?)
         .component(name(&format!("{label}-results")), results, outlet)
-        .sink(name(&format!("{label}-capture")), Box::new(capture))
+        .reaction(name(&format!("{label}-capture")), Box::new(capture))
         .bind_stream(
             endpoint(&spec.query(), "out"),
             StreamId::try_new(format!("{label}/out"))?,

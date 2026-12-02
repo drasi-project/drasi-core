@@ -85,7 +85,7 @@ impl sdk::Factory for Factory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/activation-credentials", "1")
                 .expect("valid activation fixture implementation"),
-            role: ComponentRole::Sink,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::ConfigSchema {
                 fields: [
@@ -119,7 +119,7 @@ impl sdk::Factory for Factory {
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-            completion: Some(SinkCompletion::Handled),
+            completion: Some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 erases_owned_state: true,
                 services: sdk::HostServices {
@@ -151,7 +151,7 @@ impl sdk::Factory for Factory {
             "literal authentication requires a user"
         );
         increment(CONSTRUCTED);
-        Ok(sdk::Component::Sink(Box::new(Sink {
+        Ok(sdk::Component::Reaction(Box::new(Reaction {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             bound: request.activation_credentials_bound,
@@ -186,14 +186,14 @@ impl sdk::ActivationCredentialEndpoint for Factory {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     configuration: Value,
     bound: bool,
     credentials: Option<sdk::CredentialService>,
 }
 
-impl Sink {
+impl Reaction {
     /// One on-demand request with `scope`; an echoed token records its call
     /// number and whether the pinned scope replaced `scope`.
     async fn on_demand(&self, scope: &str) -> std::result::Result<(), sdk::CredentialError> {
@@ -231,7 +231,7 @@ impl Drop for InFlight {
 }
 
 #[async_trait]
-impl sdk::PluginComponent for Sink {
+impl sdk::PluginComponent for Reaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -307,7 +307,7 @@ impl sdk::PluginComponent for Sink {
     }
 }
 
-impl Sink {
+impl Reaction {
     fn start_literal(&mut self) -> anyhow::Result<()> {
         increment(LITERAL);
         anyhow::ensure!(!self.bound, "bound component must not use literal startup");
@@ -359,9 +359,9 @@ impl Sink {
 }
 
 #[async_trait]
-impl sdk::PluginSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl sdk::PluginReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         Ok(())

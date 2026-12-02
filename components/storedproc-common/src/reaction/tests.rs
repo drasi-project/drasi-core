@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The shared sink over the in-memory session: lifecycle, credentials,
+//! The shared reaction over the in-memory session: lifecycle, credentials,
 //! erase, delivery and update rules that every database backend inherits.
 
 use super::*;
@@ -26,7 +26,7 @@ use std::{
 };
 
 const OUTPUT: &str = "68b2acc4-86bd-5b9c-998b-67a11634c870";
-const SINK: &str = "e43a695e-d537-52b4-892b-117de3000c96";
+const REACTION: &str = "e43a695e-d537-52b4-892b-117de3000c96";
 const GRAPH: &str = "graph";
 
 /// One in-memory database per `database` name, shared by every connector.
@@ -63,7 +63,7 @@ impl StoredProcBackend for Memory {
     type Session = MemorySession;
     type Connector = MemoryConnector;
 
-    const NAME: &'static str = "memory sink";
+    const NAME: &'static str = "memory reaction";
     const IMPLEMENTATION: &'static str = "drasi.memory/storedproc";
     const PLACEHOLDER: Placeholder = Placeholder::Question;
 
@@ -104,7 +104,7 @@ impl StoredProcBackend for Memory {
         }
     }
 
-    fn validate_outputs(_config: &Config, _outputs: &SinkOutputs) -> Result<()> {
+    fn validate_outputs(_config: &Config, _outputs: &ReactionOutputs) -> Result<()> {
         Ok(())
     }
 
@@ -196,7 +196,7 @@ fn inputs() -> Vec<InputBinding> {
 fn request(configuration: Value, credentials_bound: bool) -> CreateRequest {
     let metadata = StoredProcFactory::<Memory>::new().metadata();
     CreateRequest {
-        id: ComponentId::try_new(SINK).expect("component"),
+        id: ComponentId::try_new(REACTION).expect("component"),
         implementation: metadata.implementation,
         configuration_version: metadata.configuration_version,
         configuration,
@@ -211,7 +211,7 @@ fn request(configuration: Value, credentials_bound: bool) -> CreateRequest {
     }
 }
 
-fn sink(configuration: Value, credentials_bound: bool) -> Result<StoredProcSink<Memory>> {
+fn reaction(configuration: Value, credentials_bound: bool) -> Result<StoredProcReaction<Memory>> {
     StoredProcFactory::<Memory>::new().build(&request(configuration, credentials_bound))
 }
 
@@ -263,7 +263,11 @@ fn batch() -> Result<DeliveryBatch> {
     let mut codec = EnvelopeCodec::new(NonZeroUsize::new(1 << 20).expect("bound"));
     codec.register_schema(GraphChangeCodec::schema())?;
     DeliveryBatch::new(
-        DeliveryScope::new("instance".into(), GRAPH.into(), ComponentId::try_new(SINK)?)?,
+        DeliveryScope::new(
+            "instance".into(),
+            GRAPH.into(),
+            ComponentId::try_new(REACTION)?,
+        )?,
         InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in")?,
@@ -282,19 +286,22 @@ fn rows(name: &str) -> usize {
 }
 
 #[tokio::test]
-async fn a_started_sink_delivers_each_operation_once_and_erases_its_rows() -> Result<()> {
-    let mut sink = sink(configuration("deliver"), false)?;
+async fn a_started_reaction_delivers_each_operation_once_and_erases_its_rows() -> Result<()> {
+    let mut reaction = reaction(configuration("deliver"), false)?;
     let batch = batch()?;
-    sink.initialize(&contexts::initialize()).await?;
-    assert!(sink.handle(batch.item(0)?).await.is_err(), "not started");
-    sink.start(&mut contexts::start()).await?;
-    let error = sink
+    reaction.initialize(&contexts::initialize()).await?;
+    assert!(
+        reaction.handle(batch.item(0)?).await.is_err(),
+        "not started"
+    );
+    reaction.start(&mut contexts::start()).await?;
+    let error = reaction
         .start(&mut contexts::start())
         .await
         .expect_err("already started");
     assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
     for index in [0, 0, 1, 2] {
-        sink.handle(batch.item(index)?).await?;
+        reaction.handle(batch.item(index)?).await?;
     }
     let effects = effects("deliver");
     assert_eq!(effects.len(), 3, "the replayed operation ran once");
@@ -303,9 +310,9 @@ async fn a_started_sink_delivers_each_operation_once_and_erases_its_rows() -> Re
         "{effects:?}"
     );
     assert_eq!(rows("deliver"), 1);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    assert!(sink.handle(batch.item(0)?).await.is_err(), "stopped");
-    sink.dispose(&erase()).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert!(reaction.handle(batch.item(0)?).await.is_err(), "stopped");
+    reaction.dispose(&erase()).await?;
     assert_eq!(rows("deliver"), 0);
     Ok(())
 }
@@ -317,8 +324,8 @@ async fn activation_credentials_follow_the_binding_and_erase_keeps_the_login() -
         .as_object_mut()
         .expect("object")
         .remove("user");
-    assert!(sink(configuration.clone(), false).is_err());
-    let mut bound = sink(configuration, true)?;
+    assert!(reaction(configuration.clone(), false).is_err());
+    let mut bound = reaction(configuration, true)?;
     let error = bound
         .start(&mut contexts::start())
         .await
@@ -350,28 +357,28 @@ async fn activation_credentials_follow_the_binding_and_erase_keeps_the_login() -
 }
 
 #[tokio::test]
-async fn cancelled_and_expired_starts_leave_the_sink_startable() -> Result<()> {
-    let mut sink = sink(configuration("start"), false)?;
-    let error = sink
+async fn cancelled_and_expired_starts_leave_the_reaction_startable() -> Result<()> {
+    let mut reaction = reaction(configuration("start"), false)?;
+    let error = reaction
         .start(&mut contexts::cancelled_start())
         .await
         .expect_err("cancelled");
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
     let expired = OperationScope::new(
         "operation",
-        SINK,
+        REACTION,
         1,
         Some(Instant::now()),
         CancellationToken::new(),
     );
-    let error = sink
+    let error = reaction
         .start(&mut StartContext::new(expired, None))
         .await
         .expect_err("expired");
     assert!(error.is_retryable(), "{error:?}");
-    assert!(!sink.is_started());
-    sink.start(&mut contexts::start()).await?;
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    assert!(!reaction.is_started());
+    reaction.start(&mut contexts::start()).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
@@ -427,26 +434,28 @@ async fn updates_follow_the_shared_rules() -> Result<()> {
         Assessment::unsupported(update::GRAPH_IDENTITY_CHANGED)
     );
 
-    let mut sink = sink(configuration("update"), false)?;
-    sink.start(&mut contexts::start()).await?;
+    let mut reaction = reaction(configuration("update"), false)?;
+    reaction.start(&mut contexts::start()).await?;
     let batch = batch()?;
-    sink.handle(batch.item(0)?).await?;
+    reaction.handle(batch.item(0)?).await?;
     let connects = *database("update").connects.lock().expect("connects");
     let timeout = with("commandTimeoutMs", json!(5));
     let in_place = applied(configuration("update"), timeout.clone())?;
     assert!(
-        sink.apply(&contexts::apply(Pause), &in_place)
+        reaction
+            .apply(&contexts::apply(Pause), &in_place)
             .await
             .is_err(),
         "an in-place update needs a completed pause"
     );
-    sink.pause(&contexts::pause()).await?;
-    sink.apply(&contexts::apply(Pause), &in_place)
+    reaction.pause(&contexts::pause()).await?;
+    reaction
+        .apply(&contexts::apply(Pause), &in_place)
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-    assert_eq!(sink.configuration()?["commandTimeoutMs"], 5);
-    sink.resume(&contexts::resume()).await?;
-    sink.handle(batch.item(1)?).await?;
+    assert_eq!(reaction.configuration()?["commandTimeoutMs"], 5);
+    reaction.resume(&contexts::resume()).await?;
+    reaction.handle(batch.item(1)?).await?;
     assert_eq!(
         *database("update").connects.lock().expect("connects"),
         connects + 1,
@@ -455,11 +464,15 @@ async fn updates_follow_the_shared_rules() -> Result<()> {
     let mut renamed = timeout.clone();
     renamed["user"] = json!("other");
     let restart = applied(timeout, renamed)?;
-    assert!(sink.apply(&contexts::apply(Stop), &restart).await.is_err());
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    sink.apply(&contexts::apply(Stop), &restart)
+    assert!(reaction
+        .apply(&contexts::apply(Stop), &restart)
+        .await
+        .is_err());
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction
+        .apply(&contexts::apply(Stop), &restart)
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-    assert_eq!(sink.configuration()?["user"], "other");
+    assert_eq!(reaction.configuration()?["user"], "other");
     Ok(())
 }

@@ -81,7 +81,7 @@ drasi-bootstrap-http = { workspace = true }
 drasi-bootstrap-mysql = { workspace = true }
 drasi-bootstrap-postgres = { workspace = true }
 drasi-bootstrap-sqlite = { workspace = true }
-drasi-network-common = { workspace = true, features = ["http-source", "grpc-source", "http-sink", "grpc-sink"] }
+drasi-network-common = { workspace = true, features = ["http-source", "grpc-source", "http-reaction", "grpc-reaction"] }
 drasi-source-grpc = { workspace = true }
 drasi-source-http = { workspace = true }
 drasi-source-mysql = { workspace = true }

@@ -176,7 +176,7 @@ impl Factory {
                 role: if source {
                     ComponentRole::Source
                 } else {
-                    ComponentRole::Sink
+                    ComponentRole::Reaction
                 },
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
@@ -219,7 +219,7 @@ impl Factory {
                 ComponentSemanticKind::Reaction
             }),
             role: self.descriptor.role,
-            completion: (!source).then_some(SinkCompletion::Handled),
+            completion: (!source).then_some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: self.descriptor.configuration_version,
             configuration: if source {
@@ -278,9 +278,9 @@ impl EnvelopeSource for TestComponent {
 }
 
 #[async_trait]
-impl EnvelopeSink for TestComponent {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for TestComponent {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.fixtures.output.send_modify(|output| {
@@ -329,7 +329,7 @@ impl ComponentFactory for Factory {
         Ok(if self.descriptor.role == ComponentRole::Source {
             ConstructedComponent::source(component)
         } else {
-            ConstructedComponent::sink(component)
+            ConstructedComponent::reaction(component)
         })
     }
 }
@@ -477,7 +477,7 @@ fn add_component(
 
 fn definition(
     source: &Factory,
-    sink: &Factory,
+    reaction: &Factory,
     persistent: bool,
     ids: &mut ComponentIds,
 ) -> Result<DesiredInstance> {
@@ -501,13 +501,13 @@ fn definition(
     add_component(
         &mut desired,
         "main",
-        sink.specification(main_id.clone())?,
+        reaction.specification(main_id.clone())?,
         &[],
     );
     add_component(
         &mut desired,
         "late",
-        sink.specification(late_id.clone())?,
+        reaction.specification(late_id.clone())?,
         &[],
     );
     let merger = SourceTimeMergeDefinition {
@@ -603,7 +603,7 @@ async fn declare_definition(
     core: &DrasiLib,
     request: &'static str,
     source: Arc<Factory>,
-    sink: Arc<Factory>,
+    reaction: Arc<Factory>,
     persistent: bool,
     edit: impl FnOnce(&mut DesiredInstance) -> Result<()> + Send + 'static,
 ) -> Result<DesiredInstance> {
@@ -611,7 +611,7 @@ async fn declare_definition(
     let receipt = core
         .create_managed_components(0, request, move |ids| {
             let describe = || -> Result<DesiredTopology> {
-                let mut desired = definition(&source, &sink, persistent, ids)?;
+                let mut desired = definition(&source, &reaction, persistent, ids)?;
                 edit(&mut desired)?;
                 let desired = desired.normalized()?;
                 let topology = desired.topology.clone();
@@ -682,12 +682,12 @@ async fn declared_component(
     Ok(handle)
 }
 
-fn factories(source: Option<Arc<Factory>>, sink: Arc<Factory>) -> Result<FactoryRegistry> {
+fn factories(source: Option<Arc<Factory>>, reaction: Arc<Factory>) -> Result<FactoryRegistry> {
     let mut registry = FactoryRegistry::standard();
     if let Some(source) = source {
         registry.register(source)?;
     }
-    registry.register(sink)?;
+    registry.register(reaction)?;
     Ok(registry)
 }
 
@@ -844,11 +844,11 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         }
     })
     .await?;
-    let sink = declared_component(&core, receipt).await?;
+    let declared = declared_component(&core, receipt).await?;
     // No edge has been declared yet. The reaction can be constructed now;
     // the eventual edge, not its input declaration, depends on the source.
-    sink.wait_created().await?;
-    let reaction_id = sink.id().clone();
+    declared.wait_created().await?;
+    let reaction_id = declared.id().clone();
     phase = "connecting the declared source and reaction";
     let mut configuration = core.desired_configuration()?;
     let edge = EdgeDefinition::new(
@@ -884,7 +884,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
         entry.name == drasi_lib::ComponentName::try_new("source").unwrap()
             && entry.status == drasi_lib::ComponentStatus::Error
     }));
-    assert_eq!(sink.observed()?.realization, RealizationState::Created);
+    assert_eq!(declared.observed()?.realization, RealizationState::Created);
     assert_ne!(core.graph_control()?.observed().relationships[&edge].binding, BindingState::Bound);
     assert!(core
         .list_reactions()
@@ -896,7 +896,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     phase = "retrying source construction through start_source";
     core.start_source_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name")).await?;
     phase = "observing reaction construction after its source is available";
-    sink.wait_created().await?;
+    declared.wait_created().await?;
     phase = "starting the reaction";
     core.start_reaction_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name")).await?;
     phase = "delivering an event";
@@ -1030,8 +1030,8 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         let storage = provider(directory.path(), open.clone());
         let (fixtures, sender) = fixtures();
         let source = Factory::new(true, fixtures.clone());
-        let sink = Factory::new(false, fixtures.clone());
-        let registry = factories(Some(source.clone()), sink.clone())?;
+        let reaction = Factory::new(false, fixtures.clone());
+        let registry = factories(Some(source.clone()), reaction.clone())?;
         let secrets = MemorySecrets::default().with_secret("token", "resolved-token");
         let core = instance(registry.clone(), secrets.clone(), storage.clone())
             .await?
@@ -1041,7 +1041,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
             &core,
             "install",
             source.clone(),
-            sink.clone(),
+            reaction.clone(),
             persistent,
             |_| Ok(()),
         )
@@ -1172,25 +1172,26 @@ async fn incompatible_provider_recipe_versions_remain_visible_without_opening_me
         let storage = provider(directory.path(), open.clone());
         let (fixtures, _sender) = fixtures();
         let source = Factory::new(true, fixtures.clone());
-        let sink = Factory::new(false, fixtures);
+        let reaction = Factory::new(false, fixtures);
         let secrets = MemorySecrets::default().with_secret("token", "resolved-token");
         let core = instance(
-            factories(Some(source.clone()), sink.clone())?,
+            factories(Some(source.clone()), reaction.clone())?,
             secrets,
             storage,
         )
         .await?
         .build()
         .await?;
-        let desired = declare_definition(&core, "restore", source, sink, true, move |desired| {
-            desired
-                .topology
-                .resource_configurations
-                .get_mut(&resource(name))
-                .context("recipe")?[field] = value;
-            Ok(())
-        })
-        .await?;
+        let desired =
+            declare_definition(&core, "restore", source, reaction, true, move |desired| {
+                desired
+                    .topology
+                    .resource_configurations
+                    .get_mut(&resource(name))
+                    .context("recipe")?[field] = value;
+                Ok(())
+            })
+            .await?;
         let status = core.reconcile_desired_state().await?;
         assert!(!status.converged());
         assert!(
@@ -1252,7 +1253,7 @@ async fn rejected_storage_bundle_keeps_its_cleanup_owner_until_graph_shutdown() 
     let invalid_open = Arc::new(AtomicUsize::new(0));
     let (fixtures, _sender) = fixtures();
     let source = Factory::new(true, fixtures.clone());
-    let sink = Factory::new(false, fixtures);
+    let reaction = Factory::new(false, fixtures);
     let resources = host_resources(MemorySecrets::default().with_secret("token", "resolved-token"))
         .await?
         .with_index_provider("disk", provider(directory.path(), open.clone()))?
@@ -1264,18 +1265,25 @@ async fn rejected_storage_bundle_keeps_its_cleanup_owner_until_graph_shutdown() 
         )?;
     let core = DrasiLib::builder()
         .with_id("recipe-instance")
-        .with_component_factories(factories(Some(source.clone()), sink.clone())?)
+        .with_component_factories(factories(Some(source.clone()), reaction.clone())?)
         .with_management_resources(Arc::new(resources))
         .build()
         .await?;
-    declare_definition(&core, "invalid-provider", source, sink, true, |desired| {
-        desired
-            .topology
-            .resource_configurations
-            .get_mut(&resource("indexes"))
-            .context("indexes")?["provider"] = "invalid".into();
-        Ok(())
-    })
+    declare_definition(
+        &core,
+        "invalid-provider",
+        source,
+        reaction,
+        true,
+        |desired| {
+            desired
+                .topology
+                .resource_configurations
+                .get_mut(&resource("indexes"))
+                .context("indexes")?["provider"] = "invalid".into();
+            Ok(())
+        },
+    )
     .await?;
     assert!(!core.reconcile_desired_state().await?.converged());
     assert_eq!(
@@ -1316,7 +1324,7 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
         let storage = provider(directory.path(), open.clone());
         let (fixtures, _sender) = fixtures();
         let source = Factory::new(true, fixtures.clone());
-        let sink = Factory::new(false, fixtures.clone());
+        let reaction = Factory::new(false, fixtures.clone());
         let mut available = Factory::new(true, fixtures.clone());
         if failure == "implementation" {
             Arc::get_mut(&mut available)
@@ -1338,18 +1346,25 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
             .fail
             .store(failure == "constructor", Ordering::Release);
         let core = instance(
-            factories((failure != "factory").then_some(available), sink.clone())?,
+            factories(
+                (failure != "factory").then_some(available),
+                reaction.clone(),
+            )?,
             secrets.clone(),
             storage.clone(),
         )
         .await?
         .build()
         .await?;
-        let saved =
-            declare_definition(&core, "restore", source.clone(), sink.clone(), true, |_| {
-                Ok(())
-            })
-            .await?;
+        let saved = declare_definition(
+            &core,
+            "restore",
+            source.clone(),
+            reaction.clone(),
+            true,
+            |_| Ok(()),
+        )
+        .await?;
         assert!(
             !core.reconcile_desired_state().await?.converged(),
             "{failure}"
@@ -1376,7 +1391,7 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
 
         fixtures.fail.store(false, Ordering::Release);
         secrets.set_secret("token", "resolved-token");
-        let core = instance(factories(Some(source), sink)?, secrets, storage)
+        let core = instance(factories(Some(source), reaction)?, secrets, storage)
             .await?
             .with_allow_external_component_ids(true)
             .build()
@@ -1408,14 +1423,14 @@ async fn cancelled_restoration_wait_keeps_declarations_and_cleanup_owned() -> Re
     let (fixtures, _sender) = fixtures();
     fixtures.gate.enabled.store(true, Ordering::Release);
     let source = Factory::new(true, fixtures.clone());
-    let sink = Factory::new(false, fixtures.clone());
-    let registry = factories(Some(source.clone()), sink.clone())?;
+    let reaction = Factory::new(false, fixtures.clone());
+    let registry = factories(Some(source.clone()), reaction.clone())?;
     let secrets = MemorySecrets::default().with_secret("token", "resolved-token");
     let core = instance(registry.clone(), secrets.clone(), storage.clone())
         .await?
         .build()
         .await?;
-    let saved = declare_definition(&core, "restore", source, sink, true, |_| Ok(())).await?;
+    let saved = declare_definition(&core, "restore", source, reaction, true, |_| Ok(())).await?;
     tokio::time::timeout(Duration::from_secs(5), fixtures.gate.entered.notified()).await?;
     let waiter = tokio::spawn({
         let core = core.clone();

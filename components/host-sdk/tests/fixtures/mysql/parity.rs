@@ -50,7 +50,7 @@ async fn graph_mode(
         .find(|factory| factory.metadata().implementation.name.as_ref() == source_name)
         .context("plain-row factory")?
         .clone();
-    let sink_factory = plugins[2]
+    let reaction_factory = plugins[2]
         .factories()
         .iter()
         .find(|factory| {
@@ -65,7 +65,10 @@ async fn graph_mode(
         json!({"stream":"changes"}),
     )?;
     let directory = tempfile::tempdir()?;
-    let sink = super::storedproc::sink_specification(&sink_factory, &database.sink_settings())?;
+    let reaction = super::storedproc::reaction_specification(
+        &reaction_factory,
+        &database.reaction_settings(),
+    )?;
     let owners = ["left", "right"]
         .iter()
         .map(|name| {
@@ -91,14 +94,14 @@ async fn graph_mode(
             ResourceRole::SecretStore,
             Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                 source: source_settings,
-                sink: database.sink_settings(),
+                reaction: database.reaction_settings(),
             }))),
         ),
     )?
     .component(name("source"), source, source_factory)
-    .component(name("procedures"), sink, sink_factory)
+    .component(name("procedures"), reaction, reaction_factory)
     .bind_stream(endpoint("source", "out"), stream("changes"));
-    // The consumer sink requires persistent producer identities.
+    // The consumer reaction requires persistent producer identities.
     let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path().join("queries"),
         RocksIndexOptions::new(
@@ -679,7 +682,7 @@ async fn manual_keys(dynamic: bool) -> Result<()> {
             .sql("UPDATE items SET value='offline' WHERE code=3")
             .await?;
         tokio::time::timeout(Duration::from_secs(30), graph.core.start()).await??;
-        // The query indexes are RocksDB (the consumer sink needs persistent
+        // The query indexes are RocksDB (the consumer reaction needs persistent
         // producers), so a restart restores the queries instead of taking a
         // new snapshot. The untracked source restarts at the end of the
         // binary log, so the restored rows stay as they were and only later

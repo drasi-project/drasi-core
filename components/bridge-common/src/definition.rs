@@ -1,18 +1,18 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The published configuration of the bridge source and sink factories, and
+//! The published configuration of the bridge source and reaction factories, and
 //! the checked parse every factory entry point shares.
 
-use drasi_contracts::{ComponentRole, PortDescriptor, PortDirection, PortId, SinkCompletion};
+use drasi_contracts::{ComponentRole, PortDescriptor, PortDirection, PortId, ReactionCompletion};
 use drasi_plugin_sdk::{
     Capabilities, ConfigDefinition, ConfigOption, ConfigType, CreateRequest, FactoryMetadata,
 };
 use serde_json::Value;
 
-use crate::{BridgeConfig, Limits, PortableDelivery, BRIDGE_SINK, BRIDGE_SOURCE};
+use crate::{BridgeConfig, Limits, PortableDelivery, BRIDGE_REACTION, BRIDGE_SOURCE};
 
-/// The published options of one endpoint role. The sink alone has
+/// The published options of one endpoint role. The reaction alone has
 /// `onPermanentFailure` and `mappingDirectory`.
 pub fn definition(role: ComponentRole) -> ConfigDefinition {
     use ConfigType::{ComponentId, Object, String};
@@ -21,7 +21,7 @@ pub fn definition(role: ComponentRole) -> ConfigDefinition {
         ConfigOption::new("linkId", String, true, "Identifier of the link, shared by both endpoints."),
         ConfigOption::new("senderInstance", String, true, "Instance ID of the sending DrasiLib instance."),
         ConfigOption::new("receiverInstance", String, true, "Instance ID of the receiving DrasiLib instance."),
-        ConfigOption::new("senderEndpoint", ComponentId, true, "Component UUID of the bridge sink."),
+        ConfigOption::new("senderEndpoint", ComponentId, true, "Component UUID of the bridge reaction."),
         ConfigOption::new("receiverEndpoint", ComponentId, true, "Component UUID of the bridge source."),
         ConfigOption::new("stream", String, true, "This endpoint's local stream binding."),
         ConfigOption::new("peerStream", String, true, "The other endpoint's stream binding."),
@@ -67,10 +67,10 @@ pub fn metadata(role: ComponentRole, capabilities: Capabilities) -> FactoryMetad
         FactoryMetadata::source(BRIDGE_SOURCE, definition(role).schema())
             .with_ports(vec![port(PortId::output(), PortDirection::Output)])
     } else {
-        FactoryMetadata::sink(
-            BRIDGE_SINK,
+        FactoryMetadata::reaction(
+            BRIDGE_REACTION,
             definition(role).schema(),
-            SinkCompletion::Handled,
+            ReactionCompletion::Handled,
         )
         .with_ports(vec![port(PortId::input(), PortDirection::Input)])
     };

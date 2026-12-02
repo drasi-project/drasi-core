@@ -30,7 +30,7 @@ pub(crate) fn component(label: &str) -> ComponentId {
         "source" => 0x4a71_0001,
         "query" => 0x4a71_0002,
         "plugin" => 0x4a71_0003,
-        "sink" => 0x4a71_0004,
+        "reaction" => 0x4a71_0004,
         "a" => 0x4a71_0005,
         "b" => 0x4a71_0006,
         other => panic!("missing explicit fixture component ID for {other}"),
@@ -75,9 +75,9 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
-    completion: SinkCompletion,
+    completion: ReactionCompletion,
     entered: Arc<Notify>,
     permits: Arc<Semaphore>,
     finished: Arc<Notify>,
@@ -85,7 +85,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -96,8 +96,8 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
         self.completion
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -105,7 +105,7 @@ impl EnvelopeSink for Sink {
         self.entered.notify_one();
         self.permits.acquire().await?.forget();
         self.finished.notify_one();
-        anyhow::ensure!(!self.fail, "controlled sink failure");
+        anyhow::ensure!(!self.fail, "controlled reaction failure");
         Ok(())
     }
 }
@@ -197,14 +197,14 @@ fn options(metrics: &RecordingMetrics, enabled: bool, excluded: bool) -> Telemet
 }
 
 type Gate = (Arc<Notify>, Arc<Semaphore>, Arc<Notify>);
-fn sink(id: &str, completion: SinkCompletion, fail: bool) -> (Sink, Gate) {
+fn reaction(id: &str, completion: ReactionCompletion, fail: bool) -> (Reaction, Gate) {
     let gate = (
         Arc::new(Notify::new()),
         Arc::new(Semaphore::new(0)),
         Arc::new(Notify::new()),
     );
     (
-        Sink {
+        Reaction {
             descriptor: descriptor(
                 id,
                 PortDirection::Input,
@@ -221,10 +221,10 @@ fn sink(id: &str, completion: SinkCompletion, fail: bool) -> (Sink, Gate) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn exact_fan_out_duration_is_per_envelope_and_sink_without_tracing() {
+async fn exact_fan_out_duration_is_per_envelope_and_reaction_without_tracing() {
     let metrics = RecordingMetrics::default();
-    let (one, a) = sink("a", SinkCompletion::Handled, false);
-    let (two, b) = sink("b", SinkCompletion::Handled, false);
+    let (one, a) = reaction("a", ReactionCompletion::Handled, false);
+    let (two, b) = reaction("b", ReactionCompletion::Handled, false);
     let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
         .source(
@@ -239,8 +239,8 @@ async fn exact_fan_out_duration_is_per_envelope_and_sink_without_tracing() {
             }),
         )
         .plugin_query()
-        .sink(name("a"), Box::new(one))
-        .sink(name("b"), Box::new(two))
+        .reaction(name("a"), Box::new(one))
+        .reaction(name("b"), Box::new(two))
         .bind_stream(endpoint("source", "out"), stream("source"))
         .connect(
             edge("source", "query"),
@@ -304,12 +304,12 @@ async fn exact_fan_out_duration_is_per_envelope_and_sink_without_tracing() {
 #[tokio::test]
 async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latency() {
     for (enabled, excluded, completion) in [
-        (false, false, SinkCompletion::Handled),
-        (true, true, SinkCompletion::Handled),
-        (true, false, SinkCompletion::Accepted),
+        (false, false, ReactionCompletion::Handled),
+        (true, true, ReactionCompletion::Handled),
+        (true, false, ReactionCompletion::Accepted),
     ] {
         let metrics = RecordingMetrics::default();
-        let (sink, gate) = sink("sink", completion, false);
+        let (reaction, gate) = reaction("reaction", completion, false);
         let mut graph = Graph::builder("handled-latency")
             .with_telemetry(options(&metrics, enabled, excluded))
             .source(
@@ -324,14 +324,14 @@ async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latenc
                 }),
             )
             .plugin_query()
-            .sink(name("sink"), Box::new(sink))
+            .reaction(name("reaction"), Box::new(reaction))
             .bind_stream(endpoint("source", "out"), stream("source"))
             .connect(
                 edge("source", "query"),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .connect(
-                edge("query", "sink"),
+                edge("query", "reaction"),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .build()
@@ -353,7 +353,7 @@ async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latenc
                 .wait_for(|| {
                     metrics.count(
                         "drasi.component.inputs_processed",
-                        &[("component_id", component("sink").as_str())],
+                        &[("component_id", component("reaction").as_str())],
                     ) == 1
                 })
                 .await;
@@ -368,7 +368,7 @@ async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latenc
 #[tokio::test]
 async fn failed_handler_never_records_success_latency() {
     let metrics = RecordingMetrics::default();
-    let (sink, gate) = sink("sink", SinkCompletion::Handled, true);
+    let (reaction, gate) = reaction("reaction", ReactionCompletion::Handled, true);
     let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
         .source(
@@ -383,14 +383,14 @@ async fn failed_handler_never_records_success_latency() {
             }),
         )
         .plugin_query()
-        .sink(name("sink"), Box::new(sink))
+        .reaction(name("reaction"), Box::new(reaction))
         .bind_stream(endpoint("source", "out"), stream("source"))
         .connect(
             edge("source", "query"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            edge("query", "sink"),
+            edge("query", "reaction"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()
@@ -404,7 +404,7 @@ async fn failed_handler_never_records_success_latency() {
             .wait_for(|| {
                 metrics.count(
                     "drasi.errors",
-                    &[("component_id", component("sink").as_str())],
+                    &[("component_id", component("reaction").as_str())],
                 ) == 1
             })
             .await;
@@ -418,7 +418,7 @@ async fn failed_handler_never_records_success_latency() {
 #[allow(dead_code)]
 pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expected_sample: bool) {
     let metrics = RecordingMetrics::default();
-    let (sink, gate) = sink("sink", SinkCompletion::Handled, false);
+    let (reaction, gate) = reaction("reaction", ReactionCompletion::Handled, false);
     let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
         .source(
@@ -434,7 +434,7 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
         )
         .plugin_query()
         .transformer(name("plugin"), transformer)
-        .sink(name("sink"), Box::new(sink))
+        .reaction(name("reaction"), Box::new(reaction))
         .bind_stream(endpoint("source", "out"), stream("source"))
         .bind_stream(endpoint("plugin", "out"), stream("plugin"))
         .connect(
@@ -446,7 +446,7 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            edge("plugin", "sink"),
+            edge("plugin", "reaction"),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()
@@ -484,7 +484,7 @@ pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expe
                 .wait_for(|| {
                     metrics.count(
                         "drasi.component.inputs_processed",
-                        &[("component_id", component("sink").as_str())],
+                        &[("component_id", component("reaction").as_str())],
                     ) == 1
                 })
                 .await;
@@ -523,9 +523,9 @@ impl EnvelopeSource for DrivenSource {
             .map(|input| OutputEnvelope::new(port("out"), input)))
     }
 }
-struct BatchSink(Sink);
+struct BatchReaction(Reaction);
 #[async_trait]
-impl Component for BatchSink {
+impl Component for BatchReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         self.0.descriptor()
     }
@@ -535,12 +535,12 @@ impl Component for BatchSink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for BatchSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for BatchReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
-        Ok(Some(SinkBatching {
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
+        Ok(Some(ReactionBatching {
             max_inputs: 2,
             max_operations: 4,
             max_bytes: 1024 * 1024,
@@ -559,7 +559,7 @@ impl EnvelopeSink for BatchSink {
 #[tokio::test(start_paused = true)]
 async fn combined_batch_preserves_distinct_ingress_starts_and_excludes_source_wait() {
     let metrics = RecordingMetrics::default();
-    let (sink, gate) = sink("sink", SinkCompletion::Handled, false);
+    let (reaction, gate) = reaction("reaction", ReactionCompletion::Handled, false);
     let (send, receive) = tokio::sync::mpsc::channel(2);
     let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
@@ -575,14 +575,14 @@ async fn combined_batch_preserves_distinct_ingress_starts_and_excludes_source_wa
             }),
         )
         .plugin_query()
-        .sink(name("sink"), Box::new(BatchSink(sink)))
+        .reaction(name("reaction"), Box::new(BatchReaction(reaction)))
         .bind_stream(endpoint("source", "out"), stream("source"))
         .connect(
             edge("source", "query"),
             Box::new(BoundedPipeConfig { capacity: 2 }),
         )
         .connect(
-            edge("query", "sink"),
+            edge("query", "reaction"),
             Box::new(BoundedPipeConfig { capacity: 2 }),
         )
         .build()

@@ -1,8 +1,8 @@
-# Bridge sink
+# Bridge reaction
 
-`drasi-reaction-bridge` is the plugin exporting the `drasi.bridge/sink`
-factory (implementation `"1"`, configuration `1`) and its `BridgeSink`
-(`PluginSink`). It consumes the standard graph schema on `in`.
+`drasi-reaction-bridge` is the plugin exporting the `drasi.bridge/reaction`
+factory (implementation `"1"`, configuration `1`) and its `BridgeReaction`
+(`PluginReaction`). It consumes the standard graph schema on `in`.
 
 Link it statically through the host SDK, or load the library built with the
 `dynamic-plugin` feature (`libdrasi_reaction_bridge`):
@@ -28,7 +28,7 @@ progress, so a volatile or unidentified producer is refused at wiring (the
 sender node carries a terminal binding failure). A volatile sender declares an
 unkeyed input.
 
-The sink has no worker: Pause and Resume succeed because the Host calls no
+The reaction has no worker: Pause and Resume succeed because the Host calls no
 `handle` while paused. Stop releases the connection and the mapping lock.
 Erasing disposal removes the durable mapping file idempotently.
 

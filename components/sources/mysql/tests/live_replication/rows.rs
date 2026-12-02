@@ -15,8 +15,8 @@ fn id(value: &str) -> ComponentId {
         "source" => 77,
         "left" => 5,
         "right" => 6,
-        "left-sink" => 7,
-        "right-sink" => 8,
+        "left-reaction" => 7,
+        "right-reaction" => 8,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
@@ -31,13 +31,13 @@ fn endpoint(value: &str, port: &str) -> Endpoint {
     Endpoint::new(id(value), PortId::try_new(port).expect("port"))
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     outputs: mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -47,9 +47,9 @@ impl Component for Sink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.outputs.send(input.envelope).await?;
@@ -114,9 +114,9 @@ async fn myisam_rows() -> Result<()> {
         .bind_stream(endpoint("source", "out"), stream("changes"));
     let mut results = Vec::new();
     let mut outputs = Vec::new();
-    for (owner, (name, sink)) in owners
+    for (owner, (name, reaction)) in owners
         .iter()
-        .zip([("left", "left-sink"), ("right", "right-sink")])
+        .zip([("left", "left-reaction"), ("right", "right-reaction")])
     {
         let query = LiveQuery::new(
             ContinuousQueryDefinition {
@@ -139,11 +139,11 @@ async fn myisam_rows() -> Result<()> {
                 drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 Box::new(query.into_component()),
             )
-            .sink(
-                drasi_lib::graph::ComponentName::try_new(sink).expect("fixture component name"),
-                Box::new(Sink {
+            .reaction(
+                drasi_lib::graph::ComponentName::try_new(reaction).expect("fixture component name"),
+                Box::new(Reaction {
                     descriptor: ComponentDescriptor::try_new(
-                        id(sink),
+                        id(reaction),
                         vec![PortDescriptor::new(
                             PortId::try_new("in")?,
                             PortDirection::Input,
@@ -160,7 +160,7 @@ async fn myisam_rows() -> Result<()> {
                 Box::new(BoundedPipeConfig { capacity: 4 }),
             )
             .connect(
-                EdgeDefinition::new(endpoint(name, "out"), endpoint(sink, "in")),
+                EdgeDefinition::new(endpoint(name, "out"), endpoint(reaction, "in")),
                 Box::new(BoundedPipeConfig { capacity: 4 }),
             );
     }

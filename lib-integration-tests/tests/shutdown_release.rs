@@ -6,7 +6,7 @@
 //! process, including when startup or stop fails; `stop()` keeps components
 //! and their storage for a restart.
 //!
-//! The fixture sink keeps its controls alive while its object exists, and the
+//! The fixture reaction keeps its controls alive while its object exists, and the
 //! journal's database is observed through a weak handle: the database is
 //! closed (its lock released) exactly when the weak handle no longer upgrades.
 //! No drain or sleep precedes the checks, so teardown is joined, not detached.
@@ -33,7 +33,7 @@ use tokio::sync::Notify;
 use tokio::time::timeout;
 
 const SOURCE: &str = "00000000-0000-0000-0000-0000000005e1";
-const SINK: &str = "00000000-0000-0000-0000-0000000005e2";
+const REACTION: &str = "00000000-0000-0000-0000-0000000005e2";
 const JOURNAL: &str = "00000000-0000-0000-0000-0000000005e3";
 
 #[derive(Default)]
@@ -48,13 +48,13 @@ struct Controls {
     stops: AtomicUsize,
 }
 
-struct FixtureSink {
+struct FixtureReaction {
     descriptor: ComponentDescriptor,
     controls: Arc<Controls>,
 }
 
 #[async_trait]
-impl Component for FixtureSink {
+impl Component for FixtureReaction {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -101,9 +101,9 @@ impl Component for FixtureSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for FixtureSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for FixtureReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> Result<()> {
         Ok(())
@@ -114,8 +114,8 @@ fn id(value: &str) -> ComponentId {
     ComponentId::try_new(value).expect("fixture UUID")
 }
 
-fn sink_name() -> ComponentName {
-    ComponentName::try_new("sink").expect("fixture component name")
+fn reaction_name() -> ComponentName {
+    ComponentName::try_new("reaction").expect("fixture component name")
 }
 
 fn stream() -> StreamId {
@@ -156,7 +156,7 @@ async fn journal(path: &Path) -> Result<(Arc<QosChannel>, Weak<IndexDb>)> {
     Ok((channel, Arc::downgrade(&database)))
 }
 
-/// A journal holding one accepted event for the sink.
+/// A journal holding one accepted event for the reaction.
 async fn seeded(path: &Path) -> Result<()> {
     let (channel, _) = journal(path).await?;
     let event = GraphChangeCodec::encode_change(
@@ -179,7 +179,7 @@ async fn seeded(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// An instance whose application source feeds the fixture sink through the
+/// An instance whose application source feeds the fixture reaction through the
 /// graph-owned journal at `path`.
 async fn build(path: &Path, controls: Arc<Controls>) -> Result<(DrasiLib, Weak<IndexDb>)> {
     let (channel, database) = journal(path).await?;
@@ -194,11 +194,11 @@ async fn build(path: &Path, controls: Arc<Controls>) -> Result<(DrasiLib, Weak<I
     let resource = ResourceId::try_new("journal")?;
     let batch = ComponentBatch::builder()
         .source(ComponentName::try_new("input")?, Box::new(source))
-        .sink(
-            sink_name(),
-            Box::new(FixtureSink {
+        .reaction(
+            reaction_name(),
+            Box::new(FixtureReaction {
                 descriptor: ComponentDescriptor::try_new(
-                    id(SINK),
+                    id(REACTION),
                     vec![PortDescriptor::new(
                         PortId::try_new("in")?,
                         PortDirection::Input,
@@ -218,8 +218,8 @@ async fn build(path: &Path, controls: Arc<Controls>) -> Result<(DrasiLib, Weak<I
         })?
         .provide_resource(resource.clone(), channel.resource())?
         .connect(
-            EdgeDefinition::new(output, Endpoint::new(id(SINK), PortId::try_new("in")?)),
-            Box::new(definition().pipe(resource, "sink", SubscriptionStart::Earliest)),
+            EdgeDefinition::new(output, Endpoint::new(id(REACTION), PortId::try_new("in")?)),
+            Box::new(definition().pipe(resource, "reaction", SubscriptionStart::Earliest)),
         )
         .build()?;
     let core = DrasiLib::builder()
@@ -246,7 +246,7 @@ async fn assert_released(path: &Path, database: &Weak<IndexDb>) -> Result<()> {
 async fn wait_running(core: &DrasiLib) -> Result<()> {
     timeout(
         Duration::from_secs(10),
-        core.component_by_name(&sink_name())?.wait_started(),
+        core.component_by_name(&reaction_name())?.wait_started(),
     )
     .await??;
     Ok(())
@@ -352,20 +352,20 @@ async fn shutdown_retries_failed_stop_before_releasing_journal_storage() -> Resu
 
 #[tokio::test(flavor = "current_thread")]
 async fn shutdown_cleans_unstarted_and_individually_started_instances() -> Result<()> {
-    for start_sink in [false, true] {
+    for start_reaction in [false, true] {
         let dir = tempfile::tempdir()?;
         seeded(dir.path()).await?;
         let controls = Arc::new(Controls::default());
         let (core, database) = build(dir.path(), controls.clone()).await?;
-        if start_sink {
-            core.component_by_name(&sink_name())?.start().await?;
+        if start_reaction {
+            core.component_by_name(&reaction_name())?.start().await?;
             wait_running(&core).await?;
         }
         assert!(!core.is_running().await);
         timeout(Duration::from_secs(10), core.shutdown()).await??;
         assert_eq!(
             controls.stops.load(Ordering::SeqCst),
-            usize::from(start_sink)
+            usize::from(start_reaction)
         );
         drop(core);
         assert_released(dir.path(), &database).await?;

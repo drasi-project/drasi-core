@@ -13,7 +13,7 @@ fn id(name: &str) -> drasi_lib::ComponentId {
     graph_support::component(match name {
         "source" => 1,
         "query" => 2,
-        "sink" => 3,
+        "reaction" => 3,
         "worker-service" => 4,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
@@ -117,10 +117,10 @@ mod traces {
         }
     }
 
-    struct DrainSink(ComponentDescriptor);
+    struct DrainReaction(ComponentDescriptor);
 
     #[async_trait]
-    impl Component for DrainSink {
+    impl Component for DrainReaction {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -131,9 +131,9 @@ mod traces {
     }
 
     #[async_trait]
-    impl EnvelopeSink for DrainSink {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for DrainReaction {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
         async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
             Ok(())
@@ -267,11 +267,11 @@ mod traces {
                         .expect("source descriptor"),
                     )),
                 )
-                .sink(
-                    name("sink"),
-                    Box::new(DrainSink(
+                .reaction(
+                    name("reaction"),
+                    Box::new(DrainReaction(
                         ComponentDescriptor::try_new(
-                            id("sink"),
+                            id("reaction"),
                             vec![PortDescriptor::new(
                                 PortId::try_new("in").expect("valid port ID"),
                                 PortDirection::Input,
@@ -279,7 +279,7 @@ mod traces {
                                 PipeRequirements::default(),
                             )],
                         )
-                        .expect("sink descriptor"),
+                        .expect("reaction descriptor"),
                     )),
                 )
                 .bind_stream(
@@ -302,7 +302,10 @@ mod traces {
                 .connect(
                     EdgeDefinition::new(
                         Endpoint::new(id("query"), PortId::try_new("out").expect("valid port ID")),
-                        Endpoint::new(id("sink"), PortId::try_new("in").expect("valid port ID")),
+                        Endpoint::new(
+                            id("reaction"),
+                            PortId::try_new("in").expect("valid port ID"),
+                        ),
                     ),
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 );

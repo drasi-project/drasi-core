@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn jitter_stays_in_the_upper_half_of_the_ceiling() {
         // The three former copies disagreed: full jitter ([0, ceiling]) in
-        // the sources and network sinks, equal jitter in the graph, none in
+        // the sources and network reactions, equal jitter in the graph, none in
         // the SQL Server cleanup.
         for ceiling in [1u64, 2, 3, 1_000, 30_000_000_000] {
             let ceiling = Duration::from_nanos(ceiling);

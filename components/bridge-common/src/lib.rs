@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Shared bridge protocol, transport, controls and recovery state. The
-//! source and sink plugins live in their own crates.
+//! source and reaction plugins live in their own crates.
 #![warn(unreachable_pub)]
 
 mod boundary;
@@ -37,4 +37,4 @@ pub use tls_recipe::{TlsRecipeKind, TlsResourceRecipe, TlsRole};
 pub use transport::TlsResource;
 
 pub const BRIDGE_SOURCE: &str = "drasi.bridge/source";
-pub const BRIDGE_SINK: &str = "drasi.bridge/sink";
+pub const BRIDGE_REACTION: &str = "drasi.bridge/reaction";

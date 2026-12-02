@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Bridge sink plugin (`drasi.bridge/sink`): the sending endpoint of an
+//! Bridge reaction plugin (`drasi.bridge/reaction`): the sending endpoint of an
 //! inter-instance bridge link. Each input is one admission at the receiver.
 //! A durable sender keeps its sender mapping in a synced file it owns under
 //! `mappingDirectory`, so a replayed input resolves to the same receiver
@@ -19,24 +19,24 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-pub use component::BridgeSink;
+pub use component::BridgeReaction;
 pub use drasi_bridge_common::{
     AcceptanceBoundary, BridgeConfig, BridgeControl, BridgeEndpointControl, BridgeError, ErrorCode,
     IngressCut, Limits, LinkStatus, Namespace, PortableDelivery, PortableEnvelopeCodec, Profile,
-    Receipt, TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport, BRIDGE_SINK,
+    Receipt, TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport, BRIDGE_REACTION,
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 
-/// Factory for `drasi.bridge/sink`.
-pub struct BridgeSinkFactory;
+/// Factory for `drasi.bridge/reaction`.
+pub struct BridgeReactionFactory;
 
 /// The plugin definition, linked statically or exported by the library.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(BridgeSinkFactory)],
+        vec![Arc::new(BridgeReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -44,22 +44,22 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for BridgeSinkFactory {
+impl Factory for BridgeReactionFactory {
     /// A durable sender keys its mapping on the producer's restart-stable
     /// identity and requires exactly-once input; a volatile sender is
     /// unkeyed.
     fn describe(&self, request: &DescribeRequest) -> anyhow::Result<ComponentDescription> {
-        let config = definition::parse(&request.request, ComponentRole::Sink)?;
+        let config = definition::parse(&request.request, ComponentRole::Reaction)?;
         Ok(config::sender_description(&request.descriptor, &config))
     }
 
     fn configuration_details(&self) -> ConfigDetails {
-        definition::definition(ComponentRole::Sink).details()
+        definition::definition(ComponentRole::Reaction).details()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         definition::metadata(
-            ComponentRole::Sink,
+            ComponentRole::Reaction,
             Capabilities {
                 // A durable sender removes its own mapping file.
                 erases_owned_state: true,
@@ -74,12 +74,16 @@ impl Factory for BridgeSinkFactory {
         _control: ControlSender,
         _services: ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = definition::parse(request, ComponentRole::Sink)?;
+        let config = definition::parse(request, ComponentRole::Reaction)?;
         let scope = request
             .scope
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("the bridge sink requires its graph scope"))?;
-        Ok(Component::Sink(Box::new(BridgeSink::new(config, scope.graph_id.clone())?)).into())
+            .ok_or_else(|| anyhow::anyhow!("the bridge reaction requires its graph scope"))?;
+        Ok(Component::Reaction(Box::new(BridgeReaction::new(
+            config,
+            scope.graph_id.clone(),
+        )?))
+        .into())
     }
 }
 
@@ -89,6 +93,6 @@ mod tests {
 
     #[test]
     fn plugin_definition_is_valid() {
-        plugin().expect("valid bridge sink plugin");
+        plugin().expect("valid bridge reaction plugin");
     }
 }

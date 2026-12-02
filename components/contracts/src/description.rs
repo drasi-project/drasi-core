@@ -36,8 +36,8 @@ pub enum ProgressPersistence {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ComponentCapabilities {
     pub progress: ProgressPersistence,
-    /// What the graph does with a sink input that failed permanently. Only
-    /// sinks act on it; other roles keep the default.
+    /// What the graph does with a reaction input that failed permanently. Only
+    /// reactions act on it; other roles keep the default.
     #[serde(default)]
     pub on_permanent_failure: super::PermanentFailurePolicy,
 }
@@ -456,7 +456,7 @@ impl ComponentDescription {
         self
     }
 
-    /// Declare what the graph does with a sink input that failed permanently.
+    /// Declare what the graph does with a reaction input that failed permanently.
     pub fn with_permanent_failure(mut self, policy: super::PermanentFailurePolicy) -> Self {
         self.component.on_permanent_failure = policy;
         self

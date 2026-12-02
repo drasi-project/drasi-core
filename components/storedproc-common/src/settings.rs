@@ -1,20 +1,20 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration rules shared by the stored-procedure sinks, so the same
+//! Configuration rules shared by the stored-procedure reactions, so the same
 //! setting means the same thing in each.
 //!
 //! | Setting | Meaning |
 //! |---|---|
-//! | `host`, `port`, `database`, `progressTable` | The destination cursor's identity: a change is unsupported in place (remove the sink with Erase and add a new one). |
+//! | `host`, `port`, `database`, `progressTable` | The destination cursor's identity: a change is unsupported in place (remove the reaction with Erase and add a new one). |
 //! | `progressTable` | `table` or `schema.table` ([`crate::ProgressTable`]); the dead-letter table is `<table>_dead_letter` beside it. |
-//! | `maxStreams` | Cursor rows this sink may own, 1..=1,000,000 (default 4096). |
+//! | `maxStreams` | Cursor rows this reaction may own, 1..=1,000,000 (default 4096). |
 //! | `onPermanentFailure` | `stall` (default) or `skip`: a skipped operation is recorded in the dead-letter table atomically with the cursor advance. A change is a Replace. |
 //! | `commandTimeoutMs` | Bound on each statement of an operation. |
 //! | `connectTimeoutMs` | Bound on one connection attempt. |
 //! | `shutdownTimeoutMs` | Bound on closing or retiring the session at Stop and Dispose when the host gives no deadline. |
 //!
-//! There is no in-sink retry budget: the graph retries transient failures.
+//! There is no in-reaction retry budget: the graph retries transient failures.
 
 use crate::cursor::{DEFAULT_MAX_STREAMS, MAX_STREAMS_LIMIT};
 use anyhow::{ensure, Result};
@@ -62,16 +62,16 @@ pub fn validate_duration(name: &str, value: u64) -> Result<Duration> {
     Ok(Duration::from_millis(value))
 }
 
-/// The `allowRemotePlaintext` description shared by the sinks.
+/// The `allowRemotePlaintext` description shared by the reactions.
 pub const ALLOW_REMOTE_PLAINTEXT: &str = "Permit sslMode disable for a host that is not \
     localhost or a loopback address. Data and authentication then travel unencrypted.";
 
-/// Why the sinks refuse `sslMode: prefer`, which the sources accept.
-pub const PREFER_REFUSED: &str = "sslMode prefer is refused by the stored-procedure sinks: it \
+/// Why the reactions refuse `sslMode: prefer`, which the sources accept.
+pub const PREFER_REFUSED: &str = "sslMode prefer is refused by the stored-procedure reactions: it \
     would silently send data unencrypted to a server that does not offer TLS; use sslMode \
     require, or disable (with allowRemotePlaintext for a non-loopback host)";
 
-/// The published `sslMode` option of the sinks: `require` (the default) or
+/// The published `sslMode` option of the reactions: `require` (the default) or
 /// `disable`, the values of the shared `TlsMode` (`drasi-network-common`)
 /// without `prefer` ([`PREFER_REFUSED`]).
 pub fn ssl_mode_option() -> ConfigOption {
@@ -81,7 +81,7 @@ pub fn ssl_mode_option() -> ConfigOption {
         false,
         "require: verified TLS (trusted chain and matching host name, verify-full). disable: \
          plaintext, refused for a non-loopback host unless allowRemotePlaintext is true. prefer \
-         is refused: a sink would silently send data unencrypted to a server that does not \
+         is refused: a reaction would silently send data unencrypted to a server that does not \
          offer TLS.",
     )
     .default("require")
@@ -118,7 +118,7 @@ pub fn cursor_identity_changed(field: &str) -> String {
     format!(
         "{field} identifies where the destination cursor lives; changing it would move every \
          stream's cursor and lose its completed prefix (refused or repeated operations). Remove \
-         the sink with Erase and add a new one instead"
+         the reaction with Erase and add a new one instead"
     )
 }
 

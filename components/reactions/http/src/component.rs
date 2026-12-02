@@ -1,10 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The HTTP sink component: lifecycle, management, rendering and delivery.
+//! The HTTP reaction component: lifecycle, management, rendering and delivery.
 
 use crate::{
-    config::{duration, HttpSinkConfig, UnroutedChanges},
+    config::{duration, HttpReactionConfig, UnroutedChanges},
     render::Renderer,
     transport::{self, build_client, Attempts, ClientSettings, Request},
     wire,
@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::{
     ChangeNotification, ChangeRoute, ComponentDescriptor, DeliveryFailure, InputEnvelope,
-    SinkBatching, SinkCompletion, SinkOutput, SinkOutputs,
+    ReactionBatching, ReactionCompletion, ReactionOutput, ReactionOutputs,
 };
 use drasi_http_common::reaction::{
     config::{
@@ -34,7 +34,7 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSink, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginReaction, UpdateRequest,
 };
 use drasi_template_common::change_context;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
@@ -46,7 +46,7 @@ pub(crate) const BATCH_ENVELOPE_OVERHEAD: usize = r#"{"batch":[]}"#.len();
 
 /// State read per delivery; replaced atomically by an in-place update.
 struct Live {
-    /// See [`HttpSinkConfig::base_url`].
+    /// See [`HttpReactionConfig::base_url`].
     base_url: String,
     templates: HttpOutputTemplates,
     renderer: Renderer,
@@ -55,7 +55,7 @@ struct Live {
 }
 
 impl Live {
-    fn new(config: &HttpSinkConfig) -> Result<Self> {
+    fn new(config: &HttpReactionConfig) -> Result<Self> {
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         for (name, value) in &config.headers {
@@ -80,7 +80,7 @@ impl Live {
     }
 }
 
-fn adaptive_policy(config: &HttpSinkConfig) -> Result<Option<AdaptivePolicy>> {
+fn adaptive_policy(config: &HttpReactionConfig) -> Result<Option<AdaptivePolicy>> {
     config
         .adaptive
         .as_ref()
@@ -88,21 +88,21 @@ fn adaptive_policy(config: &HttpSinkConfig) -> Result<Option<AdaptivePolicy>> {
         .transpose()
 }
 
-pub(crate) struct HttpSink {
+pub(crate) struct HttpReaction {
     descriptor: ComponentDescriptor,
-    config: HttpSinkConfig,
-    outputs: SinkOutputs,
+    config: HttpReactionConfig,
+    outputs: ReactionOutputs,
     live: Live,
     adaptive: Option<AdaptivePolicy>,
     client: Option<reqwest::Client>,
     paused: bool,
 }
 
-impl HttpSink {
+impl HttpReaction {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
-        config: HttpSinkConfig,
-        outputs: SinkOutputs,
+        config: HttpReactionConfig,
+        outputs: ReactionOutputs,
     ) -> Result<Self> {
         config.validate_outputs(&outputs)?;
         Ok(Self {
@@ -117,7 +117,7 @@ impl HttpSink {
     }
 
     fn client(&self) -> Result<&reqwest::Client> {
-        self.client.as_ref().context("HTTP sink is not running")
+        self.client.as_ref().context("HTTP reaction is not running")
     }
 
     fn attempts(&self) -> Attempts<'_> {
@@ -217,7 +217,7 @@ impl HttpSink {
     async fn send_batch(
         &self,
         outcome: &mut InputOutcome<'_>,
-        output: &SinkOutput,
+        output: &ReactionOutput,
         id: &str,
         sequence: u64,
         items: Vec<serde_json::Value>,
@@ -352,7 +352,7 @@ impl HttpSink {
     }
 }
 
-fn insert_output_headers(headers: &mut HeaderMap, output: &SinkOutput) -> Result<()> {
+fn insert_output_headers(headers: &mut HeaderMap, output: &ReactionOutput) -> Result<()> {
     headers.insert(COMPONENT_HEADER, output.component.as_str().parse()?);
     headers.insert(PORT_HEADER, output.port.as_str().parse()?);
     Ok(())
@@ -372,8 +372,8 @@ fn insert_output_headers(headers: &mut HeaderMap, output: &SinkOutput) -> Result
 /// * Replace: output aliases, changed input bindings, or
 ///   `onPermanentFailure` (part of the description captured at construction).
 pub(crate) fn plan(
-    current: &HttpSinkConfig,
-    proposed: &HttpSinkConfig,
+    current: &HttpReactionConfig,
+    proposed: &HttpReactionConfig,
     inputs_changed: bool,
 ) -> Assessment {
     use UpdateBoundary::*;
@@ -451,11 +451,11 @@ pub(crate) fn plan(
 /// configuration must be valid for the proposed incoming edges.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let current = HttpSinkConfig::parse(request.current.configuration.clone())
+    let current = HttpReactionConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
-    let proposed = HttpSinkConfig::parse(request.proposed.configuration.clone())
+    let proposed = HttpReactionConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
-    let outputs = SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
+    let outputs = ReactionOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
     proposed.validate_outputs(&outputs)?;
     Ok(plan(&current, &proposed, inputs_changed(request)))
 }
@@ -468,7 +468,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl PluginComponent for HttpSink {
+impl PluginComponent for HttpReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -484,13 +484,13 @@ impl PluginComponent for HttpSink {
         nothing_to_do()
     }
     /// Builds the HTTP client. A pre-cancelled Start builds nothing and leaves
-    /// the sink startable.
+    /// the reaction startable.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
         }
         if self.client.is_some() {
-            return Err(anyhow::anyhow!("HTTP sink already started").into());
+            return Err(anyhow::anyhow!("HTTP reaction already started").into());
         }
         let tls = self.config.client_tls();
         let client = build_client(&ClientSettings {
@@ -503,7 +503,7 @@ impl PluginComponent for HttpSink {
         self.paused = false;
         Ok(())
     }
-    /// The sink has no worker of its own: the host stops calling `handle`
+    /// The reaction has no worker of its own: the host stops calling `handle`
     /// and waits for the in-flight one before Pause completes (D-6). Pause
     /// marks the in-place update boundary.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
@@ -522,7 +522,7 @@ impl PluginComponent for HttpSink {
         self.paused = false;
         Ok(())
     }
-    /// The sink owns no external state, so `Erase` is an idempotent no-op
+    /// The reaction owns no external state, so `Erase` is an idempotent no-op
     /// (D-1). Any client left by an unfinished stop is dropped.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         self.client = None;
@@ -531,7 +531,7 @@ impl PluginComponent for HttpSink {
 }
 
 #[async_trait]
-impl PluginManagement for HttpSink {
+impl PluginManagement for HttpReaction {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -541,13 +541,13 @@ impl PluginManagement for HttpSink {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current =
-            HttpSinkConfig::parse(update.request.current.configuration.clone()).map_err(refused)?;
-        let proposed = HttpSinkConfig::parse(update.request.proposed.configuration.clone())
+        let current = HttpReactionConfig::parse(update.request.current.configuration.clone())
+            .map_err(refused)?;
+        let proposed = HttpReactionConfig::parse(update.request.proposed.configuration.clone())
             .map_err(refused)?;
         if current != self.config {
             return Err(refused(
-                "the sink configuration changed after the update was assessed",
+                "the reaction configuration changed after the update was assessed",
             ));
         }
         let assessment = assess(&update.request).map_err(refused)?;
@@ -573,7 +573,7 @@ impl PluginManagement for HttpSink {
                 return Err(refused("in-place updates require a completed pause"));
             }
             UpdateBoundary::Stop if self.client.is_some() => {
-                return Err(refused("restart updates require a stopped sink"));
+                return Err(refused("restart updates require a stopped reaction"));
             }
             UpdateBoundary::Replace => {
                 return Err(refused("Replace is not an instance update"));
@@ -595,11 +595,11 @@ impl PluginManagement for HttpSink {
 }
 
 #[async_trait]
-impl PluginSink for HttpSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl PluginReaction for HttpReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    fn batching(&self) -> Result<Option<SinkBatching>> {
+    fn batching(&self) -> Result<Option<ReactionBatching>> {
         Ok(self.adaptive.as_ref().map(AdaptivePolicy::current))
     }
     /// Accepts any nonempty batch within the host's input bound, even one
@@ -611,8 +611,8 @@ impl PluginSink for HttpSink {
             "HTTP adaptive batching is disabled"
         );
         ensure!(
-            !inputs.is_empty() && inputs.len() <= SinkBatching::MAX_INPUTS,
-            "sink batch is empty or exceeds the host input bound"
+            !inputs.is_empty() && inputs.len() <= ReactionBatching::MAX_INPUTS,
+            "reaction batch is empty or exceeds the host input bound"
         );
         self.process(inputs).await
     }

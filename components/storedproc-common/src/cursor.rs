@@ -21,7 +21,7 @@ use drasi_contracts::{
 use sha2::{Digest, Sha256};
 use std::fmt;
 
-/// The cursor row format written by every stored-procedure sink.
+/// The cursor row format written by every stored-procedure reaction.
 pub const PROGRESS_FORMAT_VERSION: i16 = 4;
 /// `pending` when no effect is in flight.
 pub const NO_PENDING: i64 = -1;
@@ -40,7 +40,7 @@ pub const MAX_STREAMS_LIMIT: u32 = 1_000_000;
 /// The longest recorded dead-letter error text, in characters.
 pub const MAX_ERROR_CHARS: usize = 4000;
 
-/// The cursor owner of one sink: lowercase hex SHA-256 of
+/// The cursor owner of one reaction: lowercase hex SHA-256 of
 /// `"drasi.storedproc/owner/v1\0" + graph_id + "\0" + component_id`. Stable
 /// across restarts and configuration updates of the same component.
 pub fn owner(graph_id: &str, component_id: &str) -> String {
@@ -171,7 +171,7 @@ pub enum CursorError {
     #[error("invalid destination delivery progress: {0}")]
     InvalidProgress(&'static str),
     #[error(
-        "destination delivery stream capacity ({max}) is exhausted for this sink; raise \
+        "destination delivery stream capacity ({max}) is exhausted for this reaction; raise \
          maxStreams or erase stale streams"
     )]
     StreamCapacity { max: u32 },

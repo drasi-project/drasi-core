@@ -54,7 +54,7 @@ reference example does not need them.
 **ComputationGraph is the only runtime in this branch**, including builds with
 `--no-default-features`. It owns running components, keeps failed additions
 visible, supports dependency-aware changes and lets independent queries run in
-parallel. Sources, queries, transformers and sinks are graph components built
+parallel. Sources, queries, transformers and reactions are graph components built
 by plugins (see [Plugin Architecture](#plugin-architecture)); there
 is no second execution engine.
 
@@ -98,7 +98,7 @@ Start with the guide for your task:
 | [Transaction transformer](docs/computation-graph-transactions.md) | Run a linear transformer sequence with one commit and isolated per-step state |
 | [Implementation reference](docs/computation-graph-reference.md) | API types, state transitions, custom components, connections and code locations |
 | [Runtime architecture review](docs/runtime-architecture.md) | Ownership diagrams, complete type inventory, cardinality matrix, namespace LOC heatmap and repeatable drift review |
-| [ComputationGraph remaining work](docs/computation-graph-remaining-work.md) | Single active list of validated issues, investigations, qualification gaps and improvements, including per-plugin source and sink work, with priorities, scope and completion criteria |
+| [ComputationGraph remaining work](docs/computation-graph-remaining-work.md) | Single active list of validated issues, investigations, qualification gaps and improvements, including per-plugin source and reaction work, with priorities, scope and completion criteria |
 | [Testing](#testing) | Test commands, supported feature configurations and container-backed tests |
 | [Managed-query test controls](docs/query-test-control.md) | Opt-in independent physical clocks and actual due-work/output frontiers; no production clock or downstream completion substitution |
 
@@ -174,7 +174,7 @@ async fn main() -> anyhow::Result<()> {
     let query_plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
-    // A ComponentBatch with a source named "sensors" and its sinks, built from
+    // A ComponentBatch with a source named "sensors" and its reactions, built from
     // plugin factories or constructed components (see the developer book).
     let components = my_components()?;
 
@@ -193,7 +193,7 @@ async fn main() -> anyhow::Result<()> {
 
     core.start().await?;
 
-    // Read the current answer, then its changes, without a sink.
+    // Read the current answer, then its changes, without a reaction.
     let results = core
         .subscribe_query_results_by_name(&ComponentName::try_new("high-temp")?)
         .await?;
@@ -210,12 +210,12 @@ async fn main() -> anyhow::Result<()> {
 
 1. Sources begin ingesting data and publishing graph changes.
 2. Each query bootstraps (loads initial data), then continuously evaluates against live changes.
-3. Sinks and result subscribers receive every add/update/delete.
+3. Reactions and result subscribers receive every add/update/delete.
 
 The [developer book](docs/developer-guide/README.md#1-run-your-first-application)
 builds a complete application this way, and
 `cargo run -p drasi-lib --example graph_runtime` runs one with an
-application source, a query and an application sink.
+application source, a query and an application reaction.
 
 ---
 
@@ -435,9 +435,9 @@ use drasi_lib::ComponentName;
 
 let source = ComponentName::try_new("my-source")?;
 let query = ComponentName::try_new("my-query")?;
-let sink = ComponentName::try_new("my-sink")?;
+let reaction = ComponentName::try_new("my-reaction")?;
 
-// Add graph components (sources, transformers and sinks) with their
+// Add graph components (sources, transformers and reactions) with their
 // connections; a component starts immediately when the instance is running
 // and its auto_start is true.
 core.add_components(batch).await?;
@@ -446,7 +446,7 @@ core.add_query(query_config).await?;
 // Remove. cleanup = true also erases the component's stored state.
 core.remove_source_by_name(&source, /* cleanup */ true).await?;
 core.remove_query_by_name(&query).await?;
-core.remove_reaction_by_name(&sink, /* cleanup */ false).await?;
+core.remove_reaction_by_name(&reaction, /* cleanup */ false).await?;
 
 // Update a query. The registered factory assesses the change; the UUID and
 // name stay.
@@ -457,15 +457,15 @@ core.start_source_by_name(&source).await?;
 core.stop_source_by_name(&source).await?;
 core.start_query_by_name(&query).await?;
 core.stop_query_by_name(&query).await?;
-core.start_reaction_by_name(&sink).await?;
-core.stop_reaction_by_name(&sink).await?;
+core.start_reaction_by_name(&reaction).await?;
+core.stop_reaction_by_name(&reaction).await?;
 
 // Explicit identity access uses a typed ComponentId, not a name.
 let source_id = core.component_by_name(&source)?.id().clone();
 core.start_source_by_id(&source_id).await?;
 ```
 
-The `*_reaction_*` operations address sinks: the components that consume query
+The `*_reaction_*` operations address reactions: the components that consume query
 results. Components declared from registered factories are managed
 configuration: change them through the desired configuration
 (`desired_configuration`, `apply_desired_state` or `create_managed_component`),
@@ -646,7 +646,7 @@ return `Result`; unavailable state is an error, not an empty result or a panic.
 | From | Relationship | To |
 |------|-------------|-----|
 | Source | Feeds | Query |
-| Query | Feeds | Reaction (sink) |
+| Query | Feeds | Reaction |
 
 All relationships are bidirectional (e.g., `Feeds` / `SubscribesTo`). Ownership edges (`Owns` / `OwnedBy`) are created automatically between the instance root and each component.
 
@@ -868,11 +868,11 @@ Enabled profiles instrument the owning graph's actual operation boundaries:
 
 | Detail | Supported spans |
 |---|---|
-| Basic | Source publication, transformer/query processing, single/batch sink handling, bootstrap, scheduled/replay attempts, start/stop/reconfigure, and control requests |
+| Basic | Source publication, transformer/query processing, single/batch reaction handling, bootstrap, scheduled/replay attempts, start/stop/reconfigure, and control requests |
 | Debug | Query input/output preparation and finalization, inner evaluation, query-owned commits, pipe acceptance, output confirmation, and supported acknowledgements |
 
 Publication excludes idle `next()` waiting; batch handling excludes collection.
-Processing excludes later forwarding, confirmation, and acknowledgement. Sink
+Processing excludes later forwarding, confirmation, and acknowledgement. Reaction
 completion stays `accepted` or `handled` according to its declared contract.
 Query input processing and input-driven continuations use `query.process`;
 transformers use `transformer.process`, and bounded service work retains
@@ -885,7 +885,7 @@ Debug output confirmation similarly uses `query.confirm_outputs` or
 `transformer.confirm_outputs`, with `component.confirm_outputs` retained for
 unclassified components. Update filters that used the generic confirmation name.
 This is the producing component's hook after outgoing acceptance, not proof
-that downstream sinks have completed. The metric operation label remains
+that downstream reactions have completed. The metric operation label remains
 `confirm_outputs`.
 Graph-owned operation spans for components constructed from a registered
 factory specification also include `implementation`, the host-assigned
@@ -998,9 +998,9 @@ Tracing, OTel and sampling are independent.
 
 One sample is the elapsed monotonic time from a fresh envelope's framework source
 publication/admission entry to successful handling of one complete query-output
-envelope at one sink. Source polling and upstream event age are excluded; graph
+envelope at one reaction. Source polling and upstream event age are excluded; graph
 queueing, query processing/commit, batching and effect work are included. Each
-fan-out sink and each distinct query output completes independently. `phase` is
+fan-out reaction and each distinct query output completes independently. `phase` is
 `steady`; bootstrap, scheduled-only and reconstructed replay without a valid
 original timing owner produce no sample. Metric labels never contain timing
 tokens, generations, event/trace IDs or row ordinals.
@@ -1009,7 +1009,7 @@ Failed, dropped, partially handled and acceptance-only branches do not record a
 success. A live retry keeps the original start; successful completion records
 once before later checkpoint/acknowledgement work. Split worker batches retain
 stable original non-Noop row ordinals. Query-results outlets and
-application-channel forwarding are not terminal handling. Graph forwarding sinks
+application-channel forwarding are not terminal handling. Graph forwarding reactions
 must override `observes_handled_branch_latency()` to return false; this does not
 change their existing delivery contract, counters or trace topology.
 
@@ -1286,7 +1286,7 @@ let config = Query::cypher(ComponentName::try_new("my-query")?)
 
 ## Plugin Architecture
 
-Sources, transformers (including the continuous query), sinks, bootstrap
+Sources, transformers (including the continuous query), reactions, bootstrap
 providers and secret-store, identity and index providers are **computation
 plugins**. A plugin publishes factories with
 [`drasi-plugin-sdk`](../components/plugin-sdk/README.md);
@@ -1296,7 +1296,7 @@ a host loads it as a shared library or links it statically
 the [`components`](../components/PLUGINS.md) type folders,
 with guides for writing [sources](../components/sources/SOURCE-GUIDE.md),
 [transformers](../components/transformers/TRANSFORMER-GUIDE.md),
-[sinks](../components/reactions/REACTION-GUIDE.md) and
+[reactions](../components/reactions/REACTION-GUIDE.md) and
 [bootstrap providers](../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md).
 Built-in application components are described in
 [application components](docs/application-components.md).
@@ -1310,30 +1310,30 @@ When using cdylib plugins (shared libraries), the Host SDK's plugin loader disco
 - Non-cdylib Cargo artifacts (`.rlib`, `.rmeta`, `.d`) that may exist alongside the cdylib are silently ignored
 - Each plugin must have exactly one cdylib file; if multiple cdylib extensions exist for the same base name, the loader reports an ambiguity error
 
-### Sink Recovery
+### Reaction Recovery
 
 Recovery combines a saved delivery position with retained query results. With
-persistent query output and a sink that saves progress only after handling,
+persistent query output and a reaction that saves progress only after handling,
 restart can redeliver unconfirmed results: this is **at-least-once**, not
 exactly-once delivery. Retention gaps follow the configured recovery policy.
 
 ```
-Query -> Outbox -> Delivery -> Sink handler -> External effect
+Query -> Outbox -> Delivery -> Reaction handler -> External effect
            ^                                      |
            | replay after saved position          | success
            +------------- Consumer progress <-----+
 ```
 
 1. Each query retains its recent results in an **outbox** (configurable via `with_outbox_capacity`).
-2. A sink records its **consumer progress** after successful handling, not merely after admission. The saved position includes the query configuration/output identity.
+2. A reaction records its **consumer progress** after successful handling, not merely after admission. The saved position includes the query configuration/output identity.
 3. On restart, the runtime replays missed results from the outbox starting after that position.
-4. If the position falls behind the outbox (gap), the query's recovery policy and the sink's declared recovery decide what happens.
+4. If the position falls behind the outbox (gap), the query's recovery policy and the reaction's declared recovery decide what happens.
 
 The [Host SDK guide](../components/host-sdk/README.md#consumer-completion)
 describes consumer completion and
 [handled input progress and position policy](../components/host-sdk/README.md#handled-input-progress-and-position-policy);
-the [sink guide](../components/reactions/REACTION-GUIDE.md)
-how a sink declares its recovery.
+the [reaction guide](../components/reactions/REACTION-GUIDE.md)
+how a reaction declares its recovery.
 
 ### Query Outbox Configuration
 
@@ -1347,7 +1347,7 @@ let query = Query::cypher(ComponentName::try_new("q1")?)
     .build()?;
 ```
 
-If a sink's saved position is older than the oldest outbox entry, that's a **gap** — and the recovery policy activates.
+If a reaction's saved position is older than the oldest outbox entry, that's a **gap** — and the recovery policy activates.
 
 ### Persisted Outbox Compatibility
 
@@ -1375,7 +1375,7 @@ Result subscribers receive `QueryResult` values containing a `query_id`, a per-q
 | `Aggregation` | optional `before`, `after`, `row_signature` |
 | `Noop` | No row change |
 
-Sinks receive the same changes as graph envelopes, decoded with
+Reactions receive the same changes as graph envelopes, decoded with
 `QueryChangeCodec`; the [application reaction](docs/application-components.md#application-reaction)
 shows a handler. Results are changes to rows, not just plain JSON rows.
 
@@ -1445,7 +1445,7 @@ for q in &config.queries {
     builder = builder.with_query(q.clone());
 }
 // A batch with sources named "sensors", "orders" and "customers" and the
-// application's sinks.
+// application's reactions.
 let core = builder.with_components(components).build().await?;
 ```
 

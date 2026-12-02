@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The Host's durable, component-scoped key-value state (`HostServices::
-//! component_state`), for sources and sinks that keep their own resume or
+//! component_state`), for sources and reactions that keep their own resume or
 //! deduplication state across restarts.
 //!
 //! The Host stores the state in its index provider. A source with durable

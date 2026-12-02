@@ -496,13 +496,13 @@ impl EnvelopeSource for SharedSource {
     }
 }
 
-struct SharedSink {
-    inner: BindingSink,
+struct SharedReaction {
+    inner: BindingReaction,
     hold: Option<Arc<Hold>>,
 }
 
 #[async_trait]
-impl Component for SharedSink {
+impl Component for SharedReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -513,9 +513,9 @@ impl Component for SharedSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for SharedSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for SharedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         if let Some(hold) = self.hold.take() {
@@ -987,8 +987,8 @@ fn shared_graph_with_pipes(
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
     for (index, ((name, id), (channel, pipe))) in [
-        ("left", ComponentId::try_new(LEFT_SINK_ID)?),
-        ("right", ComponentId::try_new(RIGHT_SINK_ID)?),
+        ("left", ComponentId::try_new(LEFT_REACTION_ID)?),
+        ("right", ComponentId::try_new(RIGHT_REACTION_ID)?),
     ]
     .into_iter()
     .zip(pipes)
@@ -1007,10 +1007,10 @@ fn shared_graph_with_pipes(
                 .provide_resource(resource.clone(), channel.resource())?;
         }
         builder = builder
-            .sink(
+            .reaction(
                 drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
-                Box::new(SharedSink {
-                    inner: BindingSink {
+                Box::new(SharedReaction {
+                    inner: BindingReaction {
                         descriptor: descriptor(
                             id.clone(),
                             "in",

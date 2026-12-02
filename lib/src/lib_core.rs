@@ -1312,9 +1312,9 @@ mod tests {
         }
 
         #[async_trait::async_trait]
-        impl crate::graph::EnvelopeSink for ConfiguredComponent {
-            fn completion(&self) -> crate::graph::SinkCompletion {
-                crate::graph::SinkCompletion::Accepted
+        impl crate::graph::EnvelopeReaction for ConfiguredComponent {
+            fn completion(&self) -> crate::graph::ReactionCompletion {
+                crate::graph::ReactionCompletion::Accepted
             }
             async fn handle(&mut self, _input: crate::graph::InputEnvelope) -> anyhow::Result<()> {
                 Ok(())
@@ -1377,7 +1377,7 @@ mod tests {
                 properties,
             );
             let input = crate::graph::Endpoint::new(reaction.descriptor.id().clone(), port);
-            core.add_graph_sink(name, &[query], false, Box::new(reaction), input)
+            core.add_graph_reaction(name, &[query], false, Box::new(reaction), input)
                 .await
                 .unwrap();
         }

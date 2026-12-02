@@ -7,7 +7,7 @@ factory, `drasi.mssql/changes`, at implementation and configuration version
 snapshots and owned markers) lives in `drasi-mssql-common::cdc`, shared
 with the SQL Server bootstrap providers; the SQL Server client (TLS, trust,
 authentication, connect, error classification) lives in
-`drasi-mssql-common::client`, shared with the stored-procedure sink. Neither
+`drasi-mssql-common::client`, shared with the stored-procedure reaction. Neither
 depends on `drasi-lib`.
 
 Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md).

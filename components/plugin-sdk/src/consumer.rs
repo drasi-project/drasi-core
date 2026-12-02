@@ -27,10 +27,10 @@ pub enum ConsumerMode {
 impl ConsumerMode {
     pub fn validate_factory(self, metadata: &crate::FactoryMetadata) -> anyhow::Result<()> {
         anyhow::ensure!(
-            metadata.role == drasi_contracts::ComponentRole::Sink
-                && metadata.completion == Some(drasi_contracts::SinkCompletion::Handled)
+            metadata.role == drasi_contracts::ComponentRole::Reaction
+                && metadata.completion == Some(drasi_contracts::ReactionCompletion::Handled)
                 && metadata.capabilities.snapshot_inputs.is_empty(),
-            "consumer requires a handled, non-snapshot sink"
+            "consumer requires a handled, non-snapshot reaction"
         );
         anyhow::ensure!(
             self != Self::Transactional

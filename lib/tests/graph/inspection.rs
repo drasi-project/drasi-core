@@ -35,10 +35,10 @@ fn graph() -> Graph {
                 .expect("fixture UUID"),
             vec![],
         )))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             Arc::new(Mutex::new(Vec::new())),
         )))
@@ -83,10 +83,10 @@ fn components() -> ComponentBatch {
                 .expect("fixture UUID"),
             vec![],
         )))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             Arc::new(Mutex::new(Vec::new())),
         )))
@@ -142,7 +142,7 @@ async fn inspection_history_is_coherent_for_instance_components() {
             .components
             .iter_mut()
             .find(|node| node.descriptor.id() == &component(101))
-            .expect("sink definition")
+            .expect("reaction definition")
             .lifecycle
             .auto_start = false;
     })
@@ -219,7 +219,7 @@ async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit(
                 .components
                 .iter_mut()
                 .find(|node| node.descriptor.id() == &component(101))
-                .expect("sink definition")
+                .expect("reaction definition")
                 .lifecycle
                 .auto_start = index % 2 == 0;
         })
@@ -235,13 +235,13 @@ async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit(
 type Rows = HashMap<RecordId, Record>;
 
 /// The query's current result rows, maintained from its output changes.
-struct RowSink {
+struct RowReaction {
     descriptor: ComponentDescriptor,
     rows: tokio::sync::watch::Sender<Rows>,
 }
 
 #[async_trait::async_trait]
-impl Component for RowSink {
+impl Component for RowReaction {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -252,9 +252,9 @@ impl Component for RowSink {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for RowSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for RowReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.rows.send_modify(|rows| {
@@ -306,9 +306,9 @@ async fn query_topology(
                 inspector,
             )),
         )
-        .sink(
+        .reaction(
             ComponentName::try_new("rows").expect("component name"),
-            Box::new(RowSink {
+            Box::new(RowReaction {
                 descriptor: ComponentDescriptor::try_new(
                     component(734),
                     vec![PortDescriptor::new(
@@ -318,7 +318,7 @@ async fn query_topology(
                         PipeRequirements::default(),
                     )],
                 )
-                .expect("sink descriptor"),
+                .expect("reaction descriptor"),
                 rows,
             }),
         )
@@ -350,7 +350,7 @@ async fn query_topology(
         )
         .await
         .expect("topology query results")
-        .expect("row sink")
+        .expect("row reaction")
         .values()
         .cloned()
         .collect::<Vec<_>>();

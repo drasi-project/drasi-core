@@ -96,12 +96,12 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -111,9 +111,9 @@ impl Component for Sink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -130,15 +130,15 @@ fn id(value: &str) -> ComponentId {
         "left" => 5,
         "right" => 6,
         "relay" => 8,
-        "sink" => 9,
+        "reaction" => 9,
         "ahead" => 10,
         "left-one" => 11,
         "left-two" => 12,
         "right-one" => 13,
         "right-two" => 14,
-        "ahead-sink" => 15,
+        "ahead-reaction" => 15,
         "behind" => 16,
-        "behind-sink" => 17,
+        "behind-reaction" => 17,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
@@ -226,7 +226,7 @@ async fn result_nodes_chain_into_another_query(
         plugin_query::Bindings::default().catalog(catalog.clone()),
     )
     .unwrap()
-    .fixture_sink(Box::new(sink("sink", building_events.clone())))
+    .fixture_reaction(Box::new(reaction("reaction", building_events.clone())))
     .connect(
         EdgeDefinition::new(endpoint("source", "out"), endpoint("floor", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -236,7 +236,7 @@ async fn result_nodes_chain_into_another_query(
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint("building", "out"), endpoint("sink", "in")),
+        EdgeDefinition::new(endpoint("building", "out"), endpoint("reaction", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let observed = building_events.clone();
@@ -338,8 +338,8 @@ fn timed_source(changes: Vec<(SourceChange, u64)>) -> Source {
     }
 }
 
-fn sink(name: &str, events: Arc<Mutex<Vec<ChangeEnvelope>>>) -> Sink {
-    Sink {
+fn reaction(name: &str, events: Arc<Mutex<Vec<ChangeEnvelope>>>) -> Reaction {
+    Reaction {
         descriptor: ComponentDescriptor::try_new(
             id(name),
             vec![PortDescriptor::new(
@@ -349,7 +349,7 @@ fn sink(name: &str, events: Arc<Mutex<Vec<ChangeEnvelope>>>) -> Sink {
                 PipeRequirements::default(),
             )],
         )
-        .expect("sink"),
+        .expect("reaction"),
         events,
     }
 }
@@ -361,7 +361,7 @@ struct Observed {
     output: Vec<ChangeEnvelope>,
 }
 
-/// Run `definition` through the query plugin over `changes` until its sink
+/// Run `definition` through the query plugin over `changes` until its reaction
 /// has received `expected` envelopes, then read its results.
 async fn run_query(
     definition: ContinuousQueryDefinition,
@@ -382,14 +382,14 @@ async fn run_query(
             .catalog(catalog.clone()),
     )
     .expect("plugin query")
-    .fixture_sink(Box::new(sink("sink", events.clone())))
+    .fixture_reaction(Box::new(reaction("reaction", events.clone())))
     .bind_stream(endpoint("source", "out"), stream("source/out"))
     .connect(
         EdgeDefinition::new(endpoint("source", "out"), endpoint("query", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint("query", "out"), endpoint("sink", "in")),
+        EdgeDefinition::new(endpoint("query", "out"), endpoint("reaction", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let observed = events.clone();
@@ -408,7 +408,7 @@ async fn run_query(
                     .await
                     .expect("retained output"),
             );
-            // The sink can record an output before the query durably confirms
+            // The reaction can record an output before the query durably confirms
             // its handoff; a cancellation in that window replays the output in
             // a later graph. A graceful stop finishes that confirmation.
             let revision = control.desired_snapshot().revision;
@@ -484,13 +484,13 @@ async fn an_exhausted_plugin_query_is_updated_in_place() {
         plugin_query::Bindings::default(),
     )
     .unwrap()
-    .fixture_sink(Box::new(sink("sink", events.clone())))
+    .fixture_reaction(Box::new(reaction("reaction", events.clone())))
     .connect(
         EdgeDefinition::new(endpoint("source", "out"), endpoint("query", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint("query", "out"), endpoint("sink", "in")),
+        EdgeDefinition::new(endpoint("query", "out"), endpoint("reaction", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .build()
@@ -546,7 +546,7 @@ async fn an_exhausted_plugin_query_is_updated_in_place() {
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
-async fn source_fanout_to_real_queries_and_multiple_sinks() {
+async fn source_fanout_to_real_queries_and_multiple_reactions() {
     let removed = SourceChange::Delete {
         metadata: ElementMetadata {
             reference: ElementReference::new("people", "one"),
@@ -586,13 +586,13 @@ async fn source_fanout_to_real_queries_and_multiple_sinks() {
         );
         let mut subscribers = Vec::new();
         for suffix in ["one", "two"] {
-            let sink_name = format!("{name}-{suffix}");
+            let reaction_name = format!("{name}-{suffix}");
             let events = Arc::new(Mutex::new(Vec::new()));
             subscribers.push(events.clone());
             builder = builder
-                .fixture_sink(Box::new(sink(&sink_name, events)))
+                .fixture_reaction(Box::new(reaction(&reaction_name, events)))
                 .connect(
-                    EdgeDefinition::new(endpoint(name, "out"), endpoint(&sink_name, "in")),
+                    EdgeDefinition::new(endpoint(name, "out"), endpoint(&reaction_name, "in")),
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 );
         }
@@ -607,7 +607,7 @@ async fn source_fanout_to_real_queries_and_multiple_sinks() {
         .flat_map(|(_, _, subscribers)| subscribers.clone())
         .collect::<Vec<_>>();
     let (result, snapshots) = tokio::join!(run, async {
-        eventually("every sink to receive the query changes", || {
+        eventually("every reaction to receive the query changes", || {
             observed
                 .iter()
                 .all(|events| events.lock().unwrap().len() >= 3)
@@ -673,12 +673,12 @@ async fn source_fanout_to_real_queries_and_multiple_sinks() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn real_query_fanout_current_thread() {
-    source_fanout_to_real_queries_and_multiple_sinks().await;
+    source_fanout_to_real_queries_and_multiple_reactions().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_query_fanout_multi_thread() {
-    source_fanout_to_real_queries_and_multiple_sinks().await;
+    source_fanout_to_real_queries_and_multiple_reactions().await;
 }
 
 struct OrdinalPosition;
@@ -857,7 +857,7 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
         definition.id = id(name);
         definition.output_stream = stream(&format!("{name}/out"));
         let events = Arc::new(Mutex::new(Vec::new()));
-        let sink_id = format!("{name}-sink");
+        let reaction_id = format!("{name}-reaction");
         builder = plugin_query::add(
             builder,
             ComponentName::try_new(name).unwrap(),
@@ -873,13 +873,13 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
                 })),
         )
         .unwrap()
-        .fixture_sink(Box::new(sink(&sink_id, events.clone())))
+        .fixture_reaction(Box::new(reaction(&reaction_id, events.clone())))
         .connect(
             EdgeDefinition::new(endpoint(upstream, "out"), endpoint(name, "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint(name, "out"), endpoint(&sink_id, "in")),
+            EdgeDefinition::new(endpoint(name, "out"), endpoint(&reaction_id, "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
         owners.push(owner);
@@ -896,14 +896,14 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
     });
     input.keep_alive = true;
     let checkpoints = owners.clone();
-    let sinks = observations
+    let reactions = observations
         .iter()
         .map(|(name, events)| (if *name == "ahead" { 1 } else { 2 }, events.clone()))
         .collect::<Vec<_>>();
     let rows = observe(builder.fixture_source(Box::new(input)), move |_| {
         Box::pin(async move {
             eventually("both queries' checkpoints at the last input", || {
-                sinks
+                reactions
                     .iter()
                     .all(|(expected, events)| events.lock().unwrap().len() >= *expected)
                     && checkpoints.iter().all(|owner| {
@@ -1231,7 +1231,7 @@ mod atomic_failure {
     }
 
     /// Run `definition` over `changes` until the graph ends or the query
-    /// fails, returning the query's failure and what its sink received.
+    /// fails, returning the query's failure and what its reaction received.
     async fn run_to_end(
         definition: &ContinuousQueryDefinition,
         provider: Arc<dyn IndexProvider>,
@@ -1248,14 +1248,14 @@ mod atomic_failure {
                 .publication(publication),
         )
         .expect("plugin query")
-        .fixture_sink(Box::new(sink("sink", events.clone())))
+        .fixture_reaction(Box::new(reaction("reaction", events.clone())))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
         .connect(
             EdgeDefinition::new(endpoint("source", "out"), endpoint("query", "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint("query", "out"), endpoint("sink", "in")),
+            EdgeDefinition::new(endpoint("query", "out"), endpoint("reaction", "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()
@@ -1408,9 +1408,9 @@ async fn result_label_names_published_nodes_without_changing_the_output_schema()
             bindings,
         )
         .unwrap()
-        .fixture_sink(Box::new(Sink {
+        .fixture_reaction(Box::new(Reaction {
             descriptor: ComponentDescriptor::try_new(
-                id("sink"),
+                id("reaction"),
                 vec![PortDescriptor::new(
                     port("in"),
                     PortDirection::Input,
@@ -1427,7 +1427,7 @@ async fn result_label_names_published_nodes_without_changing_the_output_schema()
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint("floor", "out"), endpoint("sink", "in")),
+            EdgeDefinition::new(endpoint("floor", "out"), endpoint("reaction", "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
         let observed = events.clone();

@@ -193,7 +193,7 @@ impl PluginComponentFactory {
         anyhow::ensure!(
             extensions.recovery.is_some() == services.source_progress
                 && extensions.consumer.is_some() == services.consumer.is_some()
-                && extensions.batching.is_some() == services.sink_batching
+                && extensions.batching.is_some() == services.reaction_batching
                 && extensions.coordination.is_some() == services.bootstrap_coordination
                 && extensions.activation_credentials.is_some() == services.activation_credentials,
             "factory services do not match their extension tables"
@@ -228,8 +228,8 @@ impl PluginComponentFactory {
         if services.consumer.is_none()
             && metadata.capabilities.committed_input_progress.is_none()
             && (metadata.role == ComponentRole::Transformer
-                || (metadata.role == ComponentRole::Sink
-                    && metadata.completion == Some(SinkCompletion::Handled)))
+                || (metadata.role == ComponentRole::Reaction
+                    && metadata.completion == Some(ReactionCompletion::Handled)))
         {
             descriptor.dependencies.insert(
                 "input_progress".into(),
@@ -1578,7 +1578,7 @@ impl ComponentFactory for PluginComponentFactory {
                 )
                 .await
                 .map_err(ComponentCreationError::terminal)?;
-            return Ok(ConstructedComponent::sink(Box::new(
+            return Ok(ConstructedComponent::reaction(Box::new(
                 proxy
                     .with_description(description)
                     .map_err(ComponentCreationError::terminal)?,
@@ -1613,7 +1613,7 @@ impl ComponentFactory for PluginComponentFactory {
         Ok(match self.metadata.role {
             ComponentRole::Source => ConstructedComponent::source(Box::new(proxy)),
             ComponentRole::Transformer => ConstructedComponent::transformer(Box::new(proxy)),
-            ComponentRole::Sink => ConstructedComponent::sink(Box::new(proxy)),
+            ComponentRole::Reaction => ConstructedComponent::reaction(Box::new(proxy)),
             ComponentRole::Service => ConstructedComponent::service(Box::new(proxy)),
             ComponentRole::BootstrapProvider => {
                 return Err(ComponentCreationError::terminal(anyhow::anyhow!(

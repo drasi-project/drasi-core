@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The one template engine of the sinks.
+//! The one template engine of the reactions.
 //!
-//! Every templating sink (HTTP, gRPC, SSE, log and the stored-procedure
-//! sinks) renders through this crate, so one template means the same thing
+//! Every templating reaction (HTTP, gRPC, SSE, log and the stored-procedure
+//! reactions) renders through this crate, so one template means the same thing
 //! everywhere:
 //!
-//! - **Engine:** Handlebars, compiled once when the sink is constructed or
+//! - **Engine:** Handlebars, compiled once when the reaction is constructed or
 //!   reconfigured, never per change.
 //! - **Helpers:** the fixed set in [`HELPERS`]. Every helper call, in every
 //!   branch, block, sub-expression and hash argument, is checked statically at
@@ -17,13 +17,13 @@
 //!   `{{json x}}` and `{{param x}}` reject a missing `x` too. Guard optional
 //!   parts with `{{#if after}}…{{/if}}`; a block condition may read a missing
 //!   value.
-//! - **Escaping:** none. No sink emits HTML, so `{{x}}` and `{{{x}}}` both
+//! - **Escaping:** none. No reaction emits HTML, so `{{x}}` and `{{{x}}}` both
 //!   write the value as it is. Write `{{json x}}` to emit a JSON value
 //!   (quoted and escaped) inside a JSON body.
 //! - **Context:** [`change_context`]: the change notification (`operation`,
 //!   `output`, `sequence`, `timestamp`, `identity`, and `element`, `before`,
 //!   `after`, `removedProperties`, `effectiveFrom` as the record carries
-//!   them). The stored-procedure sinks add `deliveryId`.
+//!   them). The stored-procedure reactions add `deliveryId`.
 //!
 //! [`Templates`] renders text. [`ParameterTemplate`] renders SQL in which
 //! every value is bound through `{{param …}}` and nothing else may write a
@@ -77,7 +77,7 @@ pub enum TemplateError {
     Context(String),
 }
 
-/// The template context of one change, identical in every sink.
+/// The template context of one change, identical in every reaction.
 pub fn change_context(notification: &ChangeNotification) -> Result<Value, TemplateError> {
     notification
         .to_json()

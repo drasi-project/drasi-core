@@ -105,7 +105,7 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     calls: Arc<Calls>,
     received: mpsc::Sender<(String, u64)>,
@@ -114,17 +114,17 @@ struct Sink {
     start_gate: Option<Arc<Gate>>,
     accepted: bool,
 }
-impl Drop for Sink {
+impl Drop for Reaction {
     fn drop(&mut self) {
         self.calls.drops.fetch_add(1, Ordering::SeqCst);
         assert!(
             !self.calls.panic_drop.swap(false, Ordering::SeqCst),
-            "retired sink destruction fault"
+            "retired reaction destruction fault"
         );
     }
 }
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -191,7 +191,7 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl drasi_lib::graph::ComponentManagement for Sink {
+impl drasi_lib::graph::ComponentManagement for Reaction {
     async fn apply(
         &mut self,
         _apply: &drasi_lib::graph::ApplyContext,
@@ -225,12 +225,12 @@ impl drasi_lib::graph::ComponentManagement for Sink {
     }
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
         if self.accepted {
-            SinkCompletion::Accepted
+            ReactionCompletion::Accepted
         } else {
-            SinkCompletion::Handled
+            ReactionCompletion::Handled
         }
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -261,13 +261,13 @@ fn source(calls: Arc<Calls>) -> (Box<dyn EnvelopeSource>, mpsc::Sender<OutputEnv
         sender,
     )
 }
-fn sink(
+fn reaction(
     id: &drasi_core_types::ComponentId,
     label: &str,
     calls: Arc<Calls>,
     received: mpsc::Sender<(String, u64)>,
-) -> Sink {
-    Sink {
+) -> Reaction {
+    Reaction {
         descriptor: descriptor(id, &["in"], &[]),
         calls,
         received,
@@ -281,8 +281,8 @@ fn definition(id: &ComponentId, name: ComponentName) -> DesiredComponent {
     DesiredComponent {
         name,
         descriptor: descriptor(id, &["in"], &[]),
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
+        role: ComponentRole::Reaction,
+        completion: Some(ReactionCompletion::Handled),
         streams: BTreeMap::new(),
         lifecycle: LifecyclePolicy::default(),
         input_merge: InputMergePolicy::Arrival,
@@ -298,15 +298,16 @@ fn relationship(to: &ComponentId) -> DesiredRelationship {
         pipe: DesiredPipe::Bounded { capacity: 1 },
     }
 }
-fn bind_sink(definition: &DesiredComponent, sink: Sink) -> TopologyBindings {
-    assert_eq!(definition.descriptor.id(), sink.descriptor.id());
+fn bind_reaction(definition: &DesiredComponent, reaction: Reaction) -> TopologyBindings {
+    assert_eq!(definition.descriptor.id(), reaction.descriptor.id());
     let ComponentConstruction::External { binding } = &definition.construction else {
-        panic!("external sink fixture requires an explicit binding token");
+        panic!("external reaction fixture requires an explicit binding token");
     };
     let mut bindings = TopologyBindings::default();
-    bindings
-        .components
-        .insert(binding.clone(), ConstructedComponent::sink(Box::new(sink)));
+    bindings.components.insert(
+        binding.clone(),
+        ConstructedComponent::reaction(Box::new(reaction)),
+    );
     bindings
 }
 async fn activate(control: &GraphControl) {
@@ -340,21 +341,21 @@ macro_rules! both_tokio_flavors {
     };
 }
 
-async fn replace_sink_at_safe_boundary() {
+async fn replace_reaction_at_safe_boundary() {
     let upstream = Arc::new(Calls::default());
     let old = Arc::new(Calls::default());
     let new = Arc::new(Calls::default());
     let (source, input) = source(upstream.clone());
     let (received, mut output_rx) = mpsc::channel(16);
     let gate = Arc::new(Gate::default());
-    let mut original = SinkVariant::new(old.clone());
+    let mut original = ReactionVariant::new(old.clone());
     original.gate = Some(gate.clone());
     let factory = Arc::new(Factory::with_variants(
         component(101),
-        ComponentName::try_new("sink").unwrap(),
+        ComponentName::try_new("reaction").unwrap(),
         "1",
         received,
-        [("old", original), ("new", SinkVariant::new(new.clone()))],
+        [("old", original), ("new", ReactionVariant::new(new.clone()))],
     ));
     let mut graph = Graph::builder("replace")
         .source(
@@ -362,7 +363,7 @@ async fn replace_sink_at_safe_boundary() {
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("old"),
             factory.clone(),
         )
@@ -469,7 +470,7 @@ async fn replace_sink_at_safe_boundary() {
     });
     cancelled(result);
 }
-both_tokio_flavors!(sink_replacement, replace_sink_at_safe_boundary);
+both_tokio_flavors!(reaction_replacement, replace_reaction_at_safe_boundary);
 
 async fn sustained_multihop_fanout_churn() {
     let upstream = Arc::new(Calls::default());
@@ -498,9 +499,9 @@ async fn sustained_multihop_fanout_churn() {
                 },
             )),
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("stable").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f1")
                     .expect("fixture UUID"),
                 "stable",
@@ -553,14 +554,14 @@ async fn sustained_multihop_fanout_churn() {
             let old = Arc::new(Calls::default());
             let new = Arc::new(Calls::default());
             let gate = Arc::new(Gate::default());
-            let mut consumer = SinkVariant::new(old.clone());
+            let mut consumer = ReactionVariant::new(old.clone());
             consumer.gate = Some(gate.clone());
             let factory = Arc::new(Factory::with_variants(
                 component(1010),
                 ComponentName::try_new("transient").unwrap(),
                 &cycle.to_string(),
                 received.clone(),
-                [("old", consumer), ("new", SinkVariant::new(new.clone()))],
+                [("old", consumer), ("new", ReactionVariant::new(new.clone()))],
             ));
             let preview = control
                 .preview(
@@ -720,9 +721,9 @@ async fn add_remove_preserves_stable_indices() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("original").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000349")
                     .expect("fixture UUID"),
                 "original",
@@ -770,7 +771,10 @@ async fn add_remove_preserves_stable_indices() {
             let report = control
                 .reconcile(
                     preview,
-                    bind_sink(&desired, sink(&id, label, added.clone(), received.clone())),
+                    bind_reaction(
+                        &desired,
+                        reaction(&id, label, added.clone(), received.clone()),
+                    ),
                 )
                 .await
                 .expect("add");
@@ -802,11 +806,11 @@ async fn add_remove_preserves_stable_indices() {
                     }],
                 )
                 .await
-                .expect("preview remove sink only");
+                .expect("preview remove reaction only");
             let report = control
                 .reconcile(preview, TopologyBindings::default())
                 .await
-                .expect("remove sink");
+                .expect("remove reaction");
             assert_eq!(report.summary, OperationSummary::Completed);
             revision = report.revision;
             assert_eq!(control.desired_snapshot().nodes.len(), 2);
@@ -858,12 +862,12 @@ async fn rebind_revokes_old_sender_after_handling_admitted_work_without_restarti
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 downstream.clone(),
                 received,
             )),
@@ -901,7 +905,7 @@ async fn rebind_revokes_old_sender_after_handling_admitted_work_without_restarti
             )))
             .await
             .expect("input");
-        assert_eq!(output_rx.recv().await, Some(("sink".into(), 1)));
+        assert_eq!(output_rx.recv().await, Some(("reaction".into(), 1)));
         let old = senders.lock().expect("senders")[0].clone();
         let preview = control
             .preview(
@@ -941,7 +945,7 @@ async fn rebind_revokes_old_sender_after_handling_admitted_work_without_restarti
             )))
             .await
             .expect("new binding");
-        assert_eq!(output_rx.recv().await, Some(("sink".into(), 2)));
+        assert_eq!(output_rx.recv().await, Some(("reaction".into(), 2)));
         assert_eq!(upstream.starts.load(Ordering::SeqCst), 1);
         assert_eq!(downstream.starts.load(Ordering::SeqCst), 1);
         assert_eq!(upstream.stops.load(Ordering::SeqCst), 0);
@@ -966,12 +970,12 @@ async fn permissible_orphan_is_visible_exportable_and_can_be_rebound() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 Arc::new(Calls::default()),
                 received,
             )),
@@ -1093,7 +1097,7 @@ async fn permissible_orphan_is_visible_exportable_and_can_be_rebound() {
             )))
             .await
             .expect("input");
-        assert_eq!(output_rx.recv().await, Some(("sink".into(), 1)));
+        assert_eq!(output_rx.recv().await, Some(("reaction".into(), 1)));
         assert_eq!(upstream.starts.load(Ordering::SeqCst), 1);
         control.cancel();
     });
@@ -1108,10 +1112,10 @@ async fn drain_waits_for_handling_and_failed_cleanup_retains_desired_ownership_f
     let (source, input) = source(upstream.clone());
     let (received, mut output_rx) = mpsc::channel(8);
     let gate = Arc::new(Gate::default());
-    let mut consumer = sink(
+    let mut consumer = reaction(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
             .expect("fixture UUID"),
-        "sink",
+        "reaction",
         downstream.clone(),
         received,
     );
@@ -1121,8 +1125,8 @@ async fn drain_waits_for_handling_and_failed_cleanup_retains_desired_ownership_f
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             Box::new(consumer),
         )
         .bind_stream(
@@ -1186,7 +1190,7 @@ async fn drain_waits_for_handling_and_failed_cleanup_retains_desired_ownership_f
         assert_eq!(downstream.stops.load(Ordering::SeqCst), 0);
         gate.release.notify_one();
         let failed = drain.await.expect("cleanup report");
-        assert_eq!(output_rx.recv().await, Some(("sink".into(), 1)));
+        assert_eq!(output_rx.recv().await, Some(("reaction".into(), 1)));
         assert_eq!(failed.summary, OperationSummary::CompletedWithFailures);
         assert!(!failed.committed);
         assert_eq!(control.desired_snapshot().nodes.len(), 2);
@@ -1218,14 +1222,14 @@ async fn drain_waits_for_handling_and_failed_cleanup_retains_desired_ownership_f
 }
 
 #[tokio::test]
-async fn acceptance_only_sink_rejects_handled_drain_before_any_lifecycle_change() {
+async fn acceptance_only_reaction_rejects_handled_drain_before_any_lifecycle_change() {
     let calls = Arc::new(Calls::default());
     let (source, _input) = source(Arc::new(Calls::default()));
     let (received, _output) = mpsc::channel(8);
-    let mut consumer = sink(
+    let mut consumer = reaction(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
             .expect("fixture UUID"),
-        "sink",
+        "reaction",
         calls.clone(),
         received,
     );
@@ -1235,8 +1239,8 @@ async fn acceptance_only_sink_rejects_handled_drain_before_any_lifecycle_change(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             Box::new(consumer),
         )
         .bind_stream(
@@ -1281,13 +1285,13 @@ async fn acceptance_only_sink_rejects_handled_drain_before_any_lifecycle_change(
 }
 
 #[derive(Clone)]
-struct SinkVariant {
+struct ReactionVariant {
     calls: Arc<Calls>,
     gate: Option<Arc<Gate>>,
     start_gate: Option<Arc<Gate>>,
 }
 
-impl SinkVariant {
+impl ReactionVariant {
     fn new(calls: Arc<Calls>) -> Self {
         Self {
             calls,
@@ -1304,7 +1308,7 @@ struct Factory {
     binds: bool,
     component_id: ComponentId,
     component_name: ComponentName,
-    variants: BTreeMap<String, SinkVariant>,
+    variants: BTreeMap<String, ReactionVariant>,
 }
 impl Factory {
     fn binding(mut self) -> Self {
@@ -1314,9 +1318,9 @@ impl Factory {
     fn new(calls: Arc<Calls>, received: mpsc::Sender<(String, u64)>) -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("test-sink", "1")
+                implementation: ImplementationIdentity::try_new("test-reaction", "1")
                     .expect("implementation"),
-                role: ComponentRole::Sink,
+                role: ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema {
                     fields: ["label", "strategy"]
@@ -1341,7 +1345,7 @@ impl Factory {
             received,
             binds: false,
             component_id: component(101),
-            component_name: ComponentName::try_new("sink").unwrap(),
+            component_name: ComponentName::try_new("reaction").unwrap(),
             variants: BTreeMap::new(),
         }
     }
@@ -1350,14 +1354,16 @@ impl Factory {
         component_name: ComponentName,
         version: &str,
         received: mpsc::Sender<(String, u64)>,
-        variants: impl IntoIterator<Item = (&'static str, SinkVariant)>,
+        variants: impl IntoIterator<Item = (&'static str, ReactionVariant)>,
     ) -> Self {
         let mut factory = Self::new(Arc::default(), received);
         factory.component_id = component_id;
         factory.component_name = component_name;
-        factory.descriptor.implementation =
-            ImplementationIdentity::try_new(format!("test-sink/{}", factory.component_id), version)
-                .expect("fixture implementation");
+        factory.descriptor.implementation = ImplementationIdentity::try_new(
+            format!("test-reaction/{}", factory.component_id),
+            version,
+        )
+        .expect("fixture implementation");
         factory.variants = variants
             .into_iter()
             .map(|(key, value)| (key.to_owned(), value))
@@ -1367,8 +1373,8 @@ impl Factory {
     fn specification(&self, label: &str) -> ComponentSpecification {
         ComponentSpecification {
             descriptor: descriptor(&self.component_id, &["in"], &[]),
-            role: ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::from([
@@ -1482,13 +1488,13 @@ impl ComponentFactory for Factory {
                 ))
             });
         }
-        let mut component = sink(&self.component_id, label, calls, self.received.clone());
+        let mut component = reaction(&self.component_id, label, calls, self.received.clone());
         assert_eq!(component.descriptor, context.specification.descriptor);
         if let Some(variant) = variant {
             component.gate = variant.gate.clone();
             component.start_gate = variant.start_gate.clone();
         }
-        Ok(ConstructedComponent::sink(Box::new(component)))
+        Ok(ConstructedComponent::reaction(Box::new(component)))
     }
 }
 
@@ -1507,7 +1513,7 @@ async fn retryable_creation_is_reconstructed_but_terminal_failure_requires_spec_
                 source,
             )
             .component(
-                drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+                drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
                 factory.specification("first"),
                 factory.clone(),
             )
@@ -1550,7 +1556,7 @@ async fn retryable_creation_is_reconstructed_but_terminal_failure_requires_spec_
                 let mut desired = definition(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
-                    ComponentName::try_new("sink").unwrap(),
+                    ComponentName::try_new("reaction").unwrap(),
                 );
                 desired.construction =
                     ComponentConstruction::Factory(factory.specification("fixed"));
@@ -1601,7 +1607,7 @@ async fn supported_in_place_update_changes_behavior_without_reconstruction_or_up
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("before"),
             factory.clone(),
         )
@@ -1632,7 +1638,7 @@ async fn supported_in_place_update_changes_behavior_without_reconstruction_or_up
         let mut desired = definition(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            ComponentName::try_new("sink").unwrap(),
+            ComponentName::try_new("reaction").unwrap(),
         );
         desired.construction = ComponentConstruction::Factory(factory.specification("after"));
         let preview = control
@@ -1688,13 +1694,13 @@ async fn pending_reconfiguration_keeps_disjoint_lifecycle_and_caller_cancellatio
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("before"),
             factory.clone(),
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("healthy").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                     .expect("fixture UUID"),
                 "healthy",
@@ -1738,7 +1744,7 @@ async fn pending_reconfiguration_keeps_disjoint_lifecycle_and_caller_cancellatio
         let mut desired = definition(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            ComponentName::try_new("sink").unwrap(),
+            ComponentName::try_new("reaction").unwrap(),
         );
         desired.construction = ComponentConstruction::Factory(factory.specification("after"));
         let preview = control
@@ -1872,7 +1878,7 @@ async fn force_cancellation_joins_owned_reconfiguration_and_defers_reactivation(
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("before"),
             factory.clone(),
         )
@@ -1903,7 +1909,7 @@ async fn force_cancellation_joins_owned_reconfiguration_and_defers_reactivation(
         let mut desired = definition(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            ComponentName::try_new("sink").unwrap(),
+            ComponentName::try_new("reaction").unwrap(),
         );
         desired.construction = ComponentConstruction::Factory(factory.specification("after"));
         let preview = control
@@ -1992,13 +1998,13 @@ async fn retired_component_faults_fence_only_the_affected_replacement() {
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("before"),
             factory.clone(),
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("healthy").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                     .expect("fixture UUID"),
                 "healthy",
@@ -2042,7 +2048,7 @@ async fn retired_component_faults_fence_only_the_affected_replacement() {
         let mut desired = definition(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            ComponentName::try_new("sink").unwrap(),
+            ComponentName::try_new("reaction").unwrap(),
         );
         desired.construction =
             ComponentConstruction::Factory(factory.replacement_specification("after"));
@@ -2106,7 +2112,7 @@ async fn retired_component_faults_fence_only_the_affected_replacement() {
             )))
             .await
             .unwrap();
-        // The failed sink's edge was switched off, so the change sent while
+        // The failed reaction's edge was switched off, so the change sent while
         // it was failed is not held for its replacement.
         let mut actual = vec![output_rx.recv().await.unwrap(), output_rx.recv().await.unwrap()];
         actual.sort();
@@ -2142,13 +2148,13 @@ async fn resource_metadata_destruction_is_owned_and_quarantines_its_generation()
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("bad"),
             factory,
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("healthy").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                     .expect("fixture UUID"),
                 "healthy",
@@ -2304,13 +2310,13 @@ async fn reconfiguration_and_metadata_panics_quarantine_only_the_changed_generat
                 source,
             )
             .component(
-                drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+                drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
                 factory.specification("before"),
                 factory.clone(),
             )
-            .sink(
+            .reaction(
                 drasi_lib::ComponentName::try_new("healthy").expect("fixture component name"),
-                Box::new(sink(
+                Box::new(reaction(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                         .expect("fixture UUID"),
                     "healthy",
@@ -2361,7 +2367,7 @@ async fn reconfiguration_and_metadata_panics_quarantine_only_the_changed_generat
             let mut desired = definition(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                ComponentName::try_new("sink").unwrap(),
+                ComponentName::try_new("reaction").unwrap(),
             );
             desired.construction = ComponentConstruction::Factory(factory.specification("after"));
             let preview = control
@@ -2434,7 +2440,7 @@ async fn owned_preflight_panics_leave_the_previous_topology_and_traffic_usable()
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("before"),
             factory.clone(),
         )
@@ -2470,7 +2476,7 @@ async fn owned_preflight_panics_leave_the_previous_topology_and_traffic_usable()
         let mut desired = definition(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            ComponentName::try_new("sink").unwrap(),
+            ComponentName::try_new("reaction").unwrap(),
         );
         desired.construction = ComponentConstruction::Factory(factory.specification("after"));
         let preview = control
@@ -2564,19 +2570,19 @@ async fn owned_pipe_faults_do_not_terminate_disjoint_lifecycle_work() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 Arc::new(Calls::default()),
                 received.clone(),
             )),
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("healthy").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                     .expect("fixture UUID"),
                 "healthy",
@@ -2711,10 +2717,10 @@ async fn retained_backlog_boundaries() {
         let (source, _input) = source(Arc::new(Calls::default()));
         let (received, mut output_rx) = mpsc::channel(8);
         let gate = Arc::new(Gate::default());
-        let mut consumer = sink(
+        let mut consumer = reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             Arc::new(Calls::default()),
             received,
         );
@@ -2726,8 +2732,8 @@ async fn retained_backlog_boundaries() {
                 drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
                 source,
             )
-            .sink(
-                drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            .reaction(
+                drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
                 Box::new(consumer),
             )
             .bind_stream(
@@ -2771,7 +2777,7 @@ async fn retained_backlog_boundaries() {
             if remove {
                 gate.entered.notified().await;
             } else {
-                assert_eq!(output_rx.recv().await, Some(("sink".into(), 1)));
+                assert_eq!(output_rx.recv().await, Some(("reaction".into(), 1)));
             }
             let change = if remove {
                 DesiredMutation::RemoveComponents {
@@ -2814,13 +2820,13 @@ async fn retained_backlog_boundaries() {
             if remove {
                 assert_eq!(
                     output_rx.try_recv().expect("first replay handled"),
-                    ("sink".into(), 1)
+                    ("reaction".into(), 1)
                 );
                 assert_eq!(
                     output_rx
                         .try_recv()
                         .expect("second replay handled before removal"),
-                    ("sink".into(), 2)
+                    ("reaction".into(), 2)
                 );
             } else {
                 assert_eq!(
@@ -2894,12 +2900,12 @@ async fn drain_multi_hop_backlog() {
                 sequence: 0,
             }),
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 Arc::new(Calls::default()),
                 received,
             )),
@@ -2991,11 +2997,11 @@ async fn drain_multi_hop_backlog() {
         assert_eq!(report.expect("drain").summary, OperationSummary::Completed);
         assert_eq!(
             output_rx.try_recv().expect("handled first"),
-            ("sink".into(), 1)
+            ("reaction".into(), 1)
         );
         assert_eq!(
             output_rx.try_recv().expect("handled second"),
-            ("sink".into(), 2)
+            ("reaction".into(), 2)
         );
         control.cancel();
     });
@@ -3046,9 +3052,9 @@ async fn partial_resource_cleanup_keeps_revoked_bindings_quiesced_until_explicit
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("a").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c9")
                     .expect("fixture UUID"),
                 "a",
@@ -3056,9 +3062,9 @@ async fn partial_resource_cleanup_keeps_revoked_bindings_quiesced_until_explicit
                 received.clone(),
             )),
         )
-        .sink(
+        .reaction(
             drasi_lib::ComponentName::try_new("b").expect("fixture component name"),
-            Box::new(sink(
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ca")
                     .expect("fixture UUID"),
                 "b",
@@ -3392,7 +3398,7 @@ impl EnvelopeSource for FiniteSource {
 #[tokio::test]
 async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed_pipes() {
     let source_calls = Arc::new(Calls::default());
-    let sink_calls = Arc::new(Calls::default());
+    let reaction_calls = Arc::new(Calls::default());
     let (received, mut output_rx) = mpsc::channel(8);
     let (live, new_input) = ProducerRecipe::channel(stream("source"));
     let factory = Arc::new(ProducerFactory::new([
@@ -3412,13 +3418,13 @@ async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed
             factory.specification("finite"),
             factory.clone(),
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
-                sink_calls.clone(),
+                "reaction",
+                reaction_calls.clone(),
                 received,
             )),
         )
@@ -3447,7 +3453,7 @@ async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed
         activate(&control).await;
         let mut revision = GraphRevision(1);
         for sequence in 1..=3 {
-            assert_eq!(output_rx.recv().await, Some(("sink".into(), sequence)));
+            assert_eq!(output_rx.recv().await, Some(("reaction".into(), sequence)));
             let mut observed = control.subscribe_observed();
             observed
                 .wait_for(|state| state.components.values().all(|node| node.exhausted))
@@ -3473,7 +3479,7 @@ async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed
         }
         assert_eq!(source_calls.starts.load(Ordering::SeqCst), 3);
         assert_eq!(
-            sink_calls.starts.load(Ordering::SeqCst),
+            reaction_calls.starts.load(Ordering::SeqCst),
             2,
             "implicit consumer resumption does not call start again"
         );
@@ -3497,8 +3503,8 @@ async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed
             )))
             .await
             .expect("new producer");
-        assert_eq!(output_rx.recv().await, Some(("sink".into(), 4)));
-        assert_eq!(sink_calls.starts.load(Ordering::SeqCst), 2);
+        assert_eq!(output_rx.recv().await, Some(("reaction".into(), 4)));
+        assert_eq!(reaction_calls.starts.load(Ordering::SeqCst), 2);
         control.cancel();
     });
     cancelled(result);
@@ -3519,12 +3525,12 @@ async fn replacing_a_producer_with_a_new_stream_starts_an_independent_sequence()
             factory.specification("original"),
             factory.clone(),
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 Arc::new(Calls::default()),
                 received,
             )),
@@ -3562,7 +3568,7 @@ async fn replacing_a_producer_with_a_new_stream_starts_an_independent_sequence()
             )))
             .await
             .expect("old stream");
-        assert_eq!(output_rx.recv().await, Some(("sink".into(), 10)));
+        assert_eq!(output_rx.recv().await, Some(("reaction".into(), 10)));
         let desired = factory.desired("fresh");
         let preview = control
             .preview(
@@ -3589,7 +3595,7 @@ async fn replacing_a_producer_with_a_new_stream_starts_an_independent_sequence()
             )))
             .await
             .expect("independent new stream");
-        assert_eq!(output_rx.recv().await, Some(("sink".into(), 1)));
+        assert_eq!(output_rx.recv().await, Some(("reaction".into(), 1)));
         control.cancel();
     });
     cancelled(result);
@@ -3604,12 +3610,12 @@ async fn binding_generations_do_not_regress_after_live_rebinds_and_a_new_run() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 Arc::new(Calls::default()),
                 received,
             )),
@@ -3725,14 +3731,14 @@ async fn startup_timeout_after_commit_returns_the_committed_report() {
     let (source, input) = source(Arc::new(Calls::default()));
     let (received, mut output_rx) = mpsc::channel(16);
     let start = Arc::new(Gate::default());
-    let mut replacement = SinkVariant::new(new.clone());
+    let mut replacement = ReactionVariant::new(new.clone());
     replacement.start_gate = Some(start.clone());
     let factory = Arc::new(Factory::with_variants(
         component(101),
-        ComponentName::try_new("sink").unwrap(),
+        ComponentName::try_new("reaction").unwrap(),
         "1",
         received,
-        [("old", SinkVariant::new(Arc::default())), ("new", replacement)],
+        [("old", ReactionVariant::new(Arc::default())), ("new", replacement)],
     ));
     let mut graph = Graph::builder("committed-startup")
         .source(
@@ -3740,7 +3746,7 @@ async fn startup_timeout_after_commit_returns_the_committed_report() {
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
             factory.specification("old"),
             factory.clone(),
         )
@@ -3813,7 +3819,7 @@ both_tokio_flavors!(
     startup_timeout_after_commit_returns_the_committed_report
 );
 
-/// Constructs the `late` sink only once the test releases `gate`.
+/// Constructs the `late` reaction only once the test releases `gate`.
 struct GatedFactory {
     descriptor: FactoryDescriptor,
     gate: Arc<Gate>,
@@ -3829,8 +3835,8 @@ impl GatedFactory {
                 &["in"],
                 &[],
             ),
-            role: ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -3858,7 +3864,7 @@ impl ComponentFactory for GatedFactory {
     ) -> Result<ConstructedComponent, ComponentCreationError> {
         self.gate.entered.notify_one();
         self.gate.release.notified().await;
-        Ok(ConstructedComponent::sink(Box::new(sink(
+        Ok(ConstructedComponent::reaction(Box::new(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c2")
                 .expect("fixture UUID"),
             "late",
@@ -3913,9 +3919,9 @@ async fn committed_reconciliation_ignores_disjoint_pending_start() {
     let construction = Arc::new(Gate::default());
     let factory = Arc::new(GatedFactory {
         descriptor: FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("gated-sink", "1")
+            implementation: ImplementationIdentity::try_new("gated-reaction", "1")
                 .expect("implementation"),
-            role: ComponentRole::Sink,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema::default(),
             dependencies: BTreeMap::new(),
@@ -3929,12 +3935,12 @@ async fn committed_reconciliation_ignores_disjoint_pending_start() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 Arc::new(Calls::default()),
                 received,
             )),
@@ -4039,7 +4045,7 @@ async fn committed_reconciliation_ignores_disjoint_pending_start() {
             .expect("input");
         let mut actual = vec![output_rx.recv().await.unwrap(), output_rx.recv().await.unwrap()];
         actual.sort();
-        assert_eq!(actual, [("late".into(), 1), ("sink".into(), 1)]);
+        assert_eq!(actual, [("late".into(), 1), ("reaction".into(), 1)]);
 
         // Only the unrelated service is still starting. Both committed
         // consumers have already received their exact input once.
@@ -4102,12 +4108,12 @@ async fn supplied_component_receives_declared_bindings_only_when_opted_in() {
                 drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
                 source,
             )
-            .sink(
-                drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-                Box::new(sink(
+            .reaction(
+                drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+                Box::new(reaction(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
-                    "sink",
+                    "reaction",
                     calls.clone(),
                     received,
                 )),
@@ -4145,7 +4151,7 @@ async fn supplied_component_receives_declared_bindings_only_when_opted_in() {
                 )))
                 .await
                 .expect("input");
-            assert_eq!(output_rx.recv().await, Some(("sink".into(), 1)));
+            assert_eq!(output_rx.recv().await, Some(("reaction".into(), 1)));
             let bound = calls.bound.lock().expect("bound").clone();
             if opted_in {
                 assert!(!bound.is_empty());
@@ -4173,12 +4179,12 @@ async fn failed_input_binding_fails_the_operation_instead_of_being_ignored() {
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
         )
-        .sink(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            Box::new(sink(
+        .reaction(
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            Box::new(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 calls.clone(),
                 received,
             )),
@@ -4233,8 +4239,8 @@ async fn binding_factory_gets_declared_inputs_and_is_replaced_when_they_change()
                 source,
             )
             .component(
-                drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-                factory.specification("sink"),
+                drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+                factory.specification("reaction"),
                 factory.clone(),
             )
             .bind_stream(
@@ -4317,8 +4323,8 @@ async fn binding_factory_starts_with_empty_inputs_then_acquires_its_binding() {
             source,
         )
         .component(
-            drasi_lib::ComponentName::try_new("sink").expect("fixture component name"),
-            factory.specification("sink"),
+            drasi_lib::ComponentName::try_new("reaction").expect("fixture component name"),
+            factory.specification("reaction"),
             factory,
         )
         .bind_stream(
@@ -4339,10 +4345,10 @@ async fn binding_factory_starts_with_empty_inputs_then_acquires_its_binding() {
             .await
             .expect("deployment observation");
         let observed = control.observed();
-        let sink = &observed.components[&component(101)];
+        let reaction = &observed.components[&component(101)];
         assert_eq!(calls.creates.load(Ordering::SeqCst), 1);
-        assert!(sink.failure.is_none());
-        assert!(sink.waiting_for.is_empty());
+        assert!(reaction.failure.is_none());
+        assert!(reaction.waiting_for.is_empty());
         assert_eq!(
             *calls.bound.lock().unwrap(),
             vec![Vec::<InputBinding>::new()]

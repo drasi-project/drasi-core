@@ -462,7 +462,7 @@ implicitly eligible.
 | `AutoSkipGap` (`auto_skip_gap`) | Not a `RecoveryPolicy` option for queries | Deliberately skip an unrecoverable gap; data can be lost |
 
 Query policy comes from `with_recovery_policy` or the instance default.
-A sink's policy is the `ConsumerRecoveryPolicy` of its consumer recovery; it is
+A reaction's policy is the `ConsumerRecoveryPolicy` of its consumer recovery; it is
 not set by `Query::with_recovery_policy`.
 
 For reactions, AutoSkipGap also applies when a query is reset or an in-memory

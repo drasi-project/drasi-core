@@ -105,9 +105,9 @@ impl EnvelopeSource for ProbeComponent {
 }
 
 #[async_trait]
-impl EnvelopeSink for ProbeComponent {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ProbeComponent {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
@@ -209,7 +209,7 @@ impl ComponentFactory for ProbeFactory {
         Ok(ComponentSpecification {
             descriptor,
             role: self.descriptor.role,
-            completion: (!self.is_source()).then_some(SinkCompletion::Handled),
+            completion: (!self.is_source()).then_some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: configuration
@@ -274,7 +274,7 @@ impl ComponentFactory for ProbeFactory {
         Ok(if self.is_source() {
             ConstructedComponent::source(Box::new(component))
         } else {
-            ConstructedComponent::sink(Box::new(component))
+            ConstructedComponent::reaction(Box::new(component))
         })
     }
 }
@@ -284,7 +284,7 @@ async fn instance(probes: &Arc<Probes>) -> DrasiLib {
     let mut factories = FactoryRegistry::standard();
     for (kind, role) in [
         (SOURCE_KIND, ComponentRole::Source),
-        (REACTION_KIND, ComponentRole::Sink),
+        (REACTION_KIND, ComponentRole::Reaction),
     ] {
         factories
             .register(Arc::new(ProbeFactory::new(kind, role, probes.clone())))

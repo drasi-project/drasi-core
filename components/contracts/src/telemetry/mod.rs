@@ -284,7 +284,7 @@ impl TelemetrySettings {
         self
     }
 
-    /// Opt-in source-to-handled-sink timing, independent of traces and sampling.
+    /// Opt-in source-to-handled-reaction timing, independent of traces and sampling.
     /// Metric disablement/exclusions still take precedence.
     pub fn with_handled_branch_latency(mut self, limits: HandledBranchLimits) -> Self {
         self.handled_branch = Some(limits);

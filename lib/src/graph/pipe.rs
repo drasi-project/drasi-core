@@ -170,7 +170,7 @@ impl Delivery {
         &self.envelope
     }
 
-    /// The host retains the handle separately while invoking a sink/transformer;
+    /// The host retains the handle separately while invoking a reaction/transformer;
     /// neither processing success nor dropping the handle implicitly completes it.
     pub fn into_parts(
         self,
@@ -313,7 +313,7 @@ pub trait EnvelopeReceiver: Send + Sync {
     /// closed and drained, never a temporarily empty queue.
     async fn receive_batch(
         &mut self,
-        _limits: super::SinkBatching,
+        _limits: super::ReactionBatching,
         _port: &super::PortId,
     ) -> std::result::Result<Vec<Delivery>, PipeError> {
         Err(PipeError::Backend(anyhow::anyhow!(

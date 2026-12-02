@@ -9,7 +9,7 @@
 //! source library, its paired bootstrap provider node connected to the
 //! source's bootstrap input (the source's coordinator opens the provider),
 //! the source's data output connected to a durable reference query
-//! (RocksDB indexes and query-owned source progress), and a capture sink that
+//! (RocksDB indexes and query-owned source progress), and a capture reaction that
 //! appends every delivered result envelope to a file before acknowledging it.
 //! Test-only fault injection exits the child at a deterministic point:
 //!
@@ -885,9 +885,9 @@ impl Component for Capture {
 }
 
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let row = |record: &Record| -> Result<Value> {
@@ -1271,8 +1271,8 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         )
         .descriptor()
         .clone(),
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
+        role: ComponentRole::Reaction,
+        completion: Some(ReactionCompletion::Handled),
         implementation: outlet_factory.descriptor().implementation.clone(),
         configuration_version: 1,
         configuration: BTreeMap::new(),
@@ -1296,7 +1296,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
         .component(component_name("source"), source, source_factory)
         .component(component_name("query"), query, query_factory)
         .component(component_name("results"), results, outlet_factory)
-        .sink(component_name("capture"), Box::new(capture))
+        .reaction(component_name("capture"), Box::new(capture))
         .bind_stream(endpoint("source", "out"), StreamId::try_new(STREAM)?)
         .bind_stream(endpoint("query", "out"), StreamId::try_new("query/out")?)
         .connect(

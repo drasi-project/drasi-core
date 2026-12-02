@@ -3,15 +3,15 @@
 
 use anyhow::{Context, Result};
 use chrono::TimeZone;
-use drasi_contracts::{SinkOutput, SinkOutputs};
+use drasi_contracts::{ReactionOutput, ReactionOutputs};
 use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
     models::{Element, ElementValue, SourceChange},
 };
 use drasi_lib::graph::*;
 use drasi_network_common::{proto::source, wire};
-use drasi_reaction_grpc::GrpcSinkConfig;
-use drasi_reaction_http::HttpSinkConfig;
+use drasi_reaction_grpc::GrpcReactionConfig;
+use drasi_reaction_http::HttpReactionConfig;
 use drasi_source_grpc::GrpcSourceConfig;
 use drasi_source_http::HttpSourceConfig;
 use serde_json::{json, Value};
@@ -333,14 +333,14 @@ fn room(id: &str, name: &str) -> Element {
     }
 }
 
-fn outputs(bindings: &[(&str, &str, &str, &str)]) -> Result<SinkOutputs> {
-    Ok(SinkOutputs::new(
+fn outputs(bindings: &[(&str, &str, &str, &str)]) -> Result<ReactionOutputs> {
+    Ok(ReactionOutputs::new(
         bindings
             .iter()
             .map(|(alias, component, port, stream)| {
                 Ok((
                     (*alias).to_owned(),
-                    SinkOutput {
+                    ReactionOutput {
                         component: ComponentId::try_new(*component)?,
                         port: PortId::try_new(*port)?,
                         stream: StreamId::try_new(*stream)?,
@@ -351,7 +351,7 @@ fn outputs(bindings: &[(&str, &str, &str, &str)]) -> Result<SinkOutputs> {
     )?)
 }
 
-fn bodies(input: &InputEnvelope, bindings: &SinkOutputs) -> Result<Vec<Value>> {
+fn bodies(input: &InputEnvelope, bindings: &ReactionOutputs) -> Result<Vec<Value>> {
     wire::notifications(input, bindings)?
         .iter()
         .map(|notification| Ok(notification.to_json()?))
@@ -469,7 +469,7 @@ fn source_changes_reach_network_projection_with_full_patch_and_removal_semantics
     assert_eq!(bodies_[0]["after"]["name"], "one");
     assert!(bodies_[3].get("after").is_none() && bodies_[3].get("before").is_none());
     // Configured bindings alone identify the data; several outputs, including
-    // two ports of one component, share one sink and stay distinguishable.
+    // two ports of one component, share one reaction and stay distinguishable.
     let shared = outputs(&[
         ("facilities-db", SOURCE_ID, "out", "facilities-db/out"),
         (
@@ -632,7 +632,7 @@ fn unsupported_profile_axes_and_invalid_headers_are_explicit_errors() -> Result<
     ] {
         assert!(HttpSourceConfig::from_value(config).is_err());
     }
-    let http = HttpSinkConfig::parse(
+    let http = HttpReactionConfig::parse(
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"url":"http://localhost:9001/reaction"}),
     )?;
     assert_eq!(
@@ -643,7 +643,7 @@ fn unsupported_profile_axes_and_invalid_headers_are_explicit_errors() -> Result<
         ["q"]
     );
     assert!(!http.headers.contains_key("x-drasi-component"));
-    assert!(HttpSinkConfig::parse(
+    assert!(HttpReactionConfig::parse(
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"url":"http://localhost","outputTemplates":{}})
     )
     .is_ok());
@@ -652,19 +652,20 @@ fn unsupported_profile_axes_and_invalid_headers_are_explicit_errors() -> Result<
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"url":"http://localhost","headers":{"x-drasi-component":"other"}}),
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"url":"http://localhost","headers":{"x-bad":"line\nbreak"}}),
     ] {
-        assert!(HttpSinkConfig::parse(config).is_err());
+        assert!(HttpReactionConfig::parse(config).is_err());
     }
-    let grpc = GrpcSinkConfig::parse(json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}}}))?;
+    let grpc =
+        GrpcReactionConfig::parse(json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}}}))?;
     assert!(grpc.metadata.is_empty());
     assert_eq!(grpc.max_retries, 5);
     assert_eq!(
-        GrpcSinkConfig::parse(
+        GrpcReactionConfig::parse(
             json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"batchSize":2})
         )?
         .batch_size,
         2
     );
-    assert!(GrpcSinkConfig::parse(
+    assert!(GrpcReactionConfig::parse(
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"adaptive":{}})
     )
     .is_ok());
@@ -675,7 +676,7 @@ fn unsupported_profile_axes_and_invalid_headers_are_explicit_errors() -> Result<
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"metadata":{"x-drasi-port":"wrong"}}),
         json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"connectionRetryAttempts":0}),
     ] {
-        assert!(GrpcSinkConfig::parse(config).is_err());
+        assert!(GrpcReactionConfig::parse(config).is_err());
     }
     Ok(())
 }

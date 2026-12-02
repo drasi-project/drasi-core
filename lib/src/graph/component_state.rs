@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Durable, component-scoped key-value state for sources and sinks.
+//! Durable, component-scoped key-value state for sources and reactions.
 //!
 //! State lives in a computation index provider, never in a separate store.
 //! A component with durable admission keeps it in its admission journal's

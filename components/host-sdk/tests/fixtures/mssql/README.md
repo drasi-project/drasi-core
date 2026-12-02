@@ -32,7 +32,7 @@ All of these inputs must be supplied explicitly:
 | `DRASI_MSSQL_TEST_SQLCMD` | Explicit path/name of an installed ODBC `sqlcmd` supporting `-f 65001`, `-y 0`, `-t`, and `SQLCMDPASSWORD` |
 | `DRASI_MSSQL_TEST_TRUST_CERTIFICATE` | Explicit `true` or `false`; use `false` with a certificate trusted by both ODBC and the Rust TLS backend |
 | `DRASI_MSSQL_TEST_ADMIN_USER` / `DRASI_MSSQL_TEST_ADMIN_PASSWORD` | Dedicated fixture administrator SQL login |
-| `DRASI_MSSQL_TEST_APP_USER` / `DRASI_MSSQL_TEST_APP_PASSWORD` | Separate minimally privileged source/sink SQL login |
+| `DRASI_MSSQL_TEST_APP_USER` / `DRASI_MSSQL_TEST_APP_PASSWORD` | Separate minimally privileged source/reaction SQL login |
 | `DRASI_MSSQL_TEST_READER_USER` / `DRASI_MSSQL_TEST_READER_PASSWORD` | Separate standalone snapshot-only SQL login |
 | `DRASI_MSSQL_TEST_STATE_ROOT` | Existing canonical, owner-only directory in the approved project/session area, for actual RocksDB reopen tests; not `/tmp`, `/private/tmp`, or `/var/tmp` |
 | `DRASI_MSSQL_TEST_SERVER_TIME_ZONE` | Optional `sys.time_zone_info` name passed as `serverTimeZone`; **required on SQL Server 2019**, which cannot report its time zone (`CURRENT_TIMEZONE_ID()` needs 2022) |

@@ -7,8 +7,8 @@
 use async_trait::async_trait;
 use drasi_contracts::{
     BootstrapCompletion, BootstrapStatus, ComponentDescriptor, ComponentId, InputBinding,
-    InputEnvelope, InputPositionPolicy, OutputEnvelope, OutputReaders, PortId, SinkBatching,
-    SinkCompletion, SnapshotConsumer, SourceCatchUp, SourceProgressView, SourceSchemaReader,
+    InputEnvelope, InputPositionPolicy, OutputEnvelope, OutputReaders, PortId, ReactionBatching,
+    ReactionCompletion, SnapshotConsumer, SourceCatchUp, SourceProgressView, SourceSchemaReader,
     WakeupSource,
 };
 use drasi_core_types::interface::StorageDurability;
@@ -274,21 +274,21 @@ pub trait PluginTransformer: PluginComponent {
 }
 
 #[async_trait]
-pub trait PluginSink: PluginComponent {
-    fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
+pub trait PluginReaction: PluginComponent {
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
         Ok(None)
     }
     async fn handle_batch(&mut self, _inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
-        anyhow::bail!("this sink does not implement host-owned batching")
+        anyhow::bail!("this reaction does not implement host-owned batching")
     }
-    /// The handler that replaces this sink's state from a snapshot on `port`, if
+    /// The handler that replaces this reaction's state from a snapshot on `port`, if
     /// that input registered one. Obtaining it performs no I/O and its presence
     /// is fixed at construction: factory metadata lists exactly the input ports
     /// that return a handler, and activation cannot add or remove support.
     fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         None
     }
-    fn completion(&self) -> SinkCompletion;
+    fn completion(&self) -> ReactionCompletion;
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()>;
 }
 

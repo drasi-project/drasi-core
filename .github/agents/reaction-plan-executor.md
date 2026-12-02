@@ -1,6 +1,6 @@
 ---
 name: reaction-plan-executor
-description: Executes implementation plans for reaction (sink) plugins in Drasi.
+description: Executes implementation plans for reaction plugins in Drasi.
 model: gpt-5.3-codex
 ---
 
@@ -54,7 +54,7 @@ If anything is missing, request clarification.
 Implement the plugin **exactly as specified** in the plan:
 
 - Follow `components/reactions/REACTION-GUIDE.md`; it is the standard every reaction must meet, and the source guide's rules for management, configuration, errors and documentation apply too
-- Refer to the reference plugins in `components/reactions/`: `http` and `grpc` for network delivery, `sse` for server-style sinks, `storedproc-postgres` for exactly-once consumers
+- Refer to the reference plugins in `components/reactions/`: `http` and `grpc` for network delivery, `sse` for server-style reactions, `storedproc-postgres` for exactly-once consumers
 - The package is `drasi-reaction-<name>` in `components/reactions/<name>`. Plugin code depends on `drasi-plugin-sdk`, `drasi-contracts`, `drasi-core-types` and shared `*-common` crates, never on `drasi-lib` or anything under `components/legacy/` (`make check-plugin-dependencies`)
 - **Error handling:** classify every delivery failure with `DeliveryFailure` (transient, transient after a delay, permanent, or skipped); classify by status code or error kind, never by message text; return a terminal `LifecycleError` only when the activation cannot deliver again
 - Log through the `log` facade; never print diagnostics to stdout or stderr
@@ -67,7 +67,7 @@ Implement the plugin **exactly as specified** in the plan:
 - A public `plugin()` returning the `PluginDefinition`; `export_plugin!` gated behind `#[cfg(feature = "dynamic-plugin")]`
 
 #### Factory and configuration
-- A configuration-only `Factory` with `describe` (inputs, delivery profile and `onPermanentFailure` through `DescribeRequest::unkeyed_sink(policy)`), `configuration_details` for every field and `update_planner`
+- A configuration-only `Factory` with `describe` (inputs, delivery profile and `onPermanentFailure` through `DescribeRequest::unkeyed_reaction(policy)`), `configuration_details` for every field and `update_planner`
 - lowerCamelCase keys, `#[serde(deny_unknown_fields)]` on every configuration struct, defaults equal to the serde defaults, secrets marked `ConfigOption::secret()` and redacted in `Debug`
 - Declare every Host service once in `Capabilities::services`; read the bound services from `ServiceBindings` in `Factory::create`
 
@@ -78,7 +78,7 @@ Implement the plugin **exactly as specified** in the plan:
 #### Delivery
 - `handle`/`handle_batch` returns `Ok` only when the declared delivery profile's completion is met
 - Send the stable delivery identity (`config::delivery_id`) with every remote request
-- A failure leaves the sink able to retry the same input without Stop and Start; a handler keeps no state outside its future
+- A failure leaves the reaction able to retry the same input without Stop and Start; a handler keeps no state outside its future
 - Optional bounded fast retries inside one request use `drasi_network_common::retry`; what remains is returned classified
 
 #### Lifecycle
@@ -100,7 +100,7 @@ Implement the plugin **exactly as specified** in the plan:
 ```bash
 cargo test -p drasi-reaction-[name]
 ```
-Run the SDK conformance kit (`drasi_plugin_sdk::testing::SinkConformance`, feature `test-support`) on both Tokio flavours: lifecycle, retry after failure, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `SinkConformance::with_target` and `drasi_host_sdk::plugins::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
+Run the SDK conformance kit (`drasi_plugin_sdk::testing::ReactionConformance`, feature `test-support`) on both Tokio flavours: lifecycle, retry after failure, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `ReactionConformance::with_target` and `drasi_host_sdk::plugins::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
 
 **Required**: All tests PASS, no panics
 

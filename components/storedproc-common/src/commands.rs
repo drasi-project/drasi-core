@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The command templates of a stored-procedure sink, compiled once with the
+//! The command templates of a stored-procedure reaction, compiled once with the
 //! database's placeholder and rendered per operation.
 
 use crate::OperationContext;
@@ -77,7 +77,7 @@ impl Commands {
     ) -> Result<Option<BoundCommand>> {
         let Some(template) = template.and_then(|source| self.compiled.get(source)) else {
             log::debug!(
-                "stored-procedure sink: no {:?} command configured for output '{}'",
+                "stored-procedure reaction: no {:?} command configured for output '{}'",
                 input.operation,
                 input.alias
             );
@@ -92,7 +92,7 @@ impl Commands {
             })?;
         if command.sql.trim().is_empty() {
             log::debug!(
-                "stored-procedure sink: the command condition excluded output '{}'",
+                "stored-procedure reaction: the command condition excluded output '{}'",
                 input.alias
             );
             return Ok(None);

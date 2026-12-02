@@ -64,14 +64,14 @@ fn id(value: &str) -> ComponentId {
         "source" => 2,
         "query" => 3,
         "second" => 4,
-        "sink" => 5,
+        "reaction" => 5,
         "a" => 6,
         "b" => 7,
         "invalid" => 8,
         "query-a" => 9,
         "query-b" => 10,
-        "sink-a" => 11,
-        "sink-b" => 12,
+        "reaction-a" => 11,
+        "reaction-b" => 12,
         "pipe-a" => 13,
         "pipe-b" => 14,
         "other" => 15,
@@ -330,9 +330,9 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -363,7 +363,7 @@ impl QueryProbe {
             .as_str()
             .strip_suffix("/out")
             .unwrap_or("middleware"));
-        let sink = id("sink");
+        let reaction = id("reaction");
         let progress = Arc::new(QuerySourceProgress::new(GRAPH, id("query"))?);
         let catalog = QueryResultsCatalog::new(GRAPH)?;
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -410,11 +410,11 @@ impl QueryProbe {
                 .progress(progress.clone())
                 .catalog(catalog.clone()),
         )?
-        .sink(
-            ComponentName::try_new("sink")?,
+        .reaction(
+            ComponentName::try_new("reaction")?,
             Box::new(Collect {
                 descriptor: descriptor(
-                    sink.clone(),
+                    reaction.clone(),
                     "in",
                     PortDirection::Input,
                     QueryChangeCodec::schema(),
@@ -432,7 +432,7 @@ impl QueryProbe {
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(id("query"), PortId::try_new("out")?),
-                Endpoint::new(sink, PortId::try_new("in")?),
+                Endpoint::new(reaction, PortId::try_new("in")?),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
@@ -662,10 +662,10 @@ async fn output_bindings_requeue_middleware_handoff_and_survive_reconstruction()
     let registry = registry(probe.clone());
     let bindings = OutputBindings::try_new([OutputDestination {
         output: PortId::try_new("out").unwrap(),
-        consumer: id("sink"),
+        consumer: id("reaction"),
         input: PortId::try_new("in").unwrap(),
         journal: uuid::Uuid::from_u128(1),
-        subscriber: "sink".into(),
+        subscriber: "reaction".into(),
     }])
     .unwrap();
     let mut middleware = open(provider.clone(), registry.clone(), definition(), 2).await;
@@ -1861,9 +1861,9 @@ impl EnvelopeSource for ProgressSource {
         Ok(None)
     }
 }
-struct ProgressSink(ComponentDescriptor);
+struct ProgressReaction(ComponentDescriptor);
 #[async_trait]
-impl Component for ProgressSink {
+impl Component for ProgressReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1873,9 +1873,9 @@ impl Component for ProgressSink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for ProgressSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ProgressReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -1913,7 +1913,7 @@ fn source_resume_checkpoint_cannot_skip_an_intervening_middleware_boundary() {
             MiddlewareTransformer::new(definition(), registry(Arc::new(ProbeState::default())))
                 .unwrap(),
         ))
-        .fixture_sink(Box::new(ProgressSink(descriptor(
+        .fixture_reaction(Box::new(ProgressReaction(descriptor(
             "query",
             PortDirection::Input,
         ))))
@@ -2284,13 +2284,13 @@ impl EnvelopeSource for GatedSource {
         Ok(self.output.take())
     }
 }
-struct SignalSink {
+struct SignalReaction {
     descriptor: ComponentDescriptor,
     received: Arc<std::sync::Mutex<Vec<ChangeEnvelope>>>,
     release: Arc<tokio::sync::Notify>,
 }
 #[async_trait]
-impl Component for SignalSink {
+impl Component for SignalReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2300,9 +2300,9 @@ impl Component for SignalSink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for SignalSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for SignalReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.received
@@ -2427,7 +2427,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
     let mut received = Vec::new();
     for name in ["a", "b"] {
         let query_id = format!("query-{name}");
-        let sink_id = format!("sink-{name}");
+        let reaction_id = format!("reaction-{name}");
         let resource_id = ResourceId::try_new(format!("pipe-{name}")).unwrap();
         let indexes = provider
             .create_indexes(GRAPH, &id(resource_id.as_str()))
@@ -2474,9 +2474,9 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
             plugin_query::Bindings::default().provider(provider.clone()),
         )
         .unwrap()
-        .fixture_sink(Box::new(SignalSink {
+        .fixture_reaction(Box::new(SignalReaction {
             descriptor: ComponentDescriptor::try_new(
-                id(&sink_id),
+                id(&reaction_id),
                 vec![PortDescriptor::new(
                     PortId::try_new("in").unwrap(),
                     PortDirection::Input,
@@ -2499,7 +2499,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
             }),
         )
         .connect(
-            EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&sink_id, "in")),
+            EdgeDefinition::new(endpoint(&query_id, "out"), endpoint(&reaction_id, "in")),
             Box::new(BoundedPipeConfig { capacity: 4 }),
         );
     }

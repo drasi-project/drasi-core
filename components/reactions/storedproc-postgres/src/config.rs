@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The flat sink configuration: one camelCase object. `password` and
+//! The flat reaction configuration: one camelCase object. `password` and
 //! `tlsClientPrivateKeyPem` are top-level secret fields; templates, routes and
 //! every other field are inspectable.
 
 use anyhow::{ensure, Result};
 use drasi_contracts::{
-    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SecretString, SinkOutputs,
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
 };
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
@@ -101,7 +101,7 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// The PostgreSQL stored-procedure sink configuration.
+/// The PostgreSQL stored-procedure reaction configuration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostgresStoredProcConfig {
@@ -251,7 +251,7 @@ impl PostgresStoredProcConfig {
         let commands = Commands::compile(Placeholder::Dollar, self.templates())?;
         ensure!(
             !commands.is_empty(),
-            "PostgreSQL sink requires at least one nonempty stored-procedure template"
+            "PostgreSQL reaction requires at least one nonempty stored-procedure template"
         );
         Ok(())
     }
@@ -288,8 +288,8 @@ impl PostgresStoredProcConfig {
     }
 
     /// Checks that depend on the incoming edges: every route must name an
-    /// output of this sink.
-    pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
+    /// output of this reaction.
+    pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         drasi_template_common::routing::validate_routes(
             self.routes.keys().map(String::as_str),
             outputs.aliases(),

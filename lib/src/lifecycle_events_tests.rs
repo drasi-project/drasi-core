@@ -399,7 +399,7 @@ mod tests {
         let mut event_rx = core.subscribe_all_component_events();
 
         let (reaction, _reaction_output) = core
-            .add_graph_reaction("test-rxn", &["r-query"], false)
+            .add_application_reaction("test-rxn", &["r-query"], false)
             .await
             .unwrap();
         let reaction_id = reaction.id().clone();
@@ -553,7 +553,7 @@ mod tests {
 
         // Add reaction (depends on query)
         let (reaction, _reaction_output) = core
-            .add_graph_reaction("mc-rxn", &["mc-query"], false)
+            .add_application_reaction("mc-rxn", &["mc-query"], false)
             .await
             .unwrap();
         let reaction_id = reaction.id().clone();
@@ -798,11 +798,11 @@ mod tests {
     #[tokio::test]
     async fn test_add_duplicate_reaction_fails() {
         let core = create_test_core().await;
-        core.add_graph_reaction("dup-rxn", &[], false)
+        core.add_application_reaction("dup-rxn", &[], false)
             .await
             .unwrap();
 
-        let result = core.add_graph_reaction("dup-rxn", &[], false).await;
+        let result = core.add_application_reaction("dup-rxn", &[], false).await;
         assert!(result.is_err(), "Adding duplicate reaction should fail");
     }
 
@@ -917,7 +917,7 @@ mod tests {
             .unwrap();
 
         let (_reaction, _reaction_output) = core
-            .add_graph_reaction("dep2-rxn", &["dep2-query"], false)
+            .add_application_reaction("dep2-rxn", &["dep2-query"], false)
             .await
             .unwrap();
 

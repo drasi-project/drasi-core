@@ -92,7 +92,7 @@ impl NodeObject {
         let result = match self {
             Self::Source(component) => component.configuration(),
             Self::Transformer(component) => component.configuration(),
-            Self::Sink(component) => component.configuration(),
+            Self::Reaction(component) => component.configuration(),
             Self::Service(component) => component.configuration(),
             Self::BootstrapProvider(component) => component.configuration(),
             Self::Deferred { specification, .. } => {

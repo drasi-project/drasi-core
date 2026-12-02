@@ -4,7 +4,7 @@ name = "drasi-reaction-sse"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ComputationGraph browser SSE query-result sink"
+description = "ComputationGraph browser SSE query-result reaction"
 readme = "README.md"
 
 [lib]
@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "sink-sse"
+kind = "reaction-sse"
 
 [dependencies]
 drasi-template-common = { workspace = true }

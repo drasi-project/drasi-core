@@ -116,10 +116,10 @@ fn graph_builder(spec: ComponentSpecification, factory: Arc<dyn ComponentFactory
     let name = fixture_support::component_name();
     Graph::builder("declarative")
         .component(name, spec, factory)
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             Received::default(),
         )))
@@ -155,7 +155,7 @@ fn entire_definition_preflight_happens_before_any_factory_call() {
         );
         match fault {
             "version" => spec.configuration_version = 2,
-            "role" => spec.role = ComponentRole::Sink,
+            "role" => spec.role = ComponentRole::Reaction,
             "schema" => {
                 spec.descriptor = ComponentDescriptor::try_new(
                     component(77),
@@ -364,10 +364,10 @@ async fn failed_creation_retains_desired_spec_and_independent_instances() {
         ),
         factory(false, good_calls.clone()),
     )
-    .fixture_sink(Box::new(CollectSink::new(
+    .fixture_reaction(Box::new(CollectReaction::new(
         drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000002d7")
             .expect("fixture UUID"),
-        "good-sink",
+        "good-reaction",
         &["in"],
         received.clone(),
     )))

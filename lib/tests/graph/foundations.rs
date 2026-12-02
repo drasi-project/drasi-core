@@ -97,7 +97,7 @@ fn every_capability_declaration_and_requirement_combination_is_negotiated() {
 }
 
 #[test]
-fn every_sink_completion_requirement_combination_is_checked() {
+fn every_reaction_completion_requirement_combination_is_checked() {
     for mask in 0..512 {
         let required = capability_set(mask);
         let handling_required = [
@@ -108,9 +108,9 @@ fn every_sink_completion_requirement_combination_is_checked() {
         .into_iter()
         .any(|capability| required.contains(&capability));
         let requirements = PipeRequirements::new(required);
-        assert!(validate_sink_completion(SinkCompletion::Handled, &requirements).is_ok());
+        assert!(validate_reaction_completion(ReactionCompletion::Handled, &requirements).is_ok());
         assert_eq!(
-            validate_sink_completion(SinkCompletion::Accepted, &requirements).is_ok(),
+            validate_reaction_completion(ReactionCompletion::Accepted, &requirements).is_ok(),
             !handling_required
         );
     }

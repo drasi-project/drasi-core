@@ -17,11 +17,11 @@
 //! This example demonstrates programmatic use of drasi-lib with plugins
 //! loaded statically and a single query. It shows:
 //!
-//! - Registering the HTTP source and log sink plugins with the DrasiLib builder
+//! - Registering the HTTP source and log reaction plugins with the DrasiLib builder
 //! - Declaring the HTTP source with the component batch builder
 //! - Loading initial data with the built-in application bootstrap provider
 //! - Defining a single Cypher query with the query builder
-//! - Attaching the log sink to print results to the console
+//! - Attaching the log reaction to print results to the console
 //!
 //! ## Running
 //!
@@ -190,9 +190,9 @@ async fn run(
     core.add_components(pipeline.build()?).await?;
 
     // =========================================================================
-    // Step 5: Attach the log sink
+    // Step 5: Attach the log reaction
     // =========================================================================
-    // The log sink prints query results directly to the console.
+    // The log reaction prints query results directly to the console.
     // Templates use Handlebars syntax to format each operation.
 
     let logger_id = ComponentId::try_new(LOGGER_ID)?;
@@ -231,7 +231,7 @@ async fn run(
     // Step 6: Start Processing
     // =========================================================================
     // Starting the core starts the source, bootstraps the query from the
-    // application provider and then delivers live changes to the log sink.
+    // application provider and then delivers live changes to the log reaction.
 
     core.start().await?;
 

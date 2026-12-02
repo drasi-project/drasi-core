@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! A component's owned worker fails while no operation of the component is in
-//! flight (an idle sink): the graph observes it through
+//! flight (an idle reaction): the graph observes it through
 //! `Component::worker_failures`, fails the node promptly with a
 //! retryable `Processing` failure and withdraws its readiness; the next
 //! activation starts healthy.
@@ -25,7 +25,7 @@ use std::{
 use tokio::sync::{mpsc, watch};
 
 const SOURCE: &str = "00000000-0000-0000-0000-0000000006a1";
-const SINK: &str = "00000000-0000-0000-0000-0000000006a2";
+const REACTION: &str = "00000000-0000-0000-0000-0000000006a2";
 const BOUND: Duration = Duration::from_secs(10);
 
 fn id(value: &str) -> drasi_core_types::ComponentId {
@@ -90,14 +90,14 @@ impl WorkerFailures for Worker {
     }
 }
 
-struct WorkerSink {
+struct WorkerReaction {
     descriptor: ComponentDescriptor,
     worker: Arc<Worker>,
     delivered: Arc<Mutex<Vec<u64>>>,
 }
 
 #[async_trait]
-impl Component for WorkerSink {
+impl Component for WorkerReaction {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -126,9 +126,9 @@ impl Component for WorkerSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for WorkerSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for WorkerReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.delivered
@@ -147,13 +147,13 @@ async fn observe(
     let mut observed = control.subscribe_observed();
     let graph = tokio::time::timeout(
         BOUND,
-        observed.wait_for(|graph| graph.components.get(&id(SINK)).is_some_and(&accept)),
+        observed.wait_for(|graph| graph.components.get(&id(REACTION)).is_some_and(&accept)),
     )
     .await
-    .unwrap_or_else(|_| panic!("sink did not become {describe}"))
+    .unwrap_or_else(|_| panic!("reaction did not become {describe}"))
     .expect("observed graph")
     .clone();
-    graph.components[&id(SINK)].clone()
+    graph.components[&id(REACTION)].clone()
 }
 
 async fn notification(
@@ -183,14 +183,14 @@ async fn idle_worker_failure_fails_the_node() {
             input: receiver,
             peers,
         }))
-        .fixture_sink(Box::new(WorkerSink {
-            descriptor: descriptor(&id(SINK), &["in"], &[]),
+        .fixture_reaction(Box::new(WorkerReaction {
+            descriptor: descriptor(&id(REACTION), &["in"], &[]),
             worker: worker.clone(),
             delivered: delivered.clone(),
         }))
         .bind_stream(endpoint(&id(SOURCE), "out"), stream("source"))
         .connect(
-            edge(&id(SOURCE), &id(SINK)),
+            edge(&id(SOURCE), &id(REACTION)),
             Box::new(BoundedPipeConfig { capacity: 4 }),
         )
         .build()
@@ -206,7 +206,7 @@ async fn idle_worker_failure_fails_the_node() {
         notification(&mut notifications, ControlNotification::Ready).await;
         input.send(1).await.unwrap();
 
-        // The sink is idle: no handle is in flight when its worker fails.
+        // The reaction is idle: no handle is in flight when its worker fails.
         worker.0.send_replace(Some("listener worker failed".into()));
         let failed = observe(&control, "failed", |node| {
             node.lifecycle == ComponentLifecycle::Failed
@@ -223,11 +223,11 @@ async fn idle_worker_failure_fails_the_node() {
         // The failure belongs to the activation: Stop then Start recovers.
         let revision = control.desired_snapshot().revision;
         control
-            .stop_components(revision, GraphSelection::Exact(vec![id(SINK)]))
+            .stop_components(revision, GraphSelection::Exact(vec![id(REACTION)]))
             .await
             .expect("stop");
         control
-            .start_components(revision, GraphSelection::Exact(vec![id(SINK)]))
+            .start_components(revision, GraphSelection::Exact(vec![id(REACTION)]))
             .await
             .expect("restart");
         let restarted = observe(&control, "running again", |node| {

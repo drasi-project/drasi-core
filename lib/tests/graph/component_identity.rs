@@ -134,9 +134,9 @@ impl EnvelopeSource for Fixture {
 }
 
 #[async_trait]
-impl EnvelopeSink for Fixture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Fixture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -468,14 +468,14 @@ async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uu
         source.input = Some(receiver);
         let source_starts = source.starts.clone();
         let source_stops = source.stops.clone();
-        let mut sink = Fixture::new(B, ComponentSemanticKind::Reaction, Some(PortDirection::Input));
-        sink.output = Some(output);
-        let sink_starts = sink.starts.clone();
-        let sink_stops = sink.stops.clone();
+        let mut reaction = Fixture::new(B, ComponentSemanticKind::Reaction, Some(PortDirection::Input));
+        reaction.output = Some(output);
+        let reaction_starts = reaction.starts.clone();
+        let reaction_stops = reaction.stops.clone();
         let edge = EdgeDefinition::new(Endpoint::new(id(A), port("out")), Endpoint::new(id(B), port("in")));
         let mut graph = Graph::builder("live-rename")
             .source(name("orders"), Box::new(source))
-            .sink(name("totals"), Box::new(sink))
+            .reaction(name("totals"), Box::new(reaction))
             .bind_stream(Endpoint::new(id(A), port("out")), stream())
             .connect(edge.clone(), Box::new(BoundedPipeConfig { capacity: 2 }))
             .build().expect("component identity fixture");
@@ -485,9 +485,9 @@ async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uu
         let (result, ()) = tokio::join!(run, async {
             control.deployment_report().await.expect("component identity fixture");
             let source = control.component_handle_by_name(&name("orders")).expect("component identity fixture");
-            let sink = control.component_handle_by_id(&id(B)).expect("component identity fixture");
+            let reaction = control.component_handle_by_id(&id(B)).expect("component identity fixture");
             source.wait_started().await.expect("component identity fixture");
-            sink.wait_started().await.expect("component identity fixture");
+            reaction.wait_started().await.expect("component identity fixture");
             topology_source.start(&lifecycle_contexts::start()).await.expect("component identity fixture");
             let before_projection = projection(&mut topology_source).await;
             let before = control.desired_snapshot();
@@ -519,9 +519,9 @@ async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uu
             assert_eq!(source.generation(), generation);
             assert_eq!(source.observed().expect("component identity fixture").lifecycle, ComponentLifecycle::Running);
             assert_eq!(source_starts.load(Ordering::SeqCst), 1);
-            assert_eq!(sink_starts.load(Ordering::SeqCst), 1);
+            assert_eq!(reaction_starts.load(Ordering::SeqCst), 1);
             assert_eq!(source_stops.load(Ordering::SeqCst), 0);
-            assert_eq!(sink_stops.load(Ordering::SeqCst), 0);
+            assert_eq!(reaction_stops.load(Ordering::SeqCst), 0);
             assert_eq!(control.observed().relationships[&edge].generation, binding);
             let after = control.desired_snapshot();
             assert_eq!(after.component_by_id(&id(A)).expect("component identity fixture").descriptor, before.component_by_id(&id(A)).expect("component identity fixture").descriptor);
@@ -555,7 +555,7 @@ async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uu
             assert!(GraphEntityId::Resource(ResourceId::try_new(A).expect("component identity fixture")).key().starts_with("resource:"));
 
             source.stop().await.expect("component identity fixture");
-            sink.stop().await.expect("component identity fixture");
+            reaction.stop().await.expect("component identity fixture");
             let stopped_starts = source_starts.load(Ordering::SeqCst);
             let stopped_stops = source_stops.load(Ordering::SeqCst);
             source.rename(name("archived-orders")).await.expect("component identity fixture");

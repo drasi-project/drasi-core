@@ -1,10 +1,10 @@
-# PostgreSQL stored-procedure sink
+# PostgreSQL stored-procedure reaction
 
 `drasi-reaction-storedproc-postgres` exports one
 ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
 configuration version `1`, plugin ABI 0.1, consumer extension). Its `in` port
 accepts standard graph-change envelopes from any source, transformer or query
-([sink input contract](../REACTION-INPUT.md)). It runs inside the hosting graph,
+([reaction input contract](../REACTION-INPUT.md)). It runs inside the hosting graph,
 statically or as a separately loaded library, and does not depend on
 `drasi-lib`, the query engine or the legacy SDK.
 
@@ -15,7 +15,7 @@ unknown commit outcome or a crash do not repeat committed effects. Procedures
 that `COMMIT` or `ROLLBACK` themselves are refused. With
 `onPermanentFailure: skip`, an undeliverable operation is recorded in a
 dead-letter table atomically with the cursor advance. The protocol is shared
-with the MySQL and SQL Server sinks
+with the MySQL and SQL Server reactions
 ([storedproc-common](../../storedproc-common/README.md)). Command templates are parameter-only
 Handlebars: values are always bound as `$n` parameters.
 
@@ -35,7 +35,7 @@ cargo build -p drasi-reaction-storedproc-postgres --features dynamic-plugin
 Minimal configuration (supply `password` as a secret reference):
 
 ```json
-{"host": "db.example", "database": "app", "user": "drasi_sink",
+{"host": "db.example", "database": "app", "user": "drasi_reaction",
  "defaultTemplate": {"added": {"template": "CALL add_user({{param after.id}}, {{param after.name}})"}}}
 ```
 

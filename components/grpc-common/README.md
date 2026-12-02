@@ -2,7 +2,7 @@
 
 `drasi-grpc-common` owns the message definitions, client/server bindings and JSON
 value conversion shared by the gRPC source and reaction plugins. It contains no
-source, sink, listener or plugin implementation.
+source, reaction, listener or plugin implementation.
 
 Select the needed protocol features:
 

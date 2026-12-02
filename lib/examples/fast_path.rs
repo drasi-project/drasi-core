@@ -170,7 +170,7 @@ async fn main() -> Result<()> {
         .clone();
     core.add_components(
         ComponentBatch::builder()
-            .sink(ComponentName::try_new("output")?, Box::new(reaction))
+            .reaction(ComponentName::try_new("output")?, Box::new(reaction))
             .connect(
                 EdgeDefinition::new(
                     Endpoint::new(query_id, PortId::try_new("out")?),

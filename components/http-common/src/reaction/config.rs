@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Template configuration of the HTTP sink.
+//! Template configuration of the HTTP reaction.
 //!
-//! The HTTP sink layers its fields (URL, method, headers) on top of the
+//! The HTTP reaction layers its fields (URL, method, headers) on top of the
 //! shared template primitives in [`drasi_reaction_common::templates`]. The
 //! `template` field inherited from [`TemplateSpec`] is the HTTP request body;
 //! `url`, `method`, and `headers` come from the flattened [`HttpCallExt`].
@@ -56,12 +56,12 @@ pub type HttpCallSpec = TemplateSpec<HttpCallExt>;
 /// Per-query configuration: separate [`HttpCallSpec`] for each operation.
 pub type HttpQueryConfig = QueryConfig<HttpCallExt>;
 
-/// The HTTP sink's `outputTemplates`: per-output routes and a default.
+/// The HTTP reaction's `outputTemplates`: per-output routes and a default.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct HttpOutputTemplates {
     /// Fallback template used when no per-output route matches. When neither
-    /// this nor a matching `routes` entry exists, the sink handles the change
+    /// this nor a matching `routes` entry exists, the reaction handles the change
     /// as configured by its `unroutedChanges`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_template: Option<HttpQueryConfig>,
@@ -74,7 +74,7 @@ pub struct HttpOutputTemplates {
 
 /// Check the static parts of a call spec: the method, the header names and
 /// every untemplated header value. The templates themselves are compiled by
-/// the sink with `drasi-template-common`, the same engine that renders them.
+/// the reaction with `drasi-template-common`, the same engine that renders them.
 fn validate_call_spec(spec: &HttpCallSpec) -> anyhow::Result<()> {
     parse_http_method(&spec.extension.method).context("HTTP method")?;
     let mut names = std::collections::BTreeSet::new();
@@ -110,7 +110,7 @@ fn validate_query_config(qc: &HttpQueryConfig) -> anyhow::Result<()> {
 impl HttpOutputTemplates {
     /// Check the static parts of every template: each HTTP method, header
     /// name and untemplated header value. Route keys are checked against the
-    /// sink's outputs with `drasi_template_common::routing::validate_routes`,
+    /// reaction's outputs with `drasi_template_common::routing::validate_routes`,
     /// and template syntax by compiling every template with
     /// `drasi-template-common`, the engine that renders them.
     pub fn validate(&self) -> anyhow::Result<()> {

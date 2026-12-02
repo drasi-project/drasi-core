@@ -317,7 +317,7 @@ pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDis
             }
         }
         if cause.is::<super::DeliveryError>() {
-            // A delivery failure that reached the node is one the sink's
+            // A delivery failure that reached the node is one the reaction's
             // failure policy did not resolve in place.
             return FailureDisposition::Terminal;
         }
@@ -583,7 +583,7 @@ pub struct ObservedComponent {
     pub started: bool,
     /// Distinguishes initial creation from an explicitly requested lifecycle.
     pub lifecycle_requested: bool,
-    /// Sink inputs this construction generation skipped after a permanent
+    /// Reaction inputs this construction generation skipped after a permanent
     /// delivery failure under `PermanentFailurePolicy::Skip`.
     pub skipped_inputs: u64,
     pub transition_time: DateTime<Utc>,

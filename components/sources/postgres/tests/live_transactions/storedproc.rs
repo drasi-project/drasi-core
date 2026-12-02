@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Live tests of the PostgreSQL stored-procedure sink's per-consumer
+//! Live tests of the PostgreSQL stored-procedure reaction's per-consumer
 //! cursor, recovery and least-privilege behaviour. Build the three PostgreSQL
 //! packages with dynamic-plugin before running (see `libraries.rs`).
 
 use super::libraries::{
-    count, indexes, options, plugins, prepare_destination, scope, sink_inputs, sink_settings,
-    Plugins,
+    count, indexes, options, plugins, prepare_destination, reaction_inputs, reaction_settings,
+    scope, Plugins,
 };
 use super::*;
 use drasi_host_sdk::plugins::PluginConsumerProxy;
@@ -25,14 +25,14 @@ async fn consumer(
     component: u128,
     settings: Value,
 ) -> Result<PluginConsumerProxy> {
-    plugins.sink.factories()[0]
+    plugins.reaction.factories()[0]
         .create_consumer(
             component_id(component),
             settings,
             scope(graph),
             indexes(path)?,
             options(),
-            sink_inputs()?,
+            reaction_inputs()?,
         )
         .await
 }
@@ -58,13 +58,13 @@ fn input(output: &OutputEnvelope) -> InputEnvelope {
     }
 }
 
-/// The linked sink driven by a real host `DeliveryRunner`. The Host SDK's
+/// The linked reaction driven by a real host `DeliveryRunner`. The Host SDK's
 /// `PluginConsumerProxy` refuses every later `handle` after a failed one until
 /// Stop and Start; this drives the plugin's own `DeliveryHandler` to prove the
-/// sink itself recovers without a restart.
+/// reaction itself recovers without a restart.
 struct Linked {
     runner: DeliveryRunner,
-    sink: drasi_reaction_storedproc_postgres::PostgresStoredProcSink,
+    reaction: drasi_reaction_storedproc_postgres::PostgresStoredProcReaction,
 }
 
 impl Linked {
@@ -72,21 +72,22 @@ impl Linked {
         use drasi_plugin_sdk::{Factory, PluginComponent};
         let factory = drasi_reaction_storedproc_postgres::PostgresStoredProcFactory;
         let metadata = factory.metadata();
-        let mut sink = factory.build(&drasi_plugin_sdk::CreateRequest {
+        let mut reaction = factory.build(&drasi_plugin_sdk::CreateRequest {
             id: component_id(component),
             implementation: metadata.implementation,
             configuration_version: metadata.configuration_version,
             configuration: settings,
             scope: Some(scope(graph)),
-            inputs: sink_inputs()?,
+            inputs: reaction_inputs()?,
             activation_credentials_bound: false,
             update_directive: None,
         })?;
-        sink.initialize(&drasi_plugin_sdk::lifecycle::InitializeContext::new(
-            lifecycle_ctx::scope(),
-        ))
-        .await?;
-        sink.start(&mut lifecycle_ctx::plugin_start()).await?;
+        reaction
+            .initialize(&drasi_plugin_sdk::lifecycle::InitializeContext::new(
+                lifecycle_ctx::scope(),
+            ))
+            .await?;
+        reaction.start(&mut lifecycle_ctx::plugin_start()).await?;
         let mut codec = EnvelopeCodec::new(size(1 << 24));
         codec.register_schema(GraphChangeCodec::schema())?;
         let indexes = indexes(path)?
@@ -98,16 +99,16 @@ impl Linked {
             codec,
             options(),
         )?;
-        Ok(Self { runner, sink })
+        Ok(Self { runner, reaction })
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        self.runner.deliver(&input, &mut self.sink).await
+        self.runner.deliver(&input, &mut self.reaction).await
     }
 
     async fn stop(mut self) -> Result<()> {
         use drasi_plugin_sdk::PluginComponent;
-        self.sink.stop(&lifecycle_ctx::plugin_stop()).await?;
+        self.reaction.stop(&lifecycle_ctx::plugin_stop()).await?;
         self.runner.shutdown().await
     }
 }
@@ -205,7 +206,7 @@ async fn storedproc_erase_removes_only_its_owner_rows_and_repeats() -> Result<()
         &directory.path().join("a"),
         graph,
         101,
-        sink_settings(&database),
+        reaction_settings(&database),
     )
     .await?;
     first.handle(input(&outputs[0])).await?;
@@ -226,7 +227,7 @@ async fn storedproc_erase_removes_only_its_owner_rows_and_repeats() -> Result<()
         &directory.path().join("a"),
         graph,
         101,
-        sink_settings(&database),
+        reaction_settings(&database),
     )
     .await?;
     again.initialize(&lifecycle_ctx::initialize()).await?;
@@ -263,7 +264,7 @@ async fn storedproc_stream_capacity_is_per_owner_and_recovers_without_restart() 
     )
     .await?;
     let graph = "capacity-graph";
-    let mut settings = sink_settings(&database);
+    let mut settings = reaction_settings(&database);
     settings["maxStreams"] = json!(1);
     let mut consumer =
         Linked::start(&directory.path().join("consumer"), graph, 101, settings).await?;
@@ -323,7 +324,7 @@ async fn storedproc_reconnects_after_its_backend_is_terminated() -> Result<()> {
         &directory.path().join("consumer"),
         "reconnect-graph",
         101,
-        sink_settings(&database),
+        reaction_settings(&database),
     )
     .await?;
     consumer.handle(input(&outputs[0])).await?;
@@ -348,7 +349,10 @@ async fn storedproc_reconnects_after_its_backend_is_terminated() -> Result<()> {
         )
         .await?
         .get(0);
-    assert_eq!(sessions, 1, "the sink replaced its terminated connection");
+    assert_eq!(
+        sessions, 1,
+        "the reaction replaced its terminated connection"
+    );
     consumer.stop(&lifecycle_ctx::stop()).await?;
     drop(consumer);
     tls::retired(&database).await?;
@@ -375,7 +379,7 @@ async fn storedproc_recovers_after_a_failed_delivery_without_restart() -> Result
         &directory.path().join("consumer"),
         "recovery-graph",
         101,
-        sink_settings(&database),
+        reaction_settings(&database),
     )
     .await?;
     for _ in 0..2 {
@@ -408,14 +412,14 @@ async fn storedproc_least_privilege_role_uses_a_precreated_progress_table() -> R
             "CREATE SCHEMA drasi;
              {};
              CREATE TABLE drasi.readonly (LIKE drasi.progress INCLUDING ALL);
-             CREATE ROLE sink_role LOGIN PASSWORD 'sink-password';
+             CREATE ROLE reaction_role LOGIN PASSWORD 'reaction-password';
              REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-             GRANT USAGE ON SCHEMA drasi TO sink_role;
+             GRANT USAGE ON SCHEMA drasi TO reaction_role;
              GRANT SELECT, INSERT, UPDATE, DELETE ON drasi.progress, drasi.progress_dead_letter
-                 TO sink_role;
-             GRANT SELECT ON drasi.readonly TO sink_role;
-             GRANT SELECT, INSERT, UPDATE, DELETE ON mirrored, calls TO sink_role;
-             GRANT SELECT ON failure_gate TO sink_role;",
+                 TO reaction_role;
+             GRANT SELECT ON drasi.readonly TO reaction_role;
+             GRANT SELECT, INSERT, UPDATE, DELETE ON mirrored, calls TO reaction_role;
+             GRANT SELECT ON failure_gate TO reaction_role;",
             create_table_sql(&table)
         ))
         .await?;
@@ -427,9 +431,9 @@ async fn storedproc_least_privilege_role_uses_a_precreated_progress_table() -> R
     )
     .await?;
     let settings = |progress: &str| {
-        let mut settings = sink_settings(&database);
-        settings["user"] = json!("sink_role");
-        settings["password"] = json!("sink-password");
+        let mut settings = reaction_settings(&database);
+        settings["user"] = json!("reaction_role");
+        settings["password"] = json!("reaction-password");
         settings["progressTable"] = json!(progress);
         settings
     };
@@ -490,7 +494,7 @@ async fn storedproc_least_privilege_role_uses_a_precreated_progress_table() -> R
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires the dynamic PostgreSQL sink library (see libraries.rs)"]
+#[ignore = "requires the dynamic PostgreSQL reaction library (see libraries.rs)"]
 async fn storedproc_rejects_template_injection_at_construction() -> Result<()> {
     let plugins = plugins(true)?;
     let directory = tempfile::tempdir()?;
@@ -576,7 +580,7 @@ async fn storedproc_delivers_in_memory_queries_only_at_least_once_by_opt_in() ->
         &directory.path().join("strict"),
         graph,
         101,
-        sink_settings(&database),
+        reaction_settings(&database),
     )
     .await?;
     // The graph refuses this edge when it binds it (the exactly-once input
@@ -597,7 +601,7 @@ async fn storedproc_delivers_in_memory_queries_only_at_least_once_by_opt_in() ->
 
     // With atLeastOnce the effect is applied once per producer run; a retry
     // of the same input is deduplicated by the destination cursor.
-    let mut settings = sink_settings(&database);
+    let mut settings = reaction_settings(&database);
     settings["deliveryGuarantee"] = json!("atLeastOnce");
     let mut opted = started(
         &plugins,

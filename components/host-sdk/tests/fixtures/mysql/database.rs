@@ -442,7 +442,7 @@ impl Database {
             "maxProtocolBytes":1048576,"ioTimeoutMs":10000
         })
     }
-    pub(crate) fn sink_settings(&self) -> Value {
+    pub(crate) fn reaction_settings(&self) -> Value {
         json!({
             "host":"127.0.0.1","sslMode":"disable","port":self.port,"database":self.name,"user":"root","password":MYSQL_PASSWORD,
             "outputs":{"left":{"component":fixture_id("left"),"port":"out"},"right":{"component":fixture_id("right"),"port":"out"}},

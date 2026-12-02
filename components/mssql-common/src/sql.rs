@@ -2,9 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! SQL Server command rendering and parameter binding. Routing is the
-//! shared rule of every sink, re-exported as [`routing`].
+//! shared rule of every reaction, re-exported as [`routing`].
 //!
-//! The stored-procedure sink renders commands with the shared template
+//! The stored-procedure reaction renders commands with the shared template
 //! engine and its parameter-only rule (`drasi-template-common`) and checks
 //! them with [`RenderedCommand::checked`].
 

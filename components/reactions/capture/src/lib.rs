@@ -4,7 +4,7 @@
 
 mod component;
 
-use drasi_contracts::{GraphChangeCodec, SinkCompletion};
+use drasi_contracts::{GraphChangeCodec, ReactionCompletion};
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
     PluginDefinition,
@@ -35,17 +35,17 @@ impl Factory for CaptureFactory {
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
         let configuration = component::Configuration::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_sink(configuration.on_permanent_failure))
+        Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }
     fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
         component::configuration_definition().details()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::sink(
+        FactoryMetadata::reaction(
             STANDARD_CAPTURE,
             component::configuration_definition().schema(),
-            SinkCompletion::Handled,
+            ReactionCompletion::Handled,
         )
     }
 
@@ -55,7 +55,7 @@ impl Factory for CaptureFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        Ok(Component::Sink(Box::new(component::Capture::new(
+        Ok(Component::Reaction(Box::new(component::Capture::new(
             self.metadata().descriptor(request.id.clone())?,
             request.configuration.clone(),
         )?))

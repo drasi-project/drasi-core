@@ -508,7 +508,7 @@ async fn process_exit_and_graph_replay() -> Result<()> {
         .dependencies
         .insert("processing".into(), vec![resource.clone()]);
     let source = ComponentId::try_new("47f9883c-b5bc-5df1-aef0-c070a8ad0948")?;
-    let sink = ComponentId::try_new("59819eaa-431d-5329-be28-00ff894a33d3")?;
+    let reaction = ComponentId::try_new("59819eaa-431d-5329-be28-00ff894a33d3")?;
     let query = component_id()?;
     let output_port = PortId::try_new("out")?;
     let input_port = PortId::try_new("in")?;
@@ -547,12 +547,12 @@ async fn process_exit_and_graph_replay() -> Result<()> {
             specification,
             factory,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(Sink {
+            Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
-                    sink.clone(),
+                    reaction.clone(),
                     vec![port("in", PortDirection::Input)?],
                 )?,
                 received: received.clone(),
@@ -569,7 +569,7 @@ async fn process_exit_and_graph_replay() -> Result<()> {
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(query.clone(), output_port.clone()),
-                Endpoint::new(sink, input_port),
+                Endpoint::new(reaction, input_port),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )

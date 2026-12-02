@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `QueryReplayTransformer` and `CheckpointedSink` recovery scenarios over the
+//! `QueryReplayTransformer` and `CheckpointedReaction` recovery scenarios over the
 //! query plugin's own recovery reader: producer identity, retained-history
 //! gaps, handling failures, query resets and graph handoff.
 
@@ -169,9 +169,9 @@ impl Component for Destination {
 }
 
 #[async_trait]
-impl EnvelopeSink for Destination {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Destination {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         (port.as_str() == "in").then_some(self as &mut dyn SnapshotConsumer)
@@ -228,26 +228,26 @@ fn checkpointed(
     progress: Arc<dyn ConsumerProgressStore>,
     state: Arc<Handled>,
     skips: bool,
-) -> Result<CheckpointedSink> {
-    let sink = CheckpointedSink::new(Box::new(destination(state)?), progress)?;
+) -> Result<CheckpointedReaction> {
+    let reaction = CheckpointedReaction::new(Box::new(destination(state)?), progress)?;
     Ok(if skips {
-        sink.allow_skipped_resets()
+        reaction.allow_skipped_resets()
     } else {
-        sink
+        reaction
     })
 }
 
-async fn deliver(sink: &mut CheckpointedSink, outputs: Vec<OutputEnvelope>) -> Result<()> {
+async fn deliver(reaction: &mut CheckpointedReaction, outputs: Vec<OutputEnvelope>) -> Result<()> {
     for output in outputs {
-        sink.handle(envelope(output.envelope)).await?;
+        reaction.handle(envelope(output.envelope)).await?;
     }
     Ok(())
 }
 
-/// Start `replay` and hand its initial snapshot to `sink`.
+/// Start `replay` and hand its initial snapshot to `reaction`.
 async fn initial(
     replay: &mut QueryReplayTransformer,
-    sink: &mut CheckpointedSink,
+    reaction: &mut CheckpointedReaction,
 ) -> Result<ChangeEnvelope> {
     replay.start(&crate::hooks::start_ctx()).await?;
     let snapshot = replay
@@ -256,7 +256,7 @@ async fn initial(
         .pop()
         .context("initial snapshot")?
         .envelope;
-    sink.handle(envelope(snapshot.clone())).await?;
+    reaction.handle(envelope(snapshot.clone())).await?;
     Ok(snapshot)
 }
 
@@ -275,9 +275,9 @@ async fn recreated_volatile_producers_require_explicit_recovery_even_at_identica
             let alice = emit(&mut old, 1, "Alice").await?;
             let progress = Arc::new(MemoryConsumerProgress::default());
             let handled = Arc::new(Handled::default());
-            let mut sink = checkpointed(progress.clone(), handled.clone(), true)?;
+            let mut reaction = checkpointed(progress.clone(), handled.clone(), true)?;
             let mut first = replay(reader(&old)?, progress.clone(), policy)?;
-            let old_snapshot = initial(&mut first, &mut sink).await?;
+            let old_snapshot = initial(&mut first, &mut reaction).await?;
             let old_checkpoint = progress.load(&component_id()?).await?.context("handled")?;
             old.stop(&crate::hooks::stop_ctx()).await?;
             drop(old);
@@ -313,7 +313,7 @@ async fn recreated_volatile_producers_require_explicit_recovery_even_at_identica
                 } else {
                     assert!(QueryChangeCodec::is_snapshot(&output[0].envelope));
                 }
-                deliver(&mut sink, output).await?;
+                deliver(&mut reaction, output).await?;
                 let saved = progress.load(&component_id()?).await?.context("adopted")?;
                 assert_eq!(saved.identity, identity);
                 assert_eq!(saved.sequence, if empty { 0 } else { 1 });
@@ -329,8 +329,8 @@ async fn recreated_volatile_producers_require_explicit_recovery_even_at_identica
                 } else {
                     assert_eq!(handled.names(), ["Alice"]);
                 }
-                assert!(sink.handle(envelope(alice.clone())).await.is_err());
-                assert!(sink.handle(envelope(old_snapshot)).await.is_err());
+                assert!(reaction.handle(envelope(alice.clone())).await.is_err());
+                assert!(reaction.handle(envelope(old_snapshot)).await.is_err());
                 assert!(restored.transform(envelope(alice)).await.is_err());
                 assert_eq!(progress.load(&component_id()?).await?, Some(saved));
             }
@@ -348,13 +348,13 @@ async fn a_dropped_live_event_is_replayed_before_the_later_event_and_duplicates_
     let reader = reader(&query)?;
     let progress = Arc::new(MemoryConsumerProgress::default());
     let handled = Arc::new(Handled::default());
-    let mut sink = checkpointed(progress.clone(), handled.clone(), false)?;
+    let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
         reader.clone(),
         progress.clone(),
         ConsumerRecoveryPolicy::Strict,
     )?;
-    initial(&mut replay, &mut sink).await?;
+    initial(&mut replay, &mut reaction).await?;
     let second = emit(&mut query, 2, "Bob").await?;
     let third = emit(&mut query, 3, "Charlie").await?;
     let output = replay.transform(envelope(third.clone())).await?;
@@ -374,7 +374,7 @@ async fn a_dropped_live_event_is_replayed_before_the_later_event_and_duplicates_
         1,
         "reading cannot acknowledge delivery"
     );
-    deliver(&mut sink, output).await?;
+    deliver(&mut reaction, output).await?;
     assert_eq!(handled.names(), ["Charlie"]);
     assert_eq!(handled.sequences(), [2, 3]);
     assert_eq!(
@@ -396,9 +396,9 @@ async fn live_retention_gaps_fail_reset_or_emit_an_explicit_skip_before_retained
         let reader = reader(&query)?;
         let progress = Arc::new(MemoryConsumerProgress::default());
         let handled = Arc::new(Handled::default());
-        let mut sink = checkpointed(progress.clone(), handled.clone(), true)?;
+        let mut reaction = checkpointed(progress.clone(), handled.clone(), true)?;
         let mut replay = replay(reader.clone(), progress.clone(), policy)?;
-        initial(&mut replay, &mut sink).await?;
+        initial(&mut replay, &mut reaction).await?;
         emit(&mut query, 2, "Bob").await?;
         let third = emit(&mut query, 3, "Charlie").await?;
         let output = replay.transform(envelope(third.clone())).await;
@@ -434,7 +434,7 @@ async fn live_retention_gaps_fail_reset_or_emit_an_explicit_skip_before_retained
                 );
                 assert_eq!(QueryChangeCodec::query_sequence(&output[1].envelope)?, 3);
             }
-            deliver(&mut sink, output).await?;
+            deliver(&mut reaction, output).await?;
             assert_eq!(handled.names(), ["Charlie"]);
             assert_eq!(
                 progress
@@ -457,19 +457,21 @@ async fn partial_handling_failure_restarts_from_the_last_successfully_handled_de
     emit(&mut query, 1, "Alice").await?;
     let progress = Arc::new(MemoryConsumerProgress::default());
     let handled = Arc::new(Handled::default());
-    let mut sink = checkpointed(progress.clone(), handled.clone(), false)?;
+    let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
         reader(&query)?,
         progress.clone(),
         ConsumerRecoveryPolicy::Strict,
     )?;
-    initial(&mut replay, &mut sink).await?;
+    initial(&mut replay, &mut reaction).await?;
     emit(&mut query, 2, "Bob").await?;
     let third = emit(&mut query, 3, "Charlie").await?;
     let output = replay.transform(envelope(third)).await?;
     handled.fail_sequence.store(3, Ordering::Release);
-    sink.handle(envelope(output[0].envelope.clone())).await?;
-    assert!(sink
+    reaction
+        .handle(envelope(output[0].envelope.clone()))
+        .await?;
+    assert!(reaction
         .handle(envelope(output[1].envelope.clone()))
         .await
         .is_err());
@@ -486,7 +488,7 @@ async fn partial_handling_failure_restarts_from_the_last_successfully_handled_de
     let retry = replay.on_wakeup().await?;
     assert_eq!(retry.len(), 1);
     assert_eq!(QueryChangeCodec::query_sequence(&retry[0].envelope)?, 3);
-    deliver(&mut sink, retry).await?;
+    deliver(&mut reaction, retry).await?;
     assert_eq!(handled.names(), ["Charlie"]);
     assert_eq!(handled.sequences(), [2, 3]);
     query.stop(&crate::hooks::stop_ctx()).await?;
@@ -500,13 +502,13 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
         emit(&mut old, 1, "Alice").await?;
         let progress = Arc::new(MemoryConsumerProgress::default());
         let handled = Arc::new(Handled::default());
-        let mut sink = checkpointed(progress.clone(), handled.clone(), false)?;
+        let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
         let mut first = replay(
             reader(&old)?,
             progress.clone(),
             ConsumerRecoveryPolicy::AutoReset,
         )?;
-        initial(&mut first, &mut sink).await?;
+        initial(&mut first, &mut reaction).await?;
         let saved = progress.load(&component_id()?).await?;
         old.stop(&crate::hooks::stop_ctx()).await?;
         drop(old);
@@ -527,7 +529,7 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
         if cancel {
             handled.block_snapshot.store(true, Ordering::Release);
             tokio::time::timeout(Duration::from_secs(5), async {
-                let handling = sink.handle(envelope(reset));
+                let handling = reaction.handle(envelope(reset));
                 tokio::pin!(handling);
                 tokio::select! {
                     _ = handled.entered.notified() => {},
@@ -537,12 +539,12 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
             .await?;
         } else {
             handled.fail_snapshot.store(true, Ordering::Release);
-            assert!(sink.handle(envelope(reset)).await.is_err());
+            assert!(reaction.handle(envelope(reset)).await.is_err());
         }
         assert_eq!(progress.load(&component_id()?).await?, saved);
         restored.stop(&crate::hooks::stop_ctx()).await?;
         restored.start(&crate::hooks::start_ctx()).await?;
-        deliver(&mut sink, restored.on_wakeup().await?).await?;
+        deliver(&mut reaction, restored.on_wakeup().await?).await?;
         assert_eq!(handled.names(), ["Bob"]);
         assert_eq!(
             progress.load(&component_id()?).await?,
@@ -586,15 +588,19 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
     let reader = reader(&query)?;
     let progress = Arc::new(MemoryConsumerProgress::default());
     let handled = Arc::new(Handled::default());
-    let mut sink = checkpointed(progress.clone(), handled.clone(), false)?;
+    let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
         reader.clone(),
         progress.clone(),
         ConsumerRecoveryPolicy::AutoReset,
     )?;
-    let initial = initial(&mut replay, &mut sink).await?;
+    let initial = initial(&mut replay, &mut reaction).await?;
     let old = emit(&mut query, 2, "Alicia").await?;
-    deliver(&mut sink, replay.transform(envelope(old.clone())).await?).await?;
+    deliver(
+        &mut reaction,
+        replay.transform(envelope(old.clone())).await?,
+    )
+    .await?;
     let previous = progress.load(&component_id()?).await?.context("handled")?;
     rows.lock().expect("bootstrap rows").clear();
     // A query-result envelope is not a valid query input: the query fails and
@@ -609,7 +615,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
     assert_eq!(output.len(), 1);
     assert!(QueryChangeCodec::is_snapshot(&output[0].envelope));
     assert!(output[0].envelope.changes().operations().is_empty());
-    deliver(&mut sink, output).await?;
+    deliver(&mut reaction, output).await?;
     // Each volatile initialization, including a reset, publishes a new
     // producer incarnation; the consumer adopts the reset view's position.
     let recovered = progress.load(&component_id()?).await?.context("reset")?;
@@ -624,7 +630,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
         }
     );
     assert!(handled.names().is_empty());
-    assert!(sink.handle(envelope(old)).await.is_err());
+    assert!(reaction.handle(envelope(old)).await.is_err());
     query.stop(&crate::hooks::stop_ctx()).await?;
     Ok(())
 }
@@ -740,7 +746,7 @@ async fn checkpointed_snapshot_handler_is_port_scoped_and_keeps_the_checkpointed
     let reader = reader(&query)?;
     let progress = Arc::new(MemoryConsumerProgress::default());
     let handled = Arc::new(Handled::default());
-    let mut sink = checkpointed(progress.clone(), handled.clone(), false)?;
+    let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
         reader.clone(),
         progress.clone(),
@@ -756,18 +762,21 @@ async fn checkpointed_snapshot_handler_is_port_scoped_and_keeps_the_checkpointed
     let live = emit(&mut query, 2, "Bob").await?;
 
     let port = PortId::try_new("in")?;
-    assert!(sink.snapshot_consumer(&PortId::try_new("other")?).is_none());
-    assert!(sink
+    assert!(reaction
+        .snapshot_consumer(&PortId::try_new("other")?)
+        .is_none());
+    assert!(reaction
         .snapshot_consumer(&port)
-        .context("the inner sink handles snapshots on in")?
+        .context("the inner reaction handles snapshots on in")?
         .replace_snapshot(envelope(live))
         .await
         .is_err());
     assert_eq!(handled.replacements.load(Ordering::Acquire), 0);
     assert_eq!(progress.load(&component_id()?).await?, None);
 
-    sink.snapshot_consumer(&port)
-        .context("the inner sink handles snapshots on in")?
+    reaction
+        .snapshot_consumer(&port)
+        .context("the inner reaction handles snapshots on in")?
         .replace_snapshot(envelope(snapshot))
         .await?;
     assert_eq!(handled.replacements.load(Ordering::Acquire), 1);
@@ -824,7 +833,7 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
     let progress = Arc::new(MemoryConsumerProgress::default());
     let handled = Arc::new(Handled::default());
     handled.fail_snapshot.store(true, Ordering::Release);
-    let mut sink = checkpointed(progress.clone(), handled.clone(), false)?;
+    let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
         reader.clone(),
         progress.clone(),
@@ -837,7 +846,7 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
         .pop()
         .context("snapshot")?
         .envelope;
-    assert!(sink.handle(envelope(snapshot)).await.is_err());
+    assert!(reaction.handle(envelope(snapshot)).await.is_err());
     assert_eq!(progress.load(&component_id()?).await?, None);
     replay.stop(&crate::hooks::stop_ctx()).await?;
     replay.start(&crate::hooks::start_ctx()).await?;
@@ -847,7 +856,7 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
         .pop()
         .context("snapshot retry")?
         .envelope;
-    sink.handle(envelope(snapshot)).await?;
+    reaction.handle(envelope(snapshot)).await?;
     assert_eq!(
         progress.load(&component_id()?).await?,
         Some(checkpoint(&reader, 0).await?)
@@ -855,7 +864,7 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
     let live = emit(&mut query, 2, "Alicia").await?;
     let forwarded = replay.transform(envelope(live.clone())).await?;
     assert_eq!(forwarded.len(), 1);
-    deliver(&mut sink, forwarded).await?;
+    deliver(&mut reaction, forwarded).await?;
     assert!(
         replay.transform(envelope(live)).await?.is_empty(),
         "an overlapping live delivery is not handed off twice"
@@ -936,7 +945,7 @@ impl EnvelopeSource for LiveSource {
     }
 }
 
-/// A bootstrapped plugin query, its consumer replay and a checkpointed sink
+/// A bootstrapped plugin query, its consumer replay and a checkpointed reaction
 /// run as graph components: the covered live input is filtered and the later
 /// one handed off after the snapshot.
 #[tokio::test(flavor = "current_thread")]
@@ -950,13 +959,13 @@ async fn graph_bootstrap_snapshot_and_live_handoff_run_through_real_components()
         ConsumerRecoveryPolicy::AutoReset,
     )?;
     let handled = Arc::new(Handled::default());
-    let sink = checkpointed(progress.clone(), handled.clone(), false)?;
+    let reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let source = ComponentId::try_new("1b0e2e7a-07a3-5b8c-9a54-0f4b3b0e5a01")?;
     let endpoint = |component: &ComponentId, port: &str| -> Result<Endpoint> {
         Ok(Endpoint::new(component.clone(), PortId::try_new(port)?))
     };
     let replay_id = ComponentId::try_new("5503cf54-4f17-5fb9-a8f7-7c39938da163")?;
-    let sink_id = ComponentId::try_new("6f8a6e68-eeee-539e-b571-5b0a05c0ea2f")?;
+    let reaction_id = ComponentId::try_new("6f8a6e68-eeee-539e-b571-5b0a05c0ea2f")?;
     let mut graph = Graph::builder(GRAPH)
         .source(
             name("source")?,
@@ -975,7 +984,7 @@ async fn graph_bootstrap_snapshot_and_live_handoff_run_through_real_components()
         )
         .transformer(name("query")?, Box::new(query))
         .transformer(name("replay")?, Box::new(replay))
-        .sink(name("sink")?, Box::new(sink))
+        .reaction(name("reaction")?, Box::new(reaction))
         .bind_stream(endpoint(&source, "out")?, StreamId::try_new("source/out")?)
         .bind_stream(
             endpoint(&component_id()?, "out")?,
@@ -997,7 +1006,7 @@ async fn graph_bootstrap_snapshot_and_live_handoff_run_through_real_components()
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint(&replay_id, "out")?, endpoint(&sink_id, "in")?),
+            EdgeDefinition::new(endpoint(&replay_id, "out")?, endpoint(&reaction_id, "in")?),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()?;

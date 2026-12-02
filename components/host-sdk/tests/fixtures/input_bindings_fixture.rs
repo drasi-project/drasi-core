@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use drasi_contracts::{
     ChangeEnvelope, ComponentDescriptor, ComponentRole, DeliveryHandler, DeliveryItem,
     GraphChangeCodec, ImplementationIdentity, InputBinding, InputEnvelope, OutputEnvelope,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, Schema, SinkCompletion,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion, Schema,
 };
 use drasi_plugin_sdk as sdk;
 use std::{io::Write, path::PathBuf, sync::Arc};
@@ -260,7 +260,7 @@ impl sdk::Factory for ConsumerFactory {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/input-binding-consumer", "1")
                 .expect("fixture identity"),
-            role: ComponentRole::Sink,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::ConfigSchema::from_fields([(
                 "observations",
@@ -273,7 +273,7 @@ impl sdk::Factory for ConsumerFactory {
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-            completion: Some(SinkCompletion::Handled),
+            completion: Some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 input_binding_updates: true,
                 services: sdk::HostServices {

@@ -10,14 +10,14 @@
 //! and the factory's update-planning matrix. A plugin supplies only a
 //! [`SourceProbe`] that can offer one event to its source from outside.
 //!
-//! [`SinkConformance`] does the same for sinks: start/stop/restart, Pause
+//! [`ReactionConformance`] does the same for reactions: start/stop/restart, Pause
 //! (host-driven, gated or `unsupported`), Drain and Abort, retrying a failed
 //! input without a restart, idempotent erasure, configuration round-trips,
-//! the update matrix and live updates. A plugin supplies a [`SinkProbe`] that
+//! the update matrix and live updates. A plugin supplies a [`ReactionProbe`] that
 //! builds inputs and observes its destination.
 //!
 //! Both suites run against a [`ConformanceTarget`]. [`SourceConformance::new`]
-//! and [`SinkConformance::new`] wrap a linked [`Factory`]; the Host SDK's
+//! and [`ReactionConformance::new`] wrap a linked [`Factory`]; the Host SDK's
 //! loaded-library driver (`drasi_host_sdk::plugins::conformance`, feature
 //! `test-support`) supplies a target that drives a built dynamic library
 //! through the exported C ABI. The same scenarios and probes then cover both
@@ -31,7 +31,7 @@ use crate::{
         ResumeContext, StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
     },
     ApplyUpdateRequest, Component, ConfigDetails, ControlSender, CreateRequest, Factory,
-    FactoryMetadata, PluginComponent, PluginSink, PluginSource, ServiceBindings, UpdateRequest,
+    FactoryMetadata, PluginComponent, PluginReaction, PluginSource, ServiceBindings, UpdateRequest,
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
@@ -82,9 +82,9 @@ pub trait SourceSubject: LifecycleSubject {
     async fn next(&mut self) -> Result<bool>;
 }
 
-/// A sink under test.
+/// A reaction under test.
 #[async_trait]
-pub trait SinkSubject: LifecycleSubject {
+pub trait ReactionSubject: LifecycleSubject {
     async fn handle(&mut self, input: InputEnvelope) -> Result<()>;
 }
 
@@ -102,12 +102,12 @@ pub trait ConformanceTarget: Send + Sync {
         id: &ComponentId,
         configuration: Value,
     ) -> Result<Box<dyn SourceSubject>>;
-    fn create_sink(
+    fn create_reaction(
         &self,
         id: &ComponentId,
         configuration: Value,
         inputs: &[InputBinding],
-    ) -> Result<Box<dyn SinkSubject>>;
+    ) -> Result<Box<dyn ReactionSubject>>;
     /// The linked factory, when there is one. Live update application needs it.
     fn linked_factory(&self) -> Option<&dyn Factory> {
         None
@@ -171,13 +171,13 @@ impl ConformanceTarget for LinkedTarget<'_> {
     ) -> Result<Box<dyn SourceSubject>> {
         Ok(Box::new(Linked(create_source(self.0, id, configuration)?)))
     }
-    fn create_sink(
+    fn create_reaction(
         &self,
         id: &ComponentId,
         configuration: Value,
         inputs: &[InputBinding],
-    ) -> Result<Box<dyn SinkSubject>> {
-        Ok(Box::new(Linked(create_sink(
+    ) -> Result<Box<dyn ReactionSubject>> {
+        Ok(Box::new(Linked(create_reaction(
             self.0,
             id,
             configuration,
@@ -225,7 +225,7 @@ macro_rules! linked_lifecycle {
     };
 }
 linked_lifecycle!(dyn PluginSource);
-linked_lifecycle!(dyn PluginSink);
+linked_lifecycle!(dyn PluginReaction);
 
 #[async_trait]
 impl SourceSubject for Linked<dyn PluginSource> {
@@ -235,7 +235,7 @@ impl SourceSubject for Linked<dyn PluginSource> {
 }
 
 #[async_trait]
-impl SinkSubject for Linked<dyn PluginSink> {
+impl ReactionSubject for Linked<dyn PluginReaction> {
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.0.handle(input).await
     }
@@ -766,32 +766,32 @@ async fn apply(
     .map_err(|error| anyhow::anyhow!("apply failed: {error}"))
 }
 
-/// Constructs a sink bound to `inputs` through the factory's standalone path.
-pub fn create_sink(
+/// Constructs a reaction bound to `inputs` through the factory's standalone path.
+pub fn create_reaction(
     factory: &dyn Factory,
     id: &ComponentId,
     configuration: Value,
     inputs: &[InputBinding],
-) -> Result<Box<dyn PluginSink>> {
+) -> Result<Box<dyn PluginReaction>> {
     let mut request = create_request(factory, id, configuration);
     request.inputs = inputs.to_vec();
     match factory
         .create(&request, ControlSender::default(), ServiceBindings::none())?
         .component
     {
-        Component::Sink(sink) => Ok(sink),
-        _ => anyhow::bail!("factory did not create a plain sink"),
+        Component::Reaction(reaction) => Ok(reaction),
+        _ => anyhow::bail!("factory did not create a plain reaction"),
     }
 }
 
-/// Plugin-specific access to a sink's inputs and destination.
+/// Plugin-specific access to a reaction's inputs and destination.
 #[async_trait]
-pub trait SinkProbe: Send + Sync {
-    /// An input envelope for the sink's input port carrying one change with
+pub trait ReactionProbe: Send + Sync {
+    /// An input envelope for the reaction's input port carrying one change with
     /// the given producer sequence.
     fn input(&self, sequence: u64) -> Result<InputEnvelope>;
     /// Waits until the destination has observed at least `count` deliveries
-    /// in total, failing after a bounded wait. Sinks whose destination is a
+    /// in total, failing after a bounded wait. Reactions whose destination is a
     /// subscriber (SSE) observe through their own client.
     async fn expect_delivered(&self, configuration: &Value, count: usize) -> Result<()>;
     /// Makes the destination fail (`false`) or succeed (`true`). Returns
@@ -801,15 +801,15 @@ pub trait SinkProbe: Send + Sync {
     }
 }
 
-/// Runs the standard native-sink scenarios against one target.
-pub struct SinkConformance<'a, T = LinkedTarget<'a>> {
+/// Runs the standard native-reaction scenarios against one target.
+pub struct ReactionConformance<'a, T = LinkedTarget<'a>> {
     target: T,
     _linked: std::marker::PhantomData<&'a ()>,
     id: ComponentId,
     inputs: Vec<InputBinding>,
 }
 
-impl<'a> SinkConformance<'a> {
+impl<'a> ReactionConformance<'a> {
     /// Runs against a linked factory, including live update application.
     pub fn new(factory: &'a dyn Factory, id: &str, inputs: Vec<InputBinding>) -> Result<Self> {
         Ok(Self {
@@ -821,7 +821,7 @@ impl<'a> SinkConformance<'a> {
     }
 }
 
-impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
+impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
     /// Runs against any target, such as a loaded dynamic library.
     /// [`Self::apply`] needs a linked target.
     pub fn with_target(target: T, id: &str, inputs: Vec<InputBinding>) -> Result<Self> {
@@ -837,9 +837,9 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
         &self.id
     }
 
-    fn create(&self, configuration: Value) -> Result<Box<dyn SinkSubject>> {
+    fn create(&self, configuration: Value) -> Result<Box<dyn ReactionSubject>> {
         self.target
-            .create_sink(&self.id, configuration, &self.inputs)
+            .create_reaction(&self.id, configuration, &self.inputs)
     }
 
     fn linked(&self) -> Result<&dyn Factory> {
@@ -929,15 +929,15 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
 
     async fn deliver(
         &self,
-        sink: &mut dyn SinkSubject,
-        probe: &dyn SinkProbe,
+        reaction: &mut dyn ReactionSubject,
+        probe: &dyn ReactionProbe,
         sequence: u64,
         delivered: usize,
     ) -> Result<()> {
-        step("handle", sink.handle(probe.input(sequence)?))
+        step("handle", reaction.handle(probe.input(sequence)?))
             .await?
             .with_context(|| format!("handle of sequence {sequence} failed"))?;
-        let configuration = sink.configuration()?;
+        let configuration = reaction.configuration()?;
         step(
             "expect delivered",
             probe.expect_delivered(&configuration, delivered),
@@ -949,25 +949,26 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
     /// Initialize, stop before start, start, double start refused, delivery,
     /// Pause/Resume (or `unsupported`), Drain, refusal while stopped, restart,
     /// Abort and a preserving dispose.
-    pub async fn lifecycle(&self, configuration: Value, probe: &dyn SinkProbe) -> Result<()> {
-        let mut sink = self.create(configuration)?;
-        sink.initialize(contexts::scope("initialize")).await?;
-        sink.stop(contexts::scope("stop"), StopMode::Drain)
+    pub async fn lifecycle(&self, configuration: Value, probe: &dyn ReactionProbe) -> Result<()> {
+        let mut reaction = self.create(configuration)?;
+        reaction.initialize(contexts::scope("initialize")).await?;
+        reaction
+            .stop(contexts::scope("stop"), StopMode::Drain)
             .await
             .context("stop before start must succeed")?;
-        step("start", sink.start(contexts::scope("start"))).await??;
+        step("start", reaction.start(contexts::scope("start"))).await??;
         repeated_start(
-            sink.as_mut(),
+            reaction.as_mut(),
             self.target.acknowledges_repeated_transitions(),
         )
         .await?;
         let mut delivered = 1;
-        self.deliver(sink.as_mut(), probe, 1, delivered).await?;
-        match step("pause", sink.pause(contexts::scope("pause"))).await? {
+        self.deliver(reaction.as_mut(), probe, 1, delivered).await?;
+        match step("pause", reaction.pause(contexts::scope("pause"))).await? {
             Ok(()) => {
-                step("resume", sink.resume(contexts::scope("resume"))).await??;
+                step("resume", reaction.resume(contexts::scope("resume"))).await??;
                 delivered += 1;
-                self.deliver(sink.as_mut(), probe, 2, delivered).await?;
+                self.deliver(reaction.as_mut(), probe, 2, delivered).await?;
             }
             Err(error) => ensure!(
                 error.kind() == LifecycleErrorKind::Unsupported,
@@ -976,26 +977,26 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
         }
         step(
             "drain stop",
-            sink.stop(contexts::scope("stop"), StopMode::Drain),
+            reaction.stop(contexts::scope("stop"), StopMode::Drain),
         )
         .await??;
         ensure!(
-            step("handle while stopped", sink.handle(probe.input(3)?))
+            step("handle while stopped", reaction.handle(probe.input(3)?))
                 .await?
                 .is_err(),
-            "a stopped sink must refuse input"
+            "a stopped reaction must refuse input"
         );
-        step("restart", sink.start(contexts::scope("start"))).await??;
+        step("restart", reaction.start(contexts::scope("start"))).await??;
         delivered += 1;
-        self.deliver(sink.as_mut(), probe, 4, delivered).await?;
+        self.deliver(reaction.as_mut(), probe, 4, delivered).await?;
         step(
             "abort stop",
-            sink.stop(contexts::scope("stop"), StopMode::Abort),
+            reaction.stop(contexts::scope("stop"), StopMode::Abort),
         )
         .await??;
         step(
             "dispose",
-            sink.dispose(
+            reaction.dispose(
                 contexts::scope("dispose"),
                 DisposeReason::Shutdown,
                 StateIntent::Preserve,
@@ -1012,16 +1013,16 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
     pub async fn retry_after_failure(
         &self,
         configuration: Value,
-        probe: &dyn SinkProbe,
+        probe: &dyn ReactionProbe,
     ) -> Result<()> {
         if !probe.set_available(false).await? {
             return Ok(());
         }
-        let mut sink = self.create(configuration)?;
-        sink.initialize(contexts::scope("initialize")).await?;
-        step("start", sink.start(contexts::scope("start"))).await??;
+        let mut reaction = self.create(configuration)?;
+        reaction.initialize(contexts::scope("initialize")).await?;
+        step("start", reaction.start(contexts::scope("start"))).await??;
         let input = probe.input(1)?;
-        let failure = step("failed handle", sink.handle(input.clone()))
+        let failure = step("failed handle", reaction.handle(input.clone()))
             .await?
             .err()
             .context("delivery to an unavailable destination must fail")?;
@@ -1032,16 +1033,18 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
              permanent one: {failure:#}"
         );
         probe.set_available(true).await?;
-        step("retried handle", sink.handle(input))
+        step("retried handle", reaction.handle(input))
             .await?
             .context("a failed input must be retryable without a restart")?;
-        let configuration = sink.configuration()?;
+        let configuration = reaction.configuration()?;
         step(
             "expect delivered",
             probe.expect_delivered(&configuration, 1),
         )
         .await??;
-        sink.stop(contexts::scope("stop"), StopMode::Drain).await?;
+        reaction
+            .stop(contexts::scope("stop"), StopMode::Drain)
+            .await?;
         Ok(())
     }
 
@@ -1051,14 +1054,18 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
             self.target.metadata().capabilities.erases_owned_state,
             "factory does not declare erases_owned_state"
         );
-        let mut sink = self.create(configuration)?;
-        sink.initialize(contexts::scope("initialize")).await?;
-        step("start", sink.start(contexts::scope("start"))).await??;
-        step("stop", sink.stop(contexts::scope("stop"), StopMode::Drain)).await??;
+        let mut reaction = self.create(configuration)?;
+        reaction.initialize(contexts::scope("initialize")).await?;
+        step("start", reaction.start(contexts::scope("start"))).await??;
+        step(
+            "stop",
+            reaction.stop(contexts::scope("stop"), StopMode::Drain),
+        )
+        .await??;
         for attempt in [1, 2] {
             step(
                 "erase",
-                sink.dispose(
+                reaction.dispose(
                     contexts::scope("dispose"),
                     DisposeReason::Removal,
                     StateIntent::Erase,
@@ -1078,7 +1085,7 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
         let details = self
             .target
             .configuration_details()
-            .context("production sinks publish configuration details")?;
+            .context("production reactions publish configuration details")?;
         details.validate_schema(&metadata.configuration)?;
         ensure_camel_case_configuration(&metadata.configuration)?;
         for configuration in configurations {
@@ -1119,28 +1126,28 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
     }
 
     /// Applies a retained-object update at its assessed boundary on a running
-    /// sink, then checks the exposed configuration and that delivery works.
+    /// reaction, then checks the exposed configuration and that delivery works.
     pub async fn apply(
         &self,
         current: Value,
         proposed: Value,
-        probe: &dyn SinkProbe,
+        probe: &dyn ReactionProbe,
     ) -> Result<()> {
         let factory = self.linked()?;
-        let mut sink = Linked(create_sink(
+        let mut reaction = Linked(create_reaction(
             factory,
             &self.id,
             current.clone(),
             &self.inputs,
         )?);
-        sink.initialize(contexts::scope("initialize")).await?;
-        step("start", sink.start(contexts::scope("start"))).await??;
-        self.deliver(&mut sink, probe, 1, 1).await?;
+        reaction.initialize(contexts::scope("initialize")).await?;
+        step("start", reaction.start(contexts::scope("start"))).await??;
+        self.deliver(&mut reaction, probe, 1, 1).await?;
         let request = self.update_request(current, proposed.clone());
-        let assessment = sink
+        let assessment = reaction
             .0
             .management()
-            .context("sink must export management")?
+            .context("reaction must export management")?
             .assess(&request)?;
         let plan = assessment.plan().context("update must be supported")?;
         let boundary = UpdateBoundary::from(plan.mode);
@@ -1152,26 +1159,32 @@ impl<'a, T: ConformanceTarget> SinkConformance<'a, T> {
         };
         match boundary {
             UpdateBoundary::Pause => {
-                step("pause", sink.pause(contexts::scope("pause"))).await??;
-                apply(sink.0.as_mut(), boundary, &update).await?;
-                step("resume", sink.resume(contexts::scope("resume"))).await??;
+                step("pause", reaction.pause(contexts::scope("pause"))).await??;
+                apply(reaction.0.as_mut(), boundary, &update).await?;
+                step("resume", reaction.resume(contexts::scope("resume"))).await??;
             }
             UpdateBoundary::Stop => {
-                step("stop", sink.stop(contexts::scope("stop"), StopMode::Drain)).await??;
-                apply(sink.0.as_mut(), boundary, &update).await?;
-                step("restart", sink.start(contexts::scope("start"))).await??;
+                step(
+                    "stop",
+                    reaction.stop(contexts::scope("stop"), StopMode::Drain),
+                )
+                .await??;
+                apply(reaction.0.as_mut(), boundary, &update).await?;
+                step("restart", reaction.start(contexts::scope("start"))).await??;
             }
             UpdateBoundary::Replace => anyhow::bail!("Replace is not a retained-object update"),
         }
         let metadata = factory.metadata();
         let details = factory.configuration_details();
-        let exposed = sink.configuration()?;
+        let exposed = reaction.configuration()?;
         ensure!(
             details.equivalent_with_defaults(&metadata.configuration, &proposed, &exposed)?,
             "configuration() must expose the applied configuration: {proposed} vs {exposed}"
         );
-        self.deliver(&mut sink, probe, 2, 2).await?;
-        sink.stop(contexts::scope("stop"), StopMode::Drain).await?;
+        self.deliver(&mut reaction, probe, 2, 2).await?;
+        reaction
+            .stop(contexts::scope("stop"), StopMode::Drain)
+            .await?;
         Ok(())
     }
 }

@@ -221,7 +221,7 @@ impl SseRenderer {
 
 /// The default browser frame for the ordered changes of one input: the
 /// configured output (alias, component and port), the producing stream's
-/// sequence, the sink's own wall-clock publication time (`publishedAt`,
+/// sequence, the reaction's own wall-clock publication time (`publishedAt`,
 /// milliseconds; not an event or business time) and each change's real
 /// operation, canonical identity and only the images the record carries. A
 /// row consumer applies them to its own state.

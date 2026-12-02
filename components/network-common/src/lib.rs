@@ -4,14 +4,18 @@
 //! Shared helpers for the network components: ingress configuration,
 //! listener security (authentication, rate limiting, TLS) and the shared
 //! HTTP listener, the source ingress runtime with pause/stop control, durable
-//! admission, sink retry policy, client TLS, the outbound HTTP client,
+//! admission, reaction retry policy, client TLS, the outbound HTTP client,
 //! delivery identities and wire conversion.
 //!
 //! This crate registers no component factories. Each component crate owns its
 //! configuration type, factory, transport and export.
 #![warn(unreachable_pub)]
 
-#[cfg(any(feature = "http-sink", feature = "grpc-sink", feature = "ingress"))]
+#[cfg(any(
+    feature = "http-reaction",
+    feature = "grpc-reaction",
+    feature = "ingress"
+))]
 pub mod batching;
 #[cfg(feature = "client-tls")]
 pub mod client_tls;
@@ -26,7 +30,7 @@ pub mod grpc_incoming;
 pub mod http_client;
 #[cfg(feature = "ingress")]
 pub mod ingress;
-#[cfg(feature = "sink")]
+#[cfg(feature = "reaction")]
 pub mod retry;
 #[cfg(feature = "listener")]
 pub mod security;
@@ -40,7 +44,7 @@ pub mod wire;
 pub use tokio_rustls;
 
 pub mod proto {
-    #[cfg(feature = "grpc-sink")]
+    #[cfg(feature = "grpc-reaction")]
     pub use drasi_grpc_common::reaction;
     #[cfg(feature = "grpc-source")]
     pub use drasi_grpc_common::source;

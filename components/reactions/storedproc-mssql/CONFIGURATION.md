@@ -1,4 +1,4 @@
-# SQL Server stored-procedure sink: configuration
+# SQL Server stored-procedure reaction: configuration
 
 Implementation `drasi.mssql/storedproc`, configuration version 1. The
 configuration is one flat camelCase object; unknown fields are rejected.
@@ -40,7 +40,7 @@ Rules checked at construction:
 * `trustServerCertificate` and `tlsCaPem` are mutually exclusive.
   Certificate settings require encryption.
 * Without an identity binding, `user` and a non-empty `password` are required.
-* The sink needs its graph scope (the host always provides it for consumers).
+* The reaction needs its graph scope (the host always provides it for consumers).
 
 `commandTimeoutMs` bounds each server round trip of a statement, not a whole
 input. An expired round trip drops the connection and the operation fails
@@ -55,8 +55,8 @@ Minimal, with literal SQL authentication and TLS:
 {
   "host": "sql.example.internal",
   "database": "orders",
-  "user": "drasi_sink",
-  "password": {"secretRef": "orders-sink-password"},
+  "user": "drasi_reaction",
+  "password": {"secretRef": "orders-reaction-password"},
   "outputs": {"orders": {"component": "bc769198-8a46-426c-acb5-435b084520d0", "port": "out"}},
   "defaultTemplate": {
     "added":   {"template": "EXEC dbo.UpsertOrder {{param after.id}}, {{param (json after)}}, {{param deliveryId}}"},
@@ -75,7 +75,7 @@ Routes for two outputs, a private CA, a pre-created cursor table:
 ```json
 {
   "host": "10.0.4.12", "port": 1433, "database": "analytics",
-  "user": "drasi_sink", "password": {"secretRef": "analytics-sink-password"},
+  "user": "drasi_reaction", "password": {"secretRef": "analytics-reaction-password"},
   "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n",
   "hostNameInCertificate": "sql.analytics.internal",
   "progressTable": "drasi.delivery_progress",
@@ -129,7 +129,7 @@ runs no command but still advances the cursor.
   flow; their bodies follow the same rule. Comments are allowed.
 
 Everything else that could write a value into the SQL text is rejected when
-the sink is created: `{{x}}`, `{{{x}}}`, `{{& x}}`, `{{json x}}` outside
+the reaction is created: `{{x}}`, `{{{x}}}`, `{{& x}}`, `{{json x}}` outside
 `param`, `{{lookup …}}` outside `param`, partials (`{{> p}}`), decorators
 (`{{* d}}`) and other block helpers. Write procedure names and structure as
 literal text.
@@ -150,7 +150,7 @@ retries the same operation.
 
 ### Procedures
 
-Procedures run inside the sink's transaction. For exactly-once delivery they
+Procedures run inside the reaction's transaction. For exactly-once delivery they
 must **not** `COMMIT`, `ROLLBACK`, open a transaction they leave open, or
 produce effects outside SQL Server's transaction. A procedure that changes
 the transaction depth fails the operation permanently and may already have
@@ -159,23 +159,23 @@ are read and discarded.
 
 ### Grants
 
-The sink's login needs:
+The reaction's login needs:
 
 ```sql
-GRANT EXECUTE ON OBJECT::dbo.UpsertOrder TO drasi_sink;      -- each procedure
-GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.drasi_delivery_progress TO drasi_sink;
-GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.drasi_delivery_progress_dead_letter TO drasi_sink;
+GRANT EXECUTE ON OBJECT::dbo.UpsertOrder TO drasi_reaction;      -- each procedure
+GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.drasi_delivery_progress TO drasi_reaction;
+GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.drasi_delivery_progress_dead_letter TO drasi_reaction;
 ```
 
-To let the sink create the tables at its first start, also grant:
+To let the reaction create the tables at its first start, also grant:
 
 ```sql
-GRANT CREATE TABLE TO drasi_sink;
-GRANT ALTER ON SCHEMA::dbo TO drasi_sink;
+GRANT CREATE TABLE TO drasi_reaction;
+GRANT ALTER ON SCHEMA::dbo TO drasi_reaction;
 ```
 
 For a least-privilege login, create the tables in advance instead (format 4,
-identical for the three stored-procedure sinks) and grant only DML:
+identical for the three stored-procedure reactions) and grant only DML:
 
 ```sql
 CREATE TABLE dbo.drasi_delivery_progress (
@@ -217,9 +217,9 @@ its error.
 delivered (a procedure `THROW`/`RAISERROR` or constraint violation, a failed
 render, or a procedure that commits or rolls back):
 
-* `stall` (default): the sink returns a permanent failure and the graph stalls
+* `stall` (default): the reaction returns a permanent failure and the graph stalls
   the node until an operator acts.
-* `skip`: the sink records the operation (delivery ID, stream, sequence,
+* `skip`: the reaction records the operation (delivery ID, stream, sequence,
   operation, the error and the time) in `<progressTable>_dead_letter` and
   advances the cursor past it in one transaction, then reports it as skipped;
   the graph acknowledges the input, delivers its other operations and counts
@@ -227,17 +227,17 @@ render, or a procedure that commits or rolls back):
   expired receipt, capacity) is never skipped.
 
 A procedure that commits, rolls back or leaves a transaction open is refused
-permanently; if its own `COMMIT` already committed the effect, the sink never
+permanently; if its own `COMMIT` already committed the effect, the reaction never
 runs it again for that operation. A missing `CREATE TABLE` permission fails Start with a
 message that points here.
 
 ### Delivery guarantee
 
-`deliveryGuarantee` selects which producers the sink accepts. The plugin's
-description of the sink declares the selected guarantee on its input, and the
+`deliveryGuarantee` selects which producers the reaction accepts. The plugin's
+description of the reaction declares the selected guarantee on its input, and the
 graph checks it against the producer's declared output when it binds the edge.
 An incompatible pairing never rejects the graph change: both components stay,
-the edge is failed and unbound, and the sink carries a terminal binding
+the edge is failed and unbound, and the reaction carries a terminal binding
 failure until either side's configuration changes or the edge is removed. It
 is never discovered at delivery. Producers whose outputs carry no producer
 identity, or that declare none, are refused under either guarantee.
@@ -295,14 +295,14 @@ only) and logs a warning.
 | `user`, `password`, `encryption`, `trustServerCertificate`, `tlsCaPem`, `hostNameInCertificate` | Restart (Stop) | The login and transport are established at Start |
 | `deliveryGuarantee`, `onPermanentFailure` | Recreate (Replace) | Declared in the description; the graph re-checks every producer against the guarantee |
 | `outputs`, bound inputs | Recreate (Replace) | Route aliases and delivery streams change (live rebinding is CW-94) |
-| `host`, `port`, `database`, `progressTable`, the graph identity | **Unsupported** | They locate the cursor (the graph identity names its owner). Moving it would lose every stream's completed prefix (duplicates or refused operations) and leave old rows behind. Remove the sink with Erase and create a new one. For failover, use an address (DNS name or listener) that stays the same. |
+| `host`, `port`, `database`, `progressTable`, the graph identity | **Unsupported** | They locate the cursor (the graph identity names its owner). Moving it would lose every stream's completed prefix (duplicates or refused operations) and leave old rows behind. Remove the reaction with Erase and create a new one. For failover, use an address (DNS name or listener) that stays the same. |
 
 A proposed configuration whose routes name no proposed output is rejected.
 Reconstruction accepts only `Recreate` with `Preserve`.
 
 ## Removal and Erase
 
-Removing the sink with `StateIntent::Erase` deletes its rows:
+Removing the reaction with `StateIntent::Erase` deletes its rows:
 
 ```sql
 DELETE FROM dbo.drasi_delivery_progress_dead_letter WHERE owner = N'<owner>';
@@ -312,10 +312,10 @@ DELETE FROM dbo.drasi_delivery_progress WHERE owner = N'<owner>';
 `owner` is the lowercase hex SHA-256 of `drasi.storedproc/owner/v1`, a NUL
 byte, the graph ID, a NUL byte and the component ID. A missing table is
 success and a repeated Erase deletes nothing. The tables themselves and other
-owners' rows are never touched. `Preserve` keeps the rows, so a sink
+owners' rows are never touched. `Preserve` keeps the rows, so a reaction
 recreated with the same graph and component ID resumes its cursor.
 
-If the sink uses an identity binding and was not started in the current
+If the reaction uses an identity binding and was not started in the current
 process, Erase cannot authenticate; its error contains the exact `DELETE`
 statement to run manually.
 
@@ -326,7 +326,7 @@ statement to run manually.
 | Start fails: `CREATE TABLE permission denied` | Least-privilege login | Pre-create the table and grant DML (above) |
 | Start fails: `lacks INSERT on the progress table` | Missing grant | Grant SELECT, INSERT, UPDATE, DELETE |
 | `delivery stream capacity … exhausted` | More producer streams than `maxStreams` | Raise `maxStreams` (InPlace), or erase stale owners' rows |
-| `operation gap` / `unfinished batch` / `receipt expired` | The cursor and the host's progress disagree (cursor rows deleted or restored, two sinks sharing an owner) | Stop the sink, inspect the owner's rows, delete the stream's row only if you accept replaying the batch |
+| `operation gap` / `unfinished batch` / `receipt expired` | The cursor and the host's progress disagree (cursor rows deleted or restored, two reactions sharing an owner) | Stop the reaction, inspect the owner's rows, delete the stream's row only if you accept replaying the batch |
 | `payload conflicts with its receipt` | The same batch arrived with different content | Investigate the producer; do not delete the row blindly |
 | `procedure changed the delivery transaction` | The procedure commits or rolls back | Remove transaction control from the procedure; the effect may already be committed |
 | `the rendered command binds N parameters` | Over 2 098 values | Pass a JSON document with `{{param (json …)}}` |

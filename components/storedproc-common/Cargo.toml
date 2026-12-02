@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The stored-procedure sink and its destination-cursor delivery protocol, shared by the database sinks; no database driver"
+description = "The stored-procedure reaction and its destination-cursor delivery protocol, shared by the database reactions; no database driver"
 readme = "README.md"
 
 [features]

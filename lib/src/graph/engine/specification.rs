@@ -22,9 +22,9 @@ use async_trait::async_trait;
 
 use super::{ComponentRole, EdgeDefinition, Endpoint, GraphError, GraphResult, NodeObject};
 use crate::graph::{
-    data::validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId, EnvelopeSink,
-    EnvelopeSource, FailureDisposition, OutputEndpoint, ResourceId, SinkCompletion, StreamId,
-    Transformer,
+    data::validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId,
+    EnvelopeReaction, EnvelopeSource, FailureDisposition, OutputEndpoint, ReactionCompletion,
+    ResourceId, StreamId, Transformer,
 };
 
 pub use drasi_contracts::{
@@ -811,7 +811,7 @@ pub struct FactoryDescriptor {
 pub struct ComponentSpecification {
     pub descriptor: ComponentDescriptor,
     pub role: ComponentRole,
-    pub completion: Option<SinkCompletion>,
+    pub completion: Option<ReactionCompletion>,
     pub implementation: ImplementationIdentity,
     pub configuration_version: u32,
     pub configuration: BTreeMap<Arc<str>, ConfigurationValue>,
@@ -855,8 +855,8 @@ impl ConstructedComponent {
     pub fn transformer(transformer: Box<dyn Transformer>) -> Self {
         Self(NodeObject::Transformer(transformer))
     }
-    pub fn sink(sink: Box<dyn EnvelopeSink>) -> Self {
-        Self(NodeObject::Sink(sink))
+    pub fn reaction(reaction: Box<dyn EnvelopeReaction>) -> Self {
+        Self(NodeObject::Reaction(reaction))
     }
     pub fn service(service: Box<dyn crate::graph::Service>) -> Self {
         Self(NodeObject::Service(service))
@@ -1311,9 +1311,9 @@ pub(super) fn validate_specification(
     resources: &BTreeMap<ResourceId, ResourceHandle>,
 ) -> GraphResult<()> {
     spec.implementation.validate()?;
-    if (spec.role == ComponentRole::Sink) != spec.completion.is_some() {
+    if (spec.role == ComponentRole::Reaction) != spec.completion.is_some() {
         return Err(super::topology(
-            "only sink specifications declare a required completion boundary",
+            "only reaction specifications declare a required completion boundary",
         ));
     }
     let descriptor = factory.descriptor();

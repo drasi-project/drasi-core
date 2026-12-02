@@ -382,7 +382,7 @@ impl DeliveryPosition {
 /// A handler may receive the same ID again after cancellation, a failed local
 /// progress commit or a retried failure. Ordinary destinations therefore remain
 /// at-least-once. Classify failures with [`crate::DeliveryFailure`]: the graph
-/// retries a transient failure in place and applies the sink's declared
+/// retries a transient failure in place and applies the reaction's declared
 /// [`crate::PermanentFailurePolicy`] to a permanent one.
 #[async_trait]
 pub trait DeliveryHandler: Send + Sync {

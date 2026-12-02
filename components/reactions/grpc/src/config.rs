@@ -1,15 +1,15 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration for `drasi.network/grpc-sink`.
+//! Configuration for `drasi.network/grpc-reaction`.
 //!
 //! Every field, its default, range, secrecy and update boundary is listed in
-//! `CONFIGURATION.md`. [`GrpcSinkConfig::definition`] publishes the same
+//! `CONFIGURATION.md`. [`GrpcReactionConfig::definition`] publishes the same
 //! defaults the constructor applies.
 
 use anyhow::{ensure, Context, Result};
 pub use drasi_contracts::PermanentFailurePolicy;
-use drasi_contracts::{OutputAliases, SinkOutputs};
+use drasi_contracts::{OutputAliases, ReactionOutputs};
 pub use drasi_grpc_common::output::config::{GrpcQueryConfig, OutputFormat, OutputTemplates};
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
@@ -78,7 +78,7 @@ pub enum Compression {
     Gzip,
 }
 
-/// Settings for one gRPC graph-change sink. Each bound output may be a
+/// Settings for one gRPC graph-change reaction. Each bound output may be a
 /// source, a transformer or a query port.
 ///
 /// Secret fields (`secretMetadata`, `tlsClientPrivateKeyPem`) are supplied as
@@ -86,7 +86,7 @@ pub enum Compression {
 /// returns them because it is the persistence hook.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GrpcSinkConfig {
+pub struct GrpcReactionConfig {
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     #[serde(default = "endpoint")]
@@ -148,7 +148,7 @@ pub struct Destination {
     pub tls: bool,
 }
 
-impl GrpcSinkConfig {
+impl GrpcReactionConfig {
     pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
         use serde_json::json;
@@ -182,7 +182,7 @@ impl GrpcSinkConfig {
              endpoint.",
             true,
         )))
-        .unwrap_or_else(|error| unreachable!("constant gRPC sink configuration: {error}"))
+        .unwrap_or_else(|error| unreachable!("constant gRPC reaction configuration: {error}"))
     }
 
     /// The exposed configuration. With an `adaptive` object the fixed
@@ -272,14 +272,14 @@ impl GrpcSinkConfig {
         }
         crate::render::Renderer::new(self.output_templates.as_ref())?;
         if let Some(adaptive) = &self.adaptive {
-            adaptive.validate(BatchLimit::SINK)?;
+            adaptive.validate(BatchLimit::REACTION)?;
         }
         Ok(())
     }
 
     /// Checks that depend on the incoming edges: template routes must name an
-    /// output of this sink (its full alias or the alias's last dotted segment).
-    pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
+    /// output of this reaction (its full alias or the alias's last dotted segment).
+    pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         let routes = self
             .output_templates
             .iter()
@@ -421,14 +421,14 @@ mod tests {
             json!({"outputs": {"q": {"component": COMPONENT_ID, "stream": "q/out"}}}),
             json!({"outputs": {"bad id": {"component": COMPONENT_ID}}}),
         ] {
-            assert!(GrpcSinkConfig::parse(stale.clone()).is_err(), "{stale}");
+            assert!(GrpcReactionConfig::parse(stale.clone()).is_err(), "{stale}");
         }
     }
 
     #[test]
     fn defaults_serialize_explicitly() -> Result<()> {
-        let config = GrpcSinkConfig::parse(with(json!({})))?;
-        assert!(GrpcSinkConfig::parse(json!({}))?.outputs.is_empty());
+        let config = GrpcReactionConfig::parse(with(json!({})))?;
+        assert!(GrpcReactionConfig::parse(json!({}))?.outputs.is_empty());
         assert_eq!(
             config.destination()?,
             Destination {
@@ -459,7 +459,7 @@ mod tests {
             ("grpcs://h:1", "https://h:1", true),
             ("https://h", "https://h", true),
         ] {
-            let config = GrpcSinkConfig::parse(with(json!({ "endpoint": endpoint })))?;
+            let config = GrpcReactionConfig::parse(with(json!({ "endpoint": endpoint })))?;
             assert_eq!(
                 config.destination()?,
                 Destination {
@@ -482,8 +482,9 @@ mod tests {
                 json!({"defaultTemplate": {"added": {"template": template}}}),
                 json!({"routes": {"q": {"added": {"template": "{}", "metadata": {"x-id": template}}}}}),
             ] {
-                let error = GrpcSinkConfig::parse(with(json!({ "outputTemplates": templates })))
-                    .expect_err(template);
+                let error =
+                    GrpcReactionConfig::parse(with(json!({ "outputTemplates": templates })))
+                        .expect_err(template);
                 assert!(
                     format!("{error:#}").contains(reason),
                     "{template}: {error:#}"
@@ -494,7 +495,7 @@ mod tests {
 
     #[test]
     fn secrets_are_redacted_from_debug() -> Result<()> {
-        let config = GrpcSinkConfig::parse(with(json!({
+        let config = GrpcReactionConfig::parse(with(json!({
             "secretMetadata": {"authorization": "Bearer very-secret-value"}
         })))?;
         assert!(!format!("{config:?}").contains("very-secret-value"));
@@ -549,7 +550,7 @@ mod tests {
             json!({"outputTemplates":{"defaultTemplate":{"added":{"template":"{{#if}}"}}}}),
         ] {
             let value = with(field);
-            assert!(GrpcSinkConfig::parse(value.clone()).is_err(), "{value}");
+            assert!(GrpcReactionConfig::parse(value.clone()).is_err(), "{value}");
         }
     }
 }

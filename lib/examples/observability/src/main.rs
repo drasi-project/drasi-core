@@ -478,7 +478,7 @@ async fn run(
                 },
             )?;
             batch = batch
-                .sink(ComponentName::try_new(output.as_str())?, Box::new(reaction))
+                .reaction(ComponentName::try_new(output.as_str())?, Box::new(reaction))
                 .connect(
                     EdgeDefinition::new(endpoint(&query_id, "out")?, endpoint(&output, "in")?),
                     Box::new(BoundedPipeConfig {

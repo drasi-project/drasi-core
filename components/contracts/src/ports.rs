@@ -16,8 +16,8 @@ use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc};
 
 use super::{
     data::{validate_identifier, validate_schema},
-    ComponentId, ComponentSemanticKind, ContractError, PluginIdentity, PortId, Result,
-    SchemaDescriptor, SinkCompletion,
+    ComponentId, ComponentSemanticKind, ContractError, PluginIdentity, PortId, ReactionCompletion,
+    Result, SchemaDescriptor,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -438,22 +438,22 @@ pub fn validate_connection(
     pipe.validate(input.requirements())
 }
 
-/// Reject handling-dependent requirements at an acceptance-only sink. A future
+/// Reject handling-dependent requirements at an acceptance-only reaction. A future
 /// host must call this for both endpoints' requirements (and any graph-level
-/// requirements) before starting a sink. Pipe capabilities never upgrade a sink.
+/// requirements) before starting a reaction. Pipe capabilities never upgrade a reaction.
 /// Handled is necessary, not sufficient, for end-to-end transactional guarantees.
-pub fn validate_sink_completion(
-    completion: SinkCompletion,
+pub fn validate_reaction_completion(
+    completion: ReactionCompletion,
     requirements: &PipeRequirements,
 ) -> Result<()> {
-    if completion == SinkCompletion::Accepted {
+    if completion == ReactionCompletion::Accepted {
         for required in [
             PipeCapability::ExplicitAcknowledgement,
             PipeCapability::Transactions,
             PipeCapability::ExactlyOnce,
         ] {
             if requirements.required.contains(&required) {
-                return Err(ContractError::InsufficientSinkCompletion {
+                return Err(ContractError::InsufficientReactionCompletion {
                     actual: completion,
                     required,
                 });

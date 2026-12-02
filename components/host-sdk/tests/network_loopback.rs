@@ -45,10 +45,10 @@ use tokio_util::sync::CancellationToken;
 const DEADLINE: Duration = Duration::from_secs(10);
 const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
 const NETWORK_GRPC_SOURCE: &str = "drasi.network/grpc-source";
-const NETWORK_HTTP_SINK: &str = "drasi.network/http-sink";
-const NETWORK_GRPC_SINK: &str = "drasi.network/grpc-sink";
+const NETWORK_HTTP_REACTION: &str = "drasi.network/http-reaction";
+const NETWORK_GRPC_REACTION: &str = "drasi.network/grpc-reaction";
 const NETWORK_SOURCE_ID: &str = "8e13c492-7d52-5d87-9353-6576206a6bb4";
-const NETWORK_SINK_ID: &str = "0fa195af-476d-55ba-9a4a-8690b19f61cf";
+const NETWORK_REACTION_ID: &str = "0fa195af-476d-55ba-9a4a-8690b19f61cf";
 const RESULT_QUERY_ID: &str = "148802ca-c82a-5a87-9bfe-b3a01e4674d8";
 const RESULT_SOURCE_ID: &str = "5c3e49cc-32f8-5b75-888d-30b75b572221";
 #[path = "network/durable.rs"]
@@ -57,10 +57,10 @@ mod durable_tests;
 mod grpc_family;
 #[path = "network/http_family.rs"]
 mod http_family;
-#[path = "network/sink_crash.rs"]
-mod sink_crash;
-#[path = "fixtures/sink_inputs.rs"]
-mod sink_inputs;
+#[path = "network/reaction_crash.rs"]
+mod reaction_crash;
+#[path = "fixtures/reaction_inputs.rs"]
+mod reaction_inputs;
 #[path = "network/sse.rs"]
 mod sse_tests;
 /// The statically linked continuous query plugin's `QueryConfig` factory.
@@ -88,9 +88,9 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     let package = match kind {
         NETWORK_HTTP_SOURCE => "drasi-source-http",
         NETWORK_GRPC_SOURCE => "drasi-source-grpc",
-        NETWORK_HTTP_SINK => "drasi-reaction-http",
-        NETWORK_GRPC_SINK => "drasi-reaction-grpc",
-        drasi_reaction_sse::NETWORK_SSE_SINK => "drasi-reaction-sse",
+        NETWORK_HTTP_REACTION => "drasi-reaction-http",
+        NETWORK_GRPC_REACTION => "drasi-reaction-grpc",
+        drasi_reaction_sse::NETWORK_SSE_REACTION => "drasi-reaction-sse",
         "drasi.standard/log" => "drasi-reaction-log",
         _ => anyhow::bail!("unknown component {kind}"),
     };
@@ -125,10 +125,10 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
         path.display()
     );
     let plugin = plugins::load(path)?;
-    // The HTTP sink package also exports its consumer factory,
-    // drasi.network/http-delivery, after the ordinary sink.
+    // The HTTP reaction package also exports its consumer factory,
+    // drasi.network/http-delivery, after the ordinary reaction.
     let expected: &[&str] = match kind {
-        NETWORK_HTTP_SINK => &[NETWORK_HTTP_SINK, "drasi.network/http-delivery"],
+        NETWORK_HTTP_REACTION => &[NETWORK_HTTP_REACTION, "drasi.network/http-delivery"],
         _ => &[kind],
     };
     let exported: Vec<String> = plugin
@@ -184,9 +184,9 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
     for kind in [
         NETWORK_HTTP_SOURCE,
         NETWORK_GRPC_SOURCE,
-        NETWORK_HTTP_SINK,
-        NETWORK_GRPC_SINK,
-        drasi_reaction_sse::NETWORK_SSE_SINK,
+        NETWORK_HTTP_REACTION,
+        NETWORK_GRPC_REACTION,
+        drasi_reaction_sse::NETWORK_SSE_REACTION,
     ] {
         let plugin = plugin(kind)?;
         let factory = &plugin.factories()[0];
@@ -221,7 +221,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 assert!(adaptive.is_ok());
             }
         }
-        if kind == NETWORK_GRPC_SINK {
+        if kind == NETWORK_GRPC_REACTION {
             assert_eq!(schema["properties"]["batchSize"]["minimum"], 1);
             assert_eq!(schema["properties"]["batchSize"]["maximum"], 65536);
             assert_ne!(
@@ -236,7 +236,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 )
                 .is_ok());
         }
-        if kind == drasi_reaction_sse::NETWORK_SSE_SINK {
+        if kind == drasi_reaction_sse::NETWORK_SSE_REACTION {
             assert_eq!(
                 schema["properties"]["heartbeatIntervalMs"]["default"],
                 30000
@@ -837,7 +837,7 @@ impl reaction::change_service_server::ChangeService for ReactionReceiver {
             .expect("gRPC capture")
             .push((headers, request.into_inner()));
         self.0.wait().await;
-        // A deliberate failure is transient (UNAVAILABLE), which the sink
+        // A deliberate failure is transient (UNAVAILABLE), which the reaction
         // retries; `success: false` is a permanent rejection it does not retry.
         if self.0.fail() {
             return Err(tonic::Status::unavailable("deliberate receiver failure"));
@@ -877,15 +877,16 @@ async fn grpc_receiver() -> Result<ReceiverServer> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip() -> Result<()> {
+async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_skip() -> Result<()>
+{
     let mut receiver = http_receiver().await?;
     let base = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction", receiver.address),"maxRetries":1,"timeoutMs":1000});
-    let mut sink = component(NETWORK_HTTP_SINK, NETWORK_SINK_ID, base.clone())?;
-    assert!(sink.handle(result_input(1)?).await.is_err());
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
+    let mut reaction = component(NETWORK_HTTP_REACTION, NETWORK_REACTION_ID, base.clone())?;
+    assert!(reaction.handle(result_input(1)?).await.is_err());
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
     receiver.state.failures.store(1, Ordering::Release);
-    sink.handle(result_input(1)?).await?;
+    reaction.handle(result_input(1)?).await?;
     {
         let delivered = receiver.state.http.lock().expect("capture");
         assert_eq!(delivered.len(), 2);
@@ -912,18 +913,18 @@ async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip(
             Some(drasi_contracts::DeliveryFailureClass::Transient { .. })
         )
     };
-    let error = sink.handle(result_input(2)?).await.unwrap_err();
+    let error = reaction.handle(result_input(2)?).await.unwrap_err();
     assert!(
         transient(&error),
         "retry exhaustion is transient: {error:#}"
     );
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     // `skip` applies only to permanent failures: an outage is never skipped.
     let mut config = base;
     config["onPermanentFailure"] = json!("skip");
     config["maxRetries"] = json!(0);
     let mut skip = component(
-        NETWORK_HTTP_SINK,
+        NETWORK_HTTP_REACTION,
         "00000000-0000-0000-0000-000000000604",
         config,
     )?;
@@ -935,16 +936,16 @@ async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip(
     skip.dispose(&crate::hooks::dispose_ctx()).await?;
     receiver.state.failures.store(0, Ordering::Release);
     receiver.state.delay.store(1, Ordering::Release);
-    sink.start(&crate::hooks::start_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
     assert!(
-        tokio::time::timeout(Duration::from_millis(50), sink.handle(result_input(4)?))
+        tokio::time::timeout(Duration::from_millis(50), reaction.handle(result_input(4)?))
             .await
             .is_err(),
         "pending delivery cannot be early Handled success"
     );
-    sink.stop(&crate::hooks::stop_ctx()).await?;
-    assert!(sink.handle(result_input(5)?).await.is_err());
-    sink.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    assert!(reaction.handle(result_input(5)?).await.is_err());
+    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
     receiver.stop().await?;
     Ok(())
 }
@@ -993,17 +994,18 @@ fn source_graph_input(sequence: u64) -> Result<InputEnvelope> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn http_and_grpc_sinks_accept_source_graph_changes_without_query_metadata() -> Result<()> {
+async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metadata() -> Result<()>
+{
     let mut http = http_receiver().await?;
-    let mut sink = component(
-        NETWORK_HTTP_SINK,
-        NETWORK_SINK_ID,
+    let mut reaction = component(
+        NETWORK_HTTP_REACTION,
+        NETWORK_REACTION_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"url":format!("http://{}/reaction", http.address),
             "maxRetries":0,"timeoutMs":1000}),
     )?;
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    sink.handle(source_graph_input(7)?).await?;
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.handle(source_graph_input(7)?).await?;
     {
         let delivered = http.state.http.lock().expect("capture");
         assert_eq!(delivered.len(), 3, "one request per ordered change");
@@ -1049,21 +1051,21 @@ async fn http_and_grpc_sinks_accept_source_graph_changes_without_query_metadata(
             chrono::Utc::now(),
         )?,
     };
-    assert!(sink.handle(due).await.is_err());
-    sink.stop(&crate::hooks::stop_ctx()).await?;
-    sink.dispose(&crate::hooks::dispose_ctx()).await?;
+    assert!(reaction.handle(due).await.is_err());
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
     http.stop().await?;
 
     let mut grpc = grpc_receiver().await?;
-    let mut sink = component(
-        NETWORK_GRPC_SINK,
-        NETWORK_SINK_ID,
+    let mut reaction = component(
+        NETWORK_GRPC_REACTION,
+        NETWORK_REACTION_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"endpoint":format!("grpc://{}", grpc.address),
             "maxRetries":0,"timeoutMs":1000,"connectTimeoutMs":1000}),
     )?;
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    sink.handle(source_graph_input(7)?).await?;
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.handle(source_graph_input(7)?).await?;
     {
         let delivered = grpc.state.grpc.lock().expect("capture");
         let items: Vec<_> = delivered
@@ -1103,23 +1105,24 @@ async fn http_and_grpc_sinks_accept_source_graph_changes_without_query_metadata(
         // An identity-only delete carries neither image.
         assert!(items[2].before.is_none() && items[2].after.is_none());
     }
-    sink.stop(&crate::hooks::stop_ctx()).await?;
-    sink.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
     grpc.stop().await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn grpc_sink_delivers_item_metadata_headers_retries_and_never_early_success() -> Result<()> {
+async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_success() -> Result<()>
+{
     let mut receiver = grpc_receiver().await?;
     let config = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}", receiver.address),
         "maxRetries":1,"timeoutMs":1000,"connectTimeoutMs":1000,
         "metadata":{"x-custom":"custom"}});
-    let mut sink = component(NETWORK_GRPC_SINK, NETWORK_SINK_ID, config)?;
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
+    let mut reaction = component(NETWORK_GRPC_REACTION, NETWORK_REACTION_ID, config)?;
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
     receiver.state.failures.store(1, Ordering::Release);
-    sink.handle(result_input(1)?).await?;
+    reaction.handle(result_input(1)?).await?;
     {
         let delivered = receiver.state.grpc.lock().expect("capture");
         assert_eq!(delivered.len(), 2);
@@ -1158,20 +1161,20 @@ async fn grpc_sink_delivers_item_metadata_headers_retries_and_never_early_succes
         assert!(item.payload.is_some() && item.after.is_some() && item.before.is_none());
     }
     receiver.state.failures.store(10, Ordering::Release);
-    assert!(sink.handle(result_input(2)?).await.is_err());
+    assert!(reaction.handle(result_input(2)?).await.is_err());
     receiver.state.failures.store(0, Ordering::Release);
     receiver.state.delay.store(1, Ordering::Release);
     assert!(
-        tokio::time::timeout(Duration::from_millis(50), sink.handle(result_input(3)?))
+        tokio::time::timeout(Duration::from_millis(50), reaction.handle(result_input(3)?))
             .await
             .is_err()
     );
-    sink.stop(&crate::hooks::stop_ctx()).await?;
-    assert!(sink.handle(result_input(4)?).await.is_err());
-    sink.dispose(&crate::hooks::dispose_ctx()).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    assert!(reaction.handle(result_input(4)?).await.is_err());
+    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
     receiver.stop().await?;
     let mut failed = component(
-        NETWORK_GRPC_SINK,
+        NETWORK_GRPC_REACTION,
         "00000000-0000-0000-0000-000000000606",
         json!({
             "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://127.0.0.1:{}", free_port()),
@@ -1202,10 +1205,10 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
         } else {
             NETWORK_HTTP_SOURCE
         })?;
-        let sink_plugin = plugin(if grpc {
-            NETWORK_GRPC_SINK
+        let reaction_plugin = plugin(if grpc {
+            NETWORK_GRPC_REACTION
         } else {
-            NETWORK_HTTP_SINK
+            NETWORK_HTTP_REACTION
         })?;
         let source_factory = source_plugin
             .factories()
@@ -1220,20 +1223,20 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             })
             .context("source factory")?
             .clone();
-        let sink_factory = sink_plugin
+        let reaction_factory = reaction_plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
                     == if grpc {
-                        NETWORK_GRPC_SINK
+                        NETWORK_GRPC_REACTION
                     } else {
-                        NETWORK_HTTP_SINK
+                        NETWORK_HTTP_REACTION
                     }
             })
-            .context("sink factory")?
+            .context("reaction factory")?
             .clone();
-        let sink_config = if grpc {
+        let reaction_config = if grpc {
             json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}", receiver.address),"maxRetries":0})
         } else {
             json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction",receiver.address),"maxRetries":0})
@@ -1290,16 +1293,17 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
                 query_factory(),
             )
             .component(
-                drasi_lib::graph::ComponentName::try_new("sink")?,
-                sink_factory.specification(ComponentId::try_new(NETWORK_SINK_ID)?, sink_config)?,
-                sink_factory,
+                drasi_lib::graph::ComponentName::try_new("reaction")?,
+                reaction_factory
+                    .specification(ComponentId::try_new(NETWORK_REACTION_ID)?, reaction_config)?,
+                reaction_factory,
             )
             .connect(live.clone(), Box::new(BoundedPipeConfig { capacity: 1 }))
             .relationship_policy(live, RelationshipPolicy::live_only())
             .connect(
                 EdgeDefinition::new(
                     endpoint(RESULT_QUERY_ID, "out")?,
-                    endpoint(NETWORK_SINK_ID, "in")?,
+                    endpoint(NETWORK_REACTION_ID, "in")?,
                 ),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )

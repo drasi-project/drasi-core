@@ -119,12 +119,12 @@ async fn transformed_bootstrap(
         .await?;
     let received = Arc::new(Mutex::new(Vec::new()));
     let changed = Arc::new(Notify::new());
-    let sink = core
+    let reaction = core
         .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new("results")
                     .expect("fixture component name"),
-                ConstructedComponent::sink(Box::new(Sink {
+                ConstructedComponent::reaction(Box::new(Reaction {
                     descriptor: ComponentDescriptor::try_new(
                         ComponentId::try_new("cd9658eb-e648-5819-9e9a-42744e0894f0")?,
                         vec![super::super::super::port("in", PortDirection::Input)?],
@@ -148,7 +148,7 @@ async fn transformed_bootstrap(
             pipe: DesiredPipe::Bounded { capacity: 1 },
         })
     };
-    connect_relationships(&core, [live(&source, &mapper)?, live(&mapper, &sink)?]).await?;
+    connect_relationships(&core, [live(&source, &mapper)?, live(&mapper, &reaction)?]).await?;
     let snapshot = || async {
         Ok::<_, anyhow::Error>(
             catalogue
@@ -180,7 +180,7 @@ async fn transformed_bootstrap(
     };
     let exercise = async {
         source.start().await?;
-        sink.start().await?;
+        reaction.start().await?;
         mapper.start().await?;
         bootstrap.freeze_for_retirement()?.resume();
         let initial = snapshot().await?;

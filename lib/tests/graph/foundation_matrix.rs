@@ -52,7 +52,7 @@ fn stage_descriptor(role: ComponentRole) -> ComponentDescriptor {
             &["in"],
             &["out"],
         ),
-        ComponentRole::Sink => descriptor(
+        ComponentRole::Reaction => descriptor(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
             &["in"],
@@ -159,9 +159,9 @@ impl Transformer for Stage {
 }
 
 #[async_trait]
-impl EnvelopeSink for Stage {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Stage {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         assert!(self.running);
@@ -213,7 +213,7 @@ impl ComponentFactory for Factory {
         Ok(match role {
             ComponentRole::Source => ConstructedComponent::source(stage),
             ComponentRole::Transformer => ConstructedComponent::transformer(stage),
-            ComponentRole::Sink => ConstructedComponent::sink(stage),
+            ComponentRole::Reaction => ConstructedComponent::reaction(stage),
             ComponentRole::Service | ComponentRole::BootstrapProvider => {
                 unreachable!("synthetic pipeline roles")
             }
@@ -229,7 +229,7 @@ async fn matrix() {
                 let evidence = Arc::new(Evidence::default());
                 let mut builder = Graph::builder("foundation-matrix");
                 for (bit, role) in
-                    [ComponentRole::Source, ComponentRole::Transformer, ComponentRole::Sink]
+                    [ComponentRole::Source, ComponentRole::Transformer, ComponentRole::Reaction]
                         .into_iter()
                         .enumerate()
                 {
@@ -240,7 +240,7 @@ async fn matrix() {
                         builder = match role {
                             ComponentRole::Source => builder.source(name, stage),
                             ComponentRole::Transformer => builder.transformer(name, stage),
-                            ComponentRole::Sink => builder.sink(name, stage),
+                            ComponentRole::Reaction => builder.reaction(name, stage),
                             ComponentRole::Service | ComponentRole::BootstrapProvider => {
                                 unreachable!()
                             }
@@ -254,8 +254,8 @@ async fn matrix() {
                             ComponentSpecification {
                                 descriptor: stage_descriptor(role),
                                 role,
-                                completion: (role == ComponentRole::Sink)
-                                    .then_some(SinkCompletion::Handled),
+                                completion: (role == ComponentRole::Reaction)
+                                    .then_some(ReactionCompletion::Handled),
                                 implementation: implementation.clone(),
                                 configuration_version: 1,
                                 configuration: BTreeMap::new(),
@@ -275,12 +275,12 @@ async fn matrix() {
                     }
                 }
                 for (profile, from, to) in
-                    [(incoming, "source", "transform"), (outgoing, "transform", "sink")]
+                    [(incoming, "source", "transform"), (outgoing, "transform", "reaction")]
                 {
                     let component_id = |name| match name {
                         "source" => component(77),
                         "transform" => component(429),
-                        "sink" => component(101),
+                        "reaction" => component(101),
                         other => panic!("missing explicit fixture component ID for {other}"),
                     };
                     let capacity = NonZeroUsize::new(if profile.backpressure() { 1 } else { 8 })

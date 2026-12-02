@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Test-only stand-in for the graph's declared incoming edges. A sink created
+//! Test-only stand-in for the graph's declared incoming edges. A reaction created
 //! outside a graph receives one binding per `outputs` alias, carried on the
 //! stream `<component>/<port>`.
 

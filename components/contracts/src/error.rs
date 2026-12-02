@@ -13,8 +13,8 @@
 // limitations under the License.
 
 use super::{
-    PipeCapability, PortDirection, PortId, PortKind, RecordId, RecordImage, RecordValidationError,
-    SchemaDescriptor, SinkCompletion,
+    PipeCapability, PortDirection, PortId, PortKind, ReactionCompletion, RecordId, RecordImage,
+    RecordValidationError, SchemaDescriptor,
 };
 
 /// Structured validation errors for v1 contracts, independent of legacy APIs.
@@ -76,9 +76,9 @@ pub enum ContractError {
         capability: PipeCapability,
         requires: PipeCapability,
     },
-    #[error("sink completion {actual:?} cannot satisfy {required:?}")]
-    InsufficientSinkCompletion {
-        actual: SinkCompletion,
+    #[error("reaction completion {actual:?} cannot satisfy {required:?}")]
+    InsufficientReactionCompletion {
+        actual: ReactionCompletion,
         required: PipeCapability,
     },
     #[error("processing context length overflow")]

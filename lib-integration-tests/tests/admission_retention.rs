@@ -236,7 +236,7 @@ async fn scenario(policy: &str) -> Result<()> {
     let mut graph = builder
         .source(ComponentName::try_new("input")?, Box::new(source))
         .component(ComponentName::try_new("names")?, query, query_factory)
-        .sink(ComponentName::try_new("results")?, Box::new(reaction))
+        .reaction(ComponentName::try_new("results")?, Box::new(reaction))
         .bind_stream(output.clone(), StreamId::try_new("input/out")?)
         .bind_stream(query_output.clone(), StreamId::try_new("query/out")?)
         .connect(

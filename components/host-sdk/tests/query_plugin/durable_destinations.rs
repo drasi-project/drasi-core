@@ -278,9 +278,9 @@ impl Fixture {
                     binding: (*name).into(),
                 })?
                 .provide_resource(resource.clone(), channels[index].resource())?
-                .sink(
+                .reaction(
                     ComponentName::try_new(*name)?,
-                    Box::new(Sink {
+                    Box::new(Reaction {
                         descriptor: ComponentDescriptor::try_new(
                             owner.clone(),
                             vec![port("in", PortDirection::Input)?],

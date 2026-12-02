@@ -15,12 +15,12 @@ fn named_id(value: &str) -> ComponentId {
         "producer" => 749,
         "first" => 451,
         "second" => 768,
-        "plugin-sink-0" => 1100,
-        "plugin-sink-1" => 1101,
-        "first-sink-0" => 1200,
-        "first-sink-1" => 1201,
-        "second-sink-0" => 1202,
-        "second-sink-1" => 1203,
+        "plugin-reaction-0" => 1100,
+        "plugin-reaction-1" => 1101,
+        "first-reaction-0" => 1200,
+        "first-reaction-1" => 1201,
+        "second-reaction-0" => 1202,
+        "second-reaction-1" => 1203,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
@@ -57,12 +57,15 @@ fn factory(plugin: &PluginLibrary, role: ComponentRole) -> Arc<PluginComponentFa
         .unwrap()
         .clone()
 }
-fn sink_factory(plugin: &PluginLibrary, completion: SinkCompletion) -> Arc<PluginComponentFactory> {
+fn reaction_factory(
+    plugin: &PluginLibrary,
+    completion: ReactionCompletion,
+) -> Arc<PluginComponentFactory> {
     plugin
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().role == ComponentRole::Sink
+            factory.metadata().role == ComponentRole::Reaction
                 && factory.metadata().completion == Some(completion)
                 && factory
                     .metadata()
@@ -70,7 +73,7 @@ fn sink_factory(plugin: &PluginLibrary, completion: SinkCompletion) -> Arc<Plugi
                     .name
                     .starts_with("fixture/input-progress-")
         })
-        .expect("sink fixture")
+        .expect("reaction fixture")
         .clone()
 }
 fn command(kind: &str, payload: Value) -> anyhow::Result<Vec<u8>> {
@@ -152,7 +155,7 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
         plugin()?,
         super::super::factory::recovery_tests::recovery_fixture()?,
     ] {
-        let handled = sink_factory(&plugin, SinkCompletion::Handled);
+        let handled = reaction_factory(&plugin, ReactionCompletion::Handled);
         let requirement = &handled.descriptor().dependencies["input_progress"];
         assert_eq!(requirement.role, ResourceRole::Checkpoint);
         assert_eq!((requirement.minimum, requirement.maximum), (0, Some(1)));
@@ -210,7 +213,7 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
         assert!(handled.validate(&specification).is_err());
         for invalid in plugin.factories().iter().filter(|factory| {
             factory.metadata().role == ComponentRole::Source
-                || factory.metadata().completion == Some(SinkCompletion::Accepted)
+                || factory.metadata().completion == Some(ReactionCompletion::Accepted)
                 || factory.metadata().capabilities.services.consumer.is_some()
         }) {
             assert!(!invalid
@@ -430,7 +433,7 @@ mod graph_inputs {
         ] {
             let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
             let before = sdk::progress::encode_snapshot(&owner.snapshot())?;
-            let mut sink = sink_factory(&library, SinkCompletion::Handled)
+            let mut reaction = reaction_factory(&library, ReactionCompletion::Handled)
                 .create_component_with_services(
                     id(101),
                     json!({"mode":"fanout"}),
@@ -441,20 +444,29 @@ mod graph_inputs {
                     },
                     Vec::new(),
                 )?;
-            sink.initialize(&crate::plugins::test_hooks::initialize_ctx())
+            reaction
+                .initialize(&crate::plugins::test_hooks::initialize_ctx())
                 .await?;
-            assert!(sink.recovery_contract().replay_retention().is_none());
-            sink.start(&crate::plugins::test_hooks::start_ctx()).await?;
-            sink.handle(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in")?,
-                envelope: input(1)?,
-            })
-            .await?;
-            sink.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+            assert!(reaction.recovery_contract().replay_retention().is_none());
+            reaction
+                .start(&crate::plugins::test_hooks::start_ctx())
+                .await?;
+            reaction
+                .handle(InputEnvelope {
+                    execution_context: Default::default(),
+                    port: PortId::try_new("in")?,
+                    envelope: input(1)?,
+                })
+                .await?;
+            reaction
+                .stop(&crate::plugins::test_hooks::stop_ctx())
+                .await?;
             assert_eq!(sdk::progress::encode_snapshot(&owner.snapshot())?, before);
-            sink.start(&crate::plugins::test_hooks::start_ctx()).await?;
-            sink.inner
+            reaction
+                .start(&crate::plugins::test_hooks::start_ctx())
+                .await?;
+            reaction
+                .inner
                 .unit(
                     abi::operation::CONTROL,
                     &command(
@@ -465,7 +477,9 @@ mod graph_inputs {
                     )?,
                 )
                 .await?;
-            sink.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+            reaction
+                .stop(&crate::plugins::test_hooks::stop_ctx())
+                .await?;
         }
         Ok(())
     }
@@ -477,7 +491,7 @@ mod graph_inputs {
             super::super::super::factory::recovery_tests::recovery_fixture()?,
         ] {
             for wrong_type in [false, true] {
-                let factory = sink_factory(&library, SinkCompletion::Handled);
+                let factory = reaction_factory(&library, ReactionCompletion::Handled);
                 let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
                 let resource = ResourceId::try_new("input-progress")?;
                 let mut specification = factory.specification(id(101), json!({"mode":"fanout"}))?;
@@ -512,7 +526,7 @@ mod graph_inputs {
                             stops: Arc::new(AtomicUsize::new(0)),
                         }),
                     )
-                    .component(ComponentName::try_new("sink")?, specification, factory)
+                    .component(ComponentName::try_new("reaction")?, specification, factory)
                     .bind_stream(endpoint("input", "out"), StreamId::try_new("input/out")?)
                     .connect(
                         EdgeDefinition::new(
@@ -586,9 +600,9 @@ mod graph_inputs {
         drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
     }
     #[async_trait]
-    impl EnvelopeSink for Capture {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for Capture {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
         async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
             anyhow::ensure!(
@@ -654,7 +668,7 @@ mod graph_inputs {
     }
 
     /// A plugin transformer with input progress fans out to two plugin
-    /// queries and two plugin sinks, each subscribed through its own edge and
+    /// queries and two plugin reactions, each subscribed through its own edge and
     /// reporting its own progress. Every subscriber handles every input once.
     async fn transformer_fanout(instance: &str) -> anyhow::Result<()> {
         let library = plugin()?;
@@ -669,7 +683,7 @@ mod graph_inputs {
         let initial_nodes = graph_control.desired_snapshot().nodes.len();
         let source_stops = Arc::new(AtomicUsize::new(0));
         let mut captures = Vec::new();
-        let mut plugin_sinks = Vec::new();
+        let mut plugin_reactions = Vec::new();
         let mut sender = None;
         let result = tokio::time::timeout(TIMEOUT, async {
             let owners: Vec<_> = ["first", "second"]
@@ -682,11 +696,11 @@ mod graph_inputs {
                 graph_id.clone(),
                 named_id("producer"),
             )?);
-            let sink_owners: Vec<_> = (0..2)
+            let reaction_owners: Vec<_> = (0..2)
                 .map(|index| {
                     QuerySourceProgress::new(
                         graph_id.clone(),
-                        named_id(&format!("plugin-sink-{index}")),
+                        named_id(&format!("plugin-reaction-{index}")),
                     )
                     .map(Arc::new)
                 })
@@ -755,9 +769,9 @@ mod graph_inputs {
                         Box::new(BoundedPipeConfig { capacity: 1 }),
                     );
             }
-            for (index, owner) in sink_owners.iter().enumerate() {
-                let name = format!("plugin-sink-{index}");
-                let sink = sink_factory(&library, SinkCompletion::Handled)
+            for (index, owner) in reaction_owners.iter().enumerate() {
+                let name = format!("plugin-reaction-{index}");
+                let reaction = reaction_factory(&library, ReactionCompletion::Handled)
                     .create_component_with_services(
                         owner.component_id().clone(),
                         json!({"mode":"fanout"}),
@@ -772,9 +786,9 @@ mod graph_inputs {
                         },
                         Vec::new(),
                     )?;
-                plugin_sinks.push((name.clone(), sink.inner.clone()));
+                plugin_reactions.push((name.clone(), reaction.inner.clone()));
                 builder = builder
-                    .sink(ComponentName::try_new(name.as_str())?, Box::new(sink))
+                    .reaction(ComponentName::try_new(name.as_str())?, Box::new(reaction))
                     .connect(
                         EdgeDefinition::new(
                             endpoint("producer", "out"),
@@ -786,11 +800,11 @@ mod graph_inputs {
             for upstream in ["first", "second"] {
                 let schema = QueryChangeCodec::schema();
                 for subscriber in 0..2 {
-                    let name = format!("{upstream}-sink-{subscriber}");
+                    let name = format!("{upstream}-reaction-{subscriber}");
                     let (send, receive) = mpsc::channel(4);
                     let stops = Arc::new(AtomicUsize::new(0));
                     builder = builder
-                        .sink(
+                        .reaction(
                             ComponentName::try_new(name.as_str())?,
                             Box::new(Capture {
                                 descriptor: ComponentDescriptor::try_new(
@@ -835,12 +849,16 @@ mod graph_inputs {
             for name in ["input", "producer", "first", "second"]
                 .into_iter()
                 .chain(captures.iter().map(|(_, name, _, _)| name.as_str()))
-                .chain(plugin_sinks.iter().map(|(name, _)| name.as_str()))
+                .chain(plugin_reactions.iter().map(|(name, _)| name.as_str()))
             {
                 let component = core.component_by_name(&ComponentName::try_new(name)?)?;
                 core.component_by_id(component.id())?.wait_started().await?;
             }
-            let subscribers: Vec<_> = owners.iter().chain(sink_owners.iter()).cloned().collect();
+            let subscribers: Vec<_> = owners
+                .iter()
+                .chain(reaction_owners.iter())
+                .cloned()
+                .collect();
             anyhow::ensure!(subscribers
                 .iter()
                 .all(|owner| owner.snapshot().checkpoints.is_empty()));
@@ -856,7 +874,7 @@ mod graph_inputs {
                     let envelope = receiver
                         .recv()
                         .await
-                        .with_context(|| format!("sink {name} stopped early"))?;
+                        .with_context(|| format!("reaction {name} stopped early"))?;
                     let effect =
                         check_query_effect(&envelope, upstream, sequence, &mut signatures)?;
                     if let Some(previous) = branch_effects.insert(*upstream, effect.clone()) {
@@ -885,17 +903,18 @@ mod graph_inputs {
                 })
                 .await
                 .context("every subscriber's own progress")?;
-                for (_, sink) in &plugin_sinks {
-                    sink.unit(
-                        abi::operation::CONTROL,
-                        &command(
-                            "expect-handled",
-                            json!({
-                                "starts":1, "stops":0, "effects":effects(sequence),
-                            }),
-                        )?,
-                    )
-                    .await?;
+                for (_, reaction) in &plugin_reactions {
+                    reaction
+                        .unit(
+                            abi::operation::CONTROL,
+                            &command(
+                                "expect-handled",
+                                json!({
+                                    "starts":1, "stops":0, "effects":effects(sequence),
+                                }),
+                            )?,
+                        )
+                        .await?;
                 }
                 for (name, results) in &results {
                     let rows = results
@@ -938,13 +957,13 @@ mod graph_inputs {
         for (_, name, receiver, stops) in &mut captures {
             anyhow::ensure!(
                 stops.load(Ordering::SeqCst) == 1,
-                "sink {name} did not stop exactly once"
+                "reaction {name} did not stop exactly once"
             );
             anyhow::ensure!(
                 tokio::time::timeout(TIMEOUT, receiver.recv())
                     .await?
                     .is_none(),
-                "sink {name} received duplicate handling"
+                "reaction {name} received duplicate handling"
             );
         }
         anyhow::ensure!(sender

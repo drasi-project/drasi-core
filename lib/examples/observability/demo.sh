@@ -264,7 +264,7 @@ action() {
         --header 'Content-Type: application/json' --data "{\"action\":\"$1\"}"
 }
 if [[ "$scenario" == latency ]]; then
-    printf '%s\n' 'Preparing ten fan-out rows, then pausing only the slow handled sink...'
+    printf '%s\n' 'Preparing ten fan-out rows, then pausing only the slow handled reaction...'
     action prepare
     action pause
 fi

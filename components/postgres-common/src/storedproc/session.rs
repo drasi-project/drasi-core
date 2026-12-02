@@ -785,9 +785,9 @@ impl Session for PgSession {
             match driver.await {
                 Ok(Ok(())) => {}
                 // An earlier connection failure is not a close failure.
-                Ok(Err(error)) => log::debug!("PostgreSQL sink connection closed: {error}"),
+                Ok(Err(error)) => log::debug!("PostgreSQL reaction connection closed: {error}"),
                 Err(error) if error.is_cancelled() => {}
-                Err(error) => log::warn!("PostgreSQL sink connection driver failed: {error}"),
+                Err(error) => log::warn!("PostgreSQL reaction connection driver failed: {error}"),
             }
         }
         Ok(())

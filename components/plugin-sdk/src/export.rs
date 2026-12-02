@@ -4,8 +4,8 @@
 use anyhow::Context as _;
 
 use crate::{
-    PluginComponent, PluginService, PluginSink as EnvelopeSink, PluginSource as EnvelopeSource,
-    PluginTransformer as Transformer,
+    PluginComponent, PluginReaction as EnvelopeReaction, PluginService,
+    PluginSource as EnvelopeSource, PluginTransformer as Transformer,
 };
 use drasi_contracts::{
     BinaryEnvelopeCodec, ComponentRole, ComponentSemanticKind, PluginIdentity, PortDirection,
@@ -233,7 +233,7 @@ pub enum Component {
     Source(Box<dyn EnvelopeSource>),
     Transformer(Box<dyn Transformer>),
     Transactional(Box<dyn TransactionalComponent>),
-    Sink(Box<dyn EnvelopeSink>),
+    Reaction(Box<dyn EnvelopeReaction>),
     Consumer(Box<dyn crate::PluginConsumer>),
     TransactionalConsumer(Box<dyn crate::PluginTransactionalConsumer>),
     Service(Box<dyn PluginService>),
@@ -244,7 +244,7 @@ impl Component {
             Self::Source(value) => value.as_ref(),
             Self::Transformer(value) => value.as_ref(),
             Self::Transactional(value) => value.as_ref(),
-            Self::Sink(value) => value.as_ref(),
+            Self::Reaction(value) => value.as_ref(),
             Self::Consumer(value) => value.as_ref(),
             Self::TransactionalConsumer(value) => value.as_ref(),
             Self::Service(value) => value.as_ref(),
@@ -255,7 +255,7 @@ impl Component {
             Self::Source(value) => value.as_mut(),
             Self::Transformer(value) => value.as_mut(),
             Self::Transactional(value) => value.as_mut(),
-            Self::Sink(value) => value.as_mut(),
+            Self::Reaction(value) => value.as_mut(),
             Self::Consumer(value) => value.as_mut(),
             Self::TransactionalConsumer(value) => value.as_mut(),
             Self::Service(value) => value.as_mut(),
@@ -904,7 +904,7 @@ unsafe extern "C" fn batching_policy(state: *mut c_void) -> Reply {
         if !instance.batching {
             return Err(Failure::new(
                 abi::status::UNSUPPORTED,
-                "sink batching not declared",
+                "reaction batching not declared",
             ));
         }
         let component = instance.component.try_lock().map_err(|_| {
@@ -913,11 +913,11 @@ unsafe extern "C" fn batching_policy(state: *mut c_void) -> Reply {
                 "batch policy requires an operation boundary",
             )
         })?;
-        let Component::Sink(sink) = &*component else {
-            return Err(Failure::protocol("batching requires a plain sink"));
+        let Component::Reaction(reaction) = &*component else {
+            return Err(Failure::protocol("batching requires a plain reaction"));
         };
         let policy =
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.batching())) {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reaction.batching())) {
                 Ok(policy) => policy.map_err(Failure::from)?,
                 Err(_) => {
                     instance.damaged.quarantine();
@@ -1502,27 +1502,29 @@ fn validate_position_policy(
 }
 
 /// The declared snapshot inputs must be exactly the input ports for which the
-/// constructed sink registered a handler. Reading a handler performs no I/O.
+/// constructed reaction registered a handler. Reading a handler performs no I/O.
 fn validate_snapshot_inputs(
     metadata: &FactoryMetadata,
-    sink: &mut dyn EnvelopeSink,
+    reaction: &mut dyn EnvelopeReaction,
 ) -> anyhow::Result<()> {
     let mut declared = std::collections::BTreeSet::new();
     for port in &metadata.capabilities.snapshot_inputs {
         anyhow::ensure!(
             declared.insert(port),
-            "sink declares snapshot input {port} more than once"
+            "reaction declares snapshot input {port} more than once"
         );
     }
     let mut actual = std::collections::BTreeSet::new();
     for port in &metadata.ports {
-        if port.direction() == PortDirection::Input && sink.snapshot_consumer(port.id()).is_some() {
+        if port.direction() == PortDirection::Input
+            && reaction.snapshot_consumer(port.id()).is_some()
+        {
             actual.insert(port.id());
         }
     }
     anyhow::ensure!(
         declared == actual,
-        "sink snapshot handlers do not match its declared snapshot inputs"
+        "reaction snapshot handlers do not match its declared snapshot inputs"
     );
     Ok(())
 }
@@ -1654,24 +1656,24 @@ unsafe extern "C" fn create_component(
                 Component::Transformer(_) | Component::Transactional(_) => {
                     drasi_contracts::ComponentRole::Transformer
                 }
-                Component::Sink(sink) => {
+                Component::Reaction(reaction) => {
                     anyhow::ensure!(
-                        metadata.completion == Some(sink.completion()),
-                        "sink completion mismatch"
+                        metadata.completion == Some(reaction.completion()),
+                        "reaction completion mismatch"
                     );
-                    validate_snapshot_inputs(metadata, sink.as_mut())?;
-                    let batching = sink.batching()?;
+                    validate_snapshot_inputs(metadata, reaction.as_mut())?;
+                    let batching = reaction.batching()?;
                     anyhow::ensure!(
-                        declared.sink_batching || batching.is_none(),
-                        "sink has undeclared batching"
+                        declared.reaction_batching || batching.is_none(),
+                        "reaction has undeclared batching"
                     );
                     if let Some(batching) = batching {
                         batching.validate()?;
                     }
-                    drasi_contracts::ComponentRole::Sink
+                    drasi_contracts::ComponentRole::Reaction
                 }
                 Component::Consumer(_) | Component::TransactionalConsumer(_) => {
-                    drasi_contracts::ComponentRole::Sink
+                    drasi_contracts::ComponentRole::Reaction
                 }
                 Component::Service(_) => drasi_contracts::ComponentRole::Service,
             };
@@ -1837,7 +1839,7 @@ unsafe extern "C" fn create_component(
                 coordinator,
                 damaged,
                 admission,
-                batching: declared.sink_batching,
+                batching: declared.reaction_batching,
                 progress,
                 recovery,
                 input_position_policy,
@@ -2190,7 +2192,7 @@ fn start_contextual_operation(
         TRANSFORM | DELIVERY_COMPLETED => {
             instance.factory.role == drasi_contracts::ComponentRole::Transformer
         }
-        HANDLE => instance.factory.role == drasi_contracts::ComponentRole::Sink,
+        HANDLE => instance.factory.role == drasi_contracts::ComponentRole::Reaction,
         HANDLE_BATCH => instance.batching,
         RUN => instance.factory.role == drasi_contracts::ComponentRole::Service,
         CONTINUE => c.continuations,
@@ -2922,11 +2924,11 @@ async fn execute_payload(
             }
         }
         HANDLE_BATCH => {
-            let Component::Sink(sink) = &mut *component else {
-                anyhow::bail!("batching requires a plain sink");
+            let Component::Reaction(reaction) = &mut *component else {
+                anyhow::bail!("batching requires a plain reaction");
             };
             let batch: Vec<wire::Envelope> = wire::decode(input)?;
-            anyhow::ensure!(batch.len() <= 1024, "sink batch input limit exceeded");
+            anyhow::ensure!(batch.len() <= 1024, "reaction batch input limit exceeded");
             if let Some(contexts) = contexts {
                 contexts.require_inputs(batch.len())?;
             }
@@ -2940,9 +2942,9 @@ async fn execute_payload(
                     ))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            let policy = sink
+            let policy = reaction
                 .batching()?
-                .ok_or_else(|| anyhow::anyhow!("sink batching is disabled"))?;
+                .ok_or_else(|| anyhow::anyhow!("reaction batching is disabled"))?;
             policy.validate_inputs(&inputs)?;
             for input in &inputs {
                 wire::check_port(
@@ -2952,10 +2954,10 @@ async fn execute_payload(
                     PortDirection::Input,
                 )?;
             }
-            sink.handle_batch(inputs).await?;
+            reaction.handle_batch(inputs).await?;
         }
         HANDLE | SNAPSHOT => {
-            let Component::Sink(sink) = &mut *component else {
+            let Component::Reaction(reaction) = &mut *component else {
                 anyhow::bail!("consumer operations require their negotiated delivery service");
             };
             let input = wire::decode::<wire::Envelope>(input)?
@@ -2979,14 +2981,14 @@ async fn execute_payload(
                         .capabilities
                         .snapshot_inputs
                         .contains(&port),
-                    "sink input {port} has no registered snapshot capability"
+                    "reaction input {port} has no registered snapshot capability"
                 );
-                let Some(consumer) = sink.snapshot_consumer(&port) else {
-                    anyhow::bail!("sink input {port} does not support snapshot replacement");
+                let Some(consumer) = reaction.snapshot_consumer(&port) else {
+                    anyhow::bail!("reaction input {port} does not support snapshot replacement");
                 };
                 consumer.replace_snapshot(input).await?;
             } else {
-                sink.handle(input).await?;
+                reaction.handle(input).await?;
             }
         }
         RUN => {

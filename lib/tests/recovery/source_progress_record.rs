@@ -72,9 +72,9 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -104,7 +104,7 @@ fn descriptor(
 async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_without_results() {
     let source = fixture_support::component_id(4);
     let query_id = fixture_support::component_id(1);
-    let sink = fixture_support::component_id(2);
+    let reaction = fixture_support::component_id(2);
     let owner = Arc::new(QuerySourceProgress::new("query-graph", query_id.clone()).unwrap());
     let catalog = QueryResultsCatalog::new("query-graph").unwrap();
     let key = SourceProgressKey::Source(source.clone());
@@ -170,11 +170,11 @@ async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_wit
             .catalog(catalog.clone()),
     )
     .unwrap()
-    .sink(
-        ComponentName::try_new("sink").unwrap(),
+    .reaction(
+        ComponentName::try_new("reaction").unwrap(),
         Box::new(Collect {
             descriptor: descriptor(
-                sink.clone(),
+                reaction.clone(),
                 "in",
                 PortDirection::Input,
                 &QueryChangeCodec::schema(),
@@ -192,7 +192,7 @@ async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_wit
     .connect(
         EdgeDefinition::new(
             Endpoint::new(query_id.clone(), PortId::try_new("out").unwrap()),
-            Endpoint::new(sink, PortId::try_new("in").unwrap()),
+            Endpoint::new(reaction, PortId::try_new("in").unwrap()),
         ),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );

@@ -99,15 +99,15 @@ async fn managed_update_case() -> Result<()> {
             .create_managed_components(0, "create-pipeline", move |ids| {
                 (|| -> Result<_> {
                     let source = ids.allocate()?;
-                    let sink = ids.allocate()?;
+                    let reaction = ids.allocate()?;
                     let output = Endpoint::new(source.clone(), PortId::try_new("out")?);
-                    let input = Endpoint::new(sink.clone(), PortId::try_new("in")?);
+                    let input = Endpoint::new(reaction.clone(), PortId::try_new("in")?);
                     let source_specification = counter.specification(
                         source,
                         json!({"stream": "counter/out", "count": 10, "paused": true}),
                     )?;
-                    let sink_specification =
-                        capture.specification(sink, json!({"path": destination}))?;
+                    let reaction_specification =
+                        capture.specification(reaction, json!({"path": destination}))?;
                     let graph = Graph::builder(graph_id)
                         .component(
                             ComponentName::try_new("counter")?,
@@ -116,7 +116,7 @@ async fn managed_update_case() -> Result<()> {
                         )
                         .component(
                             ComponentName::try_new("capture")?,
-                            sink_specification,
+                            reaction_specification,
                             capture,
                         )
                         .bind_stream(output.clone(), StreamId::try_new("counter/out")?)

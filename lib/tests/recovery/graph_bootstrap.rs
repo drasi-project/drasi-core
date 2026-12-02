@@ -57,11 +57,11 @@ fn id(value: &str) -> ComponentId {
         "provider" => 2,
         "left" => 3,
         "right" => 4,
-        "left-sink" => 5,
-        "right-sink" => 6,
+        "left-reaction" => 5,
+        "right-reaction" => 6,
         "local" => 7,
         "upstream" => 8,
-        "upstream-sink" => 9,
+        "upstream-reaction" => 9,
         "durable" => 12,
         "second-source" => 13,
         "second-provider" => 14,
@@ -336,12 +336,12 @@ fn provider(
     )
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -352,17 +352,17 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
     }
 }
 
-fn sink(name: &str) -> Sink {
-    Sink {
+fn reaction(name: &str) -> Reaction {
+    Reaction {
         descriptor: ComponentDescriptor::try_new(
             id(name),
             vec![PortDescriptor::new(
@@ -623,7 +623,7 @@ async fn connected_queries_bootstrap_through_provider_and_materialized_file_lane
     .await;
 }
 
-/// Adds a query consuming the source's data and an output sink.
+/// Adds a query consuming the source's data and an output reaction.
 fn with_query(builder: GraphBuilder, name: &str, query: PluginQuery) -> GraphBuilder {
     with_query_inputs(builder, name, query, &["source"])
 }
@@ -634,13 +634,13 @@ fn with_query_inputs(
     query: PluginQuery,
     sources: &[&str],
 ) -> GraphBuilder {
-    let sink_name = format!("{name}-sink");
+    let reaction_name = format!("{name}-reaction");
     let mut builder = builder
         .plugin_query(query)
-        .fixture_sink(Box::new(sink(&sink_name)))
+        .fixture_reaction(Box::new(reaction(&reaction_name)))
         .bind_stream(endpoint(name, "out"), stream(&format!("{name}/out")))
         .connect(
-            EdgeDefinition::new(endpoint(name, "out"), endpoint(&sink_name, "in")),
+            EdgeDefinition::new(endpoint(name, "out"), endpoint(&reaction_name, "in")),
             pipe(),
         );
     for source in sources {
@@ -1051,8 +1051,8 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
         control
             .add_component(
                 ComponentAddition::new(
-                    ComponentName::try_new("right-sink").unwrap(),
-                    ConstructedComponent::sink(Box::new(sink("right-sink"))),
+                    ComponentName::try_new("right-reaction").unwrap(),
+                    ConstructedComponent::reaction(Box::new(reaction("right-reaction"))),
                 )
                 .auto_start(false),
             )
@@ -1060,7 +1060,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
             .unwrap();
         for (from, to) in [
             (endpoint("source", "out"), endpoint("right", "in")),
-            (endpoint("right", "out"), endpoint("right-sink", "in")),
+            (endpoint("right", "out"), endpoint("right-reaction", "in")),
         ] {
             let mut policy = RelationshipPolicy::default();
             if exhaust_window && to == endpoint("right", "in") {
@@ -1077,7 +1077,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
             assert!(report.committed, "{report:?}");
         }
         control
-            .component_handle_by_id(&id("right-sink"))
+            .component_handle_by_id(&id("right-reaction"))
             .unwrap()
             .start()
             .await
@@ -1265,15 +1265,15 @@ async fn bootstrap_nodes_and_edges_are_inspectable_like_other_components() {
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
-        .fixture_sink(Box::new(Sink {
+        .fixture_reaction(Box::new(Reaction {
             descriptor: ComponentDescriptor::try_new(
-                id("left-sink"),
+                id("left-reaction"),
                 vec![graph_change_port("in", PortDirection::Input, false)],
             )
             .unwrap(),
         }))
         .connect(
-            EdgeDefinition::new(endpoint("source", "out"), endpoint("left-sink", "in")),
+            EdgeDefinition::new(endpoint("source", "out"), endpoint("left-reaction", "in")),
             pipe(),
         )
         .connect(
@@ -1303,7 +1303,7 @@ async fn bootstrap_nodes_and_edges_are_inspectable_like_other_components() {
     )));
 }
 
-/// A sink that runs its bootstrap session by hand and records every raw
+/// A reaction that runs its bootstrap session by hand and records every raw
 /// envelope its bootstrap edge delivers.
 struct Probe {
     descriptor: ComponentDescriptor,
@@ -1369,9 +1369,9 @@ impl Component for Probe {
 }
 
 #[async_trait]
-impl EnvelopeSink for Probe {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Probe {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -1397,7 +1397,7 @@ async fn bootstrap_replies_are_delivered_only_on_the_requesting_edge() {
     for name in ["left", "right"] {
         let probe = probe(name);
         probes.push((probe.ports.clone(), probe.seen.clone(), probe.own.clone()));
-        builder = builder.fixture_sink(Box::new(probe)).connect(
+        builder = builder.fixture_reaction(Box::new(probe)).connect(
             EdgeDefinition::new(endpoint("source", "out"), endpoint(name, "in")),
             pipe(),
         );
@@ -1559,7 +1559,7 @@ impl SubscriberBootstrapProvider for Handover {
     }
 }
 
-/// A sink that bootstraps a persistent consumer through its bootstrap edge.
+/// A reaction that bootstraps a persistent consumer through its bootstrap edge.
 struct DurableProbe {
     descriptor: ComponentDescriptor,
     control: Option<ComponentControl>,
@@ -1623,9 +1623,9 @@ impl Component for DurableProbe {
 }
 
 #[async_trait]
-impl EnvelopeSink for DurableProbe {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for DurableProbe {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -1668,7 +1668,7 @@ async fn provider_state_is_retained_by_a_persistent_consumer_and_replayed() {
     let mut graph = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(durable))
-        .fixture_sink(Box::new(consumer))
+        .fixture_reaction(Box::new(consumer))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
         .connect(
             EdgeDefinition::new(endpoint("source", "out"), endpoint("durable", "in")),
@@ -1721,7 +1721,7 @@ async fn second_provider_intent(transfer: StateTransfer, reject: bool) -> anyhow
         state,
         first_write_before_records: Default::default(),
     };
-    let mut builder = Graph::builder("bootstrap-graph").fixture_sink(Box::new(probe));
+    let mut builder = Graph::builder("bootstrap-graph").fixture_reaction(Box::new(probe));
     let mut history = Vec::new();
     let mut keep_live = Vec::new();
     for (source, provider, token, second) in [

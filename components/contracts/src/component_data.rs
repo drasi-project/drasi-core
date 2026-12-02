@@ -19,14 +19,14 @@ pub trait WakeupSource: Send + Sync {
     async fn has_pending(&self) -> anyhow::Result<bool>;
 }
 
-/// Fixed meaning of a sink's successful handle call. This is an instance-level
+/// Fixed meaning of a reaction's successful handle call. This is an instance-level
 /// declaration, never a per-call downgrade or a consequence of pipe capabilities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum SinkCompletion {
-    /// Accepted by the sink or a legacy queue. No claim of durable acceptance,
+pub enum ReactionCompletion {
+    /// Accepted by the reaction or a legacy queue. No claim of durable acceptance,
     /// completed processing, or completed external effects.
     Accepted,
-    /// Processing completed at the declared sink boundary. Not automatic
+    /// Processing completed at the declared reaction boundary. Not automatic
     /// end-to-end acknowledgement, atomic external effects, or exactly-once.
     Handled,
 }
@@ -35,14 +35,14 @@ pub enum SinkCompletion {
 /// `max_operations` is a flush target, while `max_inputs` is a hard count bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SinkBatching {
+pub struct ReactionBatching {
     pub max_inputs: usize,
     pub max_operations: usize,
     pub max_bytes: usize,
     pub max_delay_ms: u64,
 }
 
-impl SinkBatching {
+impl ReactionBatching {
     /// Largest `max_inputs` the host accepts.
     pub const MAX_INPUTS: usize = 1024;
     /// Largest `max_operations` the host accepts.
@@ -58,7 +58,7 @@ impl SinkBatching {
                 && (1..=Self::MAX_OPERATIONS).contains(&self.max_operations)
                 && (1..=Self::MAX_BYTES).contains(&self.max_bytes)
                 && (1..=Self::MAX_DELAY_MS).contains(&self.max_delay_ms),
-            "sink batching requires 1..=1024 inputs, 1..=65536 operations, 1..=67108864 bytes and 1..=60000ms"
+            "reaction batching requires 1..=1024 inputs, 1..=65536 operations, 1..=67108864 bytes and 1..=60000ms"
         );
         Ok(())
     }
@@ -67,19 +67,22 @@ impl SinkBatching {
         self.validate()?;
         anyhow::ensure!(
             !inputs.is_empty() && inputs.len() <= self.max_inputs,
-            "sink batch is empty or exceeds its input limit"
+            "reaction batch is empty or exceeds its input limit"
         );
         anyhow::ensure!(
             inputs.iter().all(|input| input.port == inputs[0].port)
                 && (inputs.len() == 1 || !inputs.iter().any(Self::is_barrier)),
-            "sink batch crosses an input port or control/snapshot/progress barrier"
+            "reaction batch crosses an input port or control/snapshot/progress barrier"
         );
         let bytes = inputs.iter().try_fold(5usize, |bytes, input| {
             bytes
                 .checked_add(Self::input_size(input)?)
-                .ok_or_else(|| anyhow::anyhow!("sink batch byte count overflow"))
+                .ok_or_else(|| anyhow::anyhow!("reaction batch byte count overflow"))
         })?;
-        anyhow::ensure!(bytes <= self.max_bytes, "sink batch exceeds its byte limit");
+        anyhow::ensure!(
+            bytes <= self.max_bytes,
+            "reaction batch exceeds its byte limit"
+        );
         Ok(())
     }
 
@@ -90,7 +93,7 @@ impl SinkBatching {
             .checked_add(input.port.as_str().len())
             .and_then(|size| size.checked_add(25))
             .and_then(|size| size.checked_add(input.execution_context.transport_size()))
-            .ok_or_else(|| anyhow::anyhow!("sink input byte count overflow"))
+            .ok_or_else(|| anyhow::anyhow!("reaction input byte count overflow"))
     }
 
     pub fn is_barrier(input: &InputEnvelope) -> bool {

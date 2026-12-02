@@ -92,7 +92,7 @@ impl ConfigurationConstraint {
         &self.schema
     }
 
-    /// A sink's alias map. Aliases are presentation labels, not component names.
+    /// A reaction's alias map. Aliases are presentation labels, not component names.
     pub fn output_aliases() -> Self {
         Self::try_new(json!({
             "type": "object",

@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Client TLS settings ([`ClientTls`]) shared by every outbound connection
-//! (the PostgreSQL, MySQL and SQL Server sources and sinks, and the HTTP and
-//! gRPC sinks), and rustls client connections for database protocols that
+//! (the PostgreSQL, MySQL and SQL Server sources and reactions, and the HTTP and
+//! gRPC reactions), and rustls client connections for database protocols that
 //! upgrade an open socket (PostgreSQL, MySQL).
 //!
 //! Every configuration passes the ring provider explicitly: a plugin library
@@ -17,9 +17,9 @@
 //! Server, whose driver cannot present a client certificate). Each PEM value
 //! is at most [`MAX_PEM_BYTES`].
 //!
-//! **Mode.** The PostgreSQL and MySQL sources, bootstrap providers and sinks
+//! **Mode.** The PostgreSQL and MySQL sources, bootstrap providers and reactions
 //! share one `sslMode` setting ([`TlsMode`]: `disable`, `prefer`,
-//! `require`), each with its own documented default; the sinks refuse
+//! `require`), each with its own documented default; the reactions refuse
 //! `prefer`, which would silently send data unencrypted. SQL Server keeps its
 //! own `encryption` setting and HTTP and gRPC the URL scheme. When a
 //! connection uses TLS, [`ServerVerification::Full`] (the default) checks the

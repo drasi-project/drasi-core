@@ -7,7 +7,7 @@ cross-process Rust resource interface.
 
 The portless service factory `drasi.host/local-child`, implementation
 version `"1"` and configuration version `1`, owns a **local process**. The
-`drasi.bridge/source` and `drasi.bridge/sink` plugins are linked statically
+`drasi.bridge/source` and `drasi.bridge/reaction` plugins are linked statically
 (`PluginLibrary::from_definition`) and carry data. Supervision relationships do not define the data-flow graph.
 
 ## Configuration and persistent identity
@@ -68,7 +68,7 @@ different things.
 
 The bridge endpoints take TLS from their own `tls` configuration value (the
 bridge package's `bridgeTls` recipe; a source requires `server` credentials and
-a sink `client` credentials), resolved by the endpoint at Start against the
+a reaction `client` credentials), resolved by the endpoint at Start against the
 process working directory. Absolute paths are recommended. There is no second
 certificate parser or plaintext fallback. For example:
 
@@ -226,7 +226,7 @@ Each child uses the same protocol recursively. Control stays alive throughout.
 
 After an egress and its complete upstream path quiesce without failure (so the
 sender holds no unresolved input), the host connects to the peer receiver's
-control lane with the sink's configuration and client identity
+control lane with the reaction's configuration and client identity
 (`BridgeEndpointControl`) and seals it. Only then does the supervisor request
 ordinary child `StopTree`.
 

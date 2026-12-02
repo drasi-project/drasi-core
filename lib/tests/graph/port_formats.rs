@@ -52,7 +52,7 @@ struct FormatSource {
     output: Option<OutputEnvelope>,
 }
 
-struct FormatSink {
+struct FormatReaction {
     descriptor: ComponentDescriptor,
     received: Received,
 }
@@ -73,7 +73,7 @@ macro_rules! component_impl {
 }
 
 component_impl!(FormatSource);
-component_impl!(FormatSink);
+component_impl!(FormatReaction);
 
 #[async_trait]
 impl EnvelopeSource for FormatSource {
@@ -83,13 +83,13 @@ impl EnvelopeSource for FormatSource {
 }
 
 #[async_trait]
-impl EnvelopeSink for FormatSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for FormatReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.received.lock().expect("sink lock").push(input);
+        self.received.lock().expect("reaction lock").push(input);
         Ok(())
     }
 }
@@ -115,7 +115,7 @@ fn envelope(
     envelope
 }
 
-/// A source or sink factory with one port that supports the default reading
+/// A source or reaction factory with one port that supports the default reading
 /// format and the custom one. `creates` counts every construction.
 struct FormatFactory {
     descriptor: FactoryDescriptor,
@@ -139,7 +139,7 @@ impl FormatFactory {
     ) -> Arc<Self> {
         let (port_name, direction) = match role {
             ComponentRole::Source => ("out", PortDirection::Output),
-            ComponentRole::Sink => ("in", PortDirection::Input),
+            ComponentRole::Reaction => ("in", PortDirection::Input),
             _ => unreachable!("test factory roles"),
         };
         let primaries = primaries.unwrap_or_else(|| match direction {
@@ -212,7 +212,7 @@ impl ComponentFactory for FormatFactory {
                 .catalogue
                 .describe(id, configuration.get(PORT_FORMATS_KEY))?,
             role,
-            completion: (role == ComponentRole::Sink).then_some(SinkCompletion::Handled),
+            completion: (role == ComponentRole::Reaction).then_some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: configuration
@@ -243,7 +243,7 @@ impl ComponentFactory for FormatFactory {
                 }),
                 descriptor,
             })),
-            _ => ConstructedComponent::sink(Box::new(FormatSink {
+            _ => ConstructedComponent::reaction(Box::new(FormatReaction {
                 descriptor,
                 received: self.received.clone(),
             })),
@@ -255,7 +255,7 @@ struct Fixture {
     creates: Arc<AtomicUsize>,
     received: Received,
     source: Arc<FormatFactory>,
-    sink: Arc<FormatFactory>,
+    reaction: Arc<FormatFactory>,
 }
 
 impl Fixture {
@@ -264,7 +264,11 @@ impl Fixture {
         let received = Received::default();
         Self {
             source: FormatFactory::new(ComponentRole::Source, creates.clone(), received.clone()),
-            sink: FormatFactory::new(ComponentRole::Sink, creates.clone(), received.clone()),
+            reaction: FormatFactory::new(
+                ComponentRole::Reaction,
+                creates.clone(),
+                received.clone(),
+            ),
             creates,
             received,
         }
@@ -273,19 +277,20 @@ impl Fixture {
     fn specifications(
         &self,
         source: serde_json::Value,
-        sink: serde_json::Value,
+        reaction: serde_json::Value,
     ) -> anyhow::Result<(ComponentSpecification, ComponentSpecification)> {
         Ok((
             self.source
                 .specification_from_config(component(77), source)?,
-            self.sink.specification_from_config(component(101), sink)?,
+            self.reaction
+                .specification_from_config(component(101), reaction)?,
         ))
     }
 
     fn build(
         &self,
         source: ComponentSpecification,
-        sink: ComponentSpecification,
+        reaction: ComponentSpecification,
     ) -> GraphResult<Graph> {
         Graph::builder("port-formats")
             .component(
@@ -293,7 +298,11 @@ impl Fixture {
                 source,
                 self.source.clone(),
             )
-            .component(fixture_support::component_name(), sink, self.sink.clone())
+            .component(
+                fixture_support::component_name(),
+                reaction,
+                self.reaction.clone(),
+            )
             .bind_stream(
                 endpoint(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -336,11 +345,11 @@ impl Fixture {
 #[tokio::test]
 async fn default_ports_are_unchanged_without_overrides() {
     let fixture = Fixture::new();
-    let (source, sink) = fixture.specifications(json!({}), json!({})).expect("specs");
+    let (source, reaction) = fixture.specifications(json!({}), json!({})).expect("specs");
     assert_eq!(source.descriptor.ports()[0].schema(), &default_schema());
-    assert_eq!(sink.descriptor.ports()[0].schema(), &default_schema());
+    assert_eq!(reaction.descriptor.ports()[0].schema(), &default_schema());
     fixture
-        .run(fixture.build(source, sink).expect("default graph"))
+        .run(fixture.build(source, reaction).expect("default graph"))
         .await;
     assert_eq!(fixture.delivered_schemas(), [default_schema()]);
     assert_eq!(fixture.creates.load(Ordering::SeqCst), 2);
@@ -349,7 +358,7 @@ async fn default_ports_are_unchanged_without_overrides() {
 #[tokio::test]
 async fn explicit_default_selection_matches_the_default() {
     let fixture = Fixture::new();
-    let (source, sink) = fixture
+    let (source, reaction) = fixture
         .specifications(
             json!({"ports": {"out": {"format": "test.reading-v1"}}}),
             json!({}),
@@ -357,7 +366,7 @@ async fn explicit_default_selection_matches_the_default() {
         .expect("specs");
     assert_eq!(source.descriptor.ports()[0].schema(), &default_schema());
     fixture
-        .run(fixture.build(source, sink).expect("graph"))
+        .run(fixture.build(source, reaction).expect("graph"))
         .await;
     assert_eq!(fixture.delivered_schemas(), [default_schema()]);
 }
@@ -365,14 +374,14 @@ async fn explicit_default_selection_matches_the_default() {
 #[tokio::test]
 async fn supported_custom_format_pair_connects_directly() {
     let fixture = Fixture::new();
-    let (source, sink) = fixture
+    let (source, reaction) = fixture
         .specifications(
             json!({"ports": {"out": {"format": CUSTOM_FORMAT}}}),
             json!({"ports": {"in": {"format": CUSTOM_FORMAT}}}),
         )
         .expect("specs");
     assert_eq!(source.descriptor.ports()[0].schema(), &custom_schema());
-    assert_eq!(sink.descriptor.ports()[0].schema(), &custom_schema());
+    assert_eq!(reaction.descriptor.ports()[0].schema(), &custom_schema());
     // The primary designation names the port, so an override does not move it.
     assert_eq!(
         fixture
@@ -384,14 +393,14 @@ async fn supported_custom_format_pair_connects_directly() {
     );
     assert_eq!(
         fixture
-            .sink
+            .reaction
             .primary_ports()
-            .resolve(sink.descriptor.ports(), PortDirection::Input, None)
+            .resolve(reaction.descriptor.ports(), PortDirection::Input, None)
             .expect("primary input"),
         port("in")
     );
     fixture
-        .run(fixture.build(source, sink).expect("custom graph"))
+        .run(fixture.build(source, reaction).expect("custom graph"))
         .await;
     assert_eq!(fixture.delivered_schemas(), [custom_schema()]);
     let received = fixture.received.lock().expect("received");
@@ -414,8 +423,8 @@ fn invalid_primary_designations_are_rejected_before_any_construction() {
             fixture.received.clone(),
             Some(primaries),
         );
-        let (source, sink) = fixture.specifications(json!({}), json!({})).expect("specs");
-        assert!(fixture.build(source, sink).is_err(), "{fault}");
+        let (source, reaction) = fixture.specifications(json!({}), json!({})).expect("specs");
+        assert!(fixture.build(source, reaction).is_err(), "{fault}");
         assert_eq!(fixture.creates.load(Ordering::SeqCst), 0, "{fault}");
     }
 }
@@ -423,13 +432,13 @@ fn invalid_primary_designations_are_rejected_before_any_construction() {
 #[test]
 fn mismatched_formats_are_not_converted() {
     let fixture = Fixture::new();
-    let (source, sink) = fixture
+    let (source, reaction) = fixture
         .specifications(
             json!({"ports": {"out": {"format": CUSTOM_FORMAT}}}),
             json!({}),
         )
         .expect("specs");
-    assert!(fixture.build(source, sink).is_err());
+    assert!(fixture.build(source, reaction).is_err());
     assert_eq!(fixture.creates.load(Ordering::SeqCst), 0);
 }
 
@@ -463,9 +472,9 @@ fn unsupported_overrides_fail_when_describing_the_configuration() {
             "{configuration}: {error}"
         );
     }
-    // The sink's input port does not support another component's output name.
+    // The reaction's input port does not support another component's output name.
     assert!(fixture
-        .sink
+        .reaction
         .specification_from_config(
             component(101),
             json!({"ports": {"out": {"format": "test.reading-v1"}}}),
@@ -484,7 +493,8 @@ fn handwritten_specifications_are_checked_before_any_construction() {
         "non-object",
     ] {
         let fixture = Fixture::new();
-        let (mut source, mut sink) = fixture.specifications(json!({}), json!({})).expect("specs");
+        let (mut source, mut reaction) =
+            fixture.specifications(json!({}), json!({})).expect("specs");
         let literal = ConfigurationValue::Literal;
         match fault {
             "unsupported-format" => {
@@ -516,13 +526,13 @@ fn handwritten_specifications_are_checked_before_any_construction() {
                     )],
                 )
                 .expect("descriptor");
-                sink = fixture
-                    .sink
+                reaction = fixture
+                    .reaction
                     .specification_from_config(
                         component(101),
                         json!({"ports": {"in": {"format": CUSTOM_FORMAT}}}),
                     )
-                    .expect("sink");
+                    .expect("reaction");
             }
             "non-object" => {
                 source
@@ -531,8 +541,8 @@ fn handwritten_specifications_are_checked_before_any_construction() {
             }
             _ => unreachable!(),
         }
-        // Keep the sink compatible so only the source specification is at fault.
-        let result = fixture.build(source, sink);
+        // Keep the reaction compatible so only the source specification is at fault.
+        let result = fixture.build(source, reaction);
         assert!(result.is_err(), "{fault}");
         assert_eq!(fixture.creates.load(Ordering::SeqCst), 0, "{fault}");
     }

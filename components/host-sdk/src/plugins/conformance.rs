@@ -25,12 +25,12 @@ use drasi_contracts::lifecycle::{
 };
 use drasi_contracts::{ComponentId, InputBinding, InputEnvelope};
 use drasi_lib::graph::{
-    Component, DisposeContext, EnvelopeSink, EnvelopeSource, InitializeContext, PauseContext,
+    Component, DisposeContext, EnvelopeReaction, EnvelopeSource, InitializeContext, PauseContext,
     ResumeContext, StartContext, StopContext,
 };
 use drasi_plugin_sdk::{
     lifecycle::UpdateBoundary,
-    testing::{ConformanceTarget, LifecycleSubject, SinkSubject, SourceSubject},
+    testing::{ConformanceTarget, LifecycleSubject, ReactionSubject, SourceSubject},
     ConfigDetails, FactoryMetadata, UpdateRequest,
 };
 use serde_json::Value;
@@ -98,12 +98,12 @@ impl ConformanceTarget for LoadedTarget {
             self.factory.create_component(id.clone(), configuration)?,
         )))
     }
-    fn create_sink(
+    fn create_reaction(
         &self,
         id: &ComponentId,
         configuration: Value,
         inputs: &[InputBinding],
-    ) -> Result<Box<dyn SinkSubject>> {
+    ) -> Result<Box<dyn ReactionSubject>> {
         Ok(Box::new(Loaded(
             self.factory.create_component_with_inputs(
                 id.clone(),
@@ -162,8 +162,8 @@ impl SourceSubject for Loaded {
 }
 
 #[async_trait]
-impl SinkSubject for Loaded {
+impl ReactionSubject for Loaded {
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        EnvelopeSink::handle(&mut self.0, input).await
+        EnvelopeReaction::handle(&mut self.0, input).await
     }
 }

@@ -63,12 +63,12 @@ fn graph() -> Graph {
                 &["out"],
             ))),
         )
-        .sink(
-            ComponentName::try_new("sink").expect("fixture name"),
-            Box::new(CollectSink::new(
+        .reaction(
+            ComponentName::try_new("reaction").expect("fixture name"),
+            Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 &["in"],
                 Received::default(),
             )),
@@ -173,11 +173,11 @@ async fn imported_external_components_must_be_supplied_and_execute_in_a_fresh_gr
         ))),
     );
     bindings.components.insert(
-        binding_for("sink"),
-        ConstructedComponent::sink(Box::new(CollectSink::new(
+        binding_for("reaction"),
+        ConstructedComponent::reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         ))),

@@ -6,8 +6,8 @@ use std::{num::NonZeroUsize, path::Component, sync::Arc, time::Duration};
 use drasi_contracts::reconnect::BackoffPolicy;
 use drasi_contracts::{
     BinaryEnvelopeCodec, ComponentDescriptor, ComponentId, ComponentRole, GraphChangeCodec,
-    PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortId, Schema,
-    SchemaDescriptor, SinkCompletion, StreamId,
+    PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionCompletion,
+    Schema, SchemaDescriptor, StreamId,
 };
 use drasi_core_types::interface::FailureMode;
 use serde::{Deserialize, Serialize};
@@ -282,7 +282,7 @@ pub struct BridgeConfig {
     #[serde(default)]
     pub limits: Limits,
     /// What the graph does with an input the sender can never deliver; the
-    /// same `onPermanentFailure` setting every sink has. Only senders publish
+    /// same `onPermanentFailure` setting every reaction has. Only senders publish
     /// it in their configuration schema.
     #[serde(default, skip_serializing_if = "is_stall")]
     pub on_permanent_failure: drasi_contracts::PermanentFailurePolicy,
@@ -291,7 +291,7 @@ pub struct BridgeConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<TlsResourceRecipe>,
     /// Directory of a durable sender's mapping file; required exactly for a
-    /// durable sink. A local setting, not part of the link contract.
+    /// durable reaction. A local setting, not part of the link contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mapping_directory: Option<String>,
 }
@@ -334,10 +334,10 @@ impl BridgeConfig {
         self.validate()?;
         let source = match role {
             ComponentRole::Source => true,
-            ComponentRole::Sink => false,
+            ComponentRole::Reaction => false,
             _ => {
                 return Err(BridgeError::invalid(
-                    "a bridge endpoint must be a source or a sink",
+                    "a bridge endpoint must be a source or a reaction",
                 ))
             }
         };
@@ -370,16 +370,16 @@ impl BridgeConfig {
     /// Both profiles complete an input only once the receiver has admitted
     /// it: into its bounded queue (volatile) or its admission journal
     /// (durable). A volatile receiver can still lose admitted work.
-    pub fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+    pub fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     pub fn descriptor(&self, role: ComponentRole) -> anyhow::Result<ComponentDescriptor> {
         self.validate()?;
         let source = match role {
             ComponentRole::Source => true,
-            ComponentRole::Sink => false,
-            _ => anyhow::bail!("a bridge endpoint must be a source or a sink"),
+            ComponentRole::Reaction => false,
+            _ => anyhow::bail!("a bridge endpoint must be a source or a reaction"),
         };
         Ok(ComponentDescriptor::try_new(
             if source {
@@ -534,7 +534,7 @@ pub fn receiver_description(
     }
 }
 
-/// The description of a bridge sender (a sink). A durable sender keys its
+/// The description of a bridge sender (a reaction). A durable sender keys its
 /// persisted sender mapping on the producer's restart-stable identity and
 /// sequence, so it requires exactly-once input from a durable producer; a
 /// volatile or unidentified producer is refused when the edge is bound. The

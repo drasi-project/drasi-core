@@ -7,7 +7,7 @@ use drasi_core::graph::IndexProvider;
 
 use super::{DeliveryOptions, DeliveryRunner};
 
-/// A delivery binding; ordinary sinks do not acquire this service.
+/// A delivery binding; ordinary reactions do not acquire this service.
 pub struct ConsumerDeliveryResource {
     pub provider: Arc<dyn IndexProvider>,
     pub options: DeliveryOptions,

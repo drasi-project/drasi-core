@@ -55,7 +55,7 @@ const COMPONENTS: &[(&str, u128)] = &[
     ("third", 3),
     ("sequence", 4),
     ("source", 5),
-    ("sink", 6),
+    ("reaction", 6),
     ("relay", 7),
     ("collector", 8),
     ("delivery", 9),
@@ -883,10 +883,10 @@ async fn failed_commit_rolls_back_but_cancelled_commit_confirmation_recovers_sav
 fn tracked_output_bindings(journal: u128) -> OutputBindings {
     OutputBindings::try_new([OutputDestination {
         output: port("out"),
-        consumer: id("sink"),
+        consumer: id("reaction"),
         input: port("in"),
         journal: uuid::Uuid::from_u128(journal),
-        subscriber: "sink".into(),
+        subscriber: "reaction".into(),
     }])
     .expect("output bindings")
 }
@@ -1470,9 +1470,9 @@ async fn replay_contract_builder(
             stateless,
         }))
         .fixture_transformer(Box::new(owner))
-        .fixture_sink(Box::new(Collector {
+        .fixture_reaction(Box::new(Collector {
             descriptor: ComponentDescriptor::try_new(
-                id("sink"),
+                id("reaction"),
                 vec![PortDescriptor::new(
                     port("in"),
                     PortDirection::Input,
@@ -1480,7 +1480,7 @@ async fn replay_contract_builder(
                     PipeRequirements::default(),
                 )],
             )
-            .expect("sink descriptor"),
+            .expect("reaction descriptor"),
             output,
         }))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -1495,7 +1495,7 @@ async fn replay_contract_builder(
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint("sequence", "out"), endpoint("sink", "in")),
+            EdgeDefinition::new(endpoint("sequence", "out"), endpoint("reaction", "in")),
             Box::new(RetainedPipeConfig {
                 resource: delivery_id,
                 capacity: size(2),
@@ -1663,7 +1663,7 @@ async fn publication_assertion_rejects_unbinding_its_output_before_mutation() {
         scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
         guarantees: [RecoveryGuarantee::Publication].into(),
     };
-    let output = EdgeDefinition::new(endpoint("sequence", "out"), endpoint("sink", "in"));
+    let output = EdgeDefinition::new(endpoint("sequence", "out"), endpoint("reaction", "in"));
     let mut graph = replay_contract_builder(
         provider.clone(),
         store.clone(),
@@ -1832,7 +1832,7 @@ async fn another_branch_cannot_borrow_the_transaction_owners_checkpoint() {
     );
     let progress =
         Arc::new(QuerySourceProgress::new("transactions", id("sequence")).expect("progress"));
-    let direct = EdgeDefinition::new(endpoint("source", "out"), endpoint("sink", "in"));
+    let direct = EdgeDefinition::new(endpoint("source", "out"), endpoint("reaction", "in"));
     let mut graph = replay_contract_builder(
         provider.clone(),
         store.clone(),
@@ -1849,7 +1849,7 @@ async fn another_branch_cannot_borrow_the_transaction_owners_checkpoint() {
     .expect("transaction branch remains supported");
     let report = graph
         .recovery_report(&RecoveryRequirement {
-            consumer: id("sink"),
+            consumer: id("reaction"),
             scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
             guarantees: [RecoveryGuarantee::Replay].into(),
         })
@@ -1897,9 +1897,9 @@ impl Component for Collector {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collector {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collector {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> TestResult<()> {
         self.output.lock().expect("output").push(input.envelope);
@@ -2005,7 +2005,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
                 .expect("spec"),
             Arc::new(TransactionTransformerFactory::default()),
         )
-        .fixture_sink(Box::new(Collector {
+        .fixture_reaction(Box::new(Collector {
             descriptor: ComponentDescriptor::try_new(
                 id("collector"),
                 vec![PortDescriptor::new(
@@ -2698,13 +2698,13 @@ impl EnvelopeSource for QueuedSource {
     }
 }
 
-struct ForwardSink {
+struct ForwardReaction {
     descriptor: ComponentDescriptor,
     sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for ForwardSink {
+impl Component for ForwardReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2715,9 +2715,9 @@ impl Component for ForwardSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for ForwardSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ForwardReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> TestResult<()> {
         self.sender.send(input.envelope).await?;
@@ -2756,9 +2756,9 @@ async fn evaluate(
             ),
             inputs: inputs.into_iter().map(|input| input.envelope).collect(),
         }))
-        .fixture_sink(Box::new(ForwardSink {
+        .fixture_reaction(Box::new(ForwardReaction {
             descriptor: port_descriptor(
-                "sink",
+                "reaction",
                 "in",
                 PortDirection::Input,
                 &QueryChangeCodec::schema(),
@@ -2779,7 +2779,7 @@ async fn evaluate(
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(definition.id.clone(), port("out")),
-                Endpoint::new(id("sink"), port("in")),
+                Endpoint::new(id("reaction"), port("in")),
             ),
             Box::new(BoundedPipeConfig { capacity: 4 }),
         );
@@ -2802,7 +2802,7 @@ async fn evaluate(
                 tokio::time::timeout(std::time::Duration::from_secs(10), received.recv())
                     .await
                     .expect("query output")
-                    .expect("query sink"),
+                    .expect("query reaction"),
             );
         }
         control.cancel();

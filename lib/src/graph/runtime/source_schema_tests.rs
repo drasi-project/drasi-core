@@ -93,10 +93,10 @@ impl EnvelopeSource for PluginSource {
     }
 }
 
-struct Sink(ComponentDescriptor);
+struct Reaction(ComponentDescriptor);
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -107,9 +107,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -213,11 +213,11 @@ async fn fixture() -> Fixture {
             .await
             .unwrap(),
     );
-    let sink = core
+    let reaction = core
         .add_component(
             ComponentAddition::new(
-                ComponentName::try_new("sink").unwrap(),
-                ConstructedComponent::sink(Box::new(Sink(descriptor(
+                ComponentName::try_new("reaction").unwrap(),
+                ConstructedComponent::reaction(Box::new(Reaction(descriptor(
                     crate::test_helpers::component_id(100),
                     false,
                 )))),
@@ -241,7 +241,7 @@ async fn fixture() -> Fixture {
         topology.relationships.push(DesiredRelationship {
             definition: EdgeDefinition {
                 from: Endpoint::new(handle.id().clone(), PortId::try_new("out").unwrap()),
-                to: Endpoint::new(sink.id().clone(), PortId::try_new("in").unwrap()),
+                to: Endpoint::new(reaction.id().clone(), PortId::try_new("in").unwrap()),
             },
             policy: Default::default(),
             pipe: DesiredPipe::Bounded { capacity: 2 },
@@ -252,7 +252,7 @@ async fn fixture() -> Fixture {
     assert!(report.applied && report.error.is_none(), "{report:?}");
     bounded(handle.wait_created()).await.unwrap();
     assert_eq!(probe.calls.load(Ordering::Acquire), 0);
-    bounded(sink.start()).await.unwrap();
+    bounded(reaction.start()).await.unwrap();
     bounded(handle.start()).await.unwrap();
     bounded(probe.next_entered.notified()).await;
     Fixture {
@@ -299,7 +299,7 @@ async fn discovery() {
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
             .expect("fixture UUID")
     );
-    for id in ["missing", "sink"] {
+    for id in ["missing", "reaction"] {
         let name = ComponentName::try_new(id).expect("fixture component name");
         assert!(matches!(
             core.get_source_schema_by_name(&name)
@@ -654,11 +654,11 @@ async fn complete_schema_probe_creation(
     core: &DrasiLib,
     handle: &ComponentHandle,
 ) -> anyhow::Result<()> {
-    let sink = core
+    let reaction = core
         .add_component(
             ComponentAddition::new(
-                ComponentName::try_new("schema-policy-sink")?,
-                ConstructedComponent::sink(Box::new(Sink(descriptor(
+                ComponentName::try_new("schema-policy-reaction")?,
+                ConstructedComponent::reaction(Box::new(Reaction(descriptor(
                     crate::test_helpers::component_id(100),
                     false,
                 )))),
@@ -672,7 +672,7 @@ async fn complete_schema_probe_creation(
         topology.relationships.push(DesiredRelationship {
             definition: EdgeDefinition {
                 from: Endpoint::new(handle.id().clone(), output),
-                to: Endpoint::new(sink.id().clone(), input),
+                to: Endpoint::new(reaction.id().clone(), input),
             },
             policy: Default::default(),
             pipe: DesiredPipe::Bounded { capacity: 2 },
@@ -1339,11 +1339,11 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
             tokio::time::timeout(Duration::from_secs(3), async {
                 // A stream declaration alone does not bind the source's output.
                 // Connect only after the same-invocation capture evidence is complete.
-                let sink = core
+                let reaction = core
                     .add_component(
                         ComponentAddition::new(
-                            ComponentName::try_new("schema-seam-sink")?,
-                            ConstructedComponent::sink(Box::new(Sink(descriptor(
+                            ComponentName::try_new("schema-seam-reaction")?,
+                            ConstructedComponent::reaction(Box::new(Reaction(descriptor(
                                 crate::test_helpers::component_id(100),
                                 false,
                             )))),
@@ -1357,7 +1357,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
                     topology.relationships.push(DesiredRelationship {
                         definition: EdgeDefinition {
                             from: Endpoint::new(handle.id().clone(), output),
-                            to: Endpoint::new(sink.id().clone(), input),
+                            to: Endpoint::new(reaction.id().clone(), input),
                         },
                         policy: Default::default(),
                         pipe: DesiredPipe::Bounded { capacity: 2 },

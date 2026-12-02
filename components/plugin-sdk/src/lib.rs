@@ -9,7 +9,7 @@ pub use drasi_contracts::{
     ComponentUpdatePlan, DeliveryFailure, DeliveryFailureClass, DeliveryGuarantee,
     DependencyCapabilities, DependencyRequirement, DurabilityRequirement, InputDelivery,
     OutputDescription, PermanentFailurePolicy, PortFormatAlternative, PortFormatCatalogue,
-    ProgressPersistence, ResourceCapabilities, ResourceDurability, SinkBatching,
+    ProgressPersistence, ReactionBatching, ResourceCapabilities, ResourceDurability,
 };
 pub use drasi_plugin_abi as abi;
 /// The facade plugins write diagnostics and operator output through; see
@@ -79,7 +79,7 @@ pub use bootstrap_coordination::{
 pub use bounded_bootstrap::BoundedBootstrapCuts;
 pub use component::{
     BootstrapInput, PluginBootstrapInput, PluginComponent, PluginDurableBootstrapInput,
-    PluginDurableOutput, PluginInputBindings, PluginManagement, PluginService, PluginSink,
+    PluginDurableOutput, PluginInputBindings, PluginManagement, PluginReaction, PluginService,
     PluginSource, PluginTransformer, SourceRereadCheck,
 };
 pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};

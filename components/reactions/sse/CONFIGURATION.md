@@ -1,7 +1,7 @@
-# SSE sink: configuration and management
+# SSE reaction: configuration and management
 
-Implementation `drasi.network/sse-sink`, version `1`, configuration version
-`1`. For how the sink works, see [DESIGN.md](DESIGN.md).
+Implementation `drasi.network/sse-reaction`, version `1`, configuration version
+`1`. For how the reaction works, see [DESIGN.md](DESIGN.md).
 
 ```sh
 cargo build -p drasi-reaction-sse --features dynamic-plugin
@@ -40,7 +40,7 @@ persistence hook).
 | `tlsCertificatePem` | string | none | PEM certificate chain, ≤ 256 KiB. Requires `tlsPrivateKeyPem`. | Stop |
 | `tlsPrivateKeyPem` | string, **secret** | none | PEM private key matching the certificate. | Stop |
 | `tlsClientCaPem` | string | none | PEM CA bundle. When set, clients must present a certificate it issued (mutual TLS). Requires TLS. | Stop |
-| `onPermanentFailure` | string | `stall` | `stall`, `skip`. The shared sink setting of the [delivery-failure model](../REACTION-GUIDE.md#delivery-failures); a failed publication is otherwise transient and retried in place by the graph. | Replace |
+| `onPermanentFailure` | string | `stall` | `stall`, `skip`. The shared reaction setting of the [delivery-failure model](../REACTION-GUIDE.md#delivery-failures); a failed publication is otherwise transient and retried in place by the graph. | Replace |
 
 "Pause (new connections)" means the change is applied in place, but streams
 that are already connected keep their old interval until they reconnect.
@@ -97,7 +97,7 @@ Each change states its real `operation` (`ADD`, `REPLACE`, `PATCH`,
 `DELETE`), its canonical `identity` (`namespace`, `id`) and only the
 `element`, `before`, `after` (a patch's `after` holds only the properties it
 sets), `removedProperties` and `effectiveFrom` that the record carries. An
-unknown before image is absent, never `null`. `publishedAt` is the sink's
+unknown before image is absent, never `null`. `publishedAt` is the reaction's
 wall clock in milliseconds, not an event time. Heartbeats are
 `{"type":"heartbeat","ts":<ms>}`; keep-alives are SSE comments that
 `EventSource` ignores. An input with no changes publishes nothing; a
@@ -135,7 +135,7 @@ from `drasi-reaction-common`:
 
 - Per operation, a full output alias takes precedence over its last dotted
   segment, which takes precedence over `defaultTemplate` (the rule every
-  templating sink shares). A route that has no template for an operation
+  templating reaction shares). A route that has no template for an operation
   falls through to the next; an operation none of them defines is filtered
   out.
 - `updated` covers `REPLACE` and `PATCH`.
@@ -146,7 +146,7 @@ from `drasi-reaction-common`:
 - The template context is the change notification: `operation`, `output`,
   `sequence`, `timestamp` (when the envelope has one), `identity`, and the
   `element`, `before`, `after`, `removedProperties` and `effectiveFrom` the
-  record carries. Templates use the [shared template engine](../../template-common/README.md), the same in every sink:
+  record carries. Templates use the [shared template engine](../../template-common/README.md), the same in every reaction:
   the `json` helper renders a value as JSON, values are not HTML-escaped,
   every helper call is checked at construction in every branch, and
   rendering is strict.
@@ -182,8 +182,8 @@ Bind the factory's optional `output_snapshots` dependency to a
 
 Declare it with role `OutputCatalogue` (no dependencies) and bind it to the
 SSE component's `output_snapshots` slot. A selector without a port allows the
-component's primary output. A sink output outside the allow-list gets `404`;
-a sink with no resource bound gets `501`.
+component's primary output. A reaction output outside the allow-list gets `404`;
+a reaction with no resource bound gets `501`.
 
 ## Exposure
 
@@ -200,7 +200,7 @@ Recommended deployments, from most to least protected:
 3. **Mutual TLS** (`tlsClientCaPem`) for service clients that can hold
    certificates.
 
-The sink refuses a non-loopback `host` with neither `authToken` nor
+The reaction refuses a non-loopback `host` with neither `authToken` nor
 `allowUnauthenticated: true`, at construction and when assessing an update.
 
 **Query-string tokens.** Browsers' `EventSource` cannot send headers, so the
@@ -241,7 +241,7 @@ clients reconnect and reload snapshots.
   host's deadline (30 s without one). On timeout the error is retryable and
   the listener is retained until a later Stop finishes it.
 - **Stop (Abort)** closes every connection at once.
-- **Removal** with `StateIntent::Erase` succeeds and removes nothing: the sink
+- **Removal** with `StateIntent::Erase` succeeds and removes nothing: the reaction
   owns no state. Retrying it is safe.
 
 ## Operations

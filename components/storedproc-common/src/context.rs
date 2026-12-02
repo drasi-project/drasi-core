@@ -2,10 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The template context of one operation, identical in every
-//! stored-procedure sink.
+//! stored-procedure reaction.
 
 use anyhow::Result;
-use drasi_contracts::{ChangeRoute, DeliveryItem, GraphChangeBatch, SinkOutputs};
+use drasi_contracts::{ChangeRoute, DeliveryItem, GraphChangeBatch, ReactionOutputs};
 use drasi_reaction_common::OperationType;
 use serde_json::{Map, Value};
 
@@ -25,7 +25,7 @@ pub struct OperationContext {
 }
 
 impl OperationContext {
-    pub fn new(item: &DeliveryItem<'_>, outputs: &SinkOutputs) -> Result<Self> {
+    pub fn new(item: &DeliveryItem<'_>, outputs: &ReactionOutputs) -> Result<Self> {
         let output = outputs.output_for(item.envelope.system().stream())?;
         let notification =
             GraphChangeBatch::operation_notification(item.envelope, item.operation, output)?;

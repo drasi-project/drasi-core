@@ -142,7 +142,7 @@ async fn explicitly_lossy_broadcast_policy_continues_after_recorded_gap() {
         .append_annotation(annotation(
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
         ))
         .expect("annotation");
     assert_eq!(original.annotations().len(), 1);
@@ -352,7 +352,7 @@ impl EnvelopeSource for DrainingSource {
     }
 }
 
-struct PrimedSink {
+struct PrimedReaction {
     descriptor: ComponentDescriptor,
     completed: Arc<AtomicUsize>,
     ready: Arc<tokio::sync::Notify>,
@@ -360,7 +360,7 @@ struct PrimedSink {
 }
 
 #[async_trait]
-impl Component for PrimedSink {
+impl Component for PrimedReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -393,9 +393,9 @@ impl Component for PrimedSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for PrimedSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for PrimedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.received.lock().expect("received").push(input);
@@ -409,7 +409,7 @@ async fn event_time_merge_orders_available_stream_heads_without_reordering_a_pro
     let ready = Arc::new(tokio::sync::Notify::new());
     let received = Received::default();
     let mut builder = Graph::builder("event-time-merge")
-        .fixture_sink(Box::new(PrimedSink {
+        .fixture_reaction(Box::new(PrimedReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),

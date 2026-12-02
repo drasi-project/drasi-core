@@ -19,7 +19,7 @@ use drasi_lib::{graph::*, DrasiLib};
 use tokio::sync::{mpsc, Semaphore};
 
 const SOURCE: &str = "90f602e4-6310-47d2-b9d9-e774629624c1";
-const SINK: &str = "2aa60a0d-8a91-494f-aa5f-dd44ee08d5fc";
+const REACTION: &str = "2aa60a0d-8a91-494f-aa5f-dd44ee08d5fc";
 const CLIENT: &str = "06ff2239-dcf0-4b6a-9790-a2bd716f1e2d";
 const INSTANCE: &str = "feedback-shutdown-repro";
 
@@ -151,7 +151,7 @@ enum Event {
     FeedbackAttempt,
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     admission: Arc<SourceAdmission>,
     session: ProducerSession,
@@ -160,7 +160,7 @@ struct Sink {
     coordinated: bool,
 }
 
-struct AcknowledgingSink {
+struct AcknowledgingReaction {
     descriptor: ComponentDescriptor,
     entered: mpsc::UnboundedSender<u64>,
     release: Arc<Semaphore>,
@@ -234,7 +234,7 @@ impl Transformer for ScheduledRelay {
 }
 
 #[async_trait]
-impl Component for AcknowledgingSink {
+impl Component for AcknowledgingReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -245,9 +245,9 @@ impl Component for AcknowledgingSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for AcknowledgingSink {
-    fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
-        Ok(self.batched.then_some(SinkBatching {
+impl EnvelopeReaction for AcknowledgingReaction {
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
+        Ok(self.batched.then_some(ReactionBatching {
             max_inputs: 4,
             max_operations: 4,
             max_bytes: 65536,
@@ -260,8 +260,8 @@ impl EnvelopeSink for AcknowledgingSink {
         }
         Ok(())
     }
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let sequence = input.envelope.system().sequence();
@@ -274,7 +274,7 @@ impl EnvelopeSink for AcknowledgingSink {
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -285,9 +285,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, received: InputEnvelope) -> anyhow::Result<()> {
@@ -361,10 +361,10 @@ async fn scenario(
                 admission: admission.clone(),
             }),
         )
-        .sink(
-            ComponentName::try_new("sink").expect("sink name"),
-            Box::new(Sink {
-                descriptor: descriptor(SINK, PortDirection::Input),
+        .reaction(
+            ComponentName::try_new("reaction").expect("reaction name"),
+            Box::new(Reaction {
+                descriptor: descriptor(REACTION, PortDirection::Input),
                 admission: admission.clone(),
                 session: session.clone(),
                 release: release.clone(),
@@ -388,12 +388,12 @@ async fn scenario(
         .connect(
             EdgeDefinition {
                 from: Endpoint::new(id(SOURCE), port("out")),
-                to: Endpoint::new(id(SINK), port("in")),
+                to: Endpoint::new(id(REACTION), port("in")),
             },
             Box::new(
                 channel
                     .definition()
-                    .pipe(resource, "sink", SubscriptionStart::Earliest),
+                    .pipe(resource, "reaction", SubscriptionStart::Earliest),
             ),
         )
         .build()
@@ -489,7 +489,7 @@ async fn scenario(
         control
             .quiesce_components(
                 control.desired_snapshot().revision,
-                GraphSelection::Exact(vec![id(SINK)]),
+                GraphSelection::Exact(vec![id(REACTION)]),
             )
             .await
             .expect("await handling and acknowledgement");
@@ -518,12 +518,12 @@ async fn scenario(
     let expected_cursor = if error.is_some() { 0 } else { 2 };
     let progress = channel.progress().await.expect("journal progress");
     assert_eq!(progress.accepted, expected_head);
-    assert_eq!(progress.processed["sink"], expected_cursor);
+    assert_eq!(progress.processed["reaction"], expected_cursor);
     channel.shutdown().await.expect("close borrowed journal");
     let reopened = open_channel(directory.path(), capacity).await;
     let progress = reopened.progress().await.expect("reopened progress");
     assert_eq!(progress.accepted, expected_head);
-    assert_eq!(progress.processed["sink"], expected_cursor);
+    assert_eq!(progress.processed["reaction"], expected_cursor);
     if error.is_some() {
         assert_eq!(progress.earliest_available, Some(1));
         assert!(reopened
@@ -535,7 +535,7 @@ async fn scenario(
         let pipe =
             reopened
                 .definition()
-                .pipe(resource.clone(), "sink", SubscriptionStart::Earliest);
+                .pipe(resource.clone(), "reaction", SubscriptionStart::Earliest);
         let mut binding = pipe
             .bind(&BTreeMap::from([(resource, reopened.resource())]))
             .await
@@ -555,10 +555,10 @@ async fn scenario(
                 .progress()
                 .await
                 .expect("unacknowledged replay")
-                .processed["sink"],
+                .processed["reaction"],
             0
         );
-        eprintln!("reopened journal: accepted=1, sink cursor=0, earliest=1; feedback sequence2 unaccepted");
+        eprintln!("reopened journal: accepted=1, reaction cursor=0, earliest=1; feedback sequence2 unaccepted");
     }
     reopened.shutdown().await.expect("close reopened journal");
     error
@@ -646,11 +646,11 @@ async fn drain_reports_failed_consumer_without_timeout_multithread() {
 
 async fn full_journal_with_independent_consumer(batched: bool) {
     const OTHER_SOURCE: &str = "c1bdd13a-ea50-473c-9787-4014e312f139";
-    const OTHER_SINK: &str = "c8eea040-8be0-48df-9000-3286402977b1";
+    const OTHER_REACTION: &str = "c8eea040-8be0-48df-9000-3286402977b1";
     const RELAY: &str = "4fc23f79-3c5a-4dde-a836-6a291a9e401b";
     let timer = Arc::new(PendingTimer::default());
     let directory = tempfile::tempdir().expect("journal directory");
-    // The feedback target has capacity one and an independently progressing sink.
+    // The feedback target has capacity one and an independently progressing reaction.
     let channel = open_channel(directory.path(), 1).await;
     let target = SourceAdmission::new(channel.clone(), port("out"))
         .await
@@ -729,7 +729,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
         .connect(
             EdgeDefinition {
                 from: Endpoint::new(id(RELAY), port("out")),
-                to: Endpoint::new(id(OTHER_SINK), port("in")),
+                to: Endpoint::new(id(OTHER_REACTION), port("in")),
             },
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
@@ -747,19 +747,19 @@ async fn full_journal_with_independent_consumer(batched: bool) {
                 admission: other.clone(),
             }),
         )
-        .sink(
+        .reaction(
             ComponentName::try_new("independent").expect("name"),
-            Box::new(AcknowledgingSink {
-                descriptor: descriptor(SINK, PortDirection::Input),
+            Box::new(AcknowledgingReaction {
+                descriptor: descriptor(REACTION, PortDirection::Input),
                 entered: handled,
                 release: consumer_release.clone(),
                 batched,
             }),
         )
-        .sink(
+        .reaction(
             ComponentName::try_new("callback").expect("name"),
-            Box::new(Sink {
-                descriptor: descriptor(OTHER_SINK, PortDirection::Input),
+            Box::new(Reaction {
+                descriptor: descriptor(OTHER_REACTION, PortDirection::Input),
                 admission: target.clone(),
                 session: target_session.clone(),
                 release: callback_release.clone(),
@@ -767,8 +767,8 @@ async fn full_journal_with_independent_consumer(batched: bool) {
                 coordinated: true,
             }),
         );
-    for (source, sink, journal, name) in [
-        (SOURCE, SINK, channel.clone(), "target-journal"),
+    for (source, reaction, journal, name) in [
+        (SOURCE, REACTION, channel.clone(), "target-journal"),
         (OTHER_SOURCE, RELAY, other_channel.clone(), "other-journal"),
     ] {
         let resource = ResourceId::try_new(name).expect("resource");
@@ -789,13 +789,13 @@ async fn full_journal_with_independent_consumer(batched: bool) {
             .connect(
                 EdgeDefinition {
                     from: Endpoint::new(id(source), port("out")),
-                    to: Endpoint::new(id(sink), port("in")),
+                    to: Endpoint::new(id(reaction), port("in")),
                 },
-                Box::new(
-                    journal
-                        .definition()
-                        .pipe(resource, "sink", SubscriptionStart::Earliest),
-                ),
+                Box::new(journal.definition().pipe(
+                    resource,
+                    "reaction",
+                    SubscriptionStart::Earliest,
+                )),
             );
     }
     let core = DrasiLib::builder()
@@ -847,7 +847,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
     };
     assert!(matches!(event, Some(Event::FeedbackAttempt)));
     assert_eq!(
-        channel.progress().await.expect("full journal").processed["sink"],
+        channel.progress().await.expect("full journal").processed["reaction"],
         0
     );
     assert!(channel
@@ -868,7 +868,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
     ));
     assert_eq!(acknowledgements.recv().await, Some(2));
     assert_eq!(
-        channel.progress().await.expect("target handled").processed["sink"],
+        channel.progress().await.expect("target handled").processed["reaction"],
         2
     );
     assert_eq!(
@@ -876,7 +876,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
             .progress()
             .await
             .expect("callback handled")
-            .processed["sink"],
+            .processed["reaction"],
         1
     );
     channel.shutdown().await.expect("target cleanup");
@@ -887,7 +887,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
             .progress()
             .await
             .expect("reopened target")
-            .processed["sink"],
+            .processed["reaction"],
         2
     );
     reopened.shutdown().await.expect("reopened cleanup");

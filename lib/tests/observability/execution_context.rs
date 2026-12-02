@@ -23,7 +23,7 @@ fn id(name: &str) -> ComponentId {
     component(match name {
         "source" => 1,
         "middle" => 2,
-        "sink" => 3,
+        "reaction" => 3,
         "sibling" => 4,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
@@ -78,7 +78,7 @@ fn trace_context_changes_neither_event_bytes_nor_receipt_digests() {
         .unwrap();
     let json_bytes = codec.encode(&envelope).unwrap();
     let binary_bytes = binary.encode(&envelope).unwrap();
-    let scope = DeliveryScope::new("host".into(), "graph".into(), id("sink")).unwrap();
+    let scope = DeliveryScope::new("host".into(), "graph".into(), id("reaction")).unwrap();
     let expected = DeliveryBatchIdentity::for_input(
         &scope,
         &InputEnvelope::new(port("in"), envelope.clone()),
@@ -320,18 +320,18 @@ async fn graph_scenario(instance: &str, seed: u8) {
                 instance: runtime_instance.clone(),
             }),
         )
-        .sink(
-            name("sink"),
-            Box::new(CollectSink::new(
-                id("sink"),
-                "sink",
+        .reaction(
+            name("reaction"),
+            Box::new(CollectReaction::new(
+                id("reaction"),
+                "reaction",
                 &["in"],
                 received.clone(),
             )),
         )
-        .sink(
+        .reaction(
             name("sibling"),
-            Box::new(CollectSink::new(
+            Box::new(CollectReaction::new(
                 id("sibling"),
                 "sibling",
                 &["in"],
@@ -345,7 +345,7 @@ async fn graph_scenario(instance: &str, seed: u8) {
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            edge(&id("middle"), &id("sink")),
+            edge(&id("middle"), &id("reaction")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(

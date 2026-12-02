@@ -23,9 +23,10 @@ use async_trait::async_trait;
 use drasi_lib::application::ApplicationSource;
 use drasi_lib::graph::{
     Component, ComponentBatch, ComponentDescriptor, ComponentSemanticKind, DesiredPipe,
-    DesiredRelationship, EdgeDefinition, Endpoint, EnvelopeSink, EnvelopeSource, GraphChangeCodec,
-    InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    QueryChangeCodec, RelationshipPolicy, SinkCompletion, StartContext, StopContext, StreamId,
+    DesiredRelationship, EdgeDefinition, Endpoint, EnvelopeReaction, EnvelopeSource,
+    GraphChangeCodec, InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor,
+    PortDirection, PortId, QueryChangeCodec, ReactionCompletion, RelationshipPolicy, StartContext,
+    StopContext, StreamId,
 };
 use drasi_lib::{ComponentStatus, LogLevel, Query};
 use std::num::NonZeroUsize;
@@ -141,7 +142,7 @@ impl EnvelopeSource for TestSource {
 // Test Reaction Implementation
 // ============================================================================
 
-/// A reaction (sink) that logs during its lifecycle operations.
+/// A reaction that logs during its lifecycle operations.
 struct TestReaction {
     descriptor: ComponentDescriptor,
 }
@@ -167,7 +168,7 @@ impl TestReaction {
     fn batch(self, name: &str, query: &drasi_core::ComponentId) -> ComponentBatch {
         let input = Endpoint::new(self.descriptor.id().clone(), port("in"));
         let mut batch = ComponentBatch::builder()
-            .sink(
+            .reaction(
                 drasi_core::ComponentName::try_new(name).expect("fixture component name"),
                 Box::new(self),
             )
@@ -213,9 +214,9 @@ impl Component for TestReaction {
 }
 
 #[async_trait]
-impl EnvelopeSink for TestReaction {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for TestReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {

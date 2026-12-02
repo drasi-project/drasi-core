@@ -9,14 +9,14 @@ source. It is available without a feature flag.
 flowchart LR
     A[Orders source] --> M[SourceTimeMergeTransformer]
     B[Payments source] --> M
-    M -->|out: ordered source events| Q[Native query or sink]
+    M -->|out: ordered source events| Q[Native query or reaction]
     M -.->|late: optional separate output| L[Late-event handler]
 ```
 
 This is a processing component, not a pipe option or a change to configured query
 scheduling. `EventTimeAcrossStreams` still compares only available producer
 heads and preserves their sequence order. To use the merger, explicitly place
-it before the query or sink that needs its ordered output.
+it before the query or reaction that needs its ordered output.
 
 ## Source-time contract
 

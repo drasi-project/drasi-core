@@ -167,9 +167,9 @@ impl Component for Consumer {
 }
 
 #[async_trait]
-impl EnvelopeSink for Consumer {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Consumer {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -202,7 +202,7 @@ async fn shared_cut_refuses_independent_reads_but_not_an_unused_or_live_only_inp
             ],
         )
         .unwrap();
-        let mut builder = Graph::builder("shared-cut").fixture_sink(Box::new(Consumer {
+        let mut builder = Graph::builder("shared-cut").fixture_reaction(Box::new(Consumer {
             description: ComponentDescription::undeclared()
                 .with_bootstrap_ports(
                     &desc,
@@ -472,7 +472,7 @@ fn provider_and_consumer(
             fixture_support::component_name(),
             Box::new(provider(provider_output)),
         )
-        .fixture_sink(Box::new(consumer(input)))
+        .fixture_reaction(Box::new(consumer(input)))
         .connect(provider_to_consumer(), pipe())
         .build()
         .expect("a mismatch never rejects the graph")
@@ -514,7 +514,7 @@ async fn a_query_local_provider_serves_the_single_source_its_consumer_reads() {
                 Box::new(provider(file(binding))),
             )
             .fixture_source(Box::new(source(None, Some(identity("items:code")))))
-            .fixture_sink(Box::new(consumer(BootstrapInputDescription::DURABLE)))
+            .fixture_reaction(Box::new(consumer(BootstrapInputDescription::DURABLE)))
             .bind_stream(
                 endpoint(SOURCE, "out"),
                 StreamId::try_new("source/out").expect("stream"),
@@ -654,7 +654,7 @@ async fn a_source_relaying_a_durable_provider_to_a_quiescent_input_is_refused() 
             Box::new(provider(durable)),
         )
         .fixture_source(Box::new(source(None, None)))
-        .fixture_sink(Box::new(consumer(BootstrapInputDescription::QUIESCENT)))
+        .fixture_reaction(Box::new(consumer(BootstrapInputDescription::QUIESCENT)))
         .bind_stream(
             endpoint(SOURCE, "out"),
             StreamId::try_new("source/out").expect("stream"),

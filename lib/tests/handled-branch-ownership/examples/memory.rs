@@ -18,7 +18,7 @@ fn key(sequence: u64) -> HandledBranchKey {
     HandledBranchKey {
         producer_epoch: [1; 16],
         output_sequence: sequence,
-        sink: "sink0000".into(),
+        reaction: "reaction0000".into(),
     }
 }
 

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Network-only conversion. Graph events stay typed until the transport boundary.
-//! Source, transformer and query output reach a network sink through the same
+//! Source, transformer and query output reach a network reaction through the same
 //! standard graph-change decoding; only the configured output binding names
 //! the data, and no query annotation is read.
 
@@ -14,7 +14,7 @@ use anyhow::{ensure, Result};
 #[cfg(any(feature = "http-source", feature = "grpc-source"))]
 use drasi_contracts::ComponentId;
 use drasi_contracts::{
-    BoundOutput, ChangeNotification, GraphChangeBatch, InputEnvelope, SinkOutputs,
+    BoundOutput, ChangeNotification, GraphChangeBatch, InputEnvelope, ReactionOutputs,
 };
 #[cfg(any(feature = "http-source", feature = "grpc-source"))]
 use drasi_core_types::models::SourceChange;
@@ -224,15 +224,18 @@ fn proto_json(value: prost_types::Value) -> Result<Value> {
     })
 }
 
-/// The configured output whose stream carried this sink input.
+/// The configured output whose stream carried this reaction input.
 ///
 /// The output may be a source, transformer or query port: only the configured
 /// binding identifies it, never an annotation carried by the data.
 pub fn bound_output<'a>(
     input: &InputEnvelope,
-    outputs: &'a SinkOutputs,
+    outputs: &'a ReactionOutputs,
 ) -> Result<BoundOutput<'a>> {
-    ensure!(input.port.as_str() == "in", "unexpected sink input port");
+    ensure!(
+        input.port.as_str() == "in",
+        "unexpected reaction input port"
+    );
     Ok(outputs.output_for(input.envelope.system().stream())?)
 }
 
@@ -245,7 +248,7 @@ pub fn bound_output<'a>(
 /// is delivered as a patch.
 pub fn notifications(
     input: &InputEnvelope,
-    outputs: &SinkOutputs,
+    outputs: &ReactionOutputs,
 ) -> Result<Vec<ChangeNotification>> {
     let output = bound_output(input, outputs)?;
     Ok(GraphChangeBatch::from_envelope(&input.envelope)?.notifications(output))

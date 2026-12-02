@@ -40,8 +40,8 @@
     <button data-action="update">Update latest</button>
     <button data-action="delete">Delete latest</button>
     <button data-action="burst">Send burst (3)</button>
-    <button data-action="pause" hidden>Pause slow sink</button>
-    <button data-action="release" hidden>Release slow sink</button>
+    <button data-action="pause" hidden>Pause slow reaction</button>
+    <button data-action="release" hidden>Release slow reaction</button>
     <button data-action="reset">Reset experiment</button>
   </div>
   <p id="input-note" class="muted">All input buttons send real HTTP events. Source acceptance is not proof of handling.</p>
@@ -102,7 +102,7 @@
   const stories = {
     follow: ["1. Follow one HTTP change", "Insert, update, and delete a node through HTTP → arithmetic transformer → query → application reaction. The transformer doubles the integer value before evaluation. Compare transformer.process (http-transform) with query.process (http-query); inspect implementation=drasi.standard/arithmetic in the transformer's span attributes. It preserves input trace context, so those processing spans are siblings under source.publish. No PostgreSQL source or database is running."],
     controls: ["2. Signal controls", "Run the same workload under different startup policies. Sampling never suppresses metric collection; disabling tracing does not disable logging. Basic removes debug spans; Persistence adds storage metrics to Basic (not Debug), and exclusions remove only matching metrics."],
-    latency: ["3. Why is my alert slow?", "One live source input creates ten query result rows and fans out to independent fast and slow handled sinks. Pause the slow sink, send a bounded burst, and release it: queued/accepted work is not handled work. Each fully handled envelope produces one latency observation per sink, not ten."],
+    latency: ["3. Why is my alert slow?", "One live source input creates ten query result rows and fans out to independent fast and slow handled reactions. Pause the slow reaction, send a bounded burst, and release it: queued/accepted work is not handled work. Each fully handled envelope produces one latency observation per reaction, not ten."],
     postgres: ["Optional: PostgreSQL CDC", "Insert, update, and delete rows through SQL. Follow one PostgreSQL replication → query → application reaction pipeline. This is a live-change demonstration, not a bootstrap snapshot; no HTTP source is running."],
   };
   const makeTargets = { follow: "observability-demo", controls: "observability-demo-controls", latency: "observability-demo-latency", postgres: "observability-demo-postgres" };
@@ -274,7 +274,7 @@
     }
     element("topology").textContent = pipelineTopology(config);
     element("experiment").textContent = postgres ? "SQL-driven PostgreSQL pipeline; no HTTP source or dashboard-owned nodes."
-      : `Dashboard nodes: ${state.records}/${state.max_records} · inputs sent since reset: ${state.issued}${latency ? " · slow sink: " + (state.paused ? "PAUSED" : "released") : ""}`;
+      : `Dashboard nodes: ${state.records}/${state.max_records} · inputs sent since reset: ${state.issued}${latency ? " · slow reaction: " + (state.paused ? "PAUSED" : "released") : ""}`;
     for (const button of document.querySelectorAll("[data-action]")) {
       const name = button.dataset.action;
       button.hidden = (postgres && name !== "reset") || (["pause", "release", "prepare"].includes(name) && (!latency || (name === "prepare" && state.prepared)));

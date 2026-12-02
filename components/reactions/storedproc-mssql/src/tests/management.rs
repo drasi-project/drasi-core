@@ -22,7 +22,7 @@ fn assess(
 ) -> Result<Assessment> {
     let mut request = update_request(
         &MsSqlStoredProcFactory,
-        &ComponentId::try_new(SINK_ID)?,
+        &ComponentId::try_new(REACTION_ID)?,
         current.clone(),
         proposed.clone(),
     );
@@ -42,12 +42,12 @@ fn boundary(assessment: Assessment) -> Option<UpdateBoundary> {
 }
 
 #[test]
-fn update_rules_are_the_ones_every_stored_procedure_sink_shares() -> Result<()> {
+fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<()> {
     let current = config();
     // The graph identity names the cursor owner: changing it is unsupported.
     let mut moved = update_request(
         &MsSqlStoredProcFactory,
-        &ComponentId::try_new(SINK_ID)?,
+        &ComponentId::try_new(REACTION_ID)?,
         current.clone(),
         current.clone(),
     );
@@ -87,7 +87,7 @@ fn update_rules_are_the_ones_every_stored_procedure_sink_shares() -> Result<()> 
     ] {
         let mut recreate = drasi_plugin_sdk::testing::create_request(
             &MsSqlStoredProcFactory,
-            &ComponentId::try_new(SINK_ID)?,
+            &ComponentId::try_new(REACTION_ID)?,
             current.clone(),
         );
         recreate.inputs = inputs();
@@ -199,20 +199,20 @@ fn every_field_has_a_classified_boundary() -> Result<()> {
 }
 
 async fn apply(
-    sink: &mut crate::MsSqlStoredProcSink,
+    reaction: &mut crate::MsSqlStoredProcReaction,
     current: Value,
     proposed: Value,
     at: UpdateBoundary,
 ) -> Result<(), drasi_plugin_sdk::lifecycle::ApplyError> {
     let mut request = update_request(
         &MsSqlStoredProcFactory,
-        &ComponentId::try_new(SINK_ID).expect("id"),
+        &ComponentId::try_new(REACTION_ID).expect("id"),
         current,
         proposed,
     );
     request.current.inputs = inputs();
     request.proposed.inputs = inputs();
-    let management = sink.management().expect("management");
+    let management = reaction.management().expect("management");
     let assessment = management.assess(&request).expect("assessment");
     let plan = assessment.plan().expect("supported");
     let update = ApplyUpdateRequest {
@@ -225,25 +225,30 @@ async fn apply(
 }
 
 #[tokio::test]
-async fn stopped_sinks_apply_in_place_and_restart_updates() -> Result<()> {
+async fn stopped_reactions_apply_in_place_and_restart_updates() -> Result<()> {
     super::within(async {
-        let mut sink = sink(config())?;
+        let mut reaction = reaction(config())?;
         let routes = changed(
             "defaultTemplate",
             json!({"added": {"template": "EXEC dbo.v2 {{param after.id}}"}}),
         );
-        apply(&mut sink, config(), routes.clone(), UpdateBoundary::Pause)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        apply(
+            &mut reaction,
+            config(),
+            routes.clone(),
+            UpdateBoundary::Pause,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(
-            sink.configuration()?["defaultTemplate"]["added"]["template"],
+            reaction.configuration()?["defaultTemplate"]["added"]["template"],
             "EXEC dbo.v2 {{param after.id}}"
         );
         let mut host = routes.clone();
         host["user"] = json!("u2");
         assert!(
             apply(
-                &mut sink,
+                &mut reaction,
                 routes.clone(),
                 host.clone(),
                 UpdateBoundary::Pause
@@ -253,21 +258,21 @@ async fn stopped_sinks_apply_in_place_and_restart_updates() -> Result<()> {
             "a restart field is refused at the Pause boundary"
         );
         apply(
-            &mut sink,
+            &mut reaction,
             routes.clone(),
             host.clone(),
             UpdateBoundary::Stop,
         )
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        assert_eq!(sink.configuration()?["user"], "u2");
+        assert_eq!(reaction.configuration()?["user"], "u2");
         assert!(
-            apply(&mut sink, routes, config(), UpdateBoundary::Stop)
+            apply(&mut reaction, routes, config(), UpdateBoundary::Stop)
                 .await
                 .is_err(),
             "a stale current configuration is refused"
         );
-        sink.stop(&contexts::stop(StopMode::Drain)).await?;
+        reaction.stop(&contexts::stop(StopMode::Drain)).await?;
         Ok(())
     })
     .await

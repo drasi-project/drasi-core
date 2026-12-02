@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.network/sse-sink`: a ComputationGraph sink that serves
+//! `drasi.network/sse-reaction`: a ComputationGraph reaction that serves
 //! volatile graph-change notifications to browsers over Server-Sent Events,
 //! with optional output-snapshot reads. See DESIGN.md and CONFIGURATION.md.
 #![warn(unreachable_pub)]
@@ -15,10 +15,10 @@ use drasi_plugin_sdk::PluginDefinition;
 use std::sync::Arc;
 
 pub use component::{sse_payload, SseFactory};
-pub use config::SseSinkConfig;
+pub use config::SseReactionConfig;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const NETWORK_SSE_SINK: &str = "drasi.network/sse-sink";
+pub const NETWORK_SSE_REACTION: &str = "drasi.network/sse-reaction";
 
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(

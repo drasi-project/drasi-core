@@ -271,7 +271,7 @@ impl PluginLibrary {
                         recovery: tables.recovery.filter(|_| services.source_progress),
                         position_policy: tables.position_policy,
                         consumer: tables.consumer.filter(|_| services.consumer.is_some()),
-                        batching: tables.batching.filter(|_| services.sink_batching),
+                        batching: tables.batching.filter(|_| services.reaction_batching),
                         coordination: coordination.filter(|_| services.bootstrap_coordination),
                         activation_credentials: tables
                             .activation_credentials
@@ -448,7 +448,7 @@ impl Tables {
             ),
             (
                 self.batching.is_some(),
-                declared(|capabilities| capabilities.services.sink_batching),
+                declared(|capabilities| capabilities.services.reaction_batching),
                 "factory declares Host-owned batching without its extension",
             ),
             (

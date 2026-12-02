@@ -14,7 +14,7 @@
 
 //! Processing-time metadata: nanosecond timestamps recorded at each stage of
 //! the Source → Query → Reaction pipeline. Envelopes carry it, and the
-//! profiler sink reports the elapsed times.
+//! profiler reaction reports the elapsed times.
 
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};

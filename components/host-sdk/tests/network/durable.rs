@@ -1050,8 +1050,8 @@ async fn late_network_subscribers_read_the_journal_and_replay_what_they_missed()
                     let before = untouched(&control);
                     let handle = control
                         .add_component(ComponentAddition::new(
-                            drasi_lib::graph::ComponentName::try_new("late-sink")?,
-                            ConstructedComponent::sink(Box::new(Capture {
+                            drasi_lib::graph::ComponentName::try_new("late-reaction")?,
+                            ConstructedComponent::reaction(Box::new(Capture {
                                 descriptor: ComponentDescriptor::try_new(
                                     late_id.clone(),
                                     vec![PortDescriptor::new(
@@ -1131,9 +1131,9 @@ impl Component for Capture {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         assert!(GraphProducerProgress::from_envelope(&input.envelope)?
@@ -1275,8 +1275,8 @@ impl Harness {
                 specification,
                 factory,
             )
-            .sink(
-                drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+            .reaction(
+                drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                     .expect("fixture component name"),
                 Box::new(Capture {
                     descriptor: ComponentDescriptor::try_new(

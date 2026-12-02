@@ -20,7 +20,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const SINK_ID: &str = "00000000-0000-0000-0000-0000000007b1";
+const REACTION_ID: &str = "00000000-0000-0000-0000-0000000007b1";
 const SOURCE_ID: &str = "00000000-0000-0000-0000-0000000007b2";
 
 static RECORDS: Mutex<Vec<(log::Level, String)>> = Mutex::new(Vec::new());
@@ -118,30 +118,30 @@ async fn a_loaded_library_follows_host_level_changes_after_load() -> Result<()> 
     } else {
         Vec::new()
     };
-    let mut sink = factory.create_component_with_inputs(
-        ComponentId::try_new(SINK_ID)?,
+    let mut reaction = factory.create_component_with_inputs(
+        ComponentId::try_new(REACTION_ID)?,
         json!({"outputs": {"items": {"component": SOURCE_ID, "port": "out"}}}),
         inputs,
     )?;
-    sink.initialize(&hooks::initialize_ctx()).await?;
-    sink.start(&hooks::start_ctx()).await?;
+    reaction.initialize(&hooks::initialize_ctx()).await?;
+    reaction.start(&hooks::start_ctx()).await?;
 
-    // Loaded at Warn: the sink's Info output is filtered inside the library.
-    sink.handle(input(1)?).await?;
+    // Loaded at Warn: the reaction's Info output is filtered inside the library.
+    reaction.handle(input(1)?).await?;
     assert!(take_records().is_empty());
 
     plugins::set_max_log_level(log::LevelFilter::Info)?;
     assert_eq!(log::max_level(), log::LevelFilter::Info);
-    sink.handle(input(2)?).await?;
+    reaction.handle(input(2)?).await?;
     let records = take_records();
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].0, log::Level::Info);
     assert!(records[0].1.contains("change-2"), "{records:?}");
 
     plugins::set_max_log_level(log::LevelFilter::Warn)?;
-    sink.handle(input(3)?).await?;
+    reaction.handle(input(3)?).await?;
     assert!(take_records().is_empty());
 
-    sink.stop(&hooks::stop_ctx()).await?;
+    reaction.stop(&hooks::stop_ctx()).await?;
     Ok(())
 }

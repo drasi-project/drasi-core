@@ -26,7 +26,7 @@ impl Acknowledgement for Ack {
         Ok(())
     }
 }
-fn completed(fail: bool) -> (SinkBatchState, Arc<FlowProgress>, Arc<Probe>) {
+fn completed(fail: bool) -> (ReactionBatchState, Arc<FlowProgress>, Arc<Probe>) {
     let progress = Arc::new(FlowProgress::default());
     let probe = Arc::new(Probe::default());
     let input = InputEnvelope {
@@ -40,7 +40,7 @@ fn completed(fail: bool) -> (SinkBatchState, Arc<FlowProgress>, Arc<Probe>) {
         )
         .unwrap(),
     };
-    let mut state = SinkBatchState::default();
+    let mut state = ReactionBatchState::default();
     state.inputs.push_back(RetainedInput {
         edge: 0,
         queue_id: Arc::from("test-queue"),

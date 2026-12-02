@@ -1,4 +1,4 @@
-# PostgreSQL stored-procedure sink: configuration and management
+# PostgreSQL stored-procedure reaction: configuration and management
 
 The factory `drasi.postgres/storedproc` takes one flat camelCase object.
 Unknown fields are rejected at every level. `password` and
@@ -21,7 +21,7 @@ destination cursor owner.
 | `database` | string | required | nonempty | no | Unsupported |
 | `user` | string | required | nonempty; replaced by activation credentials | no | Stop |
 | `password` | string | empty | ≤ 4096 bytes; replaced by activation credentials | **yes** | Stop |
-| `sslMode` | string | `require` | `require` (verified TLS: trusted chain and matching host name, libpq `verify-full`), `disable`. `prefer`, which the sources accept, is refused: a sink would silently send data unencrypted to a server that does not offer TLS | no | Stop |
+| `sslMode` | string | `require` | `require` (verified TLS: trusted chain and matching host name, libpq `verify-full`), `disable`. `prefer`, which the sources accept, is refused: a reaction would silently send data unencrypted to a server that does not offer TLS | no | Stop |
 | `allowRemotePlaintext` | boolean | `false` | permits `sslMode: disable` to a host other than `localhost` or a loopback address | no | Stop |
 | `tlsCaPem` | string | none | PEM, ≤ 256 KiB; requires `require`; trusted in addition to the system roots | no | Stop |
 | `tlsClientCertificatePem` | string | none | PEM, ≤ 256 KiB; requires `tlsClientPrivateKeyPem` | no | Stop |
@@ -55,7 +55,7 @@ Minimal:
 {
   "host": "db.internal.example",
   "database": "app",
-  "user": "drasi_sink",
+  "user": "drasi_reaction",
   "defaultTemplate": {
     "added":   {"template": "CALL app.upsert_person({{param after.id}}, {{param after.name}})"},
     "updated": {"template": "CALL app.upsert_person({{param after.id}}, {{param after.name}})"},
@@ -69,7 +69,7 @@ stream limit:
 
 ```json
 {
-  "host": "pg.example", "database": "app", "user": "drasi_sink",
+  "host": "pg.example", "database": "app", "user": "drasi_reaction",
   "tlsCaPem": "-----BEGIN CERTIFICATE-----\n...",
   "outputs": {"people": {"component": "6439b52f-06c0-5e90-8905-d736f18e34ee"}},
   "routes": {
@@ -105,7 +105,7 @@ without overflow. Rejected at construction: `{{after.id}}`, `{{{after.id}}}`,
 value may be a sub-expression of a standard helper (`{{param (json after)}}`
 binds the JSON text). Write procedure names and other SQL structure literally.
 The engine is the [shared template engine](../../template-common/README.md),
-the same in every sink.
+the same in every reaction.
 
 Context keys: `operation` (`ADD`, `REPLACE`, `PATCH`, `DELETE`), `output`
 (`alias`, `component`, `port`), `sequence`, `timestamp` (RFC 3339, only when
@@ -123,7 +123,7 @@ stops the fallback. A template whose condition renders only whitespace runs no
 command. Operations without a command still advance the cursor.
 
 Render-failure policy (D-5): a template that fails to render fails the input
-permanently. It is not retried by the sink or the host runner and never
+permanently. It is not retried by the reaction or the host runner and never
 skipped. Fix the template with an in-place update; the host's replay then
 delivers.
 
@@ -134,19 +134,19 @@ delivers.
 A procedure must do its work only in the caller's transaction: no `COMMIT` or
 `ROLLBACK`, no other connections (`dblink`, foreign-data writes) and no
 external effects. Otherwise the effect is at-least-once (DESIGN.md). It must
-not touch the progress table. The sink's role needs `EXECUTE` on the procedure
+not touch the progress table. The reaction's role needs `EXECUTE` on the procedure
 (PUBLIC has it by default) and whatever the procedure body needs unless it is
 `SECURITY DEFINER`.
 
 ### Progress table and grants
 
-The sink role needs:
+The reaction role needs:
 
 - `CONNECT` on the database;
 - `USAGE` on the progress table's schema;
 - `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the progress table and its
   dead-letter table;
-- either `CREATE` on that schema (the sink then creates the tables at first
+- either `CREATE` on that schema (the reaction then creates the tables at first
   start), or pre-created tables.
 
 PostgreSQL 15 and later no longer grant `CREATE` on `public` to every role, so
@@ -179,9 +179,9 @@ CREATE TABLE IF NOT EXISTS "drasi"."delivery_progress_dead_letter" (
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (owner, delivery_id)
 );
-GRANT USAGE ON SCHEMA drasi TO drasi_sink;
+GRANT USAGE ON SCHEMA drasi TO drasi_reaction;
 GRANT SELECT, INSERT, UPDATE, DELETE ON drasi.delivery_progress,
-    drasi.delivery_progress_dead_letter TO drasi_sink;
+    drasi.delivery_progress_dead_letter TO drasi_reaction;
 ```
 
 and configure `"progressTable": "drasi.delivery_progress"`. The statement is
@@ -189,15 +189,15 @@ also available as `create_table_sql` in the crate. This is format 4 (it adds
 `generation` and `pending` and the dead-letter table); an earlier format is
 refused at Start, not migrated. Start fails with a message
 naming the missing schema or privilege, for example
-`role "drasi_sink" lacks CREATE on schema "public"; ...`.
+`role "drasi_reaction" lacks CREATE on schema "public"; ...`.
 
 ### Delivery guarantee
 
-`deliveryGuarantee` selects which producers the sink accepts. The plugin's
-description of the sink declares the selected guarantee on its input, and the
+`deliveryGuarantee` selects which producers the reaction accepts. The plugin's
+description of the reaction declares the selected guarantee on its input, and the
 graph checks it against the producer's declared output when it binds the edge.
 An incompatible pairing never rejects the graph change: both components stay,
-the edge is failed and unbound, and the sink carries a terminal binding
+the edge is failed and unbound, and the reaction carries a terminal binding
 failure until either side's configuration changes or the edge is removed. It
 is never discovered at delivery. Producers whose outputs carry no producer
 identity, or that declare none, are refused under either guarantee.
@@ -224,10 +224,10 @@ identity, or that declare none, are refused under either guarantee.
 delivered (the procedure or its commit rejected it, the template did not
 render, or the procedure ran `COMMIT`/`ROLLBACK`):
 
-- `stall` (default): the sink returns a permanent failure and the graph stalls
+- `stall` (default): the reaction returns a permanent failure and the graph stalls
   the node until an operator fixes the procedure, template or data (or changes
   this setting) and restarts it.
-- `skip`: the sink records the operation in `<progressTable>_dead_letter`
+- `skip`: the reaction records the operation in `<progressTable>_dead_letter`
   (delivery ID, stream, sequence, operation, epoch, generation, the error and
   the time) and advances the cursor past it **in one transaction**, then
   reports it as skipped; the graph acknowledges the input, delivers its other
@@ -235,7 +235,7 @@ render, or the procedure ran `COMMIT`/`ROLLBACK`):
   A destination cursor rejection (gap, conflict, expired receipt, capacity)
   cannot be skipped: it still stalls.
 
-Procedures must keep their work in the sink's transaction: PostgreSQL refuses
+Procedures must keep their work in the reaction's transaction: PostgreSQL refuses
 `COMMIT` or `ROLLBACK` in a procedure called inside it (SQLSTATE `2D000`),
 which is a permanent failure. The template context carries `deliveryId`, the
 host's stable operation identity, for deduplicating effects outside
@@ -262,7 +262,7 @@ to consumer factories (DESIGN.md, Known limitations).
 
 ## Lifecycle and removal
 
-Start connects and prepares the progress table; a failure leaves the sink
+Start connects and prepares the progress table; a failure leaves the reaction
 startable (connection failures are retryable, missing privileges terminal).
 Pause is host-driven. Stop drains (waits for a running command) or aborts,
 bounded by the deadline and `shutdownTimeoutMs`.
@@ -294,15 +294,15 @@ re-created with the same identity resumes exactly where it stopped.
   restored from a backup, or a component recreated with another identity but
   the same owner). Investigate before deleting rows.
 - **Connection lost / `pg_terminate_backend`**: no action; the graph retries
-  the operation, the sink reconnects and the cursor prevents duplicates.
+  the operation, the reaction reconnects and the cursor prevents duplicates.
 - **Skipped operations** (`onPermanentFailure: skip`):
   `SELECT * FROM drasi.delivery_progress_dead_letter WHERE owner = '<owner>'
   ORDER BY recorded_at`. Replay the business effect by hand if needed; the rows
-  are this sink's and are removed by Erase.
+  are this reaction's and are removed by Erase.
 - **"the command ended the delivery transaction"**: the procedure ran
   `COMMIT`/`ROLLBACK`; remove the transaction control from the procedure.
 - **Sessions** use `application_name = 'drasi-native-storedproc-postgres'`.
-- **Old format**: this sink never reads or migrates the legacy table
+- **Old format**: this reaction never reads or migrates the legacy table
   `public.drasi_delivery_stream_v1`; see
   [Dropping the legacy delivery table](#dropping-the-legacy-delivery-table).
 
@@ -331,14 +331,14 @@ Template context: legacy `query_id`/`query_name` are replaced by `output`
 (`alias`, `component`, `port`); `operation` `UPDATE` becomes `REPLACE` or
 `PATCH`; `data` is removed; `metadata` is replaced by `sequence`, `timestamp`
 and `identity`. Legacy error handling logged and skipped failed commands; the
-sink fails the input and the host replays it.
+reaction fails the input and the host replays it.
 
 ### Dropping the legacy delivery table
 
 The retired reaction's opt-in transactional delivery kept its cursor in one
 database-wide table, `public.drasi_delivery_stream_v1` (format 1: one row per
 producer stream, no owner column). No Drasi component creates, reads or
-migrates it any more, and its rows cannot become this sink's progress rows.
+migrates it any more, and its rows cannot become this reaction's progress rows.
 
 Once every legacy reaction that delivered to the database has been removed
 (the table holds the cursors of all of them, and a running one fails without
@@ -348,5 +348,5 @@ it), drop the table as its owner or a superuser:
 DROP TABLE IF EXISTS public.drasi_delivery_stream_v1;
 ```
 
-This touches nothing else: this sink's progress and dead-letter tables,
+This touches nothing else: this reaction's progress and dead-letter tables,
 business tables and procedures are separate.

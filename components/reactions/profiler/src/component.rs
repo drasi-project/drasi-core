@@ -5,14 +5,14 @@ use anyhow::{ensure, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
     ComponentDescriptor, DeliveryFailure, InputEnvelope, PermanentFailurePolicy, QueryChangeCodec,
-    SinkCompletion,
+    ReactionCompletion,
 };
 use drasi_core_types::profiling::{timestamp_ns, ProfilingMetadata};
 use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, ActivationScope, LifecycleResult, PauseContext, ResumeContext, StartContext,
     StopContext,
 };
-use drasi_plugin_sdk::{PluginComponent, PluginSink};
+use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
@@ -46,12 +46,12 @@ pub(super) fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
         .minimum(1),
         Field::on_permanent_failure(),
     ])
-    .expect("constant profiler sink configuration")
+    .expect("constant profiler reaction configuration")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProfilerSinkConfig {
+pub struct ProfilerReactionConfig {
     #[serde(default = "window_size")]
     pub window_size: usize,
     #[serde(default = "report_interval_secs")]
@@ -61,7 +61,7 @@ pub struct ProfilerSinkConfig {
     pub on_permanent_failure: PermanentFailurePolicy,
 }
 
-impl Default for ProfilerSinkConfig {
+impl Default for ProfilerReactionConfig {
     fn default() -> Self {
         Self {
             window_size: window_size(),
@@ -75,7 +75,7 @@ impl Default for ProfilerSinkConfig {
 /// SDK forwards these records to the host's logger.
 pub const REPORT_TARGET: &str = "drasi.profiler";
 
-impl ProfilerSinkConfig {
+impl ProfilerReactionConfig {
     pub fn parse(value: serde_json::Value) -> Result<Self> {
         let config: Self = serde_json::from_value(value)?;
         ensure!(config.window_size > 0, "windowSize must be positive");
@@ -166,15 +166,15 @@ impl Samples {
     }
 }
 
-pub(super) struct ProfilerSink {
+pub(super) struct ProfilerReaction {
     descriptor: ComponentDescriptor,
-    config: ProfilerSinkConfig,
+    config: ProfilerReactionConfig,
     samples: Arc<Mutex<Samples>>,
     activation: Option<ActivationScope>,
 }
 
-impl ProfilerSink {
-    pub(super) fn new(descriptor: ComponentDescriptor, config: ProfilerSinkConfig) -> Self {
+impl ProfilerReaction {
+    pub(super) fn new(descriptor: ComponentDescriptor, config: ProfilerReactionConfig) -> Self {
         Self {
             descriptor,
             samples: Arc::new(Mutex::new(Samples::new(config.window_size))),
@@ -185,7 +185,7 @@ impl ProfilerSink {
 }
 
 #[async_trait]
-impl PluginComponent for ProfilerSink {
+impl PluginComponent for ProfilerReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -221,9 +221,12 @@ impl PluginComponent for ProfilerSink {
     drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 
-impl ProfilerSink {
+impl ProfilerReaction {
     fn start_activation(&mut self, ctx: &StartContext) -> Result<()> {
-        ensure!(self.activation.is_none(), "profiler sink already started");
+        ensure!(
+            self.activation.is_none(),
+            "profiler reaction already started"
+        );
         let mut activation = ctx.activation_scope();
         let mut gate = activation.gate();
         let samples = self.samples.clone();
@@ -247,9 +250,9 @@ impl ProfilerSink {
 }
 
 #[async_trait]
-impl PluginSink for ProfilerSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl PluginReaction for ProfilerReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {

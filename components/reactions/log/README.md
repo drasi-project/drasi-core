@@ -1,4 +1,4 @@
-# Log sink
+# Log reaction
 
 `drasi-reaction-log` provides `drasi.standard/log` (implementation `1`,
 configuration version `1`, plugin ABI 0.1). It writes each standard graph

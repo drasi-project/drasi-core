@@ -57,7 +57,7 @@ impl sdk::Factory for Factory {
                 "1",
             )
             .expect("constant fixture identity"),
-            role: ComponentRole::Sink,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::ConfigSchema {
                 fields: [
@@ -91,7 +91,7 @@ impl sdk::Factory for Factory {
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-            completion: Some(SinkCompletion::Handled),
+            completion: Some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 services: sdk::HostServices {
                     consumer: Some(self.0),

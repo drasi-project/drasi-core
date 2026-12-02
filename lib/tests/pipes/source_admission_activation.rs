@@ -114,14 +114,14 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     received: mpsc::UnboundedSender<InputEnvelope>,
     handled: Arc<Semaphore>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -132,9 +132,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.received.send(input)?;
@@ -207,10 +207,10 @@ impl Fixture {
                     fail_start,
                 }),
             )
-            .sink(
-                name("sink"),
-                Box::new(Sink {
-                    descriptor: descriptor("sink", PortDirection::Input),
+            .reaction(
+                name("reaction"),
+                Box::new(Reaction {
+                    descriptor: descriptor("reaction", PortDirection::Input),
                     received,
                     handled: handled.clone(),
                 }),
@@ -228,13 +228,13 @@ impl Fixture {
             .connect(
                 EdgeDefinition {
                     from: Endpoint::new(id("source"), port("out")),
-                    to: Endpoint::new(id("sink"), port("in")),
+                    to: Endpoint::new(id("reaction"), port("in")),
                 },
-                Box::new(
-                    channel
-                        .definition()
-                        .pipe(resource, "sink", SubscriptionStart::Earliest),
-                ),
+                Box::new(channel.definition().pipe(
+                    resource,
+                    "reaction",
+                    SubscriptionStart::Earliest,
+                )),
             )
             .build()
             .expect("graph");
@@ -327,7 +327,7 @@ async fn real_mailbox_after_start() {
                 .progress()
                 .await
                 .expect("processed progress");
-            if progress.processed.get("sink") == Some(&receipt.position) {
+            if progress.processed.get("reaction") == Some(&receipt.position) {
                 break;
             }
             tokio::task::yield_now().await;

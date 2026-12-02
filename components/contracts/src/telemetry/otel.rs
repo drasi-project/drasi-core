@@ -251,7 +251,7 @@ mod tests {
                     max_bytes: 4096,
                 },
             );
-            let span = tracing::info_span!(parent: None, "sink.handle_batch", links_truncated = selected.links_truncated);
+            let span = tracing::info_span!(parent: None, "reaction.handle_batch", links_truncated = selected.links_truncated);
             OpenTelemetryContextAdapter
                 .prepare_operation(
                     &span,
@@ -265,7 +265,7 @@ mod tests {
             assert_ne!(batch.trace().unwrap().trace_id(), [1; 16]);
             assert_eq!(
                 sampler.0.lock().unwrap().as_slice(),
-                &[("sink.handle_batch".into(), 1, true)]
+                &[("reaction.handle_batch".into(), 1, true)]
             );
             let child = tracing::info_span!(parent: None, "child");
             OpenTelemetryContextAdapter
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(
             spans
                 .iter()
-                .find(|span| span.name == "sink.handle_batch")
+                .find(|span| span.name == "reaction.handle_batch")
                 .unwrap()
                 .links
                 .links

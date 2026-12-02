@@ -22,7 +22,7 @@ use drasi_plugin_sdk::{
 };
 use std::{num::NonZeroUsize, sync::Arc};
 
-/// Opt-in sink whose progress/transactions remain owned by DeliveryRunner.
+/// Opt-in reaction whose progress/transactions remain owned by DeliveryRunner.
 /// No consumer ledger or request machinery is constructed by ordinary factories.
 pub struct PluginConsumerProxy {
     component: PluginComponentProxy,
@@ -423,9 +423,9 @@ impl ComponentManagement for PluginConsumerProxy {
     }
 }
 #[async_trait]
-impl EnvelopeSink for PluginConsumerProxy {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for PluginConsumerProxy {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         if !self.running || self.cleanup_required {

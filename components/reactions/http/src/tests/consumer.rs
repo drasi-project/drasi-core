@@ -153,7 +153,7 @@ async fn rejections_and_transport_failures_are_classified() -> Result<()> {
     let server = Server::start().await?;
     let mut consumer = started(json!({"url": url(&server), "timeoutMs": 1000})).await?;
     let batch = batch(1)?;
-    // The same classification as the HTTP sink (HSA-3): 409 is transient.
+    // The same classification as the HTTP reaction (HSA-3): 409 is transient.
     for (status, retryable) in [
         (503, true),
         (429, true),

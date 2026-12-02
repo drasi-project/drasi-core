@@ -4,7 +4,7 @@
 //! Query-scoped bootstrap. Factories construct providers without I/O;
 //! the query owns preparation, snapshot polling, final commit and cleanup.
 //!
-//! A bootstrap factory is a declared graph component like a source or sink:
+//! A bootstrap factory is a declared graph component like a source or reaction:
 //!
 //! - [`BootstrapFactory::describe`] is pure and returns the provider's
 //!   [`BootstrapOutputDescription`]: how its sessions complete (quiescent or

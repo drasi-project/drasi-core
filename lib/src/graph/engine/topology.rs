@@ -79,7 +79,7 @@ pub struct DesiredComponent {
     pub name: ComponentName,
     pub descriptor: ComponentDescriptor,
     pub role: ComponentRole,
-    pub completion: Option<SinkCompletion>,
+    pub completion: Option<ReactionCompletion>,
     pub streams: BTreeMap<PortId, StreamId>,
     pub lifecycle: LifecyclePolicy,
     pub input_merge: InputMergePolicy,

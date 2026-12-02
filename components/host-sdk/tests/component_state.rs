@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! A sink plugin's durable component state, kept by the Host in an index
+//! A reaction plugin's durable component state, kept by the Host in an index
 //! provider: it survives reconstruction over the same storage (a process
 //! restart), refuses commits beyond its bounds without applying them, and an
 //! erasing disposal removes it.
@@ -21,7 +21,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const SINK_ID: &str = "4f1b2c3d-5e6f-5a7b-8c9d-0e1f2a3b4c5d";
+const REACTION_ID: &str = "4f1b2c3d-5e6f-5a7b-8c9d-0e1f2a3b4c5d";
 const GRAPH: &str = "component-state";
 
 /// The counter value each handled input read before it committed the next.
@@ -40,9 +40,9 @@ impl sdk::Factory for Factory {
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("probe/stateful-sink", "1")
+            implementation: ImplementationIdentity::try_new("probe/stateful-reaction", "1")
                 .expect("test implementation"),
-            role: ComponentRole::Sink,
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: sdk::ConfigSchema::default(),
             ports: vec![PortDescriptor::new(
@@ -51,7 +51,7 @@ impl sdk::Factory for Factory {
                 GraphChangeCodec::schema().descriptor().clone(),
                 PipeRequirements::default(),
             )],
-            completion: Some(SinkCompletion::Handled),
+            completion: Some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 erases_owned_state: true,
                 services: sdk::HostServices {
@@ -68,7 +68,7 @@ impl sdk::Factory for Factory {
         _: sdk::ControlSender,
         services: sdk::ServiceBindings,
     ) -> Result<sdk::CreatedComponent> {
-        Ok(sdk::Component::Sink(Box::new(Sink {
+        Ok(sdk::Component::Reaction(Box::new(Reaction {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             state: services.state.context("component state is bound")?,
         }))
@@ -76,12 +76,12 @@ impl sdk::Factory for Factory {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     state: sdk::ComponentStateService,
 }
 #[async_trait]
-impl sdk::PluginComponent for Sink {
+impl sdk::PluginComponent for Reaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -91,9 +91,9 @@ impl sdk::PluginComponent for Sink {
     sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::PluginSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl sdk::PluginReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> Result<()> {
         let count = match self.state.get("handled").await? {
@@ -135,7 +135,7 @@ fn input(sequence: u64) -> Result<InputEnvelope> {
             SourceChange::Insert {
                 element: Element::Node {
                     metadata: ElementMetadata {
-                        reference: ElementReference::new(SINK_ID, &format!("e{sequence}")),
+                        reference: ElementReference::new(REACTION_ID, &format!("e{sequence}")),
                         labels: Arc::from([Arc::from("Item")]),
                         effective_from: sequence,
                     },
@@ -149,10 +149,10 @@ fn input(sequence: u64) -> Result<InputEnvelope> {
     })
 }
 
-async fn sink(plugin: &PluginLibrary, directory: &Path) -> Result<PluginComponentProxy> {
-    let id = ComponentId::try_new(SINK_ID)?;
+async fn reaction(plugin: &PluginLibrary, directory: &Path) -> Result<PluginComponentProxy> {
+    let id = ComponentId::try_new(REACTION_ID)?;
     let state = ComponentState::open(&provider(directory), GRAPH, &id).await?;
-    let mut sink = plugin.factories()[0].create_component_with_services(
+    let mut reaction = plugin.factories()[0].create_component_with_services(
         id,
         serde_json::json!({}),
         Some(sdk::Scope {
@@ -166,13 +166,13 @@ async fn sink(plugin: &PluginLibrary, directory: &Path) -> Result<PluginComponen
         },
         Vec::new(),
     )?;
-    sink.initialize(&hooks::initialize_ctx()).await?;
-    sink.start(&hooks::start_ctx()).await?;
-    Ok(sink)
+    reaction.initialize(&hooks::initialize_ctx()).await?;
+    reaction.start(&hooks::start_ctx()).await?;
+    Ok(reaction)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sink_state_survives_reconstruction_and_an_erasing_disposal_removes_it() -> Result<()> {
+async fn reaction_state_survives_reconstruction_and_an_erasing_disposal_removes_it() -> Result<()> {
     let plugin = PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "probe/component-state",
         "1",
@@ -181,22 +181,22 @@ async fn sink_state_survives_reconstruction_and_an_erasing_disposal_removes_it()
     )?)?;
     let directory = tempfile::tempdir()?;
     for (sequence, erase) in [(1, false), (2, false), (3, true)] {
-        let mut sink = sink(&plugin, directory.path()).await?;
-        sink.handle(input(sequence)?).await?;
-        sink.stop(&hooks::stop_ctx()).await?;
+        let mut reaction = reaction(&plugin, directory.path()).await?;
+        reaction.handle(input(sequence)?).await?;
+        reaction.stop(&hooks::stop_ctx()).await?;
         let context = if erase {
             hooks::erase_ctx()
         } else {
             hooks::dispose_ctx()
         };
-        sink.dispose(&context).await?;
+        reaction.dispose(&context).await?;
     }
     assert_eq!(
         *observed().lock().expect("observed lock"),
         [0, 1, 2],
         "the counter persisted"
     );
-    let id = ComponentId::try_new(SINK_ID)?;
+    let id = ComponentId::try_new(REACTION_ID)?;
     let reopened = ComponentState::open(&provider(directory.path()), GRAPH, &id).await?;
     assert!(
         reopened.keys().await?.is_empty(),

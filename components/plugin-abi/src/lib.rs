@@ -326,7 +326,7 @@ pub mod status {
 }
 
 /// Nonzero codes carry UTF-8 JSON Failure data (code, message, retryable, and a
-/// sink's delivery-failure class). Success
+/// reaction's delivery-failure class). Success
 /// must have an empty error buffer. An unrecognized code is a failure, never success.
 #[repr(C)]
 pub struct Status {

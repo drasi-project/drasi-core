@@ -1,20 +1,20 @@
 # drasi-template-common
 
-The one template engine of the sinks. The HTTP, gRPC, SSE and log sinks
-and the PostgreSQL, MySQL and SQL Server stored-procedure sinks all compile and
-render their templates here, so one template means the same thing in every sink.
+The one template engine of the reactions. The HTTP, gRPC, SSE and log reactions
+and the PostgreSQL, MySQL and SQL Server stored-procedure reactions all compile and
+render their templates here, so one template means the same thing in every reaction.
 It has no component factories.
 
 ## Semantics
 
 | Concern | Rule |
 |---|---|
-| Engine | Handlebars, compiled once when the sink is constructed or reconfigured, never per change. |
+| Engine | Handlebars, compiled once when the reaction is constructed or reconfigured, never per change. |
 | Helpers | `if`, `unless`, `each`, `with`, `lookup`, `raw`, `log`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `and`, `or`, `not`, `len`, `json` (`HELPERS`). Every helper call, in every branch, block, sub-expression and hash argument, is checked statically at compile time. Partials and decorators are rejected. |
 | Strictness | Strict. Reading a field the change does not carry (`{{after.name}}` on a delete) is a render error, never an empty string. `{{json x}}` and `{{param x}}` reject a missing `x`. A block condition may test a missing value: guard optional parts with `{{#if after}}…{{/if}}`. A present `null` is a value. |
-| Escaping | None. No sink emits HTML, so `{{x}}` and `{{{x}}}` both write the value unchanged. Write `{{json x}}` to emit a quoted, escaped JSON value inside a JSON body. |
-| Context | `change_context`: the change notification. `operation`, `output` (`{alias, component, port}`), `sequence`, `timestamp` (when known), `identity`, and `element`, `before`, `after`, `removedProperties` (patches), `effectiveFrom` as the record carries them. The stored-procedure sinks add `deliveryId`. |
-| Failures | `TemplateError` (`Syntax`, `Unsupported`, `Render`, `InvalidJson`, `NotCompiled`, `Context`). A render failure is deterministic; every sink reports it as a permanent delivery failure (or applies its documented render-failure policy), never a silent fallback. |
+| Escaping | None. No reaction emits HTML, so `{{x}}` and `{{{x}}}` both write the value unchanged. Write `{{json x}}` to emit a quoted, escaped JSON value inside a JSON body. |
+| Context | `change_context`: the change notification. `operation`, `output` (`{alias, component, port}`), `sequence`, `timestamp` (when known), `identity`, and `element`, `before`, `after`, `removedProperties` (patches), `effectiveFrom` as the record carries them. The stored-procedure reactions add `deliveryId`. |
+| Failures | `TemplateError` (`Syntax`, `Unsupported`, `Render`, `InvalidJson`, `NotCompiled`, `Context`). A render failure is deterministic; every reaction reports it as a permanent delivery failure (or applies its documented render-failure policy), never a silent fallback. |
 
 ## API
 
@@ -30,13 +30,13 @@ It has no component factories.
   checks a source without compiling a registry.
 
 - `routing`: which configured template applies to one operation of one
-  output, the same in every sink. `select` looks, per operation, at the route
+  output, the same in every reaction. `select` looks, per operation, at the route
   named by the full output alias, then the route named by its last dotted
   segment, then `defaultTemplate`; the first that configures the operation
-  wins, even with an empty template (what empty means is the sink's: no call,
+  wins, even with an empty template (what empty means is the reaction's: no call,
   or its default payload). `validate_routes` accepts a route key only when it
   is the full alias or the last dotted segment of at least one output, so
   every accepted route can fire.
 
-The response to a render failure stays in each sink, because it is part of
-each sink's configuration contract.
+The response to a render failure stays in each reaction, because it is part of
+each reaction's configuration contract.

@@ -311,9 +311,9 @@ impl Component for Capture {
 }
 
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let evidence = output_evidence(&input.envelope)?;
@@ -593,8 +593,8 @@ async fn fixture(
             query,
             query_factory,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
             Box::new(Capture {
                 descriptor: ComponentDescriptor::try_new(

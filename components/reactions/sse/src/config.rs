@@ -1,12 +1,12 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Configuration, validation and update planning for `drasi.network/sse-sink`.
+//! Configuration, validation and update planning for `drasi.network/sse-reaction`.
 
 use crate::render::SseRenderer;
 use anyhow::{ensure, Context, Result};
 use axum::http::HeaderValue;
-use drasi_contracts::{OutputAliases, SinkOutputs};
+use drasi_contracts::{OutputAliases, ReactionOutputs};
 use drasi_network_common::config::{self as shared, ListenerDescriptions, ListenerSettings};
 use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
@@ -48,14 +48,14 @@ fn yes() -> bool {
     true
 }
 
-/// Settings for one SSE sink.
+/// Settings for one SSE reaction.
 ///
 /// Secret fields (`authToken`, `authTokenSecondary`, `tlsPrivateKeyPem`) are
 /// never printed by `Debug`; `configuration()` still returns them because it is
 /// the persistence hook.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SseSinkConfig {
+pub struct SseReactionConfig {
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
     pub outputs: OutputAliases,
     #[serde(default = "port")]
@@ -86,12 +86,12 @@ pub struct SseSinkConfig {
     /// TLS (top-level keys).
     #[serde(flatten)]
     pub listener: ListenerSettings,
-    /// What the graph does with an input the sink can never publish.
+    /// What the graph does with an input the reaction can never publish.
     #[serde(default)]
     pub on_permanent_failure: drasi_contracts::PermanentFailurePolicy,
 }
 
-impl SseSinkConfig {
+impl SseReactionConfig {
     pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
         ConfigDefinition::try_new([
@@ -116,7 +116,7 @@ impl SseSinkConfig {
             rate_limit: "Per-client-address rate limit on new subscriptions, snapshot reads and preflights. Unset disables rate limiting.",
             header_read_timeout: "Deadline in milliseconds for a client to send complete request headers (and finish a TLS handshake).",
         })))
-        .unwrap_or_else(|error| unreachable!("constant SSE sink configuration: {error}"))
+        .unwrap_or_else(|error| unreachable!("constant SSE reaction configuration: {error}"))
     }
 
     /// Parses and validates a configuration, including the exposure rule.
@@ -169,8 +169,8 @@ impl SseSinkConfig {
     }
 
     /// Checks that depend on the incoming edges: routes must name an output of
-    /// this sink.
-    pub(crate) fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
+    /// this reaction.
+    pub(crate) fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         SseRenderer::validate_routes(self.routes.keys(), outputs.aliases())
     }
 
@@ -272,7 +272,7 @@ fn validate_template_fields(config: &Value) -> Result<()> {
 ///   port, TLS, base path, broadcast capacity, path bound, connection limit
 ///   and header deadline.
 /// * Replace: output aliases (the bound inputs are checked separately).
-pub(crate) fn plan(current: &SseSinkConfig, proposed: &SseSinkConfig) -> Assessment {
+pub(crate) fn plan(current: &SseReactionConfig, proposed: &SseReactionConfig) -> Assessment {
     use UpdateBoundary::*;
     let (c, p) = (current, proposed);
     let mut planner = BoundaryPlanner::default();
@@ -331,11 +331,11 @@ pub(crate) fn plan(current: &SseSinkConfig, proposed: &SseSinkConfig) -> Assessm
 /// an error, never an implicit Replace.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let current = SseSinkConfig::parse(request.current.configuration.clone())
+    let current = SseReactionConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
-    let proposed = SseSinkConfig::parse(request.proposed.configuration.clone())
+    let proposed = SseReactionConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
-    let outputs = SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)
+    let outputs = ReactionOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)
         .context("proposed outputs")?;
     proposed.validate_outputs(&outputs)?;
     if inputs_changed(request) {

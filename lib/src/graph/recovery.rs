@@ -182,7 +182,7 @@ impl ComponentRecovery {
     }
 
     /// Per-operation consumer state and completion use this actual transaction.
-    /// A sink publishes no outbox and this is not an external-effect guarantee.
+    /// A reaction publishes no outbox and this is not an external-effect guarantee.
     pub fn transactional_consumer(indexes: &IndexBundle) -> Result<Self, QueryExecutionError> {
         let mut contract = Self::transactional(indexes)?;
         contract.publication = None;
@@ -197,7 +197,7 @@ impl ComponentRecovery {
     }
 
     /// Let the graph publish this instance's completed inputs in memory.
-    /// Only transformers and Handled sinks may opt in. Publication follows all
+    /// Only transformers and Handled reactions may opt in. Publication follows all
     /// output delivery/continuation hooks, not queue acceptance, and is fenced
     /// by failed or interrupted processing and lifecycle operations. This is
     /// neither component-owned atomic progress nor persistent recovery.

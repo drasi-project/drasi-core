@@ -500,7 +500,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         ComponentId::try_new("00000000-0000-0000-0000-000000000365")?,
         ComponentName::try_new("capture")?,
         "drasi.standard/capture",
-        ComponentRole::Sink,
+        ComponentRole::Reaction,
         json!({"path":format!("{root}/results")}),
     )?;
     for plugin in &mut config.plugins {
@@ -771,7 +771,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             wrong.tls = Some(recipe.clone());
             assert!(BridgeEndpointControl::connect(
                 wrong,
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 Some(recipe.resolve(&directory.0)?)
             )
             .await
@@ -786,7 +786,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             .await?;
         let mut endpoint = BridgeEndpointControl::connect(
             sender.clone(),
-            ComponentRole::Sink,
+            ComponentRole::Reaction,
             Some(client_tls.resolve(&directory.0)?),
         )
         .await?;
@@ -853,7 +853,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         );
         let mut endpoint = BridgeEndpointControl::connect(
             outgoing,
-            ComponentRole::Sink,
+            ComponentRole::Reaction,
             Some(client_tls.resolve(&directory.0)?),
         )
         .await?;

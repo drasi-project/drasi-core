@@ -422,14 +422,14 @@ async fn failed_state_rollback_preserves_both_causes_and_prevents_retries() -> a
     Ok(())
 }
 
-struct StatefulSink {
+struct StatefulReaction {
     descriptor: ComponentDescriptor,
     delivery: DeliveryRunner,
     handler: Arc<Stateful>,
 }
 
 #[async_trait]
-impl Component for StatefulSink {
+impl Component for StatefulReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -447,9 +447,9 @@ impl Component for StatefulSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for StatefulSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for StatefulReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.delivery
@@ -458,12 +458,12 @@ impl EnvelopeSink for StatefulSink {
     }
 }
 
-async fn stateful_sink(
+async fn stateful_reaction(
     path: &Path,
     handler: Arc<Stateful>,
-) -> anyhow::Result<Box<dyn EnvelopeSink>> {
-    Ok(Box::new(StatefulSink {
-        descriptor: descriptor("sink", "in", PortDirection::Input)?,
+) -> anyhow::Result<Box<dyn EnvelopeReaction>> {
+    Ok(Box::new(StatefulReaction {
+        descriptor: descriptor("reaction", "in", PortDirection::Input)?,
         delivery: state_runner(path).await?,
         handler,
     }))
@@ -482,7 +482,7 @@ async fn connected_qos_reconstructs_state_before_acknowledging_the_whole_batch(
     let (mut running, channel) = graph(
         path.path(),
         Some(batch),
-        stateful_sink(path.path(), handler.clone()).await?,
+        stateful_reaction(path.path(), handler.clone()).await?,
     )
     .await?;
     stop_after_consumer_failure(&mut running).await?;
@@ -500,7 +500,7 @@ async fn connected_qos_reconstructs_state_before_acknowledging_the_whole_batch(
     let (mut running, channel) = graph(
         path.path(),
         None,
-        stateful_sink(path.path(), handler.clone()).await?,
+        stateful_reaction(path.path(), handler.clone()).await?,
     )
     .await?;
     tokio::time::timeout(Duration::from_secs(5), running.start()?).await??;

@@ -27,10 +27,10 @@ fn named_component(name: &str) -> ComponentId {
         "held" => 1015,
         "healthy" => 788,
         "bad" => 453,
-        "bad-sink" => 1011,
+        "bad-reaction" => 1011,
         "good" => 463,
-        "good-sink" => 6,
-        "sink" => 101,
+        "good-reaction" => 6,
+        "reaction" => 101,
         "companion" => 1016,
         "a" => 9,
         "ta" => 10,
@@ -314,7 +314,7 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<ChangeEnvelope>,
     gate: Option<Arc<Gate>>,
@@ -333,7 +333,7 @@ impl ControlHandler for PanickingHandler {
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -348,9 +348,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         if let Some(gate) = &self.gate {
@@ -369,9 +369,9 @@ async fn panic_is_local_and_retained() {
         let mut received = Vec::new();
         let mut controls = Vec::new();
         let mut starts = Vec::new();
-        for (source, sink) in [("bad", "bad-sink"), ("good", "good-sink")] {
+        for (source, reaction) in [("bad", "bad-reaction"), ("good", "good-reaction")] {
             let source_id = named_component(source);
-            let sink_id = named_component(sink);
+            let reaction_id = named_component(reaction);
             let (input, events) = mpsc::channel(4);
             let (output, result) = mpsc::channel(4);
             let control = Arc::new(Mutex::new(None));
@@ -383,15 +383,15 @@ async fn panic_is_local_and_retained() {
                     control: control.clone(),
                     starts: started.clone(),
                 }))
-                .fixture_sink(Box::new(Sink {
-                    descriptor: descriptor(&sink_id, &["in"], &[]),
+                .fixture_reaction(Box::new(Reaction {
+                    descriptor: descriptor(&reaction_id, &["in"], &[]),
                     output,
                     gate: (control_panic && source == "bad").then(|| gate.clone()),
                     panic_control: control_panic && source == "bad",
                 }))
                 .bind_stream(endpoint(&source_id, "out"), stream(source))
                 .connect(
-                    edge(&source_id, &sink_id),
+                    edge(&source_id, &reaction_id),
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 );
             inputs.push(input);
@@ -409,7 +409,7 @@ async fn panic_is_local_and_retained() {
                 .start_components(revision, GraphSelection::All)
                 .await
                 .unwrap();
-            let bad = if control_panic { "bad-sink" } else { "bad" };
+            let bad = if control_panic { "bad-reaction" } else { "bad" };
             let bad_id = named_component(bad);
             let generation = control.observed().components[&bad_id].generation;
             if control_panic {
@@ -574,7 +574,7 @@ async fn independent_graceful_drain() {
             control: Arc::default(),
             starts: Arc::default(),
         }))
-        .fixture_sink(Box::new(Sink {
+        .fixture_reaction(Box::new(Reaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -668,30 +668,31 @@ both_flavors!(
     independent_graceful_drain
 );
 
-async fn paused_sink_settles_in_flight_handling_and_receives_nothing_until_resumed() {
+async fn paused_reaction_settles_in_flight_handling_and_receives_nothing_until_resumed() {
     let source_id = drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
         .expect("fixture UUID");
-    let sink_id = drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-        .expect("fixture UUID");
+    let reaction_id =
+        drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
+            .expect("fixture UUID");
     let (input, events) = mpsc::channel(4);
     let (output_tx, mut output_rx) = mpsc::channel(4);
     let gate = Arc::new(Gate::default());
-    let mut graph = Graph::builder("paused-sink")
+    let mut graph = Graph::builder("paused-reaction")
         .fixture_source(Box::new(Source {
             descriptor: descriptor(&source_id, &[], &["out"]),
             input: events,
             control: Arc::default(),
             starts: Arc::default(),
         }))
-        .fixture_sink(Box::new(Sink {
-            descriptor: descriptor(&sink_id, &["in"], &[]),
+        .fixture_reaction(Box::new(Reaction {
+            descriptor: descriptor(&reaction_id, &["in"], &[]),
             output: output_tx,
             gate: Some(gate.clone()),
             panic_control: false,
         }))
         .bind_stream(endpoint(&source_id, "out"), stream("source"))
         .connect(
-            edge(&source_id, &sink_id),
+            edge(&source_id, &reaction_id),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()
@@ -718,7 +719,7 @@ async fn paused_sink_settles_in_flight_handling_and_receives_nothing_until_resum
         gate.entered.notified().await;
 
         let pause =
-            control.quiesce_components(revision, GraphSelection::Exact(vec![sink_id.clone()]));
+            control.quiesce_components(revision, GraphSelection::Exact(vec![reaction_id.clone()]));
         tokio::pin!(pause);
         assert!(
             tokio::time::timeout(Duration::from_millis(100), &mut pause)
@@ -737,12 +738,12 @@ async fn paused_sink_settles_in_flight_handling_and_receives_nothing_until_resum
         assert_eq!(
             gate.active.load(Ordering::SeqCst),
             0,
-            "a paused sink received a handle call"
+            "a paused reaction received a handle call"
         );
         assert!(output_rx.try_recv().is_err());
 
         control
-            .start_components(revision, GraphSelection::Exact(vec![sink_id.clone()]))
+            .start_components(revision, GraphSelection::Exact(vec![reaction_id.clone()]))
             .await
             .unwrap();
         gate.entered.notified().await;
@@ -754,8 +755,8 @@ async fn paused_sink_settles_in_flight_handling_and_receives_nothing_until_resum
 }
 
 both_flavors!(
-    paused_sink_receives_nothing_until_resumed,
-    paused_sink_settles_in_flight_handling_and_receives_nothing_until_resumed
+    paused_reaction_receives_nothing_until_resumed,
+    paused_reaction_settles_in_flight_handling_and_receives_nothing_until_resumed
 );
 
 async fn scoped_force_escalates_without_reusing_an_uncertain_generation() {
@@ -792,7 +793,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
             control: Arc::default(),
             starts: Arc::default(),
         }))
-        .fixture_sink(Box::new(Sink {
+        .fixture_reaction(Box::new(Reaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -843,7 +844,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
             )
             .await
             .unwrap();
-        for id in ["sink", "companion"] {
+        for id in ["reaction", "companion"] {
             let id = named_component(id);
             control
                 .observe_resources(
@@ -879,7 +880,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
             .unwrap();
         gate.entered.notified().await;
         let rejected = control
-            .force_cancel_components(revision, selection("sink"))
+            .force_cancel_components(revision, selection("reaction"))
             .await
             .unwrap_err();
         assert!(matches!(rejected, GraphError::Validation { ref source, .. }
@@ -887,7 +888,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
                 scope.required.contains(&component(1016)))));
         assert_eq!(gate.active.load(Ordering::SeqCst), 1);
         assert_eq!(gate.dropped.load(Ordering::SeqCst), 0);
-        let graceful = control.stop_components(revision, selection("sink"));
+        let graceful = control.stop_components(revision, selection("reaction"));
         tokio::pin!(graceful);
         tokio::select! {
             result = &mut graceful => panic!("handling was not drained: {result:?}"),
@@ -942,7 +943,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
         assert_eq!(gate.completed.load(Ordering::SeqCst), 0);
         assert!(output_rx.try_recv().is_err());
         let restart = control
-            .start_components(revision, selection("sink"))
+            .start_components(revision, selection("reaction"))
             .await
             .unwrap();
         assert_eq!(restart.summary, OperationSummary::CompletedWithFailures);
@@ -981,7 +982,7 @@ async fn reverse_registration_empty_pipeline_drains() {
     let (_input, events) = mpsc::channel(1);
     let (output, _received) = mpsc::channel(1);
     let mut graph = Graph::builder("reverse-registration")
-        .fixture_sink(Box::new(Sink {
+        .fixture_reaction(Box::new(Reaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -1359,10 +1360,10 @@ fn cpu_parallel_probe() {
         let threads = Arc::new(Mutex::new(Vec::new()));
         let received: Received = Arc::default();
         let mut builder = Graph::builder("cpu-parallel");
-        for (source, transform, sink, value) in [("a", "ta", "sa", 7), ("b", "tb", "sb", 9)] {
+        for (source, transform, reaction, value) in [("a", "ta", "sa", 7), ("b", "tb", "sb", 9)] {
             let source_id = named_component(source);
             let transform_id = named_component(transform);
-            let sink_id = named_component(sink);
+            let reaction_id = named_component(reaction);
             let emitted_transform_id = transform_id.clone();
             let entered = entered.clone();
             let overlap = overlap.clone();
@@ -1399,9 +1400,9 @@ fn cpu_parallel_probe() {
                         ))])
                     },
                 )))
-                .fixture_sink(Box::new(CollectSink::new(
-                    sink_id.clone(),
-                    sink,
+                .fixture_reaction(Box::new(CollectReaction::new(
+                    reaction_id.clone(),
+                    reaction,
                     &["in"],
                     received.clone(),
                 )))
@@ -1412,7 +1413,7 @@ fn cpu_parallel_probe() {
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 )
                 .connect(
-                    edge(&transform_id, &sink_id),
+                    edge(&transform_id, &reaction_id),
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 );
         }

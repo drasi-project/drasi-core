@@ -9,7 +9,7 @@ every other ABI version and any unknown wire version.
 ## Authoring
 
 A plugin exports configuration-only factories for this SDK's `PluginSource`,
-`PluginTransformer`, `PluginSink` and `PluginService` interfaces. Shared messages,
+`PluginTransformer`, `PluginReaction` and `PluginService` interfaces. Shared messages,
 schemas and codecs come from `drasi-contracts`; graph and result
 values come from `drasi-core-types`. None requires the graph runtime, query
 evaluator, query parsers or legacy plugin SDK.
@@ -17,10 +17,10 @@ evaluator, query parsers or legacy plugin SDK.
 1. Implement `PluginComponent` and the appropriate processing trait, including
    the real `PluginComponent::configuration()` persistence hook.
 2. Implement this SDK's `Factory`. Its `metadata()` declares implementation and
-   configuration versions, a `ConfigSchema`, fixed port/schema descriptors, sink
+   configuration versions, a `ConfigSchema`, fixed port/schema descriptors, reaction
    completion and explicit `Capabilities`, including `Capabilities::services`:
    the Host services its components are constructed with (see "Host services"
-   below). `FactoryMetadata::source`, `::sink` and `::transformer` declare
+   below). `FactoryMetadata::source`, `::reaction` and `::transformer` declare
    version `1` of the implementation and its configuration with the
    conventional graph-change ports (`in`, `out`); `with_capabilities` and
    `with_ports` replace the defaults (`BootstrapFactoryMetadata::new` does the
@@ -47,7 +47,7 @@ evaluator, query parsers or legacy plugin SDK.
    or construction. The Host forwards the answer unchanged (ABI
    `FactoryVTable::describe`) and the graph compares descriptions when it binds
    edges and resources. `DescribeRequest` helpers cover the common cases
-   (`source_description`, `volatile_transformer`, `unkeyed_sink`, `consumer`).
+   (`source_description`, `volatile_transformer`, `unkeyed_reaction`, `consumer`).
    A consumer must declare its keyed inputs; one that offers `atLeastOnce`
    reads its own `deliveryGuarantee` configuration.
 3. Register factories and executable schemas in `PluginDefinition::new`. It
@@ -57,11 +57,11 @@ evaluator, query parsers or legacy plugin SDK.
    `activation_credentials`, `bootstrap_coordination`) present exactly when its
    capability is declared. A library that claims a capability it does not
    implement is refused at load, never at first construction.
-   A sink that can replace its state from a snapshot returns a
-   `SnapshotConsumer` from `PluginSink::snapshot_consumer(port)` for each such
+   A reaction that can replace its state from a snapshot returns a
+   `SnapshotConsumer` from `PluginReaction::snapshot_consumer(port)` for each such
    input (no I/O, fixed at construction) and lists exactly those ports in
    `Capabilities::snapshot_inputs`. Export rejects duplicate, unknown,
-   output-direction or non-sink claims, and any construction whose handlers
+   output-direction or non-reaction claims, and any construction whose handlers
    differ from the list; snapshots on an input without a handler fail.
 4. Export only behind the plugin's `dynamic-plugin` feature:
 
@@ -338,12 +338,12 @@ factory returns one of:
 ```rust,ignore
 Component::Source(Box::new(source)).into()
 Component::Transformer(Box::new(transformer)).into()
-Component::Sink(Box::new(sink)).into()
+Component::Reaction(Box::new(reaction)).into()
 Component::Service(Box::new(service)).into()
 ```
 
 `CreatedComponent` can additionally carry an `Arc<dyn PluginControlHandler>`.
-Ports, role, capabilities, sink completion, configuration and transaction schemas
+Ports, role, capabilities, reaction completion, configuration and transaction schemas
 are checked against metadata at construction. The SDK supplies plugin provenance;
 conflicting author-supplied provenance is an error. `ConfigSchema` is the graph's
 typed object-field contract, not arbitrary JSON Schema: it checks required keys,
@@ -354,7 +354,7 @@ Use the execution interface that matches the data ports. For example, a Source
 that consumes an upstream input, or a Reaction that publishes a receipt stream,
 implements `PluginTransformer` and sets `Capabilities::semantic_kind` to
 `Source` or `Reaction`. Its input bindings and output readers work just as for
-other transformers. A Reaction that only performs an action uses `PluginSink`
+other transformers. A Reaction that only performs an action uses `PluginReaction`
 and need not offer a snapshot. Reading an output must not repeat the action.
 
 `Capabilities::output_progress` describes whether all outputs originate their
@@ -473,10 +473,10 @@ Host services its components are constructed with:
 |---|---|---|---|
 | `source_progress` | the source's own port view: the oldest position its running subscribers saved, and its reserved change numbers (source) | `ServiceBindings::source_progress` | optional |
 | `source_admission` | Host-owned admission channel (single-output source) | `ServiceBindings::admission` | optional |
-| `output_snapshot_reads` | committed snapshots of graph outputs (sink, transformer) | `ServiceBindings::output_snapshots` | optional |
+| `output_snapshot_reads` | committed snapshots of graph outputs (reaction, transformer) | `ServiceBindings::output_snapshots` | optional |
 | `Capabilities::indexed_processing` | Host-owned indexed processing (transformer) | `ServiceBindings::processing` | required |
-| `consumer` | Host-owned deliveries (handled sink) | the SDK's consumer wrapper | required |
-| `sink_batching` | Host-collected input batches (sink) | `PluginSink::batching` | — |
+| `consumer` | Host-owned deliveries (handled reaction) | the SDK's consumer wrapper | required |
+| `reaction_batching` | Host-collected input batches (reaction) | `PluginReaction::batching` | — |
 | `bootstrap_coordination` | source/bootstrap coordinator (source) | `Factory::bootstrap_coordination` | — |
 | `activation_credentials` | identity-resource credentials pushed at START | `Factory::activation_credentials` | optional |
 | `credentials` | on-demand identity-resource credentials | `ServiceBindings::credentials` | optional |
@@ -868,7 +868,7 @@ Server's kind-schema API, version-qualified `configurationSchemas` metadata and
 OpenAPI definitions. A factory without the extension retains its original
 field/type schema and reports that detailed descriptions are unavailable.
 The independent network components describe their actual supported choices:
-gRPC sink `batchSize`
+gRPC reaction `batchSize`
 is bounded to `1..=65536`. Optional capabilities are negotiated separately;
 configuration descriptions alone do not enable them.
 
@@ -1023,7 +1023,7 @@ detects epoch change, lag and expiry within the lease's bounds only.
 
 ## Read-only output snapshots
 
-A sink or transformer factory declares `HostServices::output_snapshot_reads`; the
+A reaction or transformer factory declares `HostServices::output_snapshot_reads`; the
 host supplies an optional `HostOutputSnapshots` capability in
 `ServiceBindings::output_snapshots`, limited to an explicit
 allow-list of output endpoints (component and port) of sources, transformers or
@@ -1041,7 +1041,7 @@ error rather than an empty snapshot. Admission limits and readiness timeouts are
 host-owned. Dropping the stream releases its reader, and component stop revokes
 pending reads. Errors remain errors, including after streaming has begun.
 
-The SSE sink uses this interface. The Host resource is a
+The SSE reaction uses this interface. The Host resource is a
 `PluginOutputSnapshotsResource`, an immutable allow-list and limits policy bound
 as the factory's `output_snapshots` dependency. The factory combines it
 with the graph's actual output catalogue when it creates the binding. Snapshot
@@ -1055,7 +1055,7 @@ itself retain the live suffix or order component activation.
 
 ## Declared input bindings
 
-A sink or transformer that needs to know where its data comes from sets
+A reaction or transformer that needs to know where its data comes from sets
 `Capabilities::binds_inputs`. The host then fills `CreateRequest::inputs` with
 one `InputBinding { input_port, output: OutputEndpoint { component, port },
 stream }` per validated, declared incoming edge, ordered by input port and
@@ -1064,12 +1064,12 @@ stream, and reconstructs the component with new bindings when an incoming edge
 or stream changes, so a component never serves stale ones. A component that
 does not opt in receives no inputs, and supplying inputs to one is an error. A
 component must never infer its producer from payloads or stream spelling; a
-sink needing several outputs per producer names them by alias (see the
-`SinkOutputs::from_inputs` helper in `drasi-contracts`). Programmatic
+reaction needing several outputs per producer names them by alias (see the
+`ReactionOutputs::from_inputs` helper in `drasi-contracts`). Programmatic
 construction outside a graph passes the bindings to
 `PluginComponentFactory::create_component_with_inputs`.
 
-Alternatively, a sink or transformer can set
+Alternatively, a reaction or transformer can set
 `Capabilities::input_binding_updates`, implement `PluginInputBindings::bind_inputs`
 and return the handler from `PluginComponent::input_bindings()`. The graph
 calls the hook before start and before processing with the current validated
@@ -1120,11 +1120,11 @@ The Host retains the original plugin `Failure` as the cause of a classified
 `PANICKED`, `PROTOCOL`, `CANCELLED`, `CLOSED` and unknown status codes remain
 terminal even if that flag is set.
 
-A sink classifies a failed delivery by carrying a `DeliveryFailure`
+A reaction classifies a failed delivery by carrying a `DeliveryFailure`
 (transient, optionally with a retry-after delay, or permanent) in the error
 `handle` returns; `Failure` serializes its class as `delivery` and the Host
 restores the typed `DeliveryFailure`. The graph retries a transient (or
-unclassified) failure in place with bounded backoff and applies the sink's
+unclassified) failure in place with bounded backoff and applies the reaction's
 declared `onPermanentFailure` to a permanent one; see
 `reactions/REACTION-GUIDE.md`. Consumers use the same
 classification: the `DeliveryRunner` makes one attempt per delivery and never
@@ -1159,7 +1159,7 @@ joining it still returns the panic. The SDK records the first worker failure of
 the activation; the Host waits on it through the independent `WORKER_FAILURE`
 operation while the graph processes the component, so the node fails promptly
 as a retryable `Processing` failure and withdraws its readiness even when no
-operation is in flight (an idle sink). The instance is not quarantined: Retry,
+operation is in flight (an idle reaction). The instance is not quarantined: Retry,
 or Stop then Start, begins a new activation without that failure. A component's
 `stop` therefore treats a panicked worker's `WorkerCleanupError::Join` as
 already reported rather than as a Stop failure. Workers spawned with plain
@@ -1608,11 +1608,11 @@ combinations or the mixed SQLite/query/non-query CW-82 application.
 ## Optional host-owned consumer completion
 
 Declare `HostServices::consumer` as `External` or `Transactional`, with a
-handled, non-snapshot sink descriptor; the consumer extension carries only its
+handled, non-snapshot reaction descriptor; the consumer extension carries only its
 operations.
 Return `Component::Consumer` for a `PluginComponent + DeliveryHandler`, or
 `Component::TransactionalConsumer` for a `PluginTransactionalConsumer`. Ordinary
-`Component::Sink` factories retain their existing behavior and acquire no ledger.
+`Component::Reaction` factories retain their existing behavior and acquire no ledger.
 A consumer is always constructed with the Host's delivery service bound.
 
 The Host owns the existing `DeliveryRunner`, its bounded progress records,
@@ -1671,7 +1671,7 @@ producer status/receipts and admit input. A producer session plus consecutive
 sequence identifies a retry. Identical retained input returns its original
 receipt; conflicting or expired retries reject. Success follows graph validation
 and the outgoing QoS transaction, not receipt into a plugin queue or completion
-of a sink's external effects.
+of a reaction's external effects.
 
 The host factory's optional `admission` resource dependency selects the actual
 enabled `QosChannel`; all graph outputs must use that same channel. No second
@@ -1937,5 +1937,5 @@ implemented. Reconfiguration uses the graph's actual replacement/lifecycle
 contract; it must not swap a running component's resources behind its owner.
 Source injection is limited to the negotiated admission and progress bindings.
 Unsupported capabilities/interfaces are rejected. Query semantic metadata and
-query-row **data schemas** may be used by ordinary transformers/sinks, but they
+query-row **data schemas** may be used by ordinary transformers/reactions, but they
 do not themselves provide a recoverable query engine.

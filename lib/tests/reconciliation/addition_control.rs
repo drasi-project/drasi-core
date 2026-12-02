@@ -36,7 +36,7 @@ fn id(value: &str) -> ComponentId {
         "upstream" => 2,
         "downstream" => 3,
         "source" => 4,
-        "sink" => 5,
+        "output" => 5,
         "unrelated" => 6,
         "component" => 7,
         "first" => 8,
@@ -369,14 +369,14 @@ impl EnvelopeSource for InputSource {
     }
 }
 
-struct BlockedSink {
+struct BlockedReaction {
     descriptor: ComponentDescriptor,
     entered: Arc<Notify>,
     handler: Arc<Recorder>,
 }
 
 #[async_trait]
-impl Component for BlockedSink {
+impl Component for BlockedReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -390,9 +390,9 @@ impl Component for BlockedSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for BlockedSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for BlockedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         self.entered.notify_one();
@@ -436,8 +436,8 @@ async fn control_notifications_bypass_a_full_data_pipe_and_a_blocked_data_handle
             produced: produced.clone(),
             progressed: progressed.clone(),
         }))
-        .fixture_sink(Box::new(BlockedSink {
-            descriptor: descriptor("sink", true, false),
+        .fixture_reaction(Box::new(BlockedReaction {
+            descriptor: descriptor("output", true, false),
             entered: entered.clone(),
             handler: Arc::new(Recorder(received)),
         }))
@@ -452,7 +452,7 @@ async fn control_notifications_bypass_a_full_data_pipe_and_a_blocked_data_handle
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(id("source"), port("out")),
-                Endpoint::new(id("sink"), port("in")),
+                Endpoint::new(id("output"), port("in")),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
@@ -594,13 +594,13 @@ impl Transformer for Passthrough {
     }
 }
 
-struct CountingSink {
+struct CountingReaction {
     descriptor: ComponentDescriptor,
     output: mpsc::UnboundedSender<u64>,
 }
 
 #[async_trait]
-impl Component for CountingSink {
+impl Component for CountingReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -611,9 +611,9 @@ impl Component for CountingSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for CountingSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for CountingReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.output.send(input.envelope.system().sequence())?;
@@ -622,7 +622,7 @@ impl EnvelopeSink for CountingSink {
 }
 
 #[tokio::test]
-async fn individual_source_transformer_sink_additions_can_be_connected_incrementally() {
+async fn individual_source_transformer_reaction_additions_can_be_connected_incrementally() {
     let (input, receiver) = mpsc::channel(2);
     let (output, mut results) = mpsc::unbounded_channel();
     let mut graph = Graph::empty("incremental").unwrap();
@@ -660,17 +660,17 @@ async fn individual_source_transformer_sink_additions_can_be_connected_increment
             )
             .await
             .unwrap();
-        let sink = control
+        let reaction = control
             .add_component(ComponentAddition::new(
-                ComponentName::try_new("sink").unwrap(),
-                ConstructedComponent::sink(Box::new(CountingSink {
-                    descriptor: descriptor("sink", true, false),
+                ComponentName::try_new("output").unwrap(),
+                ConstructedComponent::reaction(Box::new(CountingReaction {
+                    descriptor: descriptor("output", true, false),
                     output,
                 })),
             ))
             .await
             .unwrap();
-        for (from, to) in [("source", "transformer"), ("transformer", "sink")] {
+        for (from, to) in [("source", "transformer"), ("transformer", "output")] {
             let report = control
                 .connect(
                     EdgeDefinition::new(
@@ -687,7 +687,7 @@ async fn individual_source_transformer_sink_additions_can_be_connected_increment
         tokio::time::timeout(Duration::from_secs(2), async {
             source.wait_started().await.unwrap();
             transformer.wait_started().await.unwrap();
-            sink.wait_started().await.unwrap();
+            reaction.wait_started().await.unwrap();
         })
         .await
         .unwrap();
@@ -971,12 +971,12 @@ async fn connecting_deferred_components_does_not_start_them_before_explicit_acti
             )
             .await
             .unwrap();
-        let sink = control
+        let reaction = control
             .add_component(
                 ComponentAddition::new(
-                    ComponentName::try_new("sink").unwrap(),
-                    ConstructedComponent::sink(Box::new(CountingSink {
-                        descriptor: descriptor("sink", true, false),
+                    ComponentName::try_new("output").unwrap(),
+                    ConstructedComponent::reaction(Box::new(CountingReaction {
+                        descriptor: descriptor("output", true, false),
                         output,
                     })),
                 )
@@ -988,7 +988,7 @@ async fn connecting_deferred_components_does_not_start_them_before_explicit_acti
             .connect(
                 EdgeDefinition::new(
                     Endpoint::new(id("source"), port("out")),
-                    Endpoint::new(id("sink"), port("in")),
+                    Endpoint::new(id("output"), port("in")),
                 ),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
                 RelationshipPolicy::default(),
@@ -998,7 +998,7 @@ async fn connecting_deferred_components_does_not_start_them_before_explicit_acti
             .ensure_committed()
             .expect("desired topology committed");
         assert!(!source.observed().unwrap().started);
-        assert!(!sink.observed().unwrap().started);
+        assert!(!reaction.observed().unwrap().started);
         assert_eq!(
             source.observed().unwrap().lifecycle,
             ComponentLifecycle::Stopped
@@ -1008,7 +1008,7 @@ async fn connecting_deferred_components_does_not_start_them_before_explicit_acti
             .await
             .unwrap();
         source.wait_started().await.unwrap();
-        sink.wait_started().await.unwrap();
+        reaction.wait_started().await.unwrap();
         control.cancel();
     });
     assert!(matches!(result, Err(GraphError::Cancelled)));

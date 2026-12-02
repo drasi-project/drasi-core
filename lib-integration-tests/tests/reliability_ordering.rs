@@ -59,9 +59,9 @@ impl Component for Capture {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.output.send(input.envelope).await?;
@@ -166,7 +166,7 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
             }),
         )
         .component(ComponentName::try_new("query")?, query, query_factory)
-        .sink(
+        .reaction(
             ComponentName::try_new("capture")?,
             Box::new(Capture {
                 descriptor: port(

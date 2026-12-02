@@ -9,7 +9,7 @@ authentication (`mysql_native_password`, `caching_sha2_password`), TLS
 decoder, key and value mapping, bounded transaction assembly, the cursor
 binding, the DDL policy and the worker. The MySQL bootstrap providers
 and the in-process wrapper in `drasi-source-mysql` use the same engine. None
-depends on `drasi-lib`, and the stored-procedure sink (`storedproc`
+depends on `drasi-lib`, and the stored-procedure reaction (`storedproc`
 feature) uses the same owned protocol; no `mysql_async` client is compiled.
 
 Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md).
@@ -319,7 +319,7 @@ The **dead-peer watchdog** fails a read that sees no event or heartbeat for
 three `heartbeatIntervalMs` periods (at least `ioTimeoutMs`); this is a
 transport failure. When the server kills the dump thread of a lingering
 session, re-registering with the same `serverId` replaces it, so the source
-needs no `KILL` ownership proof (unlike the stored-procedure sink's SQL
+needs no `KILL` ownership proof (unlike the stored-procedure reaction's SQL
 sessions).
 
 ## Lifecycle

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Process-exit recovery of the HTTP and gRPC sinks over a durable QoS edge:
+//! Process-exit recovery of the HTTP and gRPC reactions over a durable QoS edge:
 //! a child process exits while the destination handles an input, a second
 //! child redelivers exactly the unacknowledged inputs, and a clean restart
 //! redelivers nothing. This is what the legacy reactions' checkpoints in the
@@ -14,7 +14,7 @@ use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions
 use std::{io::Write, num::NonZeroUsize};
 
 const SOURCE_ID: &str = "00000000-0000-0000-0000-000000000c01";
-const SINK_ID: &str = "00000000-0000-0000-0000-000000000c02";
+const REACTION_ID: &str = "00000000-0000-0000-0000-000000000c02";
 const JOURNAL_ID: &str = "00000000-0000-0000-0000-000000000c03";
 const CRASH_EXIT: i32 = 86;
 
@@ -39,7 +39,7 @@ async fn crash_journal(root: &Path) -> Result<Arc<QosChannel>> {
     Ok(QosChannel::persistent(
         crash_definition(),
         provider
-            .create_indexes("sink-crash", &ComponentId::try_new(JOURNAL_ID)?)
+            .create_indexes("reaction-crash", &ComponentId::try_new(JOURNAL_ID)?)
             .await?,
         FactoryRegistry::standard().envelope_codec(NonZeroUsize::new(1 << 20).expect("limit"))?,
         "journal",
@@ -186,29 +186,29 @@ fn crash_graph(grpc: bool, channel: &Arc<QosChannel>, address: SocketAddr) -> Re
     let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
     let (kind, configuration) = if grpc {
         (
-            NETWORK_GRPC_SINK,
+            NETWORK_GRPC_REACTION,
             json!({"outputs":outputs,"endpoint":format!("grpc://{address}"),"batchSize":1}),
         )
     } else {
         (
-            NETWORK_HTTP_SINK,
+            NETWORK_HTTP_REACTION,
             json!({"outputs":outputs,"url":format!("http://{address}/reaction")}),
         )
     };
-    sink_graph(
+    reaction_graph(
         kind,
         configuration,
         channel,
         crash_definition().pipe(
             ResourceId::try_new("journal")?,
-            "sink",
+            "reaction",
             SubscriptionStart::Earliest,
         ),
     )
 }
 
-/// The silent source feeding the plugin sink `kind` over `pipe`.
-fn sink_graph(
+/// The silent source feeding the plugin reaction `kind` over `pipe`.
+fn reaction_graph(
     kind: &str,
     configuration: Value,
     channel: &Arc<QosChannel>,
@@ -219,11 +219,11 @@ fn sink_graph(
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == kind)
-        .context("sink factory")?
+        .context("reaction factory")?
         .clone();
     let resource = ResourceId::try_new("journal")?;
     let source = Endpoint::new(ComponentId::try_new(SOURCE_ID)?, PortId::try_new("out")?);
-    Ok(Graph::builder("sink-crash")
+    Ok(Graph::builder("reaction-crash")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -246,15 +246,15 @@ fn sink_graph(
             }),
         )
         .component(
-            ComponentName::try_new("sink")?,
-            factory.specification(ComponentId::try_new(SINK_ID)?, configuration)?,
+            ComponentName::try_new("reaction")?,
+            factory.specification(ComponentId::try_new(REACTION_ID)?, configuration)?,
             factory,
         )
         .bind_stream(source.clone(), crash_stream())
         .connect(
             EdgeDefinition::new(
                 source,
-                Endpoint::new(ComponentId::try_new(SINK_ID)?, PortId::try_new("in")?),
+                Endpoint::new(ComponentId::try_new(REACTION_ID)?, PortId::try_new("in")?),
             ),
             Box::new(pipe),
         )
@@ -262,11 +262,11 @@ fn sink_graph(
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "sink crash worker invoked by the parent test"]
-async fn sink_crash_worker() -> Result<()> {
-    let root = PathBuf::from(std::env::var("DRASI_SINK_CRASH_ROOT")?);
-    let phase = std::env::var("DRASI_SINK_CRASH_PHASE")?;
-    let grpc = std::env::var("DRASI_SINK_CRASH_GRPC")? == "1";
+#[ignore = "reaction crash worker invoked by the parent test"]
+async fn reaction_crash_worker() -> Result<()> {
+    let root = PathBuf::from(std::env::var("DRASI_REACTION_CRASH_ROOT")?);
+    let phase = std::env::var("DRASI_REACTION_CRASH_PHASE")?;
+    let grpc = std::env::var("DRASI_REACTION_CRASH_GRPC")? == "1";
     let channel = crash_journal(&root).await?;
     let effects = Effects {
         crash_on: (phase == "crash").then_some(2),
@@ -293,7 +293,7 @@ async fn sink_crash_worker() -> Result<()> {
                 .await?;
             anyhow::ensure!(report.summary == OperationSummary::Completed, "{report:?}");
             tokio::time::timeout(Duration::from_secs(20), async {
-                while channel.progress().await?.processed["sink"] < expected {
+                while channel.progress().await?.processed["reaction"] < expected {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
                 anyhow::Ok(())
@@ -317,24 +317,25 @@ async fn sink_crash_worker() -> Result<()> {
 }
 
 /// The destination receives 1, then 2 when the process exits before the
-/// sink is answered; the restarted process redelivers exactly the
+/// reaction is answered; the restarted process redelivers exactly the
 /// unacknowledged 2 and 3; a clean restart redelivers nothing and delivers
 /// new input once.
 #[test]
-fn http_and_grpc_sinks_redeliver_exactly_unacknowledged_input_after_process_exit() -> Result<()> {
+fn http_and_grpc_reactions_redeliver_exactly_unacknowledged_input_after_process_exit() -> Result<()>
+{
     for grpc in [false, true] {
         let directory = tempfile::tempdir()?;
         for phase in ["crash", "recover", "clean"] {
             let output = std::process::Command::new(std::env::current_exe()?)
                 .args([
                     "--exact",
-                    "sink_crash::sink_crash_worker",
+                    "reaction_crash::reaction_crash_worker",
                     "--ignored",
                     "--nocapture",
                 ])
-                .env("DRASI_SINK_CRASH_ROOT", directory.path())
-                .env("DRASI_SINK_CRASH_PHASE", phase)
-                .env("DRASI_SINK_CRASH_GRPC", if grpc { "1" } else { "0" })
+                .env("DRASI_REACTION_CRASH_ROOT", directory.path())
+                .env("DRASI_REACTION_CRASH_PHASE", phase)
+                .env("DRASI_REACTION_CRASH_GRPC", if grpc { "1" } else { "0" })
                 .output()?;
             assert_eq!(
                 output.status.code(),
@@ -353,15 +354,15 @@ fn http_and_grpc_sinks_redeliver_exactly_unacknowledged_input_after_process_exit
     Ok(())
 }
 
-/// A stopped sink whose explicitly lossy journal pruned its unhandled input
+/// A stopped reaction whose explicitly lossy journal pruned its unhandled input
 /// skips to the oldest retained input when it restarts and keeps running:
 /// what `AutoSkipGap` did for the legacy log, profiler and HTTP reactions
-/// after an outbox overflow. The skip is the pipe's, whichever Handled sink
-/// reads it (the profiler reads only query results; the SSE sink is
-/// acceptance-only and retains nothing for a stopped sink).
+/// after an outbox overflow. The skip is the pipe's, whichever Handled reaction
+/// reads it (the profiler reads only query results; the SSE reaction is
+/// acceptance-only and retains nothing for a stopped reaction).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> {
-    for kind in [NETWORK_HTTP_SINK, "drasi.standard/log"] {
+async fn reactions_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> {
+    for kind in [NETWORK_HTTP_REACTION, "drasi.standard/log"] {
         let directory = tempfile::tempdir()?;
         let address = destination(false, Effects::new(directory.path().join("effects"))).await?;
         let mut definition = crash_definition();
@@ -374,7 +375,7 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
         let channel = QosChannel::persistent(
             definition.clone(),
             provider
-                .create_indexes("sink-gap", &ComponentId::try_new(JOURNAL_ID)?)
+                .create_indexes("reaction-gap", &ComponentId::try_new(JOURNAL_ID)?)
                 .await?,
             FactoryRegistry::standard()
                 .envelope_codec(NonZeroUsize::new(1 << 20).expect("limit"))?,
@@ -383,31 +384,31 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
         .await?;
         let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
         let configuration = match kind {
-            NETWORK_HTTP_SINK => {
+            NETWORK_HTTP_REACTION => {
                 json!({"outputs":outputs,"url":format!("http://{address}/reaction")})
             }
             _ => json!({"outputs":outputs}),
         };
         let mut pipe = definition.pipe(
             ResourceId::try_new("journal")?,
-            "sink",
+            "reaction",
             SubscriptionStart::Earliest,
         );
         pipe.gap_policy = ReplayGapPolicy::SkipWithNotification;
-        let mut graph = sink_graph(kind, configuration, &channel, pipe)?;
+        let mut graph = reaction_graph(kind, configuration, &channel, pipe)?;
         let run = graph.run()?;
         let control = run.control();
         let processed = |at_least: u64| {
             let channel = channel.clone();
             async move {
                 tokio::time::timeout(Duration::from_secs(20), async {
-                    while channel.progress().await?.processed["sink"] < at_least {
+                    while channel.progress().await?.processed["reaction"] < at_least {
                         tokio::time::sleep(Duration::from_millis(20)).await;
                     }
                     anyhow::Ok(())
                 })
                 .await
-                .with_context(|| format!("sink did not reach {at_least}"))?
+                .with_context(|| format!("reaction did not reach {at_least}"))?
             }
         };
         let work = async {
@@ -419,13 +420,14 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
                 anyhow::ensure!(report.summary == OperationSummary::Completed, "{report:?}");
                 channel.publish(&crash_event(1)?).await?;
                 processed(1).await?;
-                let sink = control.component_handle_by_id(&ComponentId::try_new(SINK_ID)?)?;
-                sink.stop().await?;
+                let reaction =
+                    control.component_handle_by_id(&ComponentId::try_new(REACTION_ID)?)?;
+                reaction.stop().await?;
                 for sequence in 2..=6 {
                     channel.publish(&crash_event(sequence)?).await?;
                 }
-                assert_eq!(channel.progress().await?.processed["sink"], 1);
-                sink.start().await?;
+                assert_eq!(channel.progress().await?.processed["reaction"], 1);
+                reaction.start().await?;
                 processed(6).await?;
                 channel.publish(&crash_event(7)?).await?;
                 processed(7).await?;
@@ -441,7 +443,7 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
         graph.shutdown().await?;
         drop(graph);
         channel.shutdown().await?;
-        if kind == NETWORK_HTTP_SINK {
+        if kind == NETWORK_HTTP_REACTION {
             assert_eq!(
                 std::fs::read_to_string(directory.path().join("effects"))?,
                 "1\n5\n6\n7\n",
@@ -452,22 +454,22 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
     Ok(())
 }
 
-/// Runs the HTTP sink over the durable journal until `processed` inputs
+/// Runs the HTTP reaction over the durable journal until `processed` inputs
 /// completed (or, when stalled, until the rejection was answered).
-async fn run_http_sink(
+async fn run_http_reaction(
     channel: &Arc<QosChannel>,
     configuration: Value,
     publish: std::ops::RangeInclusive<u64>,
     processed: u64,
     effects: &Path,
 ) -> Result<()> {
-    let mut graph = sink_graph(
-        NETWORK_HTTP_SINK,
+    let mut graph = reaction_graph(
+        NETWORK_HTTP_REACTION,
         configuration,
         channel,
         crash_definition().pipe(
             ResourceId::try_new("journal")?,
-            "sink",
+            "reaction",
             SubscriptionStart::Earliest,
         ),
     )?;
@@ -489,7 +491,7 @@ async fn run_http_sink(
                         .unwrap_or_default()
                         .lines()
                         .any(|line| line.starts_with('!') && line.contains('2'));
-                    let done = channel.progress().await?.processed["sink"];
+                    let done = channel.progress().await?.processed["reaction"];
                     if done >= processed && (processed > 1 || rejected) {
                         return anyhow::Ok(());
                     }
@@ -512,7 +514,7 @@ async fn run_http_sink(
 }
 
 /// A permanent `4xx` for one input, with standard and adaptive batched
-/// delivery: under `skip` the sink drops exactly that input, delivers the
+/// delivery: under `skip` the reaction drops exactly that input, delivers the
 /// rest and never replays the dropped input after a restart; under `stall`
 /// it stops on that input, and once the destination accepts it again a
 /// restart redelivers it and everything after it, once.
@@ -547,11 +549,11 @@ async fn http_permanent_failures_skip_or_stall_across_a_restart() -> Result<()> 
                     (0, _) => (1..=3, 1),
                     _ => (4..=4, 4),
                 };
-                run_http_sink(&channel, configuration, publish, processed, &effects)
+                run_http_reaction(&channel, configuration, publish, processed, &effects)
                     .await
                     .with_context(|| format!("adaptive={adaptive} {policy} run {run}"))?;
                 if run == 0 && policy == "stall" {
-                    assert_eq!(channel.progress().await?.processed["sink"], 1);
+                    assert_eq!(channel.progress().await?.processed["reaction"], 1);
                 }
             }
             channel.shutdown().await?;

@@ -13,9 +13,9 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::testing::network::{free_port, self_signed, TestCa, Usage};
 use drasi_plugin_sdk::testing::{
-    contexts, create_sink, update_request, SinkConformance, SinkProbe,
+    contexts, create_reaction, update_request, ReactionConformance, ReactionProbe,
 };
-use drasi_plugin_sdk::PluginSink;
+use drasi_plugin_sdk::PluginReaction;
 use proto::reaction::{
     self, change_service_server::ChangeService, change_service_server::ChangeServiceServer,
 };
@@ -248,26 +248,26 @@ fn with(mut value: Value, extra: Value) -> Value {
     value
 }
 
-fn sink(configuration: Value) -> Result<Box<dyn PluginSink>> {
-    create_sink(
-        &GrpcSinkFactory,
+fn reaction(configuration: Value) -> Result<Box<dyn PluginReaction>> {
+    create_reaction(
+        &GrpcReactionFactory,
         &ComponentId::try_new(ID)?,
         configuration,
         &inputs(),
     )
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn PluginSink>> {
-    let mut sink = sink(configuration)?;
-    sink.initialize(&contexts::initialize()).await?;
-    sink.start(&mut contexts::start()).await?;
-    Ok(sink)
+async fn started(configuration: Value) -> Result<Box<dyn PluginReaction>> {
+    let mut reaction = reaction(configuration)?;
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction.start(&mut contexts::start()).await?;
+    Ok(reaction)
 }
 
 struct Probe(Arc<State>);
 
 #[async_trait]
-impl SinkProbe for Probe {
+impl ReactionProbe for Probe {
     fn input(&self, sequence: u64) -> Result<InputEnvelope> {
         input(sequence)
     }
@@ -294,8 +294,8 @@ impl SinkProbe for Probe {
     }
 }
 
-fn conformance() -> SinkConformance<'static> {
-    SinkConformance::new(&GrpcSinkFactory, ID, inputs()).expect("conformance")
+fn conformance() -> ReactionConformance<'static> {
+    ReactionConformance::new(&GrpcReactionFactory, ID, inputs()).expect("conformance")
 }
 
 // ----- conformance -------------------------------------------------------------
@@ -303,9 +303,9 @@ fn conformance() -> SinkConformance<'static> {
 #[test]
 fn metadata_is_valid() -> Result<()> {
     plugin()?;
-    let metadata = GrpcSinkFactory.metadata();
+    let metadata = GrpcReactionFactory.metadata();
     assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
-    assert!(GrpcSinkFactory.update_planner().is_some());
+    assert!(GrpcReactionFactory.update_planner().is_some());
     let fields = &metadata.configuration.fields;
     assert!(fields["tlsClientPrivateKeyPem"].secret);
     assert!(fields["secretMetadata"]
@@ -429,15 +429,20 @@ fn assessment_matrix() -> Result<()> {
 }
 
 #[test]
-fn changed_inputs_replace_the_sink() -> Result<()> {
+fn changed_inputs_replace_the_reaction() -> Result<()> {
     let id = ComponentId::try_new(ID)?;
     let configuration = json!({});
-    let mut request = update_request(&GrpcSinkFactory, &id, configuration.clone(), configuration);
+    let mut request = update_request(
+        &GrpcReactionFactory,
+        &id,
+        configuration.clone(),
+        configuration,
+    );
     request.current.inputs = inputs();
     let mut moved = inputs();
     moved[0].stream = StreamId::try_new("q/other")?;
     request.proposed.inputs = moved;
-    let assessment = GrpcSinkFactory
+    let assessment = GrpcReactionFactory
         .update_planner()
         .expect("factory planner")
         .assess(&request)?;
@@ -451,7 +456,7 @@ fn changed_inputs_replace_the_sink() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn in_place_and_restart_updates_apply_to_a_running_sink() -> Result<()> {
+async fn in_place_and_restart_updates_apply_to_a_running_reaction() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
     let probe = Probe(receiver.state.clone());
     let current = base(&receiver.endpoint());
@@ -472,17 +477,17 @@ async fn in_place_and_restart_updates_apply_to_a_running_sink() -> Result<()> {
             &probe,
         )
         .await?;
-    // A Restart change on a running sink is refused without effect.
-    let mut sink = started(base(&receiver.endpoint())).await?;
+    // A Restart change on a running reaction is refused without effect.
+    let mut reaction = started(base(&receiver.endpoint())).await?;
     let mut request = update_request(
-        &GrpcSinkFactory,
+        &GrpcReactionFactory,
         &ComponentId::try_new(ID)?,
         base(&receiver.endpoint()),
         with(base(&receiver.endpoint()), json!({"connectTimeoutMs": 10})),
     );
     request.current.inputs = inputs();
     request.proposed.inputs = inputs();
-    let management = sink.management().context("management")?;
+    let management = reaction.management().context("management")?;
     let assessment = management.assess(&request)?;
     let update = drasi_plugin_sdk::ApplyUpdateRequest {
         operation_id: "restart-while-running".into(),
@@ -494,7 +499,7 @@ async fn in_place_and_restart_updates_apply_to_a_running_sink() -> Result<()> {
         .apply(&contexts::apply(UpdateBoundary::Stop), &update)
         .await
         .is_err());
-    assert_eq!(sink.configuration()?["connectTimeoutMs"], 2000);
+    assert_eq!(reaction.configuration()?["connectTimeoutMs"], 2000);
     Ok(())
 }
 
@@ -504,15 +509,15 @@ async fn in_place_and_restart_updates_apply_to_a_running_sink() -> Result<()> {
 async fn lazy_start_succeeds_while_the_receiver_is_down_and_delivers_once_it_is_up() -> Result<()> {
     let port = free_port();
     let endpoint = format!("grpc://127.0.0.1:{port}");
-    let mut sink = started(with(base(&endpoint), json!({"maxRetries": 0}))).await?;
+    let mut reaction = started(with(base(&endpoint), json!({"maxRetries": 0}))).await?;
     assert!(
-        sink.handle(input(1)?).await.is_err(),
+        reaction.handle(input(1)?).await.is_err(),
         "delivery to an absent receiver fails under strict"
     );
     let receiver = Receiver::start(&format!("127.0.0.1:{port}"), None).await?;
-    sink.handle(input(1)?).await?;
+    reaction.handle(input(1)?).await?;
     assert_eq!(receiver.state.delivered.load(Ordering::SeqCst), 1);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -536,10 +541,10 @@ async fn required_connection_honours_start_cancellation_and_deadline() -> Result
         base(&format!("grpc://127.0.0.1:{port}")),
         json!({"requireConnectedAtStart": true, "maxRetries": 100, "retryBudgetMs": 600000}),
     );
-    let mut sink = sink(configuration)?;
-    sink.initialize(&contexts::initialize()).await?;
+    let mut reaction = reaction(configuration)?;
+    reaction.initialize(&contexts::initialize()).await?;
 
-    let error = sink
+    let error = reaction
         .start(&mut contexts::cancelled_start())
         .await
         .expect_err("pre-cancelled start");
@@ -552,14 +557,14 @@ async fn required_connection_honours_start_cancellation_and_deadline() -> Result
         cancel.cancel();
     });
     let started_at = std::time::Instant::now();
-    let error = sink
+    let error = reaction
         .start(&mut start_context(None, token))
         .await
         .expect_err("cancelled while connecting");
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
     assert!(started_at.elapsed() < Duration::from_secs(3));
 
-    let error = sink
+    let error = reaction
         .start(&mut start_context(
             Some(Duration::from_millis(200)),
             CancellationToken::new(),
@@ -568,16 +573,16 @@ async fn required_connection_honours_start_cancellation_and_deadline() -> Result
         .expect_err("deadline while connecting");
     assert!(error.is_retryable());
     assert!(
-        sink.handle(input(1)?).await.is_err(),
-        "a failed start leaves the sink stopped"
+        reaction.handle(input(1)?).await.is_err(),
+        "a failed start leaves the reaction stopped"
     );
 
     // The object stays startable.
     let receiver = Receiver::start(&format!("127.0.0.1:{port}"), None).await?;
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(input(1)?).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(1)?).await?;
     assert_eq!(receiver.state.delivered.load(Ordering::SeqCst), 1);
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
@@ -587,9 +592,9 @@ async fn required_connection_fails_start_after_its_retry_budget() -> Result<()> 
         base(&format!("grpc://127.0.0.1:{}", free_port())),
         json!({"requireConnectedAtStart": true, "maxRetries": 1, "connectTimeoutMs": 200}),
     );
-    let mut sink = sink(configuration)?;
-    sink.initialize(&contexts::initialize()).await?;
-    let error = sink
+    let mut reaction = reaction(configuration)?;
+    reaction.initialize(&contexts::initialize()).await?;
+    let error = reaction
         .start(&mut contexts::start())
         .await
         .expect_err("receiver down");
@@ -602,7 +607,7 @@ async fn required_connection_fails_start_after_its_retry_budget() -> Result<()> 
 #[tokio::test(flavor = "current_thread")]
 async fn permanent_codes_are_not_retried() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut sink = started(with(base(&receiver.endpoint()), json!({"maxRetries": 5}))).await?;
+    let mut reaction = started(with(base(&receiver.endpoint()), json!({"maxRetries": 5}))).await?;
     for code in [
         Code::InvalidArgument,
         Code::Unauthenticated,
@@ -612,7 +617,7 @@ async fn permanent_codes_are_not_retried() -> Result<()> {
     ] {
         let before = receiver.state.calls();
         receiver.state.fail(code, usize::MAX);
-        let error = sink.handle(input(1)?).await.expect_err("permanent");
+        let error = reaction.handle(input(1)?).await.expect_err("permanent");
         assert!(format!("{error:#}").contains("not retried"), "{error:#}");
         assert_eq!(receiver.state.calls() - before, 1, "{code:?}");
     }
@@ -623,11 +628,11 @@ async fn permanent_codes_are_not_retried() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn retryable_codes_retry_with_a_stable_delivery_id() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut sink = started(with(base(&receiver.endpoint()), json!({"maxRetries": 3}))).await?;
+    let mut reaction = started(with(base(&receiver.endpoint()), json!({"maxRetries": 3}))).await?;
     receiver.state.fail(Code::Unavailable, 1);
-    sink.handle(input(7)?).await?;
+    reaction.handle(input(7)?).await?;
     receiver.state.fail(Code::ResourceExhausted, 1);
-    sink.handle(input(7)?).await?;
+    reaction.handle(input(7)?).await?;
     assert_eq!(receiver.state.calls(), 4);
     let expected = format!("{Q}/out/7.0");
     for index in 0..4 {
@@ -649,7 +654,7 @@ async fn retryable_codes_retry_with_a_stable_delivery_id() -> Result<()> {
     // Exhausted retries fail the input.
     receiver.state.fail(Code::Unavailable, usize::MAX);
     let before = receiver.state.calls();
-    assert!(sink.handle(input(8)?).await.is_err());
+    assert!(reaction.handle(input(8)?).await.is_err());
     assert_eq!(receiver.state.calls() - before, 4);
     receiver.state.heal();
     Ok(())
@@ -658,8 +663,8 @@ async fn retryable_codes_retry_with_a_stable_delivery_id() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn multi_change_requests_carry_a_range_identity() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut sink = started(with(base(&receiver.endpoint()), json!({"batchSize": 10}))).await?;
-    sink.handle(input_of(3, 3)?).await?;
+    let mut reaction = started(with(base(&receiver.endpoint()), json!({"batchSize": 10}))).await?;
+    reaction.handle(input_of(3, 3)?).await?;
     assert_eq!(receiver.state.calls(), 1);
     assert_eq!(
         receiver.state.header(0, "x-drasi-delivery-id"),
@@ -685,16 +690,16 @@ fn permanent(error: &anyhow::Error) -> bool {
 #[tokio::test(flavor = "current_thread")]
 async fn incomplete_and_rejected_acknowledgements_fail_without_retry() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut sink = started(with(base(&receiver.endpoint()), json!({"maxRetries": 3}))).await?;
+    let mut reaction = started(with(base(&receiver.endpoint()), json!({"maxRetries": 3}))).await?;
     receiver.state.partial.store(true, Ordering::SeqCst);
-    let error = sink.handle(input(1)?).await.expect_err("partial");
+    let error = reaction.handle(input(1)?).await.expect_err("partial");
     assert!(format!("{error:#}").contains("incomplete"));
     assert!(permanent(&error), "{error:#}");
     assert_eq!(receiver.state.calls(), 1);
     receiver.state.partial.store(false, Ordering::SeqCst);
 
     receiver.state.reject.store(true, Ordering::SeqCst);
-    let error = sink.handle(input(2)?).await.expect_err("rejected");
+    let error = reaction.handle(input(2)?).await.expect_err("rejected");
     assert!(format!("{error:#}").contains("rejected by receiver"));
     assert!(permanent(&error), "{error:#}");
     assert_eq!(receiver.state.calls(), 2);
@@ -718,13 +723,13 @@ async fn incomplete_and_rejected_acknowledgements_fail_without_retry() -> Result
 async fn a_stalled_receiver_is_bounded_by_the_call_deadline() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
     receiver.state.stall.store(true, Ordering::SeqCst);
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(&receiver.endpoint()),
         json!({"timeoutMs": 200, "maxRetries": 1}),
     ))
     .await?;
     let started_at = std::time::Instant::now();
-    let error = sink.handle(input(1)?).await.expect_err("stalled");
+    let error = reaction.handle(input(1)?).await.expect_err("stalled");
     assert!(started_at.elapsed() < Duration::from_secs(3));
     assert_eq!(receiver.state.calls(), 2, "a deadline expiry is retried");
     assert!(
@@ -745,12 +750,12 @@ async fn templates_render_payload_and_metadata_and_failures_follow_the_policy() 
             "metadata": {"x-name": "{{after.name}}"}
         }}}}})
     };
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(&receiver.endpoint()),
         templates("{\"room\": {{json after.name}}, \"seq\": {{sequence}}}"),
     ))
     .await?;
-    sink.handle(input(4)?).await?;
+    reaction.handle(input(4)?).await?;
     let request = receiver.state.request(0);
     assert_eq!(request.metadata["x-name"], "room 0");
     assert_eq!(
@@ -794,15 +799,15 @@ async fn secret_metadata_is_sent_only_as_headers_and_redacted() -> Result<()> {
             "secretMetadata": {"Authorization": "Bearer top-secret-value"}
         }),
     );
-    let parsed = GrpcSinkConfig::parse(configuration.clone())?;
+    let parsed = GrpcReactionConfig::parse(configuration.clone())?;
     assert!(!format!("{parsed:?}").contains("top-secret-value"));
-    let mut sink = started(configuration.clone()).await?;
+    let mut reaction = started(configuration.clone()).await?;
     assert_eq!(
-        sink.configuration()?["secretMetadata"],
+        reaction.configuration()?["secretMetadata"],
         configuration["secretMetadata"],
         "configuration() is the persistence hook and keeps secrets"
     );
-    sink.handle(input(1)?).await?;
+    reaction.handle(input(1)?).await?;
     assert_eq!(
         receiver.state.header(0, "authorization").as_deref(),
         Some("Bearer top-secret-value")
@@ -834,7 +839,7 @@ fn reserved_metadata_is_rejected_at_construction() {
         json!({"outputTemplates": {"defaultTemplate": {"added": {"template": "", "metadata": {"x-drasi-delivery-id": "{{sequence}}"}}}}}),
     ] {
         let configuration = with(base("grpc://127.0.0.1:1"), extra);
-        assert!(sink(configuration.clone()).is_err(), "{configuration}");
+        assert!(reaction(configuration.clone()).is_err(), "{configuration}");
     }
 }
 
@@ -881,8 +886,8 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
     assert_eq!(receiver.state.delivered.load(Ordering::SeqCst), 1);
 
     // Mutual TLS: the receiver requires a client certificate from its CA.
-    let ca = TestCa::new("Drasi gRPC sink fixture CA");
-    let client = ca.issue(&["drasi-sink"], Usage::Client);
+    let ca = TestCa::new("Drasi gRPC reaction fixture CA");
+    let client = ca.issue(&["drasi-reaction"], Usage::Client);
     let mutual = Receiver::start(
         "127.0.0.1:0",
         Some(
@@ -914,20 +919,20 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn batching_policy_follows_in_place_updates() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut sink = started(base(&receiver.endpoint())).await?;
-    assert!(sink.batching()?.is_none());
+    let mut reaction = started(base(&receiver.endpoint())).await?;
+    assert!(reaction.batching()?.is_none());
     let current = base(&receiver.endpoint());
     let proposed = with(current.clone(), json!({"batchSize": 2000}));
     let mut request = update_request(
-        &GrpcSinkFactory,
+        &GrpcReactionFactory,
         &ComponentId::try_new(ID)?,
         current,
         proposed,
     );
     request.current.inputs = inputs();
     request.proposed.inputs = inputs();
-    sink.pause(&contexts::pause()).await?;
-    let management = sink.management().context("management")?;
+    reaction.pause(&contexts::pause()).await?;
+    let management = reaction.management().context("management")?;
     let plan = management.assess(&request)?.plan().context("plan")?;
     management
         .apply(
@@ -941,10 +946,10 @@ async fn batching_policy_follows_in_place_updates() -> Result<()> {
         )
         .await
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-    sink.resume(&contexts::resume()).await?;
-    let batching = sink.batching()?.context("batching")?;
+    reaction.resume(&contexts::resume()).await?;
+    let batching = reaction.batching()?.context("batching")?;
     assert_eq!((batching.max_inputs, batching.max_operations), (1024, 2000));
-    sink.handle_batch(vec![input(1)?, input(2)?]).await?;
+    reaction.handle_batch(vec![input(1)?, input(2)?]).await?;
     assert_eq!(
         receiver.state.calls(),
         1,

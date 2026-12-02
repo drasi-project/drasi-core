@@ -1,6 +1,6 @@
-# HTTP sinks: configuration and management
+# HTTP reactions: configuration and management
 
-Implementations `drasi.network/http-sink` and `drasi.network/http-delivery`,
+Implementations `drasi.network/http-reaction` and `drasi.network/http-delivery`,
 version `1`, configuration version `1`. For how they work, see
 [DESIGN.md](DESIGN.md).
 
@@ -14,7 +14,7 @@ descriptions and defaults. Secret fields accept only host secret references,
 never literal values; `configuration()` returns the resolved values because it
 is the persistence hook, and `Debug` output redacts them.
 
-## HTTP sink fields
+## HTTP reaction fields
 
 | Field | Type | Default | Range / rule | Update |
 |---|---|---|---|---|
@@ -25,7 +25,7 @@ is the persistence hook, and `Debug` output redacts them.
 | `headers` | object | `{}` | Static headers. Names are case-insensitive and normalized to lower case; duplicates and reserved names reject. `content-type` defaults to `application/json`. Values are not templates. | Pause |
 | `secretHeaders` | object of **secret** strings | none | Secret static headers (API keys), merged into `headers` with the same rules. A name may not appear in both. | Pause |
 | `outputTemplates` | object | none | See [Templates](#templates). | Pause |
-| `adaptive` | object | none | The shared adaptive object: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Identical in the gRPC sink and HTTP source (`drasi_network_common::batching`). Requires `batchEndpoint`. | Pause (bounds); enabling or disabling it also changes `batchEndpoint` |
+| `adaptive` | object | none | The shared adaptive object: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Identical in the gRPC reaction and HTTP source (`drasi_network_common::batching`). Requires `batchEndpoint`. | Pause (bounds); enabling or disabling it also changes `batchEndpoint` |
 | `batchEndpoint` | string | none | Path beginning with one `/`, no template. Requires `adaptive`. | Stop |
 | `maxBatchBytes` | integer | `16777216` | `1..=67108864`. Host collection bound for one batch of inputs. | Pause |
 | `maxRequestBytes` | integer | `33554432` | `1..=33554432`. Largest rendered body; batches split here. | Pause |
@@ -35,14 +35,14 @@ is the persistence hook, and `Debug` output redacts them.
 | `poolMaxIdlePerHost` | integer | `10` | `0..=1024`. `0` disables connection reuse. | Stop |
 | `maxRetries` | integer | `3` | `0..=100`. Additional attempts after the first for a retryable failure. | Pause |
 | `retryBudgetMs` | integer | `120000` | `1..=3600000`. No retry starts after this long from the first attempt. | Pause |
-| `onPermanentFailure` | string | `"stall"` | What the graph does with an input the destination can never accept: `stall` records a terminal failure on the sink; `skip` logs it, counts it on the sink and continues. Transient failures are always retried in place. See [Delivery failures](#delivery-failures). | Replace |
+| `onPermanentFailure` | string | `"stall"` | What the graph does with an input the destination can never accept: `stall` records a terminal failure on the reaction; `skip` logs it, counts it on the reaction and continues. Transient failures are always retried in place. See [Delivery failures](#delivery-failures). | Replace |
 | `successStatusCodes` | array | `[200, 201, 203, 204]` | Non-empty, unique, each `200..=299`. `202` is not success unless listed. | Pause |
 | `unroutedChanges` | string | `"send"` | `send` posts a change whose operation has no template route (in its alias's route or `defaultTemplate`) to the default destination; `ignore` completes it without a request, so a route listing only `added` sends nothing for updates and deletes. | Pause |
 | `tlsCaPem` | string | none | PEM CA certificates trusted in addition to the built-in roots. | Stop |
 | `tlsClientCertificatePem` | string | none | PEM client certificate chain (mutual TLS). Requires `tlsClientPrivateKeyPem`. | Stop |
 | `tlsClientPrivateKeyPem` | string, **secret** | none | PEM private key for the client certificate. | Stop |
 
-Reserved headers, set by the sink on every request and rejected in `headers`,
+Reserved headers, set by the reaction on every request and rejected in `headers`,
 `secretHeaders` and template headers:
 
 | Header | Value |
@@ -60,9 +60,9 @@ Reserved headers, set by the sink on every request and rejected in `headers`,
 | `timeoutMs` | integer | `30000` | `1..=60000`. One delivery attempt including the confirmation. | Pause |
 | `connectTimeoutMs` | integer | `10000` | ≥ 1. | Stop |
 | `maxMessageBytes` | integer | `16777216` | `1..=16777216`. Largest serialized delivery request. | Pause |
-| `tlsCaPem` | string | none | As for the sink. | Stop |
-| `tlsClientCertificatePem` | string | none | As for the sink. | Stop |
-| `tlsClientPrivateKeyPem` | string, **secret** | none | As for the sink. | Stop |
+| `tlsCaPem` | string | none | As for the reaction. | Stop |
+| `tlsClientCertificatePem` | string | none | As for the reaction. | Stop |
+| `tlsClientPrivateKeyPem` | string, **secret** | none | As for the reaction. | Stop |
 
 The consumer has no `outputs`: it forwards the complete input envelope.
 
@@ -156,7 +156,7 @@ Context keys: `operation`, `output.alias`, `output.component`, `output.port`,
 `after` holds only the properties it sets), `removedProperties`,
 `effectiveFrom`.
 
-Templates use the [shared template engine](../../template-common/README.md), the same in every sink.
+Templates use the [shared template engine](../../template-common/README.md), the same in every reaction.
 Helpers: `json`, and the Handlebars built-ins `if`, `unless`, `each`, `with`,
 `lookup`, `raw`, `log`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `and`, `or`,
 `not`, `len`. Any other helper, a partial or a decorator rejects at
@@ -173,7 +173,7 @@ body or URL.
 
 ## Delivery failures
 
-The sink follows the graph's [delivery-failure model](../REACTION-GUIDE.md#delivery-failures). Each failed change is classified:
+The reaction follows the graph's [delivery-failure model](../REACTION-GUIDE.md#delivery-failures). Each failed change is classified:
 
 | Failure | Class |
 |---|---|
@@ -182,13 +182,13 @@ The sink follows the graph's [delivery-failure model](../REACTION-GUIDE.md#deliv
 | Any other non-success status (including 202 unless listed in `successStatusCodes`, and 3xx, which is never followed) | permanent |
 | Render failure, oversized body or batch item | permanent |
 
-A transient failure is first retried inside the sink (`maxRetries`,
+A transient failure is first retried inside the reaction (`maxRetries`,
 `retryBudgetMs`, with `Retry-After`); if it persists, the input fails
 transiently and the graph retries the whole input in place with backoff,
-showing the sink as retrying (health `Degraded`, the last error as a
+showing the reaction as retrying (health `Degraded`, the last error as a
 retryable failure) until it is delivered. A permanent failure follows
 `onPermanentFailure`: `stall` stops at that change and records a terminal
-failure on the sink; `skip` logs the change, still delivers the input's other
+failure on the reaction; `skip` logs the change, still delivers the input's other
 changes, and the graph counts the input as skipped. Every repeated request
 carries the same `x-drasi-delivery-id`.
 
@@ -197,7 +197,7 @@ The `http-delivery` consumer uses the same classification and supports only
 
 ## Destination prerequisites
 
-- **Ordinary webhook (sink):** answer a status in `successStatusCodes` only after
+- **Ordinary webhook (reaction):** answer a status in `successStatusCodes` only after
   the effect is complete; use 5xx, 408, 409, 425 or 429 for transient failures
   (with `Retry-After` on 429/503 to pace retries) and other 4xx for permanent
   ones. Deduplicate on `x-drasi-delivery-id` if repeats matter.
@@ -214,7 +214,7 @@ Both factories support InPlace (Pause), Restart (Stop) and Recreate (Replace)
 updates; the required boundary is the strongest among the changed fields (the
 Update column). Neither owns processing state, so every update preserves data.
 
-| Change | Sink | Consumer |
+| Change | Reaction | Consumer |
 |---|---|---|
 | Templates, headers, secret headers, token, timeout, request/message size, retries, retry budget, failure policy, success statuses, adaptive bounds, `maxBatchBytes` | Pause | Pause (token, timeout, size) |
 | URL, base URL, batch endpoint, TLS, connect timeout, pool | Stop | Stop (URL, TLS, connect timeout) |

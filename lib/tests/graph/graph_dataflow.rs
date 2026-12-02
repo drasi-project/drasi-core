@@ -34,16 +34,16 @@ fn named_component(name: &str) -> ComponentId {
         "source" => 77,
         "left" => 2,
         "right" => 3,
-        "left-sink" => 4,
-        "right-sink" => 5,
+        "left-reaction" => 4,
+        "right-reaction" => 5,
         "child-a" => 6,
         "child-b" => 7,
         "left-one" => 8,
         "left-two" => 9,
         "right-one" => 10,
         "right-two" => 11,
-        "child-a-sink" => 12,
-        "child-b-sink" => 13,
+        "child-a-reaction" => 12,
+        "child-b-reaction" => 13,
         "transform" => 429,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
@@ -123,10 +123,10 @@ async fn direct_scenario() {
                 .expect("fixture UUID"),
             inputs.iter().cloned().map(output).collect(),
         )))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         )))
@@ -151,7 +151,7 @@ async fn direct_scenario() {
         .expect("direct graph");
 
     complete(&mut graph).await;
-    let received = received.lock().expect("sink lock");
+    let received = received.lock().expect("reaction lock");
     assert_eq!(received.len(), inputs.len());
     assert_eq!(
         received
@@ -212,8 +212,8 @@ async fn annotation_history_scenario() {
             vec![output(original.clone())],
         )))
         .fixture_transformer(Box::new(transform))
-        .fixture_sink(Box::new(
-            CollectSink::new(
+        .fixture_reaction(Box::new(
+            CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000002e7")
                     .expect("fixture UUID"),
                 "left",
@@ -222,8 +222,8 @@ async fn annotation_history_scenario() {
             )
             .with_annotation(),
         ))
-        .fixture_sink(Box::new(
-            CollectSink::new(
+        .fixture_reaction(Box::new(
+            CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000001d1")
                     .expect("fixture UUID"),
                 "right",
@@ -279,8 +279,8 @@ async fn annotation_history_scenario() {
         .expect("annotation graph");
 
     complete(&mut graph).await;
-    let left = left.lock().expect("left sink");
-    let right = right.lock().expect("right sink");
+    let left = left.lock().expect("left reaction");
+    let right = right.lock().expect("right reaction");
     assert_eq!(left.len(), 1);
     assert_eq!(right.len(), 1);
     let left = &left[0].envelope;
@@ -375,10 +375,10 @@ async fn chain_scenario() {
         )))
         .fixture_transformer(Box::new(double))
         .fixture_transformer(Box::new(add))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         )))
@@ -437,7 +437,7 @@ async fn chain_scenario() {
         .expect("two-transform graph");
 
     complete(&mut graph).await;
-    let received = received.lock().expect("sink lock");
+    let received = received.lock().expect("reaction lock");
     assert_eq!(received.len(), 2);
     assert_eq!(values(&received[0].envelope), [5, 9]);
     assert_eq!(values(&received[1].envelope), [13]);
@@ -513,10 +513,10 @@ async fn cardinality_scenario() {
                 source_outputs,
             )))
             .fixture_transformer(Box::new(transform))
-            .fixture_sink(Box::new(CollectSink::new(
+            .fixture_reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 &["in"],
                 received.clone(),
             )))
@@ -557,7 +557,7 @@ async fn cardinality_scenario() {
             .build()
             .expect("cardinality graph");
         complete(&mut graph).await;
-        let received = received.lock().expect("sink lock");
+        let received = received.lock().expect("reaction lock");
         let expected: Vec<_> = counts
             .iter()
             .enumerate()
@@ -614,11 +614,12 @@ async fn fanout_scenario() {
             ),
             stream("source"),
         );
-    for (branch, sink, received) in
-        [("left", "left-sink", left.clone()), ("right", "right-sink", right.clone())]
-    {
+    for (branch, reaction, received) in [
+        ("left", "left-reaction", left.clone()),
+        ("right", "right-reaction", right.clone()),
+    ] {
         let branch_id = named_component(branch);
-        let sink_id = named_component(sink);
+        let reaction_id = named_component(reaction);
         let emitted_branch_id = branch_id.clone();
         let mut sequence = 0;
         builder = builder
@@ -635,9 +636,9 @@ async fn fanout_scenario() {
                     ))])
                 },
             )))
-            .fixture_sink(Box::new(CollectSink::new(
-                sink_id.clone(),
-                sink,
+            .fixture_reaction(Box::new(CollectReaction::new(
+                reaction_id.clone(),
+                reaction,
                 &["in"],
                 received,
             )))
@@ -651,14 +652,14 @@ async fn fanout_scenario() {
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .connect(
-                edge(&branch_id, &sink_id),
+                edge(&branch_id, &reaction_id),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             );
     }
     let mut graph = builder.build().expect("fanout graph");
     complete(&mut graph).await;
-    let left = left.lock().expect("left sink");
-    let right = right.lock().expect("right sink");
+    let left = left.lock().expect("left reaction");
+    let right = right.lock().expect("right reaction");
     assert_eq!(left.len(), 1);
     assert_eq!(right.len(), 1);
     let left = &left[0].envelope;
@@ -753,27 +754,27 @@ async fn mixed_multilevel_fanout_scenario() {
             );
     }
     let mut observations = Vec::new();
-    for (producer, sink, factor) in [
+    for (producer, reaction, factor) in [
         ("left", "left-one", 2),
         ("left", "left-two", 2),
         ("right", "right-one", 3),
         ("right", "right-two", 3),
-        ("child-a", "child-a-sink", 10),
-        ("child-b", "child-b-sink", 14),
+        ("child-a", "child-a-reaction", 10),
+        ("child-b", "child-b-reaction", 14),
     ] {
         let producer_id = named_component(producer);
-        let sink_id = named_component(sink);
+        let reaction_id = named_component(reaction);
         let received = Received::default();
-        observations.push((producer, sink, factor, received.clone()));
+        observations.push((producer, reaction, factor, received.clone()));
         builder = builder
-            .fixture_sink(Box::new(CollectSink::new(
-                sink_id.clone(),
-                sink,
+            .fixture_reaction(Box::new(CollectReaction::new(
+                reaction_id.clone(),
+                reaction,
                 &["in"],
                 received,
             )))
             .connect(
-                edge(&producer_id, &sink_id),
+                edge(&producer_id, &reaction_id),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             );
     }
@@ -781,12 +782,12 @@ async fn mixed_multilevel_fanout_scenario() {
     tokio::time::timeout(std::time::Duration::from_secs(5), complete(&mut graph))
         .await
         .expect("all subscribers drain");
-    for (producer, sink, factor, received) in observations {
+    for (producer, reaction, factor, received) in observations {
         let received = received.lock().unwrap();
-        assert_eq!(received.len(), usize::from(INPUTS), "{sink}");
+        assert_eq!(received.len(), usize::from(INPUTS), "{reaction}");
         for (index, input) in received.iter().enumerate() {
             let sequence = u16::try_from(index + 1).unwrap();
-            assert_eq!(values(&input.envelope), [sequence * factor], "{sink}");
+            assert_eq!(values(&input.envelope), [sequence * factor], "{reaction}");
             assert_eq!(input.envelope.system().sequence(), u64::from(sequence));
             assert_eq!(input.envelope.system().stream(), &stream(producer));
         }
@@ -812,10 +813,10 @@ async fn fanin_scenario() {
         } else {
             &["in"]
         };
-        let mut builder = Graph::builder("fanin").fixture_sink(Box::new(CollectSink::new(
+        let mut builder = Graph::builder("fanin").fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             inputs,
             received.clone(),
         )));
@@ -863,7 +864,7 @@ async fn fanin_scenario() {
         }
         let mut graph = builder.build().expect("fanin graph");
         complete(&mut graph).await;
-        let received = received.lock().expect("sink lock");
+        let received = received.lock().expect("reaction lock");
         assert_eq!(received.len(), 8);
         for (producer, base) in [("left", 10), ("right", 20)] {
             let events: Vec<_> = received
@@ -1022,10 +1023,10 @@ async fn invalid_source_scenario() {
                     .expect("fixture UUID"),
                 outputs,
             )))
-            .fixture_sink(Box::new(CollectSink::new(
+            .fixture_reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 &["in"],
                 received,
             )))
@@ -1128,10 +1129,10 @@ async fn invalid_transform_scenario() {
                 ))],
             )))
             .fixture_transformer(Box::new(transform))
-            .fixture_sink(Box::new(CollectSink::new(
+            .fixture_reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 &["in"],
                 received.clone(),
             )))
@@ -1196,7 +1197,7 @@ async fn invalid_transform_scenario() {
             0,
             "{fault:?}: batch prefix must not be sent"
         );
-        assert!(received.lock().expect("sink lock").is_empty());
+        assert!(received.lock().expect("reaction lock").is_empty());
     }
 }
 

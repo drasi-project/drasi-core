@@ -57,7 +57,7 @@ cargo build -p drasi-bootstrap-http --features dynamic-plugin
   and `clientSecretEnv` are refused as unknown keys.
 - **TLS:** `tlsCaPem` (CAs trusted in addition to the bundled Mozilla roots),
   `tlsClientCertificatePem` and the secret `tlsClientPrivateKeyPem` (mutual
-  TLS), the same settings as the HTTP sink (`drasi_network_common::client_tls`).
+  TLS), the same settings as the HTTP reaction (`drasi_network_common::client_tls`).
 - **`maxRedirects`** (0 to 10, default 0): redirects followed within the
   endpoint's origin; with 0 a redirect status fails the request.
 - **`httpVersion`** (`http1`, the default; `http2`, HTTP/2 only; `auto`,

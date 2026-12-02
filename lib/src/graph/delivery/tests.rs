@@ -4,11 +4,11 @@
 use super::*;
 use crate::graph::{
     ChangeEnvelope, ChangeOperation, ChangeSet, Component, ComponentDescriptor, EdgeDefinition,
-    Endpoint, EnvelopeSink, EnvelopeSource, FailurePhase, Graph, GraphChangeCodec, GraphError,
+    Endpoint, EnvelopeReaction, EnvelopeSource, FailurePhase, Graph, GraphChangeCodec, GraphError,
     GraphProducerIdentity, GraphProducerProgress, GraphState, OutputEnvelope, PipeRequirements,
-    PortDescriptor, PortDirection, QosChannel, QosChannelDefinition, ResourceCleanup, ResourceId,
-    ResourceOwnership, ResourceRole, ResourceSpecification, RetentionPolicy, SinkCompletion,
-    SubscriptionStart,
+    PortDescriptor, PortDirection, QosChannel, QosChannelDefinition, ReactionCompletion,
+    ResourceCleanup, ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification,
+    RetentionPolicy, SubscriptionStart,
 };
 use drasi_core::{
     graph::{BundleResource, IndexProvider, TransactionDomain},
@@ -720,14 +720,14 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     delivery: DeliveryRunner,
     handler: Arc<tokio::sync::Mutex<Handler>>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -745,9 +745,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.delivery
@@ -762,7 +762,7 @@ fn descriptor(
     direction: PortDirection,
 ) -> anyhow::Result<ComponentDescriptor> {
     let component_id = match id {
-        "sink" => crate::test_helpers::component_id(101),
+        "reaction" => crate::test_helpers::component_id(101),
         "producer" => crate::test_helpers::component_id(749),
         other => anyhow::bail!("missing explicit fixture component ID for {other}"),
     };
@@ -777,12 +777,12 @@ fn descriptor(
     )?)
 }
 
-async fn external_sink(
+async fn external_reaction(
     path: &Path,
     handler: Arc<tokio::sync::Mutex<Handler>>,
-) -> anyhow::Result<Box<dyn EnvelopeSink>> {
-    Ok(Box::new(Sink {
-        descriptor: descriptor("sink", "in", PortDirection::Input)?,
+) -> anyhow::Result<Box<dyn EnvelopeReaction>> {
+    Ok(Box::new(Reaction {
+        descriptor: descriptor("reaction", "in", PortDirection::Input)?,
         delivery: runner(path).await,
         handler,
     }))
@@ -791,7 +791,7 @@ async fn external_sink(
 async fn graph(
     path: &Path,
     batch: Option<InputEnvelope>,
-    sink: Box<dyn EnvelopeSink>,
+    reaction: Box<dyn EnvelopeReaction>,
 ) -> anyhow::Result<(Graph, Arc<QosChannel>)> {
     let definition = QosChannelDefinition {
         stream: StreamId::try_new("out")?,
@@ -825,7 +825,7 @@ async fn graph(
                 batch,
             }),
         )
-        .sink(super::super::ComponentName::try_new("sink")?, sink)
+        .reaction(super::super::ComponentName::try_new("reaction")?, reaction)
         .bind_stream(source.clone(), definition.stream.clone())
         .connect(
             EdgeDefinition::new(
@@ -845,19 +845,19 @@ async fn stop_after_consumer_failure(graph: &mut Graph) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         let run = graph.start()?;
         let control = run.control();
-        let sink = crate::test_helpers::component_id(101);
+        let reaction = crate::test_helpers::component_id(101);
         let (result, ()) = tokio::join!(run, async {
             let mut observed = control.subscribe_observed();
             observed
                 .wait_for(|state| {
-                    state.components[&sink]
+                    state.components[&reaction]
                         .failure
                         .as_ref()
                         .is_some_and(|failure| failure.phase == FailurePhase::Processing)
                 })
                 .await
                 .expect("controller retains the failed consumer");
-            let failure = control.observed().components[&sink]
+            let failure = control.observed().components[&reaction]
                 .failure
                 .clone()
                 .unwrap();
@@ -890,7 +890,7 @@ async fn connected_qos_waits_for_every_operation_and_replays_only_unfinished_del
     let (mut running, channel) = graph(
         directory.path(),
         Some(batch),
-        external_sink(directory.path(), handler.clone()).await?,
+        external_reaction(directory.path(), handler.clone()).await?,
     )
     .await?;
     stop_after_consumer_failure(&mut running).await?;
@@ -905,7 +905,7 @@ async fn connected_qos_waits_for_every_operation_and_replays_only_unfinished_del
     let (mut running, channel) = graph(
         directory.path(),
         None,
-        external_sink(directory.path(), handler.clone()).await?,
+        external_reaction(directory.path(), handler.clone()).await?,
     )
     .await?;
     tokio::time::timeout(Duration::from_secs(5), running.start()?).await??;

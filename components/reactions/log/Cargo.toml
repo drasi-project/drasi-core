@@ -4,7 +4,7 @@ name = "drasi-reaction-log"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ComputationGraph log sink"
+description = "ComputationGraph log reaction"
 readme = "README.md"
 
 [lib]
@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "sink-log"
+kind = "reaction-log"
 
 [dependencies]
 drasi-template-common = { workspace = true }

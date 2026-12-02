@@ -493,8 +493,8 @@ pub(super) fn assess(
                             requirement.scope.survives(storage) == FailureSurvival::Guaranteed
                         })
                 }
-                ProcessingRecovery::Unknown if node.role == ComponentRole::Sink => {
-                    if node.completion != Some(SinkCompletion::Handled) {
+                ProcessingRecovery::Unknown if node.role == ComponentRole::Reaction => {
+                    if node.completion != Some(ReactionCompletion::Handled) {
                         issue(
                             &mut report,
                             participant.clone(),

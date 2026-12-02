@@ -33,8 +33,8 @@ fn component_id(name: &str) -> ComponentId {
         "timers" => 1,
         "live" => 2,
         "clock" => 3,
-        "live-sink" => 4,
-        "timers-sink" => 5,
+        "live-reaction" => 4,
+        "timers-reaction" => 5,
         "timer-input" => 6,
         name if name.starts_with("source-") => {
             name["source-".len()..]
@@ -42,10 +42,10 @@ fn component_id(name: &str) -> ComponentId {
                 .expect("fixture source index")
                 + 100
         }
-        name if name.starts_with("sink-") => {
-            name["sink-".len()..]
+        name if name.starts_with("reaction-") => {
+            name["reaction-".len()..]
                 .parse::<u128>()
-                .expect("fixture sink index")
+                .expect("fixture reaction index")
                 + 1_000
         }
         other => panic!("missing explicit fixture component ID for {other}"),
@@ -145,9 +145,9 @@ impl Component for Counter {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Counter {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Counter {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         if let Some(producers) = &self.producers {
@@ -290,18 +290,18 @@ async fn responsiveness(runtime: &str) -> Result<()> {
             producers.push(count);
         }
         for (id, count) in [("live", live_count.clone()), ("timers", timer_count.clone())] {
-            let sink = format!("{id}-sink");
+            let reaction = format!("{id}-reaction");
             builder = builder
-                .sink(
-                    ComponentName::try_new(sink.as_str())?,
+                .reaction(
+                    ComponentName::try_new(reaction.as_str())?,
                     Box::new(Counter {
-                        descriptor: descriptor(&sink, false)?,
+                        descriptor: descriptor(&reaction, false)?,
                         count,
                         producers: (id == "live").then(|| processed.clone()),
                     }),
                 )
                 .connect(
-                    EdgeDefinition::new(endpoint(id, "out")?, endpoint(&sink, "in")?),
+                    EdgeDefinition::new(endpoint(id, "out")?, endpoint(&reaction, "in")?),
                     Box::new(BoundedPipeConfig { capacity: 64 }),
                 );
         }

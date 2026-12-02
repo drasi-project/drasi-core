@@ -576,9 +576,9 @@ impl Component for Capture {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.outputs.send(OutputEnvelope {
@@ -610,7 +610,7 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
     let factory = factory(loaded)?;
     let component = component_id()?;
     let source = source_id()?;
-    let sink = ComponentId::try_new("77fd3d1b-022b-54ad-a596-b4777ca8597d")?;
+    let reaction = ComponentId::try_new("77fd3d1b-022b-54ad-a596-b4777ca8597d")?;
     let resource = ResourceId::try_new("processing")?;
     let mut specification = factory.specification(component.clone(), json!({"delay_ms":1000}))?;
     specification
@@ -645,11 +645,11 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
             }),
         )
         .component(ComponentName::try_new(COMPONENT)?, specification, factory)
-        .sink(
-            ComponentName::try_new("sink")?,
+        .reaction(
+            ComponentName::try_new("reaction")?,
             Box::new(Capture {
                 descriptor: ComponentDescriptor::try_new(
-                    sink.clone(),
+                    reaction.clone(),
                     vec![port("in", PortDirection::Input)?],
                 )?,
                 outputs,
@@ -665,7 +665,7 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(component.clone(), PortId::try_new("out")?),
-                Endpoint::new(sink, PortId::try_new("in")?),
+                Endpoint::new(reaction, PortId::try_new("in")?),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )

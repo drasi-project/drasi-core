@@ -62,9 +62,9 @@ impl EnvelopeSource for DrainingProgressProducer {
     }
 }
 
-struct ProgressResultsSink(ComponentDescriptor);
+struct ProgressResultsReaction(ComponentDescriptor);
 #[async_trait::async_trait]
-impl Component for ProgressResultsSink {
+impl Component for ProgressResultsReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -74,9 +74,9 @@ impl Component for ProgressResultsSink {
     crate::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl EnvelopeSink for ProgressResultsSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ProgressResultsReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -142,9 +142,9 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
                 );
         }
         let mut graph = builder
-            .sink(
+            .reaction(
                 ComponentName::try_new("results")?,
-                Box::new(ProgressResultsSink(ComponentDescriptor::try_new(
+                Box::new(ProgressResultsReaction(ComponentDescriptor::try_new(
                     id(4),
                     vec![PortDescriptor::new(
                         PortId::try_new("in")?,

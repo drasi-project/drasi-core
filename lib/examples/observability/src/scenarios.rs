@@ -203,7 +203,7 @@ impl Lab {
                 if !*paused.borrow_and_update() {
                     break;
                 }
-                paused.changed().await.context("slow sink control closed")?;
+                paused.changed().await.context("slow reaction control closed")?;
             }
             tokio::time::sleep(SLOW_DELAY).await;
         }
@@ -340,7 +340,7 @@ impl Lab {
             }
         })
         .await
-        .context("demo handlers did not finish; release the slow sink and retry")?
+        .context("demo handlers did not finish; release the slow reaction and retry")?
     }
 
     fn targets(&self, session: &Session) -> Result<BTreeMap<String, u64>> {
@@ -594,7 +594,7 @@ mod tests {
             metric_total(metrics, "drasi_query_events", "http-query").unwrap(),
             0.0
         );
-        assert!(metric_total("count{component_id=\"sink\"} invalid", "count", "sink").is_err());
+        assert!(metric_total("count{component_id=\"reaction\"} invalid", "count", "reaction").is_err());
     }
 
     #[tokio::test]

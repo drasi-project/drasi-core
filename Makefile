@@ -42,7 +42,7 @@ help:
 	@echo "  test-network-plugins      - Build network plugins and run wire/loopback tests"
 	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman consumer tests"
 	@echo "  test-mssql-plugins        - Run SQL Server tests with an explicitly configured isolated fixture"
-	@echo "  test-storedproc-crash     - Kill a child delivering through the MySQL/PostgreSQL procedure sinks (Podman)"
+	@echo "  test-storedproc-crash     - Kill a child delivering through the MySQL/PostgreSQL procedure reactions (Podman)"
 	@echo "  test-paired-crash         - Kill a child around paired source/provider handover and mid-transaction (Podman, SQLite)"
 	@echo "  test-sqlite-plugins       - Build SQLite plugins and run Host component tests"
 	@echo "  check-plugin-dependencies - Check plugin dependency isolation"

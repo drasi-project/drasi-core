@@ -3,13 +3,13 @@
 `drasi-reaction-storedproc-mysql` provides `drasi.mysql/storedproc`
 (implementation `1`, configuration version `1`, plugin ABI 0.1): it calls a
 MySQL stored procedure for each standard graph change from a source,
-transformer or query ([sink input contract](../REACTION-INPUT.md)).
+transformer or query ([reaction input contract](../REACTION-INPUT.md)).
 
 - **Delivery:** an external consumer of the host `DeliveryRunner`. Each
   operation runs in its own MySQL transaction that commits the procedure
   effect together with this component's row in a destination cursor table
   (`drasi_delivery_progress`, format version 4), through the protocol shared
-  with the PostgreSQL and SQL Server sinks
+  with the PostgreSQL and SQL Server reactions
   ([storedproc-common](../../storedproc-common/README.md)). Replays and
   retries do not repeat committed effects, so delivery is exactly-once per
   operation. A procedure that commits or rolls back on its own is detected

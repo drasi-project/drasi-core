@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! HTTP client construction, delivery with retries, and failure
-//! classification shared by the sink and the delivery consumer.
+//! classification shared by the reaction and the delivery consumer.
 //!
 //! Classification uses only the response status and the `reqwest` error kind,
 //! never error text. A retry loop keeps all state in its future: the host
@@ -73,7 +73,7 @@ pub(crate) fn retryable(error: &anyhow::Error) -> bool {
 /// Whether a destination status may succeed later: 5xx, 408 (timeout), 409
 /// (conflict, for example an in-progress duplicate), 425 (too early) and 429
 /// (throttled). Every other status rejects the request's content. The HTTP
-/// sink and the delivery consumer share this classification.
+/// reaction and the delivery consumer share this classification.
 pub(crate) fn transient_status(status: StatusCode) -> bool {
     status.is_server_error()
         || status.as_u16() == 425

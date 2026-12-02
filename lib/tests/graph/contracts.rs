@@ -979,16 +979,16 @@ impl Transformer for CustomTransformer {
     }
 }
 
-struct CustomSink {
+struct CustomReaction {
     lifecycle: Lifecycle,
-    completion: SinkCompletion,
+    completion: ReactionCompletion,
     observed: Arc<AtomicUsize>,
 }
-component_lifecycle!(CustomSink);
+component_lifecycle!(CustomReaction);
 
 #[async_trait]
-impl EnvelopeSink for CustomSink {
-    fn completion(&self) -> SinkCompletion {
+impl EnvelopeReaction for CustomReaction {
+    fn completion(&self) -> ReactionCompletion {
         self.completion
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -999,8 +999,11 @@ impl EnvelopeSink for CustomSink {
     }
 }
 
-fn custom_sink(completion: SinkCompletion, observed: Arc<AtomicUsize>) -> Box<dyn EnvelopeSink> {
-    Box::new(CustomSink {
+fn custom_reaction(
+    completion: ReactionCompletion,
+    observed: Arc<AtomicUsize>,
+) -> Box<dyn EnvelopeReaction> {
+    Box::new(CustomReaction {
         lifecycle: Lifecycle::new(
             fixture_support::component_id(3),
             vec![port("in", PortDirection::Input, PipeRequirements::default())],
@@ -1034,11 +1037,11 @@ async fn external_stateful_components_are_object_safe_and_support_zero_one_many_
         next_sequence: 0,
     });
     let observed = Arc::new(AtomicUsize::new(0));
-    let mut sink = custom_sink(SinkCompletion::Handled, observed.clone());
+    let mut reaction = custom_reaction(ReactionCompletion::Handled, observed.clone());
     assert!(source.next().await.is_err());
     source.start(&lifecycle_contexts::start()).await.unwrap();
     transform.start(&lifecycle_contexts::start()).await.unwrap();
-    sink.start(&lifecycle_contexts::start()).await.unwrap();
+    reaction.start(&lifecycle_contexts::start()).await.unwrap();
     assert_eq!(
         transform.descriptor().id(),
         &fixture_support::component_id(2)
@@ -1062,21 +1065,22 @@ async fn external_stateful_components_are_object_safe_and_support_zero_one_many_
             next_sequence += 1;
             assert_eq!(output.envelope.lineage().unwrap().envelope_id(), &input_id);
             assert_eq!(output.envelope.context().len(), 1);
-            sink.handle(InputEnvelope {
-                execution_context: Default::default(),
-                port: PortId::try_new("in").unwrap(),
-                envelope: output.envelope,
-            })
-            .await
-            .unwrap();
+            reaction
+                .handle(InputEnvelope {
+                    execution_context: Default::default(),
+                    port: PortId::try_new("in").unwrap(),
+                    envelope: output.envelope,
+                })
+                .await
+                .unwrap();
         }
     }
     assert!(source.next().await.unwrap().is_none());
     assert_eq!(observed.load(Ordering::SeqCst), 3);
     source.stop(&lifecycle_contexts::stop()).await.unwrap();
     transform.stop(&lifecycle_contexts::stop()).await.unwrap();
-    sink.stop(&lifecycle_contexts::stop()).await.unwrap();
-    assert!(sink
+    reaction.stop(&lifecycle_contexts::stop()).await.unwrap();
+    assert!(reaction
         .handle(InputEnvelope {
             execution_context: Default::default(),
             port: PortId::try_new("in").unwrap(),
@@ -1087,7 +1091,7 @@ async fn external_stateful_components_are_object_safe_and_support_zero_one_many_
 }
 
 #[tokio::test]
-async fn accepted_sink_never_upgrades_to_handled_even_with_ack_capable_pipe() {
+async fn accepted_reaction_never_upgrades_to_handled_even_with_ack_capable_pipe() {
     use PipeCapability::*;
     let pipe = PipeCapabilities::try_new(
         [
@@ -1103,32 +1107,35 @@ async fn accepted_sink_never_upgrades_to_handled_even_with_ack_capable_pipe() {
     .unwrap();
     let accepted_count = Arc::new(AtomicUsize::new(0));
     let handled_count = Arc::new(AtomicUsize::new(0));
-    let mut accepted = custom_sink(SinkCompletion::Accepted, accepted_count.clone());
-    let mut handled = custom_sink(SinkCompletion::Handled, handled_count.clone());
+    let mut accepted = custom_reaction(ReactionCompletion::Accepted, accepted_count.clone());
+    let mut handled = custom_reaction(ReactionCompletion::Handled, handled_count.clone());
     for required in [ExplicitAcknowledgement, Transactions, ExactlyOnce] {
         let requirements = PipeRequirements::new([required]);
         assert!(pipe.validate(&requirements).is_ok());
         assert!(matches!(
-            validate_sink_completion(accepted.completion(), &requirements),
-            Err(ContractError::InsufficientSinkCompletion { actual: SinkCompletion::Accepted, required: r }) if r == required
+            validate_reaction_completion(accepted.completion(), &requirements),
+            Err(ContractError::InsufficientReactionCompletion { actual: ReactionCompletion::Accepted, required: r }) if r == required
         ));
-        assert!(validate_sink_completion(handled.completion(), &requirements).is_ok());
+        assert!(validate_reaction_completion(handled.completion(), &requirements).is_ok());
     }
-    assert!(validate_sink_completion(accepted.completion(), &PipeRequirements::default()).is_ok());
+    assert!(
+        validate_reaction_completion(accepted.completion(), &PipeRequirements::default()).is_ok()
+    );
     accepted.start(&lifecycle_contexts::start()).await.unwrap();
     handled.start(&lifecycle_contexts::start()).await.unwrap();
-    for sink in [&mut accepted, &mut handled] {
-        sink.handle(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in").unwrap(),
-            envelope: envelope(0, vec![added(0)]),
-        })
-        .await
-        .unwrap();
-        sink.stop(&lifecycle_contexts::stop()).await.unwrap();
+    for reaction in [&mut accepted, &mut handled] {
+        reaction
+            .handle(InputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("in").unwrap(),
+                envelope: envelope(0, vec![added(0)]),
+            })
+            .await
+            .unwrap();
+        reaction.stop(&lifecycle_contexts::stop()).await.unwrap();
     }
-    assert_eq!(accepted.completion(), SinkCompletion::Accepted);
-    assert_eq!(handled.completion(), SinkCompletion::Handled);
+    assert_eq!(accepted.completion(), ReactionCompletion::Accepted);
+    assert_eq!(handled.completion(), ReactionCompletion::Handled);
     assert_eq!(accepted_count.load(Ordering::SeqCst), 1);
     assert_eq!(handled_count.load(Ordering::SeqCst), 1);
 }
@@ -1325,7 +1332,7 @@ fn public_data_and_trait_objects_are_send_and_sync() {
     assert_send_sync::<dyn RecordValidator>();
     assert_send_sync::<dyn Transformer>();
     assert_send_sync::<dyn EnvelopeSource>();
-    assert_send_sync::<dyn EnvelopeSink>();
+    assert_send_sync::<dyn EnvelopeReaction>();
     assert_send_sync::<dyn Pipe>();
     assert_send_sync::<dyn EnvelopeSender>();
     assert_send_sync::<dyn EnvelopeReceiver>();

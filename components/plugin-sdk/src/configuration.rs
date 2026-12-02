@@ -501,8 +501,8 @@ impl ConfigOption {
         self
     }
 
-    /// The `onPermanentFailure` setting every sink publishes with the same
-    /// name, values, default and meaning; the sink declares the parsed value
+    /// The `onPermanentFailure` setting every reaction publishes with the same
+    /// name, values, default and meaning; the reaction declares the parsed value
     /// with `ComponentDescription::with_permanent_failure`.
     pub fn on_permanent_failure() -> Self {
         Self::new(
@@ -510,8 +510,8 @@ impl ConfigOption {
             ConfigType::String,
             false,
             "What the graph does with an input the destination can never accept: stall records \
-             a terminal failure on the sink and delivers nothing more until an operator acts; \
-             skip logs the input, counts it on the sink and continues with the next input. \
+             a terminal failure on the reaction and delivers nothing more until an operator acts; \
+             skip logs the input, counts it on the reaction and continues with the next input. \
              Transient failures are always retried in place.",
         )
         .default(Value::from("stall"))
@@ -523,7 +523,7 @@ impl ConfigOption {
     }
 }
 
-/// The configuration key of every sink's permanent-failure policy.
+/// The configuration key of every reaction's permanent-failure policy.
 pub const ON_PERMANENT_FAILURE: &str = "onPermanentFailure";
 
 pub struct ConfigDefinition {

@@ -230,7 +230,7 @@ fn only_bound_parameters_and_control_flow_are_accepted() {
 }
 
 /// Renders a fixed corpus; the expected output is pinned so an engine
-/// upgrade cannot change what any sink writes.
+/// upgrade cannot change what any reaction writes.
 fn corpus() -> Vec<(&'static str, Value)> {
     let change = json!({
         "operation": "REPLACE",

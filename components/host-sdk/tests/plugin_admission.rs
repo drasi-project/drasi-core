@@ -118,12 +118,12 @@ fn plugin(admission: bool) -> Result<Arc<PluginLibrary>> {
     )?)
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     seen: Arc<Mutex<Vec<u64>>>,
 }
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -133,9 +133,9 @@ impl Component for Sink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.seen
@@ -217,7 +217,7 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
     let plugin = plugin(true)?;
     let factory = plugin.factories()[0].clone();
     let source = ComponentId::try_new("55f1777b-fd8e-511e-ae80-87fec79a2466")?;
-    let sink = ComponentId::try_new("9c084f4c-64cc-5879-a3c3-e1de29bea7b9")?;
+    let reaction = ComponentId::try_new("9c084f4c-64cc-5879-a3c3-e1de29bea7b9")?;
     let resource = ResourceId::try_new("journal")?;
     let mut spec = factory.specification(source.clone(), serde_json::json!({}))?;
     spec.dependencies
@@ -237,12 +237,12 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
             spec,
             factory,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(Sink {
+            Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
-                    sink.clone(),
+                    reaction.clone(),
                     vec![PortDescriptor::new(
                         PortId::try_new("in")?,
                         PortDirection::Input,
@@ -260,9 +260,9 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(source, PortId::try_new("out")?),
-                Endpoint::new(sink, PortId::try_new("in")?),
+                Endpoint::new(reaction, PortId::try_new("in")?),
             ),
-            Box::new(definition.pipe(resource, "sink", SubscriptionStart::Earliest)),
+            Box::new(definition.pipe(resource, "reaction", SubscriptionStart::Earliest)),
         )
         .build()?;
     let run = graph.run()?;
@@ -342,7 +342,7 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
             Some(2)
         );
         assert_eq!(service.admission_receipt(&session, 1).await?, Some(receipt));
-        while channel.progress().await?.processed["sink"] != 1 {
+        while channel.progress().await?.processed["reaction"] != 1 {
             tokio::task::yield_now().await;
         }
         service.retire_producer(&session).await?;

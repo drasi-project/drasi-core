@@ -107,9 +107,9 @@ impl Component for Destination {
 }
 
 #[async_trait]
-impl EnvelopeSink for Destination {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Destination {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         (port.as_str() == "in").then_some(self)
@@ -130,8 +130,8 @@ impl SnapshotConsumer for Destination {
     }
 }
 
-pub(super) fn sink(progress: Arc<dyn ConsumerProgressStore>) -> Result<CheckpointedSink> {
-    Ok(CheckpointedSink::new(
+pub(super) fn reaction(progress: Arc<dyn ConsumerProgressStore>) -> Result<CheckpointedReaction> {
+    Ok(CheckpointedReaction::new(
         Box::new(Destination {
             descriptor: ComponentDescriptor::try_new(
                 ComponentId::try_new("6f8a6e68-eeee-539e-b571-5b0a05c0ea2f")?,
@@ -165,16 +165,17 @@ pub(super) fn replay(
 }
 
 pub(super) async fn deliver(
-    sink: &mut CheckpointedSink,
+    reaction: &mut CheckpointedReaction,
     outputs: Vec<OutputEnvelope>,
 ) -> Result<()> {
     for output in outputs {
-        sink.handle(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in")?,
-            envelope: output.envelope,
-        })
-        .await?;
+        reaction
+            .handle(InputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("in")?,
+                envelope: output.envelope,
+            })
+            .await?;
     }
     Ok(())
 }
@@ -241,7 +242,7 @@ async fn retained_consumers() -> Result<()> {
             progress.clone(),
             ConsumerRecoveryPolicy::Strict,
         )?;
-        let mut destination = sink(progress.clone())?;
+        let mut destination = reaction(progress.clone())?;
         consumer.start(&crate::hooks::start_ctx()).await?;
         let initial = consumer.on_wakeup().await?;
         assert_eq!(initial.len(), 1);
@@ -377,7 +378,7 @@ async fn retained_consumers() -> Result<()> {
                     assert_eq!(output.len(), 3);
                     assert!(QueryChangeCodec::is_progress_only(&output[0].envelope));
                 }
-                let mut destination = sink(stale.clone())?;
+                let mut destination = reaction(stale.clone())?;
                 deliver(&mut destination, output).await?;
                 assert_eq!(
                     stale

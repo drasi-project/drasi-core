@@ -4,14 +4,14 @@
 //! Configuration of `drasi.mssql/storedproc`: fields, published defaults and
 //! every check that does not need the graph's incoming edges.
 //!
-//! The sink owns this struct; it does not reuse the source's settings
+//! The reaction owns this struct; it does not reuse the source's settings
 //! (`CdcSettings`). Unknown fields are rejected. `password` is the only
 //! secret and never prints through `Debug`; serialization returns it because
 //! `configuration()` is the persistence hook.
 
 use anyhow::{bail, ensure, Result};
 use drasi_contracts::{
-    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SecretString, SinkOutputs,
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
 };
 use drasi_network_common::client_tls::ClientTls;
 use drasi_reaction_common::{OperationType, QueryConfig};
@@ -26,7 +26,7 @@ use std::{collections::HashMap, time::Duration};
 pub const DEFAULT_PORT: u16 = 1433;
 /// Default destination cursor table (in schema `dbo`).
 pub const DEFAULT_PROGRESS_TABLE: &str = drasi_storedproc_common::cursor::DEFAULT_PROGRESS_TABLE;
-/// Default number of delivery streams one sink may keep in the cursor table.
+/// Default number of delivery streams one reaction may keep in the cursor table.
 pub const DEFAULT_MAX_STREAMS: u32 = drasi_storedproc_common::cursor::DEFAULT_MAX_STREAMS;
 /// Upper bound on `maxStreams`.
 pub const MAX_MAX_STREAMS: u32 = drasi_storedproc_common::cursor::MAX_STREAMS_LIMIT;
@@ -64,7 +64,7 @@ fn shutdown_timeout_ms() -> u64 {
 /// (`drasi_mssql_common::client`). `required` is the default.
 pub use drasi_mssql_common::client::Encryption;
 
-/// Settings of the SQL Server stored-procedure sink.
+/// Settings of the SQL Server stored-procedure reaction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MsSqlStoredProcConfig {
@@ -125,8 +125,8 @@ impl MsSqlStoredProcConfig {
             Field::new("encryption", String, false, "required encrypts the session and verifies the server certificate. loginOnly encrypts only the login packet and disabled sends everything in plaintext; both log a warning.").default(json!(Encryption::Required)).allowed([json!(Encryption::Required), json!(Encryption::LoginOnly), json!(Encryption::Disabled)]),
             Field::new("trustServerCertificate", Boolean, false, "Skip server certificate validation (testing only; logs a warning). Mutually exclusive with tlsCaPem.").default(false),
             Field::new("hostNameInCertificate", String, false, "Host name expected in the server certificate when it differs from host.").default_description("The value of host."),
-            Field::new("progressTable", String, false, "Destination cursor table (format 4, shared by the stored-procedure sinks), as table (in schema dbo) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Created at start when missing; see CONFIGURATION.md for grants. Changing it is unsupported in place.").default(DEFAULT_PROGRESS_TABLE),
-            Field::new("maxStreams", Integer, false, "Delivery streams this sink may keep in the progress table (one per producer output).").default(DEFAULT_MAX_STREAMS).minimum(1).maximum(MAX_MAX_STREAMS as u64),
+            Field::new("progressTable", String, false, "Destination cursor table (format 4, shared by the stored-procedure reactions), as table (in schema dbo) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Created at start when missing; see CONFIGURATION.md for grants. Changing it is unsupported in place.").default(DEFAULT_PROGRESS_TABLE),
+            Field::new("maxStreams", Integer, false, "Delivery streams this reaction may keep in the progress table (one per producer output).").default(DEFAULT_MAX_STREAMS).minimum(1).maximum(MAX_MAX_STREAMS as u64),
             Field::new("deliveryGuarantee", String, false, "exactlyOnce accepts only producers with a durable output identity (for example persistent queries). atLeastOnce also accepts producers with a volatile identity (for example in-memory queries): their outputs are delivered at least once, deduplicated within one producer run, and not resumed across a process restart. An incompatible producer is refused when the edge is configured.").default(json!(DeliveryGuarantee::ExactlyOnce)).allowed([json!(DeliveryGuarantee::ExactlyOnce), json!(DeliveryGuarantee::AtLeastOnce)]),
             Field::on_permanent_failure(),
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming edge is accepted; an unaliased output is named after its producing component. Routes match the alias.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
@@ -196,10 +196,10 @@ impl MsSqlStoredProcConfig {
 
     /// Checks that depend on the incoming edges: at most 256 outputs, and
     /// every route must name one (fully or by its last dotted segment).
-    pub fn validate_outputs(&self, outputs: &SinkOutputs) -> Result<()> {
+    pub fn validate_outputs(&self, outputs: &ReactionOutputs) -> Result<()> {
         ensure!(
             outputs.aliases().count() <= 256,
-            "the SQL Server sink accepts at most 256 outputs"
+            "the SQL Server reaction accepts at most 256 outputs"
         );
         drasi_mssql_common::sql::routing::validate_routes(
             self.routes.keys().map(String::as_str),

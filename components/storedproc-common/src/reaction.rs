@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The stored-procedure sink, implemented once over a database
+//! The stored-procedure reaction, implemented once over a database
 //! [`StoredProcBackend`]: its factory, update planning, lifecycle, erase and
 //! delivery. A backend supplies only what differs per database: the
 //! configuration, the activation login, the [`Connector`] (with its
@@ -31,7 +31,7 @@ use async_trait::async_trait;
 use drasi_contracts::{
     ComponentDescriptor, ComponentUpdateMode, DeliveryGuarantee, DeliveryHandler, DeliveryItem,
     GraphChangeCodec, OutputAliases, PermanentFailurePolicy, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, SinkCompletion, SinkOutputs,
+    PortDirection, PortId, ReactionCompletion, ReactionOutputs,
 };
 use drasi_plugin_sdk::{
     lifecycle::{
@@ -77,7 +77,7 @@ impl Settings<'_> {
     }
 }
 
-/// What one database contributes to the stored-procedure sink.
+/// What one database contributes to the stored-procedure reaction.
 #[async_trait]
 pub trait StoredProcBackend: Send + Sync + Sized + 'static {
     /// The parsed and validated configuration.
@@ -88,7 +88,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
     type Session: Session + Sync + 'static;
     type Connector: Connector<Session = Self::Session> + Sync + 'static;
 
-    /// The sink's name in messages, such as `PostgreSQL sink`.
+    /// The reaction's name in messages, such as `PostgreSQL reaction`.
     const NAME: &'static str;
     /// The implementation type, such as `drasi.postgres/storedproc`.
     const IMPLEMENTATION: &'static str;
@@ -104,7 +104,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
     fn settings(config: &Self::Config) -> Settings<'_>;
     /// Checks that depend on the incoming edges (every route names an
     /// output).
-    fn validate_outputs(config: &Self::Config, outputs: &SinkOutputs) -> Result<()>;
+    fn validate_outputs(config: &Self::Config, outputs: &ReactionOutputs) -> Result<()>;
     /// Every configured template with a description of where it is.
     fn templates(config: &Self::Config) -> Vec<(String, &str)>;
     /// The template the shared routing rule selects for an output alias and
@@ -135,7 +135,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
     /// Whether an in-place update must replace the idle connection.
     fn reconnects(current: &Self::Config, proposed: &Self::Config) -> bool;
     /// The statements an operator runs to delete `owner`'s dead-letter and
-    /// cursor rows when the sink cannot (no activation login).
+    /// cursor rows when the reaction cannot (no activation login).
     fn erase_statements(config: &Self::Config, owner: &str) -> Result<String>;
     /// Applies an in-place update to the activation's connector.
     fn reconfigure(
@@ -162,7 +162,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
     }
 }
 
-/// The sink's single input port.
+/// The reaction's single input port.
 pub fn input_port() -> PortDescriptor {
     PortDescriptor::new(
         PortId::input(),
@@ -172,7 +172,7 @@ pub fn input_port() -> PortDescriptor {
     )
 }
 
-/// The update rules of every stored-procedure sink, then the backend's own
+/// The update rules of every stored-procedure reaction, then the backend's own
 /// fields. Changing `host`, `port`, `database` or `progressTable` is
 /// unsupported (they locate the destination cursor); the incoming edges,
 /// `outputs`, `deliveryGuarantee` and `onPermanentFailure` need a Replace;
@@ -235,7 +235,7 @@ fn compile<B: StoredProcBackend>(config: &B::Config) -> Result<Commands> {
     Commands::compile(B::PLACEHOLDER, B::templates(config))
 }
 
-/// The factory of a stored-procedure sink.
+/// The factory of a stored-procedure reaction.
 pub struct StoredProcFactory<B>(PhantomData<fn() -> B>);
 
 impl<B> StoredProcFactory<B> {
@@ -252,7 +252,7 @@ impl<B> Default for StoredProcFactory<B> {
 
 impl<B: StoredProcBackend> StoredProcFactory<B> {
     /// Constructs the consumer for a creation request without I/O.
-    pub fn build(&self, request: &CreateRequest) -> Result<StoredProcSink<B>> {
+    pub fn build(&self, request: &CreateRequest) -> Result<StoredProcReaction<B>> {
         update::ensure_preserving_reconstruction(
             B::NAME,
             request
@@ -269,8 +269,8 @@ impl<B: StoredProcBackend> StoredProcFactory<B> {
             )
         })?;
         let owner = crate::owner(&scope.graph_id, request.id.as_str());
-        let outputs = SinkOutputs::from_inputs(&request.inputs, B::settings(&config).outputs)?;
-        StoredProcSink::new(
+        let outputs = ReactionOutputs::from_inputs(&request.inputs, B::settings(&config).outputs)?;
+        StoredProcReaction::new(
             ComponentDescriptor::try_new(request.id.clone(), vec![input_port()])?,
             config,
             outputs,
@@ -296,10 +296,10 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::sink(
+        FactoryMetadata::reaction(
             B::IMPLEMENTATION,
             B::definition().schema(),
-            SinkCompletion::Handled,
+            ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
             binds_inputs: true,
@@ -369,10 +369,10 @@ impl<B: StoredProcBackend> drasi_plugin_sdk::ActivationCredentialEndpoint for St
 /// The stored-procedure consumer (`ConsumerMode::External`): the host
 /// `DeliveryRunner` owns input progress and retention; the database commits
 /// each operation's procedure call together with its destination cursor row.
-pub struct StoredProcSink<B: StoredProcBackend> {
+pub struct StoredProcReaction<B: StoredProcBackend> {
     descriptor: ComponentDescriptor,
     config: B::Config,
-    outputs: SinkOutputs,
+    outputs: ReactionOutputs,
     commands: Commands,
     owner: String,
     credentials_bound: bool,
@@ -385,13 +385,13 @@ pub struct StoredProcSink<B: StoredProcBackend> {
     paused: bool,
 }
 
-impl<B: StoredProcBackend> StoredProcSink<B> {
+impl<B: StoredProcBackend> StoredProcReaction<B> {
     /// Configuration-only construction: checks the routes against the
     /// incoming edges (`outputs`) and compiles every template.
     pub fn new(
         descriptor: ComponentDescriptor,
         config: B::Config,
-        outputs: SinkOutputs,
+        outputs: ReactionOutputs,
         owner: String,
         credentials_bound: bool,
     ) -> Result<Self> {
@@ -504,7 +504,7 @@ impl<B: StoredProcBackend> StoredProcSink<B> {
 
 fn render<B: StoredProcBackend>(
     config: &B::Config,
-    outputs: &SinkOutputs,
+    outputs: &ReactionOutputs,
     commands: &Commands,
     item: &DeliveryItem<'_>,
 ) -> Result<Option<Command<B>>> {
@@ -550,7 +550,7 @@ fn refused(reason: impl fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl<B: StoredProcBackend> PluginComponent for StoredProcSink<B> {
+impl<B: StoredProcBackend> PluginComponent for StoredProcReaction<B> {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -656,7 +656,7 @@ impl<B: StoredProcBackend> PluginComponent for StoredProcSink<B> {
 }
 
 #[async_trait]
-impl<B: StoredProcBackend> PluginManagement for StoredProcSink<B> {
+impl<B: StoredProcBackend> PluginManagement for StoredProcReaction<B> {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         update::assess::<B>(request)
     }
@@ -678,7 +678,7 @@ impl<B: StoredProcBackend> PluginManagement for StoredProcSink<B> {
         .map_err(refused)?;
         if current != self.config {
             return Err(refused(
-                "the sink configuration changed after the update was assessed",
+                "the reaction configuration changed after the update was assessed",
             ));
         }
         let assessment = update::assess::<B>(&update.request).map_err(refused)?;
@@ -704,12 +704,12 @@ impl<B: StoredProcBackend> PluginManagement for StoredProcSink<B> {
                 return Err(refused("in-place updates require a completed pause"));
             }
             UpdateBoundary::Stop if self.started => {
-                return Err(refused("restart updates require a stopped sink"));
+                return Err(refused("restart updates require a stopped reaction"));
             }
             UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
             UpdateBoundary::Pause | UpdateBoundary::Stop => {}
         }
-        let outputs = SinkOutputs::from_inputs(
+        let outputs = ReactionOutputs::from_inputs(
             &update.request.proposed.inputs,
             B::settings(&proposed).outputs,
         )
@@ -738,7 +738,7 @@ impl<B: StoredProcBackend> PluginManagement for StoredProcSink<B> {
 }
 
 #[async_trait]
-impl<B: StoredProcBackend> DeliveryHandler for StoredProcSink<B> {
+impl<B: StoredProcBackend> DeliveryHandler for StoredProcReaction<B> {
     fn delivery_guarantee(&self) -> DeliveryGuarantee {
         self.settings().delivery_guarantee
     }
@@ -776,7 +776,7 @@ impl<B: StoredProcBackend> DeliveryHandler for StoredProcSink<B> {
     }
 }
 
-impl<B: StoredProcBackend> Drop for StoredProcSink<B> {
+impl<B: StoredProcBackend> Drop for StoredProcReaction<B> {
     fn drop(&mut self) {
         if self.started {
             log::warn!("{} dropped without a Stop", B::NAME);

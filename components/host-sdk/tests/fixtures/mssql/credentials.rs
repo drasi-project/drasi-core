@@ -2,24 +2,24 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-/// Database-free checks of the actual library: the sink is an external
+/// Database-free checks of the actual library: the reaction is an external
 /// consumer that exports activation credentials, refuses unbound empty
 /// literals and constructs without I/O. Identity bindings are not yet offered
 /// to external consumers by the Host (`"identity"` requires a non-consumer
 /// factory), so provider credentials and Entra ID tokens cannot reach this
-/// sink until the Host supports them; this test records that refusal.
+/// reaction until the Host supports them; this test records that refusal.
 async fn public_binding(dynamic: bool) -> Result<()> {
     let plugin = plugins(dynamic)?;
     let factory = &plugin[2].factories()[0];
-    let sink_id = ComponentId::try_new("00000000-0000-0000-0000-000000000121")?;
+    let reaction_id = ComponentId::try_new("00000000-0000-0000-0000-000000000121")?;
     let output_id = ComponentId::try_new("00000000-0000-0000-0000-000000000081")?;
     ensure!(
         factory.supports_activation_credentials(),
-        "actual MSSQL sink did not export activation credentials"
+        "actual MSSQL reaction did not export activation credentials"
     );
     ensure!(
         factory.consumer_mode() == Some(drasi_plugin_sdk::ConsumerMode::External),
-        "actual MSSQL sink is not an external consumer"
+        "actual MSSQL reaction is not an external consumer"
     );
     let config = json!({
         "host":"credential-only.invalid","port":1437,"database":"d","user":"","password":"",
@@ -27,7 +27,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
         "defaultTemplate":{"added":{"template":"EXEC dbo.p {{param after.id}}"}},
     });
     ensure!(
-        crate::create_sink(factory, sink_id.clone(), config.clone())
+        crate::create_reaction(factory, reaction_id.clone(), config.clone())
             .await
             .is_err(),
         "unbound empty credentials were accepted"
@@ -35,19 +35,20 @@ async fn public_binding(dynamic: bool) -> Result<()> {
     let mut literal = config.clone();
     literal["user"] = json!("u");
     literal["password"] = json!("p");
-    let (sink, _state) = crate::create_sink(factory, sink_id.clone(), literal.clone()).await?;
+    let (reaction, _state) =
+        crate::create_reaction(factory, reaction_id.clone(), literal.clone()).await?;
     ensure!(
-        sink.configuration()?["host"] == "credential-only.invalid",
+        reaction.configuration()?["host"] == "credential-only.invalid",
         "configuration did not round-trip"
     );
-    drop(sink);
+    drop(reaction);
     let calls = drasi_identity_test_fixture::drasi_test_identity_get_credentials_calls();
     ensure!(
-        crate::sink_inputs::create_with_identity(
+        crate::reaction_inputs::create_with_identity(
             factory,
-            sink_id,
+            reaction_id,
             config,
-            crate::sink_inputs::test_identity(json!({"credentials": "token"})).await?,
+            crate::reaction_inputs::test_identity(json!({"credentials": "token"})).await?,
         )
         .is_err(),
         "the Host now binds identities to external consumers: replace this check with \

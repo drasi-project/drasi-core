@@ -250,9 +250,9 @@ impl Component for Recorder {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Recorder {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Recorder {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let envelope = &input.envelope;
@@ -494,7 +494,7 @@ impl Graph {
     }
 
     /// Subscribes `subscriber` to the running source. Its results are
-    /// recorded from a result subscription rather than a sink, so that
+    /// recorded from a result subscription rather than a reaction, so that
     /// removing it later leaves no dependent behind.
     async fn subscribe(
         &mut self,
@@ -637,7 +637,7 @@ fn branch(
         );
     if !recorded {
         // A results outlet serves the result subscription that records this
-        // query; unlike a sink, it does not keep the query from being removed.
+        // query; unlike a reaction, it does not keep the query from being removed.
         let outlet_factory = FactoryRegistry::standard()
             .get(
                 &QueryResultsOutletFactory::default()
@@ -654,8 +654,8 @@ fn branch(
             )
             .descriptor()
             .clone(),
-            role: ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: outlet_factory.descriptor().implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -684,10 +684,12 @@ fn branch(
             )?,
             path: layout.capture(label),
         };
-        builder = builder.sink(name(&capture), Box::new(recorder)).connect(
-            EdgeDefinition::new(at(label, "out"), at(&capture, "in")),
-            pipe(),
-        );
+        builder = builder
+            .reaction(name(&capture), Box::new(recorder))
+            .connect(
+                EdgeDefinition::new(at(label, "out"), at(&capture, "in")),
+                pipe(),
+            );
     }
     Ok((builder, owner))
 }

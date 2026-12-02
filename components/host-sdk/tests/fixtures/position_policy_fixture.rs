@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Test-only producers with a position policy, and input-progress sinks, shared
+//! Test-only producers with a position policy, and input-progress reactions, shared
 //! by static and cdylib tests.
 
 use anyhow::{Context, Result};
@@ -18,8 +18,8 @@ pub fn factories() -> Vec<Arc<dyn sdk::Factory>> {
     vec![
         Arc::new(Factory(ComponentRole::Source)),
         Arc::new(Factory(ComponentRole::Transformer)),
-        Arc::new(SinkFactory(SinkCompletion::Handled)),
-        Arc::new(SinkFactory(SinkCompletion::Accepted)),
+        Arc::new(ReactionFactory(ReactionCompletion::Handled)),
+        Arc::new(ReactionFactory(ReactionCompletion::Accepted)),
     ]
 }
 
@@ -39,7 +39,7 @@ impl sdk::Factory for Factory {
         let directions = match self.0 {
             ComponentRole::Source => vec![PortDirection::Output],
             ComponentRole::Transformer => vec![PortDirection::Input, PortDirection::Output],
-            ComponentRole::Sink => vec![PortDirection::Input],
+            ComponentRole::Reaction => vec![PortDirection::Input],
             _ => vec![],
         };
         sdk::FactoryMetadata {
@@ -82,7 +82,7 @@ impl sdk::Factory for Factory {
                     )
                 })
                 .collect(),
-            completion: (self.0 == ComponentRole::Sink).then_some(SinkCompletion::Handled),
+            completion: (self.0 == ComponentRole::Reaction).then_some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 control: true,
                 ..Default::default()
@@ -277,9 +277,9 @@ impl sdk::PluginControlHandler for Commands {
     }
 }
 
-pub struct SinkFactory(pub SinkCompletion);
+pub struct ReactionFactory(pub ReactionCompletion);
 
-impl sdk::Factory for SinkFactory {
+impl sdk::Factory for ReactionFactory {
     /// Every field described (fixture).
     fn configuration_details(&self) -> sdk::ConfigDetails {
         sdk::ConfigDetails {
@@ -304,15 +304,15 @@ impl sdk::Factory for SinkFactory {
         Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
-        let mut metadata = sdk::Factory::metadata(&Factory(ComponentRole::Sink));
+        let mut metadata = sdk::Factory::metadata(&Factory(ComponentRole::Reaction));
         metadata.implementation = ImplementationIdentity::try_new(
             match self.0 {
-                SinkCompletion::Handled => "fixture/input-progress-handled",
-                SinkCompletion::Accepted => "fixture/input-progress-accepted",
+                ReactionCompletion::Handled => "fixture/input-progress-handled",
+                ReactionCompletion::Accepted => "fixture/input-progress-accepted",
             },
             "1",
         )
-        .expect("fixture sink identity");
+        .expect("fixture reaction identity");
         metadata.completion = Some(self.0);
         metadata
     }
@@ -325,11 +325,11 @@ impl sdk::Factory for SinkFactory {
     ) -> Result<sdk::CreatedComponent> {
         anyhow::ensure!(
             request.configuration["mode"] == "fanout",
-            "unexpected sink fixture mode"
+            "unexpected reaction fixture mode"
         );
-        let state = Arc::new(SinkState::default());
+        let state = Arc::new(ReactionState::default());
         Ok(sdk::CreatedComponent {
-            component: sdk::Component::Sink(Box::new(HandledSink {
+            component: sdk::Component::Reaction(Box::new(HandledReaction {
                 descriptor: sdk::Factory::metadata(self).descriptor(request.id.clone())?,
                 completion: self.0,
                 state: state.clone(),
@@ -340,46 +340,46 @@ impl sdk::Factory for SinkFactory {
 }
 
 #[derive(Default)]
-struct SinkCalls {
+struct ReactionCalls {
     starts: u64,
     stops: u64,
     effects: Vec<serde_json::Value>,
 }
 #[derive(Default)]
-struct SinkState(Mutex<SinkCalls>);
-impl SinkState {
-    fn calls(&self) -> Result<std::sync::MutexGuard<'_, SinkCalls>> {
+struct ReactionState(Mutex<ReactionCalls>);
+impl ReactionState {
+    fn calls(&self) -> Result<std::sync::MutexGuard<'_, ReactionCalls>> {
         self.0
             .lock()
-            .map_err(|_| anyhow::anyhow!("fixture sink state poisoned"))
+            .map_err(|_| anyhow::anyhow!("fixture reaction state poisoned"))
     }
 }
 #[async_trait]
-impl sdk::PluginControlHandler for SinkState {
+impl sdk::PluginControlHandler for ReactionState {
     async fn on_message(&self, message: sdk::ControlMessage, _: sdk::ControlSender) -> Result<()> {
         let sdk::ControlNotification::Custom { kind, payload } = message.notification else {
             return Ok(());
         };
-        anyhow::ensure!(kind == "expect-handled", "unknown sink fixture command");
+        anyhow::ensure!(kind == "expect-handled", "unknown reaction fixture command");
         let calls = self.calls()?;
         let actual = serde_json::json!({
             "starts": calls.starts, "stops": calls.stops, "effects": calls.effects,
         });
         anyhow::ensure!(
             actual == payload,
-            "sink effects differ: {actual} != {payload}"
+            "reaction effects differ: {actual} != {payload}"
         );
         Ok(())
     }
 }
 
-struct HandledSink {
+struct HandledReaction {
     descriptor: ComponentDescriptor,
-    completion: SinkCompletion,
-    state: Arc<SinkState>,
+    completion: ReactionCompletion,
+    state: Arc<ReactionState>,
 }
 #[async_trait]
-impl sdk::PluginComponent for HandledSink {
+impl sdk::PluginComponent for HandledReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -411,8 +411,8 @@ impl sdk::PluginComponent for HandledSink {
     drasi_plugin_sdk::passive_lifecycle!(initialize, pause, resume, dispose);
 }
 #[async_trait]
-impl sdk::PluginSink for HandledSink {
-    fn completion(&self) -> SinkCompletion {
+impl sdk::PluginReaction for HandledReaction {
+    fn completion(&self) -> ReactionCompletion {
         self.completion
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
@@ -434,7 +434,7 @@ impl sdk::PluginSink for HandledSink {
                     },
             }] => {
                 let Some(ElementValue::Integer(value)) = properties.get("value") else {
-                    anyhow::bail!("missing integer sink value")
+                    anyhow::bail!("missing integer reaction value")
                 };
                 (
                     if matches!(changes[0], SourceChange::Insert { .. }) {
@@ -447,7 +447,7 @@ impl sdk::PluginSink for HandledSink {
                 )
             }
             [SourceChange::Delete { metadata }] => ("delete", metadata, None),
-            _ => anyhow::bail!("unexpected sink graph input"),
+            _ => anyhow::bail!("unexpected reaction graph input"),
         };
         anyhow::ensure!(metadata.reference == ElementReference::new("input", "one"));
         let mut calls = self.state.calls()?;

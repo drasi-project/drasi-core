@@ -632,12 +632,12 @@ impl Component for QueryResultsOutlet {
     crate::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl EnvelopeSink for QueryResultsOutlet {
+impl EnvelopeReaction for QueryResultsOutlet {
     fn observes_handled_branch_latency(&self) -> bool {
         false
     }
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     fn observer_delivery(&self) -> Option<Arc<dyn ObserverDelivery>> {
         // Live result subscribers are observers, not delivery obligations:
@@ -666,7 +666,7 @@ impl Default for QueryResultsOutletFactory {
                     "1",
                 )
                 .expect("implementation"),
-                role: ComponentRole::Sink,
+                role: ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),
                 dependencies: BTreeMap::from([(
@@ -700,7 +700,7 @@ impl ComponentFactory for QueryResultsOutletFactory {
         Ok(ComponentSpecification {
             descriptor: outlet_descriptor(id)?,
             role: self.descriptor.role,
-            completion: Some(SinkCompletion::Handled),
+            completion: Some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: self.descriptor.configuration_version,
             configuration: configuration
@@ -712,7 +712,7 @@ impl ComponentFactory for QueryResultsOutletFactory {
     }
     fn validate(&self, spec: &ComponentSpecification) -> anyhow::Result<()> {
         let expected = outlet_descriptor(spec.descriptor.id().clone())?;
-        if spec.descriptor != expected || spec.completion != Some(SinkCompletion::Handled) {
+        if spec.descriptor != expected || spec.completion != Some(ReactionCompletion::Handled) {
             anyhow::bail!("query result outlet requires a typed, locally handled input");
         }
         Ok(())
@@ -748,7 +748,7 @@ impl ComponentFactory for QueryResultsOutletFactory {
             .ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing query catalogue"))
             })?;
-        Ok(ConstructedComponent::sink(Box::new(
+        Ok(ConstructedComponent::reaction(Box::new(
             QueryResultsOutlet::new(context.component_id, catalog.as_ref().clone()),
         )))
     }

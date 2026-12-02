@@ -9,7 +9,7 @@ mod config;
 mod delivery;
 mod injection;
 mod management;
-mod sink;
+mod reaction;
 
 use anyhow::Result;
 use drasi_contracts::{
@@ -23,7 +23,7 @@ use drasi_core_types::models::{
 use serde_json::{json, Value};
 use std::{num::NonZeroUsize, sync::Arc};
 
-pub(crate) const SINK_ID: &str = "df1e84de-e73a-5f3c-a426-cfc15b6d0a93";
+pub(crate) const REACTION_ID: &str = "df1e84de-e73a-5f3c-a426-cfc15b6d0a93";
 pub(crate) const OUTPUT_ID: &str = "10739661-2175-5f1b-ba4c-65f05af8348c";
 pub(crate) const GRAPH: &str = "graph-a";
 pub(crate) const STREAM: &str = "q/out";
@@ -51,19 +51,19 @@ pub(crate) fn config() -> Value {
     })
 }
 
-pub(crate) fn sink(configuration: Value) -> Result<crate::MsSqlStoredProcSink> {
-    sink_with(configuration, &inputs(), false)
+pub(crate) fn reaction(configuration: Value) -> Result<crate::MsSqlStoredProcReaction> {
+    reaction_with(configuration, &inputs(), false)
 }
 
-/// A sink built from its configuration, incoming edges and credential binding.
-pub(crate) fn sink_with(
+/// A reaction built from its configuration, incoming edges and credential binding.
+pub(crate) fn reaction_with(
     configuration: Value,
     inputs: &[InputBinding],
     credentials_bound: bool,
-) -> Result<crate::MsSqlStoredProcSink> {
+) -> Result<crate::MsSqlStoredProcReaction> {
     let mut request = drasi_plugin_sdk::testing::create_request(
         &crate::MsSqlStoredProcFactory,
-        &ComponentId::try_new(SINK_ID)?,
+        &ComponentId::try_new(REACTION_ID)?,
         configuration,
     );
     request.inputs = inputs.to_vec();
@@ -129,7 +129,7 @@ pub(crate) fn batch(sequence: u64, changes: &[SourceChange]) -> Result<DeliveryB
         DeliveryScope::new(
             "instance".into(),
             GRAPH.into(),
-            ComponentId::try_new(SINK_ID)?,
+            ComponentId::try_new(REACTION_ID)?,
         )?,
         input,
         &codec,

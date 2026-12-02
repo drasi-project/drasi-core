@@ -148,13 +148,13 @@ pub struct HandledBranchDiagnostics {
 }
 
 /// Use the validated query producer's epoch and logical output sequence, not a
-/// transport retry sequence. Sink generation authorizes the caller separately;
-/// replacing a sink must not create another success for the same live branch.
+/// transport retry sequence. Reaction generation authorizes the caller separately;
+/// replacing a reaction must not create another success for the same live branch.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HandledBranchKey {
     pub producer_epoch: [u8; 16],
     pub output_sequence: u64,
-    pub sink: Arc<str>,
+    pub reaction: Arc<str>,
 }
 
 #[derive(Debug)]
@@ -185,7 +185,7 @@ struct State {
 const ORIGIN_BYTES: usize = size_of::<Origin>() + size_of::<u64>();
 const LEASE_BYTES: usize = 2 * size_of::<u64>();
 const BRANCH_BYTES: usize = size_of::<HandledBranchKey>() + size_of::<Branch>();
-const MAX_SINK_BYTES: usize = 1024;
+const MAX_REACTION_BYTES: usize = 1024;
 
 /// Shared state-machine implementation, instantiated and retained by the owning
 /// host graph. Plugins transport leases; they must not instantiate a replacement
@@ -330,7 +330,7 @@ impl HandledBranchTracker {
                     .branches
                     .iter()
                     .map(|(key, branch)| {
-                        BRANCH_BYTES + key.sink.len() + branch.rows.len() * size_of::<u64>()
+                        BRANCH_BYTES + key.reaction.len() + branch.rows.len() * size_of::<u64>()
                     })
                     .sum::<usize>();
         }
@@ -349,8 +349,8 @@ impl HandledBranchTracker {
         Self::active(&mut state)?;
         let origin = self.origin(&mut state, token)?;
         if required_rows == 0
-            || key.sink.is_empty()
-            || key.sink.len() > MAX_SINK_BYTES
+            || key.reaction.is_empty()
+            || key.reaction.len() > MAX_REACTION_BYTES
             || key.producer_epoch == [0; 16]
         {
             return Err(Self::invalid(
@@ -376,7 +376,7 @@ impl HandledBranchTracker {
         let words = required_rows.div_ceil(64);
         let bytes = words
             .checked_mul(size_of::<u64>())
-            .and_then(|bytes| bytes.checked_add(BRANCH_BYTES + key.sink.len()));
+            .and_then(|bytes| bytes.checked_add(BRANCH_BYTES + key.reaction.len()));
         let admission = match bytes {
             Some(bytes) => self.reserve(&mut state, 1, bytes),
             None => {

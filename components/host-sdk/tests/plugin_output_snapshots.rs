@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Generic output snapshots, end to end: a real SSE sink reads source,
+//! Generic output snapshots, end to end: a real SSE reaction reads source,
 //! transformer and query-shaped outputs through the host's output-snapshot
 //! capability, ABI and the graph's output catalogue. Every output is backed by
 //! an independently written `SnapshotProvider` fixture; nothing pretends that a
@@ -9,8 +9,8 @@
 
 #[path = "common/hooks.rs"]
 mod hooks;
-#[path = "fixtures/sink_inputs.rs"]
-mod sink_inputs;
+#[path = "fixtures/reaction_inputs.rs"]
+mod reaction_inputs;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -54,13 +54,13 @@ fn component_id(name: &str) -> ComponentId {
         "denied" => "00000000-0000-0000-0000-000000000004",
         "ui" => "00000000-0000-0000-0000-000000000005",
         "unbound" => "00000000-0000-0000-0000-000000000006",
-        "multi-out-sink" => "00000000-0000-0000-0000-000000000101",
-        "multi-alt-sink" => "00000000-0000-0000-0000-000000000102",
+        "multi-out-reaction" => "00000000-0000-0000-0000-000000000101",
+        "multi-alt-reaction" => "00000000-0000-0000-0000-000000000102",
         "xform-feed" => "00000000-0000-0000-0000-000000000103",
-        "xform-feed-out-sink" => "00000000-0000-0000-0000-000000000104",
-        "xform-sink" => "00000000-0000-0000-0000-000000000105",
-        "bare-out-sink" => "00000000-0000-0000-0000-000000000106",
-        "denied-out-sink" => "00000000-0000-0000-0000-000000000107",
+        "xform-feed-out-reaction" => "00000000-0000-0000-0000-000000000104",
+        "xform-reaction" => "00000000-0000-0000-0000-000000000105",
+        "bare-out-reaction" => "00000000-0000-0000-0000-000000000106",
+        "denied-out-reaction" => "00000000-0000-0000-0000-000000000107",
         other => panic!("unknown snapshot fixture component: {other}"),
     };
     ComponentId::try_new(uuid).expect("fixture UUID")
@@ -247,10 +247,10 @@ impl Transformer for FixtureTransformer {
     }
 }
 
-struct FixtureSink(ComponentDescriptor);
+struct FixtureReaction(ComponentDescriptor);
 
 #[async_trait]
-impl Component for FixtureSink {
+impl Component for FixtureReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -261,9 +261,9 @@ impl Component for FixtureSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for FixtureSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for FixtureReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -299,22 +299,24 @@ async fn connect(
     Ok(())
 }
 
-async fn add_sink(core: &DrasiLib, name: &str) -> Result<ComponentHandle> {
+async fn add_reaction(core: &DrasiLib, name: &str) -> Result<ComponentHandle> {
     Ok(core
         .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
-                ConstructedComponent::sink(Box::new(FixtureSink(ComponentDescriptor::try_new(
-                    component_id(name),
-                    vec![port("in", PortDirection::Input)],
-                )?))),
+                ConstructedComponent::reaction(Box::new(FixtureReaction(
+                    ComponentDescriptor::try_new(
+                        component_id(name),
+                        vec![port("in", PortDirection::Input)],
+                    )?,
+                ))),
             )
             .auto_start(false),
         )
         .await?)
 }
 
-/// A source declaring the named output ports; each is connected to its own sink
+/// A source declaring the named output ports; each is connected to its own reaction
 /// so the component is constructed with every port bound.
 async fn add_source(
     core: &DrasiLib,
@@ -344,8 +346,8 @@ async fn add_source(
     }
     let handle = core.add_component(addition).await?;
     for (name, _) in outputs {
-        let sink = add_sink(core, &format!("{id}-{name}-sink")).await?;
-        connect(core, (&handle, name), (&sink, "in")).await?;
+        let reaction = add_reaction(core, &format!("{id}-{name}-reaction")).await?;
+        connect(core, (&handle, name), (&reaction, "in")).await?;
     }
     tokio::time::timeout(DEADLINE, handle.wait_created()).await??;
     Ok(())
@@ -377,8 +379,8 @@ async fn add_transformer(core: &DrasiLib, id: &str, output: &Arc<Output>) -> Res
         &drasi_core_types::ComponentName::try_new(feed_id).expect("fixture component name"),
     )?;
     connect(core, (&feed, "out"), (&handle, "in")).await?;
-    let sink = add_sink(core, &format!("{id}-sink")).await?;
-    connect(core, (&handle, "out"), (&sink, "in")).await?;
+    let reaction = add_reaction(core, &format!("{id}-reaction")).await?;
+    connect(core, (&handle, "out"), (&reaction, "in")).await?;
     tokio::time::timeout(DEADLINE, handle.wait_created()).await??;
     Ok(())
 }
@@ -387,7 +389,7 @@ fn binding(component: &str, port: &str) -> Value {
     json!({"component": component_id(component), "port": port})
 }
 
-async fn start_sink(
+async fn start_reaction(
     core: &DrasiLib,
     sse_port: u16,
     max_readers: usize,
@@ -408,7 +410,7 @@ async fn start_sink(
         max_readers,
     )?);
     let catalogue = core.output_catalogue()?;
-    let sink_configuration = json!({
+    let reaction_configuration = json!({
         "outputs": {
             "main": binding("multi", "out"),
             "alt": binding("multi", "alt"),
@@ -418,9 +420,9 @@ async fn start_sink(
         },
         "host": "127.0.0.1", "port": sse_port,
     });
-    let mut sink = plugin.factories()[0].create_component_with_services(
+    let mut reaction = plugin.factories()[0].create_component_with_services(
         component_id("ui"),
-        sink_configuration.clone(),
+        reaction_configuration.clone(),
         Some(drasi_plugin_sdk::Scope {
             instance_id: "snapshot-tests".into(),
             graph_id: catalogue.graph_id().to_string(),
@@ -433,11 +435,11 @@ async fn start_sink(
             }),
             ..Default::default()
         },
-        sink_inputs::inputs_for(&sink_configuration),
+        reaction_inputs::inputs_for(&reaction_configuration),
     )?;
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    Ok(sink)
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    Ok(reaction)
 }
 
 struct World {
@@ -506,7 +508,7 @@ async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> 
     let world = world("generic-snapshots").await?;
     let result = async {
         let sse_port = free_port();
-        let mut sink = start_sink(
+        let mut reaction = start_reaction(
             &world.core,
             sse_port,
             4,
@@ -612,7 +614,7 @@ async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> 
         world.main.ready.store(true, Ordering::Release);
         assert_eq!(get(&client, sse_port, "main").await?.status(), 200);
 
-        sink.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
         Ok::<_, anyhow::Error>(())
     }
     .await;
@@ -623,12 +625,12 @@ async fn source_transformer_and_second_port_snapshots_use_one_generic_path() -> 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn snapshot_readers_are_bounded_and_a_sink_without_the_capability_answers_501() -> Result<()>
-{
+async fn snapshot_readers_are_bounded_and_a_reaction_without_the_capability_answers_501(
+) -> Result<()> {
     let world = world("bounded-snapshots").await?;
     let result = async {
         let sse_port = free_port();
-        let mut sink = start_sink(&world.core, sse_port, 1, &[("multi", Some("out"))]).await?;
+        let mut reaction = start_reaction(&world.core, sse_port, 1, &[("multi", Some("out"))]).await?;
         let client = drasi_http_common::client::builder()?.build()?;
         world.main.blocked.store(true, Ordering::Release);
         let first = {
@@ -642,12 +644,12 @@ async fn snapshot_readers_are_bounded_and_a_sink_without_the_capability_answers_
         world.main.release.notify_one();
         assert_eq!(first.await??.status(), 200);
         assert_eq!(get(&client, sse_port, "main").await?.status(), 200);
-        sink.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
 
         // Without the capability bound there is no snapshot, and no empty one.
         let bare_port = free_port();
         let plugin = PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?;
-        let mut unbound = sink_inputs::create(
+        let mut unbound = reaction_inputs::create(
             &plugin.factories()[0],
             component_id("unbound"),
             json!({"outputs": {"main": binding("multi", "out")}, "host": "127.0.0.1", "port": bare_port}),

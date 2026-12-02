@@ -666,12 +666,12 @@ impl EnvelopeSource for FiniteSource {
     }
 }
 
-struct RecordingSink {
+struct RecordingReaction {
     descriptor: ComponentDescriptor,
     seen: Arc<std::sync::Mutex<Vec<u64>>>,
 }
 #[async_trait]
-impl Component for RecordingSink {
+impl Component for RecordingReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -681,9 +681,9 @@ impl Component for RecordingSink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for RecordingSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for RecordingReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.seen
@@ -734,10 +734,10 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
                 sequence: 0,
             }),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(RecordingSink {
+            Box::new(RecordingReaction {
                 descriptor: descriptor(
                     ComponentId::try_new("2783e746-187a-54ac-8532-516e231409df")?,
                     "in",
@@ -746,10 +746,10 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
                 seen: fast.clone(),
             }),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-2")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-2")
                 .expect("fixture component name"),
-            Box::new(RecordingSink {
+            Box::new(RecordingReaction {
                 descriptor: descriptor(
                     ComponentId::try_new("1e700ebb-3038-57c0-8662-327a13d76cf8")?,
                     "in",
@@ -2187,10 +2187,10 @@ fn admission_builder(
                 admission: admission.clone(),
             }),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-3")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-3")
                 .expect("fixture component name"),
-            Box::new(RecordingSink {
+            Box::new(RecordingReaction {
                 descriptor: descriptor(
                     ComponentId::try_new("2783e746-187a-54ac-8532-516e231409df")?,
                     "in",
@@ -2199,10 +2199,10 @@ fn admission_builder(
                 seen: fast,
             }),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-4")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-4")
                 .expect("fixture component name"),
-            Box::new(RecordingSink {
+            Box::new(RecordingReaction {
                 descriptor: descriptor(
                     ComponentId::try_new("1e700ebb-3038-57c0-8662-327a13d76cf8")?,
                     "in",
@@ -2536,8 +2536,8 @@ async fn a_subscriber_added_live_to_an_admission_journal_leaves_the_source_and_i
         let progress = channel.progress().await?;
         let handle = control
             .add_component(ComponentAddition::new(
-                ComponentName::try_new("late-sink")?,
-                ConstructedComponent::sink(Box::new(RecordingSink {
+                ComponentName::try_new("late-reaction")?,
+                ConstructedComponent::reaction(Box::new(RecordingReaction {
                     descriptor: descriptor(late_id.clone(), "in", PortDirection::Input),
                     seen: late.clone(),
                 })),

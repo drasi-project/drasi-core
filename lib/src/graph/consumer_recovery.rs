@@ -25,9 +25,9 @@ use drasi_contracts::{OutputReadError, QueryRecoveryHead, QueryRecoveryReader};
 use tokio::sync::Mutex;
 
 use super::{
-    Component, ComponentDescriptor, ComponentId, EnvelopeSink, InputEnvelope, OutputEnvelope,
+    Component, ComponentDescriptor, ComponentId, EnvelopeReaction, InputEnvelope, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, QueryChangeCodec, QueryHistoryError,
-    QueryIdentityError, QueryRecoveryIdentity, QueryRecoveryView, QueryResults, SinkCompletion,
+    QueryIdentityError, QueryRecoveryIdentity, QueryRecoveryView, QueryResults, ReactionCompletion,
     SnapshotConsumer, StreamId, SystemMetadata, Transformer, WakeupSource,
 };
 
@@ -549,7 +549,7 @@ impl WakeupSource for ReplayWakeup {
 }
 
 /// A query-row transformer that joins an initial snapshot/retained suffix to the
-/// already bound live pipe. Consumer checkpoints are written only by actual sinks.
+/// already bound live pipe. Consumer checkpoints are written only by actual reactions.
 pub struct QueryReplayTransformer {
     descriptor: ComponentDescriptor,
     query_id: crate::ComponentId,
@@ -980,9 +980,9 @@ impl Transformer for QueryReplayTransformer {
     }
 }
 
-/// Native handling checkpoint adapter. Acceptance-only sinks are rejected.
-pub struct CheckpointedSink {
-    inner: Box<dyn EnvelopeSink>,
+/// Native handling checkpoint adapter. Acceptance-only reactions are rejected.
+pub struct CheckpointedReaction {
+    inner: Box<dyn EnvelopeReaction>,
     progress: Arc<dyn ConsumerProgressStore>,
     accept_skipped_resets: bool,
     checkpoint_failure: ConsumerRecoveryPolicy,
@@ -990,17 +990,17 @@ pub struct CheckpointedSink {
     uncommitted: Option<ConsumerCheckpoint>,
 }
 
-impl CheckpointedSink {
+impl CheckpointedReaction {
     pub fn new(
-        inner: Box<dyn EnvelopeSink>,
+        inner: Box<dyn EnvelopeReaction>,
         progress: Arc<dyn ConsumerProgressStore>,
     ) -> anyhow::Result<Self> {
-        if inner.completion() != SinkCompletion::Handled {
-            anyhow::bail!("handled checkpoints cannot wrap an acceptance-only sink");
+        if inner.completion() != ReactionCompletion::Handled {
+            anyhow::bail!("handled checkpoints cannot wrap an acceptance-only reaction");
         }
         anyhow::ensure!(
             inner.recovery_contract().delivery.is_none(),
-            "checkpointed sink cannot forward retirement proof that excludes its progress store"
+            "checkpointed reaction cannot forward retirement proof that excludes its progress store"
         );
         Ok(Self {
             inner,
@@ -1031,7 +1031,7 @@ impl CheckpointedSink {
 }
 
 #[async_trait]
-impl Component for CheckpointedSink {
+impl Component for CheckpointedReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1092,7 +1092,7 @@ impl Component for CheckpointedSink {
         self.inner.stop(context).await
     }
     /// Erasure removes the progress store's scoped records first, so a retried
-    /// disposal repeats an idempotent deletion before the inner sink's.
+    /// disposal repeats an idempotent deletion before the inner reaction's.
     async fn dispose(&mut self, context: &super::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             self.progress.erase().await?;
@@ -1110,7 +1110,7 @@ impl Component for CheckpointedSink {
 }
 
 #[async_trait]
-impl super::ComponentManagement for CheckpointedSink {
+impl super::ComponentManagement for CheckpointedReaction {
     fn assess(
         &self,
         current: &super::ComponentSpecification,
@@ -1118,7 +1118,7 @@ impl super::ComponentManagement for CheckpointedSink {
     ) -> anyhow::Result<Option<super::Assessment>> {
         self.inner
             .management()
-            .ok_or_else(|| anyhow::anyhow!("inner sink no longer exposes management"))?
+            .ok_or_else(|| anyhow::anyhow!("inner reaction no longer exposes management"))?
             .assess(current, proposed)
     }
     async fn apply(
@@ -1130,13 +1130,13 @@ impl super::ComponentManagement for CheckpointedSink {
             .management_mut()
             .ok_or_else(|| super::ApplyError::Refused {
                 now_requires: Some(super::UpdateBoundary::Replace),
-                reason: "inner sink no longer exposes management".into(),
+                reason: "inner reaction no longer exposes management".into(),
             })?
             .apply(context, update)
             .await?;
         if self.inner.recovery_contract().delivery.is_some() {
             return Err(super::ApplyError::Damaged(anyhow::anyhow!(
-                "checkpointed sink cannot forward retirement proof that excludes its progress store"
+                "checkpointed reaction cannot forward retirement proof that excludes its progress store"
             )));
         }
         Ok(())
@@ -1144,24 +1144,24 @@ impl super::ComponentManagement for CheckpointedSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for CheckpointedSink {
-    fn batching(&self) -> anyhow::Result<Option<super::SinkBatching>> {
+impl EnvelopeReaction for CheckpointedReaction {
+    fn batching(&self) -> anyhow::Result<Option<super::ReactionBatching>> {
         self.inner.batching()
     }
     async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
         let limits = self
             .batching()?
-            .ok_or_else(|| anyhow::anyhow!("inner sink does not support batching"))?;
+            .ok_or_else(|| anyhow::anyhow!("inner reaction does not support batching"))?;
         limits.validate_inputs(&inputs)?;
         for input in inputs {
             self.handle(input).await?;
         }
         Ok(())
     }
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    /// Exposed only where the inner sink supports snapshots on `port`; the
+    /// Exposed only where the inner reaction supports snapshots on `port`; the
     /// wrapper itself runs the checkpointed replacement workflow.
     fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         if self.inner.snapshot_consumer(port).is_some() {
@@ -1253,7 +1253,7 @@ impl EnvelopeSink for CheckpointedSink {
                 let port = input.port.clone();
                 let Some(consumer) = self.inner.snapshot_consumer(&port) else {
                     anyhow::bail!(
-                        "sink input {port} does not support explicit snapshot replacement"
+                        "reaction input {port} does not support explicit snapshot replacement"
                     );
                 };
                 consumer.replace_snapshot(input).await?;
@@ -1303,7 +1303,7 @@ impl EnvelopeSink for CheckpointedSink {
 }
 
 #[async_trait]
-impl SnapshotConsumer for CheckpointedSink {
+impl SnapshotConsumer for CheckpointedReaction {
     /// Runs the full checkpointed workflow (decision, conflict and checkpoint
     /// validation, the inner replacement, then recovery commit); a live or
     /// progress-only envelope is never accepted as a snapshot.
@@ -1313,7 +1313,7 @@ impl SnapshotConsumer for CheckpointedSink {
                 && !QueryChangeCodec::is_progress_only(&input.envelope),
             "snapshot replacement requires a snapshot envelope"
         );
-        EnvelopeSink::handle(self, input).await
+        EnvelopeReaction::handle(self, input).await
     }
 }
 
@@ -1477,14 +1477,14 @@ mod capability_tests {
     use super::*;
     use crate::test_helpers::lifecycle_contexts;
 
-    struct Sink {
+    struct Reaction {
         descriptor: ComponentDescriptor,
         bound: bool,
         control: Option<super::super::ComponentControl>,
     }
 
     #[async_trait]
-    impl Component for Sink {
+    impl Component for Reaction {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -1522,12 +1522,12 @@ mod capability_tests {
     }
 
     #[async_trait]
-    impl EnvelopeSink for Sink {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for Reaction {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
-        fn batching(&self) -> anyhow::Result<Option<super::super::SinkBatching>> {
-            Ok(Some(super::super::SinkBatching {
+        fn batching(&self) -> anyhow::Result<Option<super::super::ReactionBatching>> {
+            Ok(Some(super::super::ReactionBatching {
                 max_inputs: 2,
                 max_operations: 8,
                 max_bytes: 4096,
@@ -1545,7 +1545,7 @@ mod capability_tests {
         let plane = super::super::ControlPlane::new(4).unwrap();
         let generation = super::super::ComponentGeneration(1);
         let (control, _receiver) = plane.attach(id.clone(), generation).unwrap();
-        let inner = Sink {
+        let inner = Reaction {
             descriptor: ComponentDescriptor::try_new(
                 id.clone(),
                 vec![PortDescriptor::new(
@@ -1562,7 +1562,7 @@ mod capability_tests {
         let progress = Arc::new(MemoryConsumerProgress::default());
         let stream = StreamId::try_new("replay/out").unwrap();
         assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 1);
-        let mut wrapped = CheckpointedSink::new(Box::new(inner), progress.clone()).unwrap();
+        let mut wrapped = CheckpointedReaction::new(Box::new(inner), progress.clone()).unwrap();
         assert!(wrapped.binds_inputs());
         assert!(wrapped.requires_readiness_confirmation());
         assert_eq!(wrapped.batching().unwrap().unwrap().max_inputs, 2);

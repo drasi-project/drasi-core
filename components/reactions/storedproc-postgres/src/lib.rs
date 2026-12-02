@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! PostgreSQL stored-procedure sink (`drasi.postgres/storedproc`).
+//! PostgreSQL stored-procedure reaction (`drasi.postgres/storedproc`).
 //!
 //! An external consumer for the host `DeliveryRunner`: every operation's
 //! procedure call commits in one PostgreSQL transaction together with a
@@ -18,7 +18,7 @@ pub mod management;
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
-use drasi_storedproc_common::{StoredProcFactory, StoredProcSink};
+use drasi_storedproc_common::{StoredProcFactory, StoredProcReaction};
 use std::sync::Arc;
 
 pub use backend::Postgres;
@@ -39,7 +39,7 @@ pub type PostgresStoredProcFactory = StoredProcFactory<Postgres>;
 #[allow(non_upper_case_globals)]
 pub const PostgresStoredProcFactory: PostgresStoredProcFactory = StoredProcFactory::new();
 /// The PostgreSQL stored-procedure consumer.
-pub type PostgresStoredProcSink = StoredProcSink<Postgres>;
+pub type PostgresStoredProcReaction = StoredProcReaction<Postgres>;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(

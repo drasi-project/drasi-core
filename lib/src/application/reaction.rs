@@ -3,7 +3,7 @@
 
 //! In-process ComputationGraph application delivery.
 //!
-//! The graph polls this sink directly: there is no Reaction trait adapter,
+//! The graph polls this reaction directly: there is no Reaction trait adapter,
 //! extra processing queue, subscription forwarder or callback task. Channel
 //! delivery is acceptance-only; callbacks complete at their returned future.
 //! Neither boundary establishes durable or exactly-once external effects.
@@ -14,8 +14,8 @@ use std::{
 
 use crate::graph::{
     Component, ComponentDescriptor, ComponentId, ComponentPanic, ComponentSemanticKind, Endpoint,
-    EnvelopeSink, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    SchemaDescriptor, SinkCompletion, StartContext, StopContext,
+    EnvelopeReaction, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    ReactionCompletion, SchemaDescriptor, StartContext, StopContext,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -68,7 +68,7 @@ enum Delivery {
 /// An application-owned destination polled by ComputationGraph itself.
 ///
 /// Connect a producer's declared output to [`Self::input`]. When building a
-/// complete batch, use `ComponentBatch::builder().sink(Box::new(reaction))`;
+/// complete batch, use `ComponentBatch::builder().reaction(Box::new(reaction))`;
 /// when connecting to an existing node, use the node-first API below.
 /// The schema is explicit; use `QueryChangeCodec::schema().descriptor().clone()`
 /// for query results. Queries use the same transformer; connect their
@@ -76,7 +76,7 @@ enum Delivery {
 /// The external receiver/callback binding is deliberately not reconstructible
 /// from a configuration snapshot and never crosses a plugin ABI.
 ///
-/// This preconstructed sink requires a `DrasiLib` built with
+/// This preconstructed reaction requires a `DrasiLib` built with
 /// `with_allow_external_component_ids(true)`. Its generated UUID is independent
 /// of the validated name supplied at admission.
 ///
@@ -96,7 +96,7 @@ enum Delivery {
 ///     let input = reaction.input();
 ///     let component = drasi.add_component(ComponentAddition::new(
 ///         ComponentName::try_new("application")?,
-///         ConstructedComponent::sink(Box::new(reaction)),
+///         ConstructedComponent::reaction(Box::new(reaction)),
 ///     )).await?;
 ///     let report = drasi.graph_control()?.connect(
 ///         EdgeDefinition::new(query_output, input),
@@ -297,11 +297,11 @@ impl Component for ApplicationReaction {
 }
 
 #[async_trait]
-impl EnvelopeSink for ApplicationReaction {
-    fn completion(&self) -> SinkCompletion {
+impl EnvelopeReaction for ApplicationReaction {
+    fn completion(&self) -> ReactionCompletion {
         match &self.delivery {
-            Delivery::Channel(_) => SinkCompletion::Accepted,
-            Delivery::Callback(_) => SinkCompletion::Handled,
+            Delivery::Channel(_) => ReactionCompletion::Accepted,
+            Delivery::Callback(_) => ReactionCompletion::Handled,
         }
     }
 

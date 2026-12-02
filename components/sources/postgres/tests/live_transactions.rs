@@ -1081,7 +1081,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
         } else {
             Some(source(settings_value.clone(), progress.clone())?.with_port_view()?)
         };
-        let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
+        let (reaction, mut received) = drasi_lib::application::ApplicationReaction::channel(
             component_id(101).clone(),
             QueryChangeCodec::schema().descriptor().clone(),
             size(1),
@@ -1091,9 +1091,10 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                 drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
                 Box::new(query.into_component()),
             )
-            .sink(
-                drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
-                Box::new(sink),
+            .reaction(
+                drasi_lib::graph::ComponentName::try_new("reaction")
+                    .expect("reaction component name"),
+                Box::new(reaction),
             );
         let graph = if let Some(source) = direct {
             graph.source(
@@ -1282,7 +1283,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                     database.client().batch_execute(
                         "BEGIN; INSERT INTO person VALUES (1, 'first'); UPDATE person SET name = 'last'; COMMIT;"
                     ).await?;
-                    let output = received.recv().await.context("application sink closed")?;
+                    let output = received.recv().await.context("application reaction closed")?;
                     let [ChangeOperation::Added { after, .. }] = output.envelope.changes().operations() else {
                         anyhow::bail!("expected only one final row");
                     };

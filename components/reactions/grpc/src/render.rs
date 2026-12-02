@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn routes_fall_back_per_operation_and_validate_with_the_same_rule() -> Result<()> {
-        let config = crate::config::GrpcSinkConfig::parse(serde_json::json!({
+        let config = crate::config::GrpcReactionConfig::parse(serde_json::json!({
             "outputs": {"app.q": {"component": "63d14bfc-2827-577e-aed6-d4e1f755df25", "port": "out"}},
             "outputTemplates": {
                 "routes": {
@@ -185,7 +185,7 @@ mod tests {
         );
         assert_eq!(body("other", ChangeRoute::Updated), None);
 
-        let outputs = drasi_contracts::SinkOutputs::from_inputs(
+        let outputs = drasi_contracts::ReactionOutputs::from_inputs(
             &[InputBinding {
                 input_port: PortId::try_new("in")?,
                 output: OutputEndpoint::new(

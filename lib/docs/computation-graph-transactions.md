@@ -100,7 +100,7 @@ hold the storage transaction while waiting. Journal appends and receipts join
 the existing producer commit; subsequent forwarding reuses the receipts.
 Transaction participants inside that host container use the same commit
 through their existing state mailbox; no ABI extension or plugin storage handle
-is needed. This does not upgrade standalone transformers or external sinks.
+is needed. This does not upgrade standalone transformers or external reactions.
 See [construction and limits](computation-graph-qos.md#shared-produceroutput-commits).
 
 Quiesced producer stop preserves journal delivery. Aborting active storage

@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! gRPC sink plugin (`drasi.network/grpc-sink`).
+//! gRPC reaction plugin (`drasi.network/grpc-reaction`).
 //!
 //! Calls `drasi.v1.ChangeService/ProcessChanges` with ordered, typed graph
 //! changes. A request completes (`Handled`) only when the receiver answers
@@ -18,28 +18,28 @@ pub mod config;
 mod render;
 mod transport;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, SinkCompletion, SinkOutputs};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
     Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
 };
 use std::sync::Arc;
 
-pub use config::{Compression, GrpcSinkConfig, OutputFormat, PermanentFailurePolicy};
+pub use config::{Compression, GrpcReactionConfig, OutputFormat, PermanentFailurePolicy};
 pub use drasi_network_common::proto;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const NETWORK_GRPC_SINK: &str = "drasi.network/grpc-sink";
+pub const NETWORK_GRPC_REACTION: &str = "drasi.network/grpc-reaction";
 
-/// Factory for `drasi.network/grpc-sink`.
-pub struct GrpcSinkFactory;
+/// Factory for `drasi.network/grpc-reaction`.
+pub struct GrpcReactionFactory;
 
 /// The plugin definition exported by the dynamic library.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(GrpcSinkFactory)],
+        vec![Arc::new(GrpcReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -47,24 +47,24 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for GrpcSinkFactory {
+impl Factory for GrpcReactionFactory {
     /// Inputs do not key delivery on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        let config = GrpcSinkConfig::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_sink(config.on_permanent_failure))
+        let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
+        Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        GrpcSinkConfig::definition().details()
+        GrpcReactionConfig::definition().details()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::sink(
-            NETWORK_GRPC_SINK,
-            GrpcSinkConfig::definition().schema(),
-            SinkCompletion::Handled,
+        FactoryMetadata::reaction(
+            NETWORK_GRPC_REACTION,
+            GrpcReactionConfig::definition().schema(),
+            ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
             binds_inputs: true,
@@ -76,7 +76,7 @@ impl Factory for GrpcSinkFactory {
             ],
             erases_owned_state: true,
             services: drasi_plugin_sdk::HostServices {
-                sink_batching: true,
+                reaction_batching: true,
                 ..Default::default()
             },
             ..Capabilities::default()
@@ -89,9 +89,9 @@ impl Factory for GrpcSinkFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = GrpcSinkConfig::parse(request.configuration.clone())?;
-        let outputs = SinkOutputs::from_inputs(&request.inputs, &config.outputs)?;
-        Ok(Component::Sink(Box::new(component::GrpcSink::new(
+        let config = GrpcReactionConfig::parse(request.configuration.clone())?;
+        let outputs = ReactionOutputs::from_inputs(&request.inputs, &config.outputs)?;
+        Ok(Component::Reaction(Box::new(component::GrpcReaction::new(
             self.metadata().descriptor(request.id.clone())?,
             config,
             outputs,
@@ -103,7 +103,7 @@ impl Factory for GrpcSinkFactory {
     }
 }
 
-impl drasi_plugin_sdk::UpdatePlanner for GrpcSinkFactory {
+impl drasi_plugin_sdk::UpdatePlanner for GrpcReactionFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         component::assess(request)
     }

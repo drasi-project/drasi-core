@@ -107,9 +107,9 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -155,7 +155,7 @@ async fn run(
     let definition = definition(text);
     let query = definition.id.clone();
     let source = fixture_support::component_id(1);
-    let sink = fixture_support::component_id(2);
+    let reaction = fixture_support::component_id(2);
     let catalog = QueryResultsCatalog::new(graph).expect("catalog");
     let events = Arc::new(Mutex::new(Vec::new()));
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
@@ -182,11 +182,11 @@ async fn run(
             .catalog(catalog.clone()),
     )
     .expect("plugin query")
-    .sink(
-        ComponentName::try_new("sink").unwrap(),
+    .reaction(
+        ComponentName::try_new("reaction").unwrap(),
         Box::new(Collect {
             descriptor: descriptor(
-                sink.clone(),
+                reaction.clone(),
                 "in",
                 PortDirection::Input,
                 &QueryChangeCodec::schema(),
@@ -204,7 +204,7 @@ async fn run(
     .connect(
         EdgeDefinition::new(
             Endpoint::new(query.clone(), PortId::try_new("out").unwrap()),
-            Endpoint::new(sink, PortId::try_new("in").unwrap()),
+            Endpoint::new(reaction, PortId::try_new("in").unwrap()),
         ),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );

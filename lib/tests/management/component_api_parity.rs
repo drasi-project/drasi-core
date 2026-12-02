@@ -116,7 +116,7 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
                     stops: stops.clone(),
                 }),
             )
-            .sink(
+            .reaction(
                 ComponentName::try_new("output")?,
                 Box::new(PluginOutput {
                     descriptor: ComponentDescriptor::try_new(
@@ -210,9 +210,9 @@ impl Component for PluginOutput {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for PluginOutput {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for PluginOutput {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.sender.send(input.envelope).await?;
@@ -282,7 +282,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
                 query,
                 query_support::query_factory(),
             )
-            .sink(
+            .reaction(
                 ComponentName::try_new("output")?,
                 Box::new(PluginOutput {
                     descriptor: ComponentDescriptor::try_new(

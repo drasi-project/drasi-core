@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SSE template configuration types used by the SSE sink, which renders through
+//! SSE template configuration types used by the SSE reaction, which renders through
 //! `drasi-template-common`.
 
 use serde::{Deserialize, Serialize};

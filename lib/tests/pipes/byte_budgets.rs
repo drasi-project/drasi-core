@@ -428,10 +428,10 @@ async fn graph_export_restores_byte_policy_without_external_pipe_bindings() {
                 .expect("fixture UUID"),
             events.clone(),
         )))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         )))
@@ -508,10 +508,10 @@ async fn graph_export_restores_byte_policy_without_external_pipe_bindings() {
                 events.clone(),
             )))
         } else {
-            ConstructedComponent::sink(Box::new(CollectSink::new(
+            ConstructedComponent::reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 &["in"],
                 received.clone(),
             )))

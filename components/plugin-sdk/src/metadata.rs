@@ -9,7 +9,8 @@ use drasi_contracts::{
     BootstrapAcceptance, ComponentDescriptor, ComponentId, ComponentName, ComponentRole,
     ComponentSemanticKind, ComponentUpdateMode, ImplementationIdentity, OutputProgress,
     PluginIdentity, PortDescriptor, PortDirection, PortFormatAlternative, PortId, PortKind,
-    PortPrimaries, SchemaDescriptor, SinkCompletion, BOOTSTRAP_INPUT_PORT, BOOTSTRAP_OUTPUT_PORT,
+    PortPrimaries, ReactionCompletion, SchemaDescriptor, BOOTSTRAP_INPUT_PORT,
+    BOOTSTRAP_OUTPUT_PORT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -328,8 +329,8 @@ impl ConfigSchema {
 /// ignored. Optional query read semantics use the output-read extension; they
 /// do not introduce a query execution role or expose host runtime objects.
 ///
-/// `snapshot_inputs` lists the sink input ports whose registered handler can
-/// replace consumer state from a snapshot. It must match the constructed sink's
+/// `snapshot_inputs` lists the reaction input ports whose registered handler can
+/// replace consumer state from a snapshot. It must match the constructed reaction's
 /// actual per-port handlers exactly; an empty list means no input supports it.
 ///
 /// `output_snapshots` and `output_replays` list the output ports for which the
@@ -349,7 +350,7 @@ impl ConfigSchema {
 /// component whose descriptor matches the selection
 /// (`FactoryMetadata::for_configuration`).
 ///
-/// `binds_inputs` and `input_binding_updates` are only valid for a sink or
+/// `binds_inputs` and `input_binding_updates` are only valid for a reaction or
 /// transformer, which have inputs. The former supplies construction-time
 /// bindings and triggers reconstruction when they change; the latter delivers
 /// current bindings to the existing component at operation boundaries.
@@ -496,15 +497,15 @@ pub struct HostServices {
     /// A single-output source admits events through a Host-owned channel.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub source_admission: bool,
-    /// A sink or transformer reads committed snapshots of graph outputs.
+    /// A reaction or transformer reads committed snapshots of graph outputs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub output_snapshot_reads: bool,
-    /// A handled sink whose deliveries the Host owns.
+    /// A handled reaction whose deliveries the Host owns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consumer: Option<crate::ConsumerMode>,
-    /// An ordinary sink whose input batches the Host collects.
+    /// An ordinary reaction whose input batches the Host collects.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub sink_batching: bool,
+    pub reaction_batching: bool,
     /// A source coordinates paired bootstrap providers from its progress owners.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bootstrap_coordination: bool,
@@ -516,7 +517,7 @@ pub struct HostServices {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub credentials: bool,
     /// Durable component-scoped key-value state
-    /// (`ServiceBindings::state`); sources and sinks only.
+    /// (`ServiceBindings::state`); sources and reactions only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub component_state: bool,
 }
@@ -540,19 +541,20 @@ impl HostServices {
         );
         anyhow::ensure!(
             !self.output_snapshot_reads
-                || matches!(role, ComponentRole::Sink | ComponentRole::Transformer),
-            "output snapshot reads require a sink or transformer"
+                || matches!(role, ComponentRole::Reaction | ComponentRole::Transformer),
+            "output snapshot reads require a reaction or transformer"
         );
         if let Some(mode) = self.consumer {
             mode.validate_factory(metadata)?;
         }
         anyhow::ensure!(
-            !self.sink_batching || role == ComponentRole::Sink,
-            "host-owned batching requires a sink"
+            !self.reaction_batching || role == ComponentRole::Reaction,
+            "host-owned batching requires a reaction"
         );
         anyhow::ensure!(
-            !self.component_state || matches!(role, ComponentRole::Source | ComponentRole::Sink),
-            "component state requires a source or sink"
+            !self.component_state
+                || matches!(role, ComponentRole::Source | ComponentRole::Reaction),
+            "component state requires a source or reaction"
         );
         // Contradictions: each pair names two owners of the same fact.
         anyhow::ensure!(
@@ -560,7 +562,7 @@ impl HostServices {
             "source admission owns the source's replay; it cannot also declare a progress owner"
         );
         anyhow::ensure!(
-            !(self.consumer.is_some() && self.sink_batching),
+            !(self.consumer.is_some() && self.reaction_batching),
             "a consumer's deliveries are Host-owned; it cannot also declare Host-owned batching"
         );
         anyhow::ensure!(
@@ -747,7 +749,7 @@ pub struct FactoryMetadata {
     pub configuration_version: u32,
     pub configuration: ConfigSchema,
     pub ports: Vec<PortDescriptor>,
-    pub completion: Option<SinkCompletion>,
+    pub completion: Option<ReactionCompletion>,
     pub capabilities: Capabilities,
 }
 
@@ -793,16 +795,16 @@ impl FactoryMetadata {
         )
     }
 
-    /// A sink with one input port, `in`, that acknowledges delivery as
+    /// A reaction with one input port, `in`, that acknowledges delivery as
     /// `completion` declares.
-    pub fn sink(
+    pub fn reaction(
         implementation: impl Into<std::sync::Arc<str>>,
         configuration: ConfigSchema,
-        completion: SinkCompletion,
+        completion: ReactionCompletion,
     ) -> Self {
         Self::declare(
             implementation,
-            ComponentRole::Sink,
+            ComponentRole::Reaction,
             configuration,
             vec![graph_change_port(PortId::input(), PortDirection::Input)],
             Some(completion),
@@ -831,7 +833,7 @@ impl FactoryMetadata {
         role: ComponentRole,
         configuration: ConfigSchema,
         ports: Vec<PortDescriptor>,
-        completion: Option<SinkCompletion>,
+        completion: Option<ReactionCompletion>,
     ) -> Self {
         Self {
             implementation: self::implementation(implementation),
@@ -986,7 +988,7 @@ impl FactoryMetadata {
             match self.role {
                 ComponentRole::Source => inputs == 0 && outputs > 0,
                 ComponentRole::Transformer => inputs > 0 && outputs > 0,
-                ComponentRole::Sink => inputs > 0 && outputs == 0,
+                ComponentRole::Reaction => inputs > 0 && outputs == 0,
                 ComponentRole::Service => inputs == 0 && outputs == 0,
                 // Plugins publish bootstrap providers as bootstrap factories.
                 ComponentRole::BootstrapProvider => false,
@@ -1016,8 +1018,8 @@ impl FactoryMetadata {
             );
         }
         anyhow::ensure!(
-            (self.role == ComponentRole::Sink) == self.completion.is_some(),
-            "only sinks must declare a completion boundary"
+            (self.role == ComponentRole::Reaction) == self.completion.is_some(),
+            "only reactions must declare a completion boundary"
         );
         for port in &self.ports {
             anyhow::ensure!(
@@ -1026,7 +1028,7 @@ impl FactoryMetadata {
                 port.id()
             );
             if let Some(completion) = self.completion {
-                drasi_contracts::validate_sink_completion(completion, port.requirements())?;
+                drasi_contracts::validate_reaction_completion(completion, port.requirements())?;
             }
         }
         self.validate_port_formats(schemas)?;
@@ -1037,13 +1039,19 @@ impl FactoryMetadata {
         );
         anyhow::ensure!(
             !c.binds_inputs
-                || matches!(self.role, ComponentRole::Sink | ComponentRole::Transformer),
-            "binding inputs requires a sink or transformer"
+                || matches!(
+                    self.role,
+                    ComponentRole::Reaction | ComponentRole::Transformer
+                ),
+            "binding inputs requires a reaction or transformer"
         );
         anyhow::ensure!(
             !c.input_binding_updates
-                || matches!(self.role, ComponentRole::Sink | ComponentRole::Transformer),
-            "input-binding updates require a sink or transformer"
+                || matches!(
+                    self.role,
+                    ComponentRole::Reaction | ComponentRole::Transformer
+                ),
+            "input-binding updates require a reaction or transformer"
         );
         anyhow::ensure!(
             !c.reread_check || self.role == ComponentRole::Source,
@@ -1138,8 +1146,8 @@ impl FactoryMetadata {
             "optional bootstrap requires a quiescent or bounded bootstrap input"
         );
         anyhow::ensure!(
-            c.snapshot_inputs.is_empty() || self.role == ComponentRole::Sink,
-            "snapshot capability requires a sink"
+            c.snapshot_inputs.is_empty() || self.role == ComponentRole::Reaction,
+            "snapshot capability requires a reaction"
         );
         let mut snapshot_inputs = BTreeSet::new();
         for port in &c.snapshot_inputs {

@@ -268,9 +268,9 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -297,7 +297,7 @@ fn port(id: ComponentId, direction: PortDirection, schema: &Schema) -> Component
 }
 
 /// The configured query fed by an orders source (component 1) and a
-/// customers source (component 2), with a sink (component 3) on its output.
+/// customers source (component 2), with a reaction (component 3) on its output.
 fn joined_graph(
     query: &drasi_lib::config::AssignedQueryConfig,
     bindings: plugin_query::Bindings,
@@ -332,18 +332,18 @@ fn joined_graph(
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             );
     }
-    let sink = fixture_support::component_id(3);
+    let reaction = fixture_support::component_id(3);
     Ok(plugin_query::add(
         builder,
         ComponentName::try_new("joined")?,
         &definition(query),
         bindings,
     )?
-    .sink(
-        ComponentName::try_new("sink")?,
+    .reaction(
+        ComponentName::try_new("reaction")?,
         Box::new(Collect {
             descriptor: port(
-                sink.clone(),
+                reaction.clone(),
                 PortDirection::Input,
                 &QueryChangeCodec::schema(),
             ),
@@ -351,7 +351,7 @@ fn joined_graph(
         }),
     )
     .connect(
-        EdgeDefinition::new(endpoint(query.id.clone(), "out"), endpoint(sink, "in")),
+        EdgeDefinition::new(endpoint(query.id.clone(), "out"), endpoint(reaction, "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     ))
 }

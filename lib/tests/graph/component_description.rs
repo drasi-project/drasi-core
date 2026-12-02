@@ -105,9 +105,9 @@ impl Component for Consumer {
 }
 
 #[async_trait]
-impl EnvelopeSink for Consumer {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Consumer {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -180,7 +180,7 @@ impl ComponentFactory for ConsumerFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::sink(Box::new(Consumer {
+        Ok(ConstructedComponent::reaction(Box::new(Consumer {
             description: describe_consumer(&context.specification),
             descriptor: context.specification.descriptor.clone(),
         })))
@@ -213,7 +213,7 @@ fn factory_descriptor(name: &str, role: ComponentRole) -> FactoryDescriptor {
             allow_additional: true,
             ..Default::default()
         },
-        dependencies: if role == ComponentRole::Sink {
+        dependencies: if role == ComponentRole::Reaction {
             BTreeMap::from([(
                 Arc::from("store"),
                 ResourceRequirement {
@@ -280,8 +280,8 @@ fn consumer_spec(
 ) -> ComponentSpecification {
     ComponentSpecification {
         descriptor: consumer_descriptor(id),
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
+        role: ComponentRole::Reaction,
+        completion: Some(ReactionCompletion::Handled),
         implementation: factory.0.implementation.clone(),
         configuration_version: 1,
         configuration: BTreeMap::from([(Arc::from("delivery"), literal(delivery))]),
@@ -317,7 +317,7 @@ impl Fixture {
             ))),
             consumers: Arc::new(ConsumerFactory(factory_descriptor(
                 "test/described-consumer",
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
             ))),
         }
     }

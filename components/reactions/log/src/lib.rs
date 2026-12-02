@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Log sink plugin (`drasi.standard/log`).
+//! Log reaction plugin (`drasi.standard/log`).
 //!
 //! Renders each standard graph change with a per-output Handlebars template
 //! (or as JSON / the legacy compact form) and emits it to the host's logger
@@ -20,27 +20,27 @@ pub mod config;
 mod output;
 mod render;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, SinkCompletion, SinkOutputs};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
     Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
 };
 use std::sync::Arc;
 
-pub use config::LogSinkConfig;
+pub use config::LogReactionConfig;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const STANDARD_LOG: &str = "drasi.standard/log";
 
 /// Factory for `drasi.standard/log`.
-pub struct LogSinkFactory;
+pub struct LogReactionFactory;
 
 /// The plugin definition exported by the dynamic library.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(LogSinkFactory)],
+        vec![Arc::new(LogReactionFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -48,24 +48,24 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-impl Factory for LogSinkFactory {
+impl Factory for LogReactionFactory {
     /// Inputs do not key delivery on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        let config = LogSinkConfig::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_sink(config.on_permanent_failure))
+        let config = LogReactionConfig::parse(request.request.configuration.clone())?;
+        Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        LogSinkConfig::definition().details()
+        LogReactionConfig::definition().details()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::sink(
+        FactoryMetadata::reaction(
             STANDARD_LOG,
-            LogSinkConfig::definition().schema(),
-            SinkCompletion::Handled,
+            LogReactionConfig::definition().schema(),
+            ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
             binds_inputs: true,
@@ -82,9 +82,9 @@ impl Factory for LogSinkFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = LogSinkConfig::parse(request.configuration.clone())?;
-        let outputs = SinkOutputs::from_inputs(&request.inputs, &config.outputs)?;
-        Ok(Component::Sink(Box::new(component::LogSink::new(
+        let config = LogReactionConfig::parse(request.configuration.clone())?;
+        let outputs = ReactionOutputs::from_inputs(&request.inputs, &config.outputs)?;
+        Ok(Component::Reaction(Box::new(component::LogReaction::new(
             self.metadata().descriptor(request.id.clone())?,
             config,
             outputs,
@@ -96,7 +96,7 @@ impl Factory for LogSinkFactory {
     }
 }
 
-impl drasi_plugin_sdk::UpdatePlanner for LogSinkFactory {
+impl drasi_plugin_sdk::UpdatePlanner for LogReactionFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         component::assess(request)
     }

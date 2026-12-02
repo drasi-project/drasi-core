@@ -576,9 +576,9 @@ impl Component for Consumer {
 }
 
 #[async_trait]
-impl EnvelopeSink for Consumer {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Consumer {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.output.send(input.envelope).await?;
@@ -609,7 +609,7 @@ async fn verify_late_connection(late_stream: bool) {
                 PipeRequirements::default(),
             )],
         )
-        .expect("sink descriptor"),
+        .expect("reaction descriptor"),
         output: send.clone(),
     };
     let (publish, incoming) = tokio::sync::mpsc::channel(1);
@@ -675,10 +675,10 @@ async fn verify_late_connection(late_stream: bool) {
         let consumer = control
             .add_component(ComponentAddition::new(
                 ComponentName::try_new("consumer").expect("deferred dependency fixture name"),
-                ConstructedComponent::sink(Box::new(consumer())),
+                ConstructedComponent::reaction(Box::new(consumer())),
             ))
             .await
-            .expect("sink declaration");
+            .expect("reaction declaration");
         tokio::time::timeout(Duration::from_secs(5), consumer.wait_started())
             .await
             .unwrap_or_else(|_| panic!("unconnected consumer: {:?}", consumer.observed()))
@@ -800,7 +800,7 @@ async fn verify_declared_connection_before_producer() {
         .expect("consumer descriptor");
         let (send, mut receive) = tokio::sync::mpsc::channel(1);
         let mut graph = Graph::builder("declared-connection")
-            .fixture_sink(Box::new(Consumer {
+            .fixture_reaction(Box::new(Consumer {
                 descriptor: descriptor.clone(),
                 output: send.clone(),
             }))
@@ -835,7 +835,7 @@ async fn verify_declared_connection_before_producer() {
             let mut bindings = TopologyBindings::default();
             bindings.components.insert(
                 binding.clone(),
-                ConstructedComponent::sink(Box::new(Consumer {
+                ConstructedComponent::reaction(Box::new(Consumer {
                     descriptor,
                     output: send,
                 })),

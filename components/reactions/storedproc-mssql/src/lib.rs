@@ -1,11 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! SQL Server stored-procedure sink (`drasi.mssql/storedproc`).
+//! SQL Server stored-procedure reaction (`drasi.mssql/storedproc`).
 //!
 //! An external consumer of the host `DeliveryRunner`: each operation runs in
 //! its own SQL Server transaction that executes the rendered procedure call
-//! and advances this sink's destination cursor row, so an operation commits
+//! and advances this reaction's destination cursor row, so an operation commits
 //! exactly once when the procedure does not commit on its own. Templates are
 //! parameter-only: every value is bound as `@P1…@Pn`.
 //!
@@ -22,7 +22,7 @@ mod session;
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
-use drasi_storedproc_common::{StoredProcFactory, StoredProcSink};
+use drasi_storedproc_common::{StoredProcFactory, StoredProcReaction};
 use std::sync::Arc;
 
 pub use backend::MsSql;
@@ -40,7 +40,7 @@ pub type MsSqlStoredProcFactory = StoredProcFactory<MsSql>;
 #[allow(non_upper_case_globals)]
 pub const MsSqlStoredProcFactory: MsSqlStoredProcFactory = StoredProcFactory::new();
 /// The SQL Server stored-procedure consumer.
-pub type MsSqlStoredProcSink = StoredProcSink<MsSql>;
+pub type MsSqlStoredProcReaction = StoredProcReaction<MsSql>;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(

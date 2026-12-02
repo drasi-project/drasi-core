@@ -170,7 +170,7 @@ async fn basic() -> anyhow::Result<()> {
         .clone();
     core.add_components(
         ComponentBatch::builder()
-            .sink(ComponentName::try_new("alerts")?, Box::new(reaction))
+            .reaction(ComponentName::try_new("alerts")?, Box::new(reaction))
             .connect(
                 EdgeDefinition::new(
                     Endpoint::new(query_id, PortId::try_new("out")?),
@@ -383,9 +383,9 @@ impl Component for Alerts {
 }
 
 #[async_trait]
-impl EnvelopeSink for Alerts {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Accepted
+impl EnvelopeReaction for Alerts {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Accepted
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.sender
@@ -458,7 +458,7 @@ async fn graph() -> anyhow::Result<()> {
             query,
             query_factory.clone(),
         )
-        .sink(ComponentName::try_new("alerts")?, Box::new(alerts));
+        .reaction(ComponentName::try_new("alerts")?, Box::new(alerts));
     for producer in ["inventory", "audit", "low-stock"] {
         batch = batch.bind_stream(
             endpoint(producer, "out")?,

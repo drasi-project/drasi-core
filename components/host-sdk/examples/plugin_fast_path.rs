@@ -125,9 +125,9 @@ impl Component for Output {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Output {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Output {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let changes = GraphChangeCodec::decode_changes(&input.envelope)?;
@@ -203,7 +203,7 @@ async fn main() -> Result<()> {
             factory.specification(id("plugin")?, json!({"stream":"plugin/out","add":1}))?,
             factory,
         )
-        .sink(
+        .reaction(
             name("output")?,
             Box::new(Output {
                 descriptor: descriptor("output", "in", PortDirection::Input)?,

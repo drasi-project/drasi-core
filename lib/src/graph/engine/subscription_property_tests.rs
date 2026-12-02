@@ -434,9 +434,9 @@ impl crate::graph::Component for Member {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Member {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Member {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -473,7 +473,7 @@ impl MemberFactory {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new("test/subscription-member", "1")
                     .expect("implementation"),
-                role: crate::graph::ComponentRole::Sink,
+                role: crate::graph::ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),
                 dependencies: BTreeMap::new(),
@@ -486,8 +486,8 @@ impl MemberFactory {
     fn specification(&self) -> ComponentSpecification {
         ComponentSpecification {
             descriptor: durable_descriptor(REPLACEABLE),
-            role: crate::graph::ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: crate::graph::ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -533,7 +533,7 @@ impl ComponentFactory for MemberFactory {
                 })?
                 .forget();
         }
-        Ok(ConstructedComponent::sink(Box::new(Member::new(
+        Ok(ConstructedComponent::reaction(Box::new(Member::new(
             REPLACEABLE,
             Kind::Durable,
             &self.record,
@@ -541,7 +541,7 @@ impl ComponentFactory for MemberFactory {
     }
 }
 
-/// A sink without a snapshot: the reaction (no progress at all) and the
+/// A reaction without a snapshot: the reaction (no progress at all) and the
 /// memory subscriber behind the relay (volatile progress the graph keeps).
 struct Observer {
     descriptor: ComponentDescriptor,
@@ -583,9 +583,9 @@ impl crate::graph::Component for Observer {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Observer {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Observer {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let system = input.envelope.system();
@@ -878,7 +878,7 @@ impl World {
             .transformer(name("relay"), Box::new(Relay::new()))
             .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
             .connect(edge(SOURCE, RELAY), self.pipe())
-            .sink(
+            .reaction(
                 name("reaction"),
                 Box::new(Observer::new(
                     REACTION,
@@ -887,7 +887,7 @@ impl World {
                 )),
             )
             .connect(edge(SOURCE, REACTION), self.pipe())
-            .sink(
+            .reaction(
                 name("relayed-memory"),
                 Box::new(Observer::new(
                     RELAYED_MEMORY,
@@ -902,7 +902,7 @@ impl World {
             builder = if spec.replaceable {
                 builder.component(label, self.factory.specification(), self.factory.clone())
             } else {
-                builder.sink(
+                builder.reaction(
                     label,
                     Box::new(
                         Member::new(*component, spec.kind, &spec.record)
@@ -1290,7 +1290,7 @@ impl World {
                         .add_component(
                             ComponentAddition::new(
                             name(&format!("member-{component:x}")),
-                            ConstructedComponent::sink(Box::new(Member::new(
+                            ConstructedComponent::reaction(Box::new(Member::new(
                                 component, kind, &record,
                             ))),
                         )

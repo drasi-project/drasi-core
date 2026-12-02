@@ -1,16 +1,16 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! One delivery-failure model for every sink node.
+//! One delivery-failure model for every reaction node.
 //!
 //! A failed `handle` is classified by the [`DeliveryFailure`] in its chain:
 //! transient failures (and unclassified errors) are retried in place, with the
 //! same input, using bounded exponential backoff with jitter; permanent
-//! failures follow the sink's declared [`PermanentFailurePolicy`]. A panic,
+//! failures follow the reaction's declared [`PermanentFailurePolicy`]. A panic,
 //! interruption or a terminal lifecycle error still fails the node, because
 //! the activation itself can no longer deliver.
 //!
-//! While a sink retries, its observed component stays `Running`, its health is
+//! While a reaction retries, its observed component stays `Running`, its health is
 //! `Degraded` and its failure is the last error as a retryable processing
 //! failure. Skipped inputs are counted in `ObservedComponent::skipped_inputs`.
 //! The node publishes both through the graph's metadata notification, which
@@ -73,7 +73,7 @@ pub(super) fn classify(error: &anyhow::Error) -> FailureAction {
 
 /// The delay before retry `attempt` (1-based), by the shared pacing policy
 /// (`drasi_contracts::reconnect`): exponential from [`INITIAL_DELAY`],
-/// capped at [`MAX_DELAY`], with jitter in the upper half so retrying sinks
+/// capped at [`MAX_DELAY`], with jitter in the upper half so retrying reactions
 /// do not synchronise, and never shorter than a destination's retry-after
 /// hint, bounded by [`MAX_RETRY_AFTER`].
 pub(super) fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
@@ -85,7 +85,7 @@ pub(super) fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
     )
 }
 
-/// The permanent-failure policy a sink declared in its description.
+/// The permanent-failure policy a reaction declared in its description.
 pub(super) fn permanent_policy(
     description: Option<drasi_contracts::ComponentDescription>,
 ) -> PermanentFailurePolicy {
@@ -102,16 +102,16 @@ struct Status {
     changed: bool,
 }
 
-/// A sink node's delivery status, owned by its construction generation and
+/// A reaction node's delivery status, owned by its construction generation and
 /// published into the observed graph by the controller.
-pub(super) struct SinkDeliveryStatus {
+pub(super) struct ReactionDeliveryStatus {
     id: ComponentId,
     generation: ComponentGeneration,
     changes: MetadataChanges,
     status: Mutex<Status>,
 }
 
-impl SinkDeliveryStatus {
+impl ReactionDeliveryStatus {
     pub(super) fn new(
         id: ComponentId,
         generation: ComponentGeneration,
@@ -181,7 +181,7 @@ impl SinkDeliveryStatus {
     }
 }
 
-/// Publish changed component metadata, first applying changed sink delivery
+/// Publish changed component metadata, first applying changed reaction delivery
 /// statuses to the observed graph.
 pub(super) fn publish(graph: &Graph) {
     let changed: Vec<ComponentId> = graph

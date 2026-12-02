@@ -155,8 +155,8 @@ async fn scenario() -> Result<()> {
             query,
             query_factory,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
             Box::new(reaction),
         )

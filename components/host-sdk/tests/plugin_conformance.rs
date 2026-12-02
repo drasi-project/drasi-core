@@ -17,7 +17,7 @@ use drasi_lib::graph::{GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::testing::{
-    Offer, SinkConformance, SinkProbe, SourceConformance, SourceProbe, STEP_TIMEOUT,
+    Offer, ReactionConformance, ReactionProbe, SourceConformance, SourceProbe, STEP_TIMEOUT,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const SOURCE_ID: &str = "00000000-0000-4000-8000-0000000000c1";
-const SINK_ID: &str = "00000000-0000-4000-8000-0000000000c2";
+const REACTION_ID: &str = "00000000-0000-4000-8000-0000000000c2";
 const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
 const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 
@@ -103,15 +103,15 @@ impl SourceProbe for HttpProbe {
     }
 }
 
-fn capture_sink() -> Result<SinkConformance<'static, LoadedTarget>> {
-    SinkConformance::with_target(
+fn capture_reaction() -> Result<ReactionConformance<'static, LoadedTarget>> {
+    ReactionConformance::with_target(
         LoadedTarget::load(library("drasi-reaction-capture")?, STANDARD_CAPTURE)?,
-        SINK_ID,
+        REACTION_ID,
         Vec::new(),
     )
 }
 
-/// Observes the capture sink's JSON-lines file.
+/// Observes the capture reaction's JSON-lines file.
 struct CaptureProbe {
     _directory: tempfile::TempDir,
     path: PathBuf,
@@ -144,7 +144,7 @@ impl CaptureProbe {
 }
 
 #[async_trait]
-impl SinkProbe for CaptureProbe {
+impl ReactionProbe for CaptureProbe {
     fn input(&self, sequence: u64) -> Result<InputEnvelope> {
         let change = SourceChange::Insert {
             element: Element::Node {
@@ -236,15 +236,17 @@ fn loaded_http_source_configuration_and_assessment() -> Result<()> {
     )
 }
 
-both_flavors!(loaded_capture_sink_lifecycle, async {
+both_flavors!(loaded_capture_reaction_lifecycle, async {
     let probe = CaptureProbe::new()?;
-    capture_sink()?
+    capture_reaction()?
         .lifecycle(probe.configuration(), &probe)
         .await
-        .context("loaded capture sink lifecycle")
+        .context("loaded capture reaction lifecycle")
 });
 
-both_flavors!(loaded_capture_sink_dispose_matrix, async {
+both_flavors!(loaded_capture_reaction_dispose_matrix, async {
     let probe = CaptureProbe::new()?;
-    capture_sink()?.dispose_matrix(probe.configuration()).await
+    capture_reaction()?
+        .dispose_matrix(probe.configuration())
+        .await
 });

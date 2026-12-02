@@ -1,10 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The gRPC sink component: lifecycle, management and delivery.
+//! The gRPC reaction component: lifecycle, management and delivery.
 
 use crate::{
-    config::{ascii_metadata, GrpcSinkConfig, OutputFormat},
+    config::{ascii_metadata, GrpcReactionConfig, OutputFormat},
     proto::reaction,
     render::Renderer,
     transport::{self, ChangeClient, Failure},
@@ -13,7 +13,7 @@ use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
     ChangeNotification, ComponentDescriptor, DeliveryFailure, InputEnvelope,
-    PermanentFailurePolicy, SinkBatching, SinkCompletion, SinkOutputs,
+    PermanentFailurePolicy, ReactionBatching, ReactionCompletion, ReactionOutputs,
 };
 use drasi_grpc_common::{
     convert_json_to_proto_struct,
@@ -34,7 +34,7 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSink, UpdateRequest,
+    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginReaction, UpdateRequest,
 };
 use std::{collections::BTreeMap, time::Duration};
 use tonic::{
@@ -66,7 +66,7 @@ struct Live {
 }
 
 impl Live {
-    fn new(config: &GrpcSinkConfig) -> Result<Self> {
+    fn new(config: &GrpcReactionConfig) -> Result<Self> {
         let adaptive = config
             .adaptive
             .as_ref()
@@ -101,12 +101,12 @@ impl Live {
         })
     }
 
-    fn batching(&self) -> Option<SinkBatching> {
+    fn batching(&self) -> Option<ReactionBatching> {
         if let Some(adaptive) = &self.adaptive {
             return Some(adaptive.current());
         }
-        (self.fixed_batch_size > 1).then_some(SinkBatching {
-            max_inputs: self.fixed_batch_size.min(SinkBatching::MAX_INPUTS),
+        (self.fixed_batch_size > 1).then_some(ReactionBatching {
+            max_inputs: self.fixed_batch_size.min(ReactionBatching::MAX_INPUTS),
             max_operations: self.fixed_batch_size,
             max_bytes: self.max_batch_bytes,
             max_delay_ms: self.fixed_flush_ms,
@@ -121,7 +121,7 @@ impl Live {
     }
 }
 
-/// The receiver connection while the sink is started.
+/// The receiver connection while the reaction is started.
 struct Connection {
     endpoint: Endpoint,
     client: ChangeClient,
@@ -170,20 +170,20 @@ fn delivery_id_bytes(key: &ChangeBatchKey) -> usize {
         + METADATA_ENTRY_FRAMING_BYTES
 }
 
-pub(crate) struct GrpcSink {
+pub(crate) struct GrpcReaction {
     descriptor: ComponentDescriptor,
-    config: GrpcSinkConfig,
-    outputs: SinkOutputs,
+    config: GrpcReactionConfig,
+    outputs: ReactionOutputs,
     live: Live,
     connection: Option<Connection>,
     paused: bool,
 }
 
-impl GrpcSink {
+impl GrpcReaction {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
-        config: GrpcSinkConfig,
-        outputs: SinkOutputs,
+        config: GrpcReactionConfig,
+        outputs: ReactionOutputs,
     ) -> Result<Self> {
         config.validate_outputs(&outputs)?;
         transport::endpoint(&config)?;
@@ -227,7 +227,7 @@ impl GrpcSink {
                 ));
             };
             log::warn!(
-                "gRPC sink connect retry: component={} attempt={} error={}",
+                "gRPC reaction connect retry: component={} attempt={} error={}",
                 self.descriptor.id(),
                 retry.attempt(),
                 sanitize(&format!("{error:#}"))
@@ -285,7 +285,7 @@ impl GrpcSink {
     }
 
     async fn process(&mut self, inputs: Vec<InputEnvelope>) -> Result<()> {
-        ensure!(self.running(), "gRPC sink is not started");
+        ensure!(self.running(), "gRPC reaction is not started");
         let notifications = inputs
             .iter()
             .map(|input| wire::notifications(input, &self.outputs))
@@ -398,7 +398,7 @@ impl GrpcSink {
             let connection = self
                 .connection
                 .as_mut()
-                .context("gRPC sink is not started")?;
+                .context("gRPC reaction is not started")?;
             let mut request = Request::from_parts(
                 headers.clone(),
                 tonic::Extensions::default(),
@@ -455,7 +455,7 @@ impl GrpcSink {
                 )));
             };
             log::warn!(
-                "gRPC sink retry: component={} output={} attempt={} error={error:#}",
+                "gRPC reaction retry: component={} output={} attempt={} error={error:#}",
                 self.descriptor.id(),
                 sanitize(&batch.key.endpoint()),
                 retry.attempt()
@@ -475,7 +475,7 @@ impl GrpcSink {
 ///   connect timeout, keepalive, compression and `maxRequestBytes`.
 /// * Replace: output aliases and `onPermanentFailure` (part of the
 ///   description captured at construction).
-pub(crate) fn plan(current: &GrpcSinkConfig, proposed: &GrpcSinkConfig) -> Assessment {
+pub(crate) fn plan(current: &GrpcReactionConfig, proposed: &GrpcReactionConfig) -> Assessment {
     use UpdateBoundary::*;
     let mut planner = BoundaryPlanner::default();
     let (c, p) = (current, proposed);
@@ -550,12 +550,12 @@ pub(crate) fn plan(current: &GrpcSinkConfig, proposed: &GrpcSinkConfig) -> Asses
 /// bound inputs replaces the component.
 pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     ensure_same_component(request)?;
-    let current = GrpcSinkConfig::parse(request.current.configuration.clone())
+    let current = GrpcReactionConfig::parse(request.current.configuration.clone())
         .context("current configuration")?;
-    let proposed = GrpcSinkConfig::parse(request.proposed.configuration.clone())
+    let proposed = GrpcReactionConfig::parse(request.proposed.configuration.clone())
         .context("proposed configuration")?;
     if !request.proposed.inputs.is_empty() {
-        let outputs = SinkOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
+        let outputs = ReactionOutputs::from_inputs(&request.proposed.inputs, &proposed.outputs)?;
         proposed.validate_outputs(&outputs)?;
     }
     if inputs_changed(request) {
@@ -575,7 +575,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl PluginComponent for GrpcSink {
+impl PluginComponent for GrpcReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -598,7 +598,7 @@ impl PluginComponent for GrpcSink {
             return Err(LifecycleError::cancelled());
         }
         if self.running() {
-            return Err(anyhow::anyhow!("gRPC sink is already started").into());
+            return Err(anyhow::anyhow!("gRPC reaction is already started").into());
         }
         let endpoint = transport::endpoint(&self.config)?;
         let channel = if self.config.require_connected_at_start {
@@ -613,7 +613,7 @@ impl PluginComponent for GrpcSink {
         self.paused = false;
         Ok(())
     }
-    /// Host-driven: the sink owns no worker. The host calls no `handle`
+    /// Host-driven: the reaction owns no worker. The host calls no `handle`
     /// while paused and settles the in-flight one (whose retries are bounded
     /// by `retryBudgetMs`) before Pause completes.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
@@ -632,7 +632,7 @@ impl PluginComponent for GrpcSink {
         self.paused = false;
         Ok(())
     }
-    /// The sink owns no destination-side state; `Preserve` and `Erase` are
+    /// The reaction owns no destination-side state; `Preserve` and `Erase` are
     /// idempotent no-ops.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         self.connection = None;
@@ -641,7 +641,7 @@ impl PluginComponent for GrpcSink {
 }
 
 #[async_trait]
-impl PluginManagement for GrpcSink {
+impl PluginManagement for GrpcReaction {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -651,13 +651,13 @@ impl PluginManagement for GrpcSink {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current =
-            GrpcSinkConfig::parse(update.request.current.configuration.clone()).map_err(refused)?;
-        let proposed = GrpcSinkConfig::parse(update.request.proposed.configuration.clone())
+        let current = GrpcReactionConfig::parse(update.request.current.configuration.clone())
+            .map_err(refused)?;
+        let proposed = GrpcReactionConfig::parse(update.request.proposed.configuration.clone())
             .map_err(refused)?;
         if current != self.config {
             return Err(refused(
-                "the sink configuration changed after the update was assessed",
+                "the reaction configuration changed after the update was assessed",
             ));
         }
         let Some(plan) = assess(&update.request).map_err(refused)?.plan() else {
@@ -677,7 +677,7 @@ impl PluginManagement for GrpcSink {
             }
             UpdateBoundary::Stop => {
                 if self.running() {
-                    return Err(refused("restart updates require a stopped sink"));
+                    return Err(refused("restart updates require a stopped reaction"));
                 }
                 transport::endpoint(&proposed).map_err(refused)?;
             }
@@ -692,18 +692,18 @@ impl PluginManagement for GrpcSink {
 }
 
 #[async_trait]
-impl PluginSink for GrpcSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl PluginReaction for GrpcReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    fn batching(&self) -> Result<Option<SinkBatching>> {
+    fn batching(&self) -> Result<Option<ReactionBatching>> {
         Ok(self.live.batching())
     }
     /// Accepts any nonempty host batch. Requests are split by the current
     /// item and byte limits, so a batch collected under an earlier policy
     /// (before an in-place update) is still delivered.
     async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> Result<()> {
-        ensure!(!inputs.is_empty(), "empty gRPC sink batch");
+        ensure!(!inputs.is_empty(), "empty gRPC reaction batch");
         self.process(inputs).await
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {

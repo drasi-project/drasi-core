@@ -72,9 +72,9 @@ pub(crate) fn write_lines(writer: &mut dyn Write, bytes: &[u8]) -> std::io::Resu
 
 type Request = (Vec<u8>, oneshot::Sender<std::io::Result<()>>);
 
-/// One blocking writer thread per standard stream, shared by every log sink
+/// One blocking writer thread per standard stream, shared by every log reaction
 /// in the process (or library). A write that blocks on a full pipe blocks
-/// only this thread; waiting sinks remain cancellable.
+/// only this thread; waiting reactions remain cancellable.
 pub(crate) struct StreamWriter(mpsc::Sender<Request>);
 
 impl StreamWriter {

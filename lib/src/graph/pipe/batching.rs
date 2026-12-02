@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use crate::graph::{
-    ChangeEnvelope, Delivery, ExecutionContext, InputEnvelope, PipeError, PortId, SinkBatching,
+    ChangeEnvelope, Delivery, ExecutionContext, InputEnvelope, PipeError, PortId, ReactionBatching,
 };
 use std::{collections::VecDeque, time::Duration};
 use tokio::time::Instant;
@@ -13,7 +13,7 @@ pub(crate) struct BatchBuffer {
     pub after: u64,
     pub deadline: Instant,
     pub finished: bool,
-    limits: SinkBatching,
+    limits: ReactionBatching,
     port: PortId,
     bytes: usize,
     operations: usize,
@@ -21,7 +21,7 @@ pub(crate) struct BatchBuffer {
 }
 
 impl BatchBuffer {
-    pub fn new(limits: SinkBatching, port: PortId) -> Result<Self, PipeError> {
+    pub fn new(limits: ReactionBatching, port: PortId) -> Result<Self, PipeError> {
         limits.validate().map_err(PipeError::Backend)?;
         Ok(Self {
             deliveries: VecDeque::new(),
@@ -41,7 +41,7 @@ impl BatchBuffer {
         envelope: &ChangeEnvelope,
         context: &ExecutionContext,
     ) -> Result<usize, PipeError> {
-        SinkBatching::input_size(&InputEnvelope {
+        ReactionBatching::input_size(&InputEnvelope {
             execution_context: context.clone(),
             port: self.port.clone(),
             envelope: envelope.clone(),
@@ -63,7 +63,7 @@ impl BatchBuffer {
     }
 
     fn is_barrier(&self, envelope: &ChangeEnvelope) -> bool {
-        SinkBatching::is_barrier(&InputEnvelope {
+        ReactionBatching::is_barrier(&InputEnvelope {
             execution_context: Default::default(),
             port: self.port.clone(),
             envelope: envelope.clone(),

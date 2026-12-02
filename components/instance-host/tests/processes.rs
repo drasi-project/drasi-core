@@ -839,7 +839,7 @@ fn standard(
             PipeRequirements::default(),
         ));
     }
-    if role != ComponentRole::Sink {
+    if role != ComponentRole::Reaction {
         ports.push(PortDescriptor::new(
             PortId::try_new("out")?,
             PortDirection::Output,
@@ -872,7 +872,7 @@ fn standard(
                     .expect("component plugin provenance"),
             )?,
             role,
-            completion: (role == ComponentRole::Sink).then_some(SinkCompletion::Handled),
+            completion: (role == ComponentRole::Reaction).then_some(ReactionCompletion::Handled),
             implementation: identity,
             configuration_version: 1,
             configuration: values
@@ -1024,14 +1024,14 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         ComponentId::try_new("00000000-0000-0000-0000-0000000003c4")?,
         ComponentName::try_new("parent/capture")?,
         "drasi.standard/capture",
-        ComponentRole::Sink,
+        ComponentRole::Reaction,
         json!({"path":output}),
     )?;
     bridge(
         &mut parent_config,
         ComponentName::try_new("to-child")?,
         &outgoing,
-        ComponentRole::Sink,
+        ComponentRole::Reaction,
     )?;
     bridge(
         &mut parent_config,
@@ -1049,7 +1049,7 @@ fn real_bidirectional_data_drains_through_cuts_before_process_exit() -> Result<(
         &mut child_config,
         ComponentName::try_new("to-parent")?,
         &returning,
-        ComponentRole::Sink,
+        ComponentRole::Reaction,
     )?;
     standard(
         &mut child_config,
@@ -1197,7 +1197,7 @@ fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Resu
         ComponentId::try_new("00000000-0000-0000-0000-000000000365")?,
         ComponentName::try_new("capture")?,
         "drasi.standard/capture",
-        ComponentRole::Sink,
+        ComponentRole::Reaction,
         json!({"path":directory.join("output")}),
     )?;
     connect(&mut config, &id(803), &id(869))?;
@@ -1227,7 +1227,7 @@ fn an_empty_bridge_queue_without_a_peer_cut_cannot_claim_graceful_stop() -> Resu
         .build()?
         .block_on(async {
             let mut endpoint =
-                BridgeEndpointControl::connect(sender, ComponentRole::Sink, None).await?;
+                BridgeEndpointControl::connect(sender, ComponentRole::Reaction, None).await?;
             let cut = endpoint.seal(Duration::from_secs(5)).await?;
             ensure!(cut.client_sequence == 0, "unexpected admitted input");
             Ok::<_, anyhow::Error>(())

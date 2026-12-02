@@ -51,7 +51,7 @@ requirements; those are not an alternative graph engine.
 
 The separate `drasi-instance-host`, `drasi-source-bridge` and
 `drasi-reaction-bridge` packages provide normal child instances and
-source/sink links. They do not add a child
+source/reaction links. They do not add a child
 execution mode to DrasiLib. Current Unix hosting and tested link contracts do
 not imply complete platform, distributed-transaction or production-scale
 qualification; see the work inventory for remaining runtime/callback boundaries.
@@ -107,7 +107,7 @@ keys retain their own namespaces.
 | Source | Data outputs only, at least one; optional bootstrap input and outputs | `EnvelopeSource::next()` |
 | Transformer | At least one data input and output; optional bootstrap input and outputs | `Transformer::transform()` |
 | Query | Transformer-shaped, with optional `bootstrap` input and `snapshot` output | Query transformer with evaluation and recovery |
-| Sink | Data inputs only, at least one; optional bootstrap input | `EnvelopeSink::handle()` |
+| Reaction | Data inputs only, at least one; optional bootstrap input | `EnvelopeReaction::handle()` |
 | Service | No ports | `Service::run()` |
 | BootstrapProvider | Bootstrap outputs only, at least one | Serves bootstrap sessions requested over the control plane |
 
@@ -362,9 +362,9 @@ result sequence.
 event metadata and annotations. Internal canonical identity bytes are not a
 reversible event serialization format.
 
-Acceptance means enqueueing succeeded. `SinkCompletion::Handled` promises a
+Acceptance means enqueueing succeeded. `ReactionCompletion::Handled` promises a
 different boundary from `Accepted`. The graph rejects acknowledgement-required
-delivery to an acceptance-only sink. A retained delivery's saved position advances
+delivery to an acceptance-only reaction. A retained delivery's saved position advances
 only after successful handling and required output forwarding; dropping it is
 not acknowledgement.
 
@@ -452,7 +452,7 @@ against the current topology.
 | Orphan | Keep an explicitly allowed unresolved relationship |
 | Drain | Wait for a supported completed-handling boundary |
 
-A sink-only replacement can retain its unconsumed input queue without restarting
+A reaction-only replacement can retain its unconsumed input queue without restarting
 upstream components. Changed connections drain in dependency order. A provider
 must prove it is idle through `PipeControl::is_idle`; queue metrics are not that
 proof. Acceptance by an external reaction queue is not proof that effects finished.
@@ -585,13 +585,13 @@ cleared. Stop/restart without reset preserves it. It is separate from
 
 `QuerySourceProgressResource` reports its actual owning component's handled input,
 not adapter receipt. A query or durable transformer publishes its own committed
-position. An ordinary transformer or handled sink can explicitly opt into
+position. An ordinary transformer or handled reaction can explicitly opt into
 `ComponentRecovery::with_volatile_input_progress`; the graph then publishes after
 handling, all outgoing acceptances and every continuation/completion callback.
 This owner is always volatile. Failed/cancelled work and incomplete cleanup fence
 it; a replacement instance cannot reuse the stopped instance's handled prefix.
 It cannot substitute for component-owned atomic progress, and acceptance-only
-sinks cannot opt in. Query snapshot/skip decisions still use their explicit
+reactions cannot opt in. Query snapshot/skip decisions still use their explicit
 checkpointed-consumer recovery protocol, not this ordinary-input tracker.
 The graph supplies the actual upstream role when interpreting input positions.
 Query metadata inherited through an ordinary transform is causal history, not
@@ -640,7 +640,7 @@ replaces the consumer's state from a snapshot, and AutoSkipGap deliberately skip
 the missing results. A changed query identity follows the same explicit policy;
 old results from a replaced query are not accepted as its replacement's results.
 
-`CheckpointedSink` independently checks identity and sequence continuity and
+`CheckpointedReaction` independently checks identity and sequence continuity and
 advances progress only after successful handling or snapshot replacement.
 Accepting an explicit skip requires `allow_skipped_resets`; it is not permission
 to silently advance past an unexplained missing result.
@@ -662,7 +662,7 @@ single runtime:
 ```bash
 make build-test-plugins
 cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher \
-  --test network_loopback sink_crash -- --test-threads=1
+  --test network_loopback reaction_crash -- --test-threads=1
 
 cargo test --locked -p lib-integration-tests --test middleware_durability
 ```
@@ -681,7 +681,7 @@ Disk replay can therefore lack completion times.
 
 | Integration type | Role and limits |
 |---|---|
-| `drasi-plugin-sdk` factories | Configuration-only construction of sources, bootstrap providers, transformers, sinks and services, with retained unresolved configuration recipes |
+| `drasi-plugin-sdk` factories | Configuration-only construction of sources, bootstrap providers, transformers, reactions and services, with retained unresolved configuration recipes |
 | Provider factories | Secret stores and identity providers (static or dynamic) and index providers (static only) as graph resources |
 | `IndexProvider` | Index providers, constructed directly or from an index provider plugin, in graph-specific storage namespaces |
 
@@ -698,7 +698,7 @@ Retain original recipes and re-supply external bindings on import.
 
 The [plugin ABI](../../components/plugin-abi/src/lib.rs) (0.1) and the
 [plugin SDK](../../components/plugin-sdk/README.md) load sources, transformers,
-sinks and services directly into graph proxies.
+reactions and services directly into graph proxies.
 
 Use `drasi_host_sdk::plugins::load` to load one library, or `PluginLoader`
 for a directory. A library of any other ABI fails as an "unsupported plugin
@@ -739,10 +739,10 @@ rejects every `Rebootstrap` update plan. Arbitrary Rust provider objects do not
 cross the ABI, and safe library unloading remains unsupported.
 
 The [network components](../../components/network-common/NETWORK.md)
-provides HTTP and gRPC sources and query-result sinks for standard Server
+provides HTTP and gRPC sources and query-result reactions for standard Server
 performance workloads. It reuses the existing external wire contracts. Sources mark their nonpersistent streams with
 `GraphProducerIdentity::volatile` and `GraphProducerProgress::annotate`;
-persistent consumers still reject an unrecoverable upstream. Sinks use
+persistent consumers still reject an unrecoverable upstream. Reactions use
 `QueryChangeCodec::row_values_to_json` for the established outward JSON
 projection without manufacturing query results.
 

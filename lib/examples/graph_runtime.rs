@@ -96,7 +96,7 @@ async fn main() -> anyhow::Result<()> {
                 query,
                 query_factory,
             )
-            .sink(ComponentName::try_new("output")?, Box::new(reaction))
+            .reaction(ComponentName::try_new("output")?, Box::new(reaction))
             .bind_stream(source_output.clone(), source_stream)
             .bind_stream(query_output.clone(), query_stream)
             .connect(

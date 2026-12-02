@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Producer-neutral view of standard graph changes, for sinks.
+//! Producer-neutral view of standard graph changes, for reactions.
 //!
-//! A sink that accepts the default graph-change schema decodes the same way
+//! A reaction that accepts the default graph-change schema decodes the same way
 //! whether a source, a transformer or a query produced the envelope. The view
 //! uses only the envelope's records and its own system metadata. It never
 //! needs optional query annotations, and it never invents a query identity.
@@ -262,7 +262,7 @@ impl GraphChange {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChangeNotification {
     alias: String,
-    binding: SinkOutput,
+    binding: ReactionOutput,
     sequence: u64,
     timestamp: Option<DateTime<Utc>>,
     change: GraphChange,
@@ -275,7 +275,7 @@ impl ChangeNotification {
     }
 
     /// The actual component output that produced the data.
-    pub fn output(&self) -> &SinkOutput {
+    pub fn output(&self) -> &ReactionOutput {
         &self.binding
     }
 
@@ -326,27 +326,27 @@ impl ChangeNotification {
 }
 
 /// One configured output: a real component output port and the stream that
-/// carries its data into the sink.
+/// carries its data into the reaction.
 ///
-/// The port is explicit. A sink cannot infer it from the stream name or choose a
+/// The port is explicit. A reaction cannot infer it from the stream name or choose a
 /// component's first port; resolving a component's primary output for an
 /// omitted port belongs to the host configuration layer that knows every
 /// component's ports. Two outputs of one component are different bindings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SinkOutput {
+pub struct ReactionOutput {
     pub component: ComponentId,
     pub port: PortId,
     pub stream: StreamId,
 }
 
-impl SinkOutput {
+impl ReactionOutput {
     pub fn endpoint(&self) -> OutputEndpoint {
         OutputEndpoint::new(self.component.clone(), self.port.clone())
     }
 }
 
-/// A sink's optional naming of one incoming output. With no `port`, the alias
+/// A reaction's optional naming of one incoming output. With no `port`, the alias
 /// selects the only incoming output of `component`; it never picks among
 /// several.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,7 +357,7 @@ pub struct OutputAlias {
     pub port: Option<PortId>,
 }
 
-/// Optional route/display aliases for a sink's incoming outputs. Producers,
+/// Optional route/display aliases for a reaction's incoming outputs. Producers,
 /// ports and streams are never written here; they come from the graph's
 /// declared edges ([`InputBinding`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -388,7 +388,7 @@ impl OutputAliases {
     }
 }
 
-/// The outputs a sink accepts, keyed by a route/display alias.
+/// The outputs a reaction accepts, keyed by a route/display alias.
 ///
 /// The alias names a configured binding for template routes, URLs and browser
 /// subscriptions. It is not an identity: protocol bodies, snapshot lookup and
@@ -396,10 +396,10 @@ impl OutputAliases {
 /// configured, never recovered from annotations on the data.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct SinkOutputs(BTreeMap<String, SinkOutput>);
+pub struct ReactionOutputs(BTreeMap<String, ReactionOutput>);
 
-impl SinkOutputs {
-    pub fn new(bindings: BTreeMap<String, SinkOutput>) -> Result<Self, GraphViewError> {
+impl ReactionOutputs {
+    pub fn new(bindings: BTreeMap<String, ReactionOutput>) -> Result<Self, GraphViewError> {
         let bindings = Self(bindings);
         bindings.validate()?;
         Ok(bindings)
@@ -456,7 +456,7 @@ impl SinkOutputs {
         }
         if outputs.is_empty() {
             return Err(GraphViewError::Bindings(
-                "the sink has no declared incoming edge".into(),
+                "the reaction has no declared incoming edge".into(),
             ));
         }
         let mut named = BTreeMap::new();
@@ -496,7 +496,7 @@ impl SinkOutputs {
             }
             named.insert(
                 alias.clone(),
-                SinkOutput {
+                ReactionOutput {
                     component: endpoint.component.clone(),
                     port: endpoint.port.clone(),
                     stream: outputs[endpoint].clone(),
@@ -521,7 +521,7 @@ impl SinkOutputs {
             if named
                 .insert(
                     alias.clone(),
-                    SinkOutput {
+                    ReactionOutput {
                         component: endpoint.component.clone(),
                         port: endpoint.port.clone(),
                         stream: (*stream).clone(),
@@ -545,11 +545,11 @@ impl SinkOutputs {
         self.0.contains_key(alias)
     }
 
-    pub fn get(&self, alias: &str) -> Option<&SinkOutput> {
+    pub fn get(&self, alias: &str) -> Option<&ReactionOutput> {
         self.0.get(alias)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&str, &SinkOutput)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &ReactionOutput)> {
         self.0
             .iter()
             .map(|(alias, binding)| (alias.as_str(), binding))
@@ -569,7 +569,7 @@ impl SinkOutputs {
 #[derive(Debug, Clone, Copy)]
 pub struct BoundOutput<'a> {
     pub alias: &'a str,
-    pub binding: &'a SinkOutput,
+    pub binding: &'a ReactionOutput,
 }
 
 /// The ordered data of one standard graph-change envelope.
@@ -884,10 +884,15 @@ mod tests {
         StreamId::try_new(name).unwrap()
     }
 
-    fn binding(alias: &str, component: &str, port: &str, stream_id: &str) -> (String, SinkOutput) {
+    fn binding(
+        alias: &str,
+        component: &str,
+        port: &str,
+        stream_id: &str,
+    ) -> (String, ReactionOutput) {
         (
             alias.to_owned(),
-            SinkOutput {
+            ReactionOutput {
                 component: ComponentId::try_new(component).unwrap(),
                 port: PortId::try_new(port).unwrap(),
                 stream: stream(stream_id),
@@ -895,8 +900,8 @@ mod tests {
         )
     }
 
-    fn db_output() -> SinkOutputs {
-        SinkOutputs::new(BTreeMap::from([binding("db", FACILITIES, "out", "db/out")])).unwrap()
+    fn db_output() -> ReactionOutputs {
+        ReactionOutputs::new(BTreeMap::from([binding("db", FACILITIES, "out", "db/out")])).unwrap()
     }
 
     fn metadata(id: &str) -> ElementMetadata {
@@ -1175,7 +1180,7 @@ mod tests {
             input("in", ROOMS, "out"),
             input("in", ROOMS, "errors"),
         ];
-        let named = SinkOutputs::from_inputs(
+        let named = ReactionOutputs::from_inputs(
             &inputs,
             &aliases(json!({"ok": {"component": ROOMS, "port": "out"},
                 "bad": {"component": ROOMS, "port": "errors"}})),
@@ -1189,8 +1194,8 @@ mod tests {
         assert_eq!(ok.stream.as_str(), format!("{ROOMS}/out"));
         assert_eq!(named.get("bad").expect("bad").port.as_str(), "errors");
         // Several outputs of one component are never guessed between.
-        assert!(SinkOutputs::from_inputs(&inputs, &OutputAliases::default()).is_err());
-        assert!(SinkOutputs::from_inputs(
+        assert!(ReactionOutputs::from_inputs(&inputs, &OutputAliases::default()).is_err());
+        assert!(ReactionOutputs::from_inputs(
             &inputs,
             &aliases(json!({"rooms": {"component": ROOMS}}))
         )
@@ -1203,18 +1208,18 @@ mod tests {
             json!({FACILITIES: {"component": ROOMS, "port": "out"}}),
         ] {
             assert!(
-                SinkOutputs::from_inputs(&inputs, &aliases(bad.clone())).is_err(),
+                ReactionOutputs::from_inputs(&inputs, &aliases(bad.clone())).is_err(),
                 "{bad}"
             );
         }
-        // A sink with no declared edge has nothing to accept.
-        assert!(SinkOutputs::from_inputs(&[], &OutputAliases::default()).is_err());
+        // A reaction with no declared edge has nothing to accept.
+        assert!(ReactionOutputs::from_inputs(&[], &OutputAliases::default()).is_err());
         Ok(())
     }
 
     #[test]
     fn output_bindings_keep_component_and_port_and_reject_ambiguity() {
-        let bindings = SinkOutputs::new(BTreeMap::from([
+        let bindings = ReactionOutputs::new(BTreeMap::from([
             binding("rooms-all", ROOMS, "out", "rooms/out"),
             binding("rooms-errors", ROOMS, "errors", "rooms/errors"),
             binding("facilities", FACILITIES, "out", "facilities-db/out"),
@@ -1237,19 +1242,20 @@ mod tests {
             Err(GraphViewError::UnboundStream(_))
         ));
         assert!(bindings.contains("facilities"));
-        assert!(SinkOutputs::default().validate().is_err());
-        assert!(SinkOutputs::new(BTreeMap::from([
+        assert!(ReactionOutputs::default().validate().is_err());
+        assert!(ReactionOutputs::new(BTreeMap::from([
             binding("a", ROOMS, "out", "shared/out"),
             binding("b", OTHER, "out", "shared/out"),
         ]))
         .is_err());
-        assert!(SinkOutputs::new(BTreeMap::from([
+        assert!(ReactionOutputs::new(BTreeMap::from([
             binding("a", ROOMS, "out", "shared/a"),
             binding("b", ROOMS, "out", "shared/b"),
         ]))
         .is_err());
         assert!(
-            SinkOutputs::new(BTreeMap::from([binding("bad id", ROOMS, "out", "a/out")])).is_err()
+            ReactionOutputs::new(BTreeMap::from([binding("bad id", ROOMS, "out", "a/out")]))
+                .is_err()
         );
     }
 }

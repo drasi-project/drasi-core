@@ -28,7 +28,7 @@ fn source_id() -> ComponentId {
     ComponentId::try_new("6f1d3a52-6f0e-5b1e-9a51-8c2b9b4b7c11").expect("fixture UUID")
 }
 
-fn sink_id() -> ComponentId {
+fn reaction_id() -> ComponentId {
     ComponentId::try_new("0b8f8d39-2d3e-5c61-8f2e-1b6a4c9d2e77").expect("fixture UUID")
 }
 
@@ -78,7 +78,7 @@ enum Peer {
     Handled(u64),
 }
 
-/// The sink's upstream peer: emits on request and records what the sink tells it.
+/// The reaction's upstream peer: emits on request and records what the reaction tells it.
 struct Upstream {
     descriptor: ComponentDescriptor,
     inputs: mpsc::Receiver<u64>,
@@ -167,7 +167,7 @@ async fn observe(
     predicate: impl Fn(&ObservedComponent) -> bool,
 ) -> Result<ObservedComponent> {
     let mut changes = control.subscribe_observed();
-    let id = sink_id();
+    let id = reaction_id();
     let state = tokio::time::timeout(
         BOUND,
         changes.wait_for(|state| state.components.get(&id).is_some_and(&predicate)),
@@ -175,7 +175,7 @@ async fn observe(
     .await
     .with_context(|| {
         format!(
-            "sink did not become {describe} within {BOUND:?}: {:?}",
+            "reaction did not become {describe} within {BOUND:?}: {:?}",
             control.observed().components.get(&id)
         )
     })??;
@@ -187,7 +187,7 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
     let effects = directory.path().join("effects.txt");
     let factory = factory(loaded)?;
     let specification =
-        factory.specification(sink_id(), json!({"path": effects, "panic_at": 2}))?;
+        factory.specification(reaction_id(), json!({"path": effects, "panic_at": 2}))?;
     let (send, inputs) = mpsc::channel(4);
     let (peers, mut observed_peers) = mpsc::unbounded_channel();
     let upstream = Upstream {
@@ -205,7 +205,7 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
     };
     let mut graph = Graph::builder("worker-failure")
         .source(ComponentName::try_new("upstream")?, Box::new(upstream))
-        .component(ComponentName::try_new("sink")?, specification, factory)
+        .component(ComponentName::try_new("reaction")?, specification, factory)
         .bind_stream(
             Endpoint::new(source_id(), PortId::try_new("out")?),
             stream(),
@@ -213,7 +213,7 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(source_id(), PortId::try_new("out")?),
-                Endpoint::new(sink_id(), PortId::try_new("in")?),
+                Endpoint::new(reaction_id(), PortId::try_new("in")?),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
@@ -275,7 +275,7 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
             .preview(
                 control.desired_snapshot().revision,
                 vec![DesiredMutation::Retry(GraphSelection::Exact(vec![
-                    sink_id(),
+                    reaction_id(),
                 ]))],
             )
             .await?;
@@ -295,7 +295,7 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
             next_peer(&mut observed_peers, |peer| matches!(peer, Peer::Handled(_))).await?,
             Peer::Handled(3)
         );
-        let current = control.observed().components[&sink_id()].clone();
+        let current = control.observed().components[&reaction_id()].clone();
         assert_eq!(current.lifecycle, ComponentLifecycle::Running);
         assert!(current.failure.is_none(), "{current:?}");
         assert_eq!(std::fs::read_to_string(&effects)?, "1\n2\n3\n");

@@ -7,7 +7,7 @@ use crate::graph::{
     producer_progress::{GraphInputProgress, QueryInputOwner},
     recovery::ProcessingRecovery,
     ChangeEnvelope, ComponentRecovery, ComponentRole, GraphProducerIdentity, GraphProducerProgress,
-    QueryChangeCodec, QuerySourceProgress, SinkCompletion, SourceProgressKey,
+    QueryChangeCodec, QuerySourceProgress, ReactionCompletion, SourceProgressKey,
     SourceProgressSnapshot,
 };
 use drasi_core::interface::SourceCheckpoint;
@@ -26,9 +26,9 @@ pub(super) fn validate(
     };
     anyhow::ensure!(
         node.role == ComponentRole::Transformer
-            || (node.role == ComponentRole::Sink
-                && node.completion == Some(SinkCompletion::Handled)),
-        "volatile input progress requires a transformer or Handled sink"
+            || (node.role == ComponentRole::Reaction
+                && node.completion == Some(ReactionCompletion::Handled)),
+        "volatile input progress requires a transformer or Handled reaction"
     );
     anyhow::ensure!(
         contract.committed_progress.is_none()

@@ -1,12 +1,12 @@
-# SSE sink: design
+# SSE reaction: design
 
-Implementation `drasi.network/sse-sink`, version `1`, configuration version
+Implementation `drasi.network/sse-reaction`, version `1`, configuration version
 `1`. For every field, default and update boundary, see
 [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Purpose and scope
 
-The sink serves graph changes to browsers over
+The reaction serves graph changes to browsers over
 [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html).
 It accepts the standard graph-change schema on its `in` port from any output:
 a source, a transformer or a query. It turns each input into one or more SSE
@@ -14,7 +14,7 @@ data frames on one or more HTTP paths. It can also serve a point-in-time
 snapshot of a bound output (`GET /snapshot/:alias`), so a client can load the
 current state and then apply live frames.
 
-It is a **volatile notification sink**. It keeps no history, no replay buffer
+It is a **volatile notification reaction**. It keeps no history, no replay buffer
 and no per-client cursor. A subscriber receives only the frames broadcast
 while it is connected.
 
@@ -62,7 +62,7 @@ its path's channel. Every connected subscriber has its own receiver.
 - **Dynamic paths** come from templated route paths. A dynamic path is
   created by its first frame. Until then, a subscription to it gets `404`.
 - **The path bound.** `maxPaths` bounds static plus dynamic paths. When an
-  input needs new paths and the bound would be exceeded, the sink first
+  input needs new paths and the bound would be exceeded, the reaction first
   prunes dynamic paths that have no subscribers (never a static path, and
   never a path the same input targets). If the bound is still exceeded, the
   whole input fails before any frame is sent, so a client never sees part of
@@ -86,16 +86,16 @@ Each stream also carries:
   depend on it, so it is kept;
 - an SSE comment, `: keep-alive`, every `keepAliveIntervalMs`. Browsers ignore
   comments, but they keep proxies and load balancers from closing an idle
-  stream, including while the sink is paused;
+  stream, including while the reaction is paused;
 - optionally (`eventIds: true`) an `id:` field with a per-path counter that
   starts at 1 in each activation. The counter is **volatile**: it restarts on
-  every Start and is not related to producer sequences. The sink ignores
+  every Start and is not related to producer sequences. The reaction ignores
   `Last-Event-ID` and never replays; a client that reconnects must reload the
   snapshot. A client can still use the id to notice a gap while connected.
 
 ## Delivery profile
 
-Completion is **`SinkCompletion::Accepted`**. `handle` returns `Ok` once every
+Completion is **`ReactionCompletion::Accepted`**. `handle` returns `Ok` once every
 frame of the input is handed to the broadcast channels. That is not browser
 acknowledgement and not delivery to anyone.
 
@@ -144,16 +144,16 @@ outside the capability `404`, producer not ready `503`, reader exhaustion
 | Hook | Behaviour |
 |---|---|
 | `initialize` | Nothing to do: everything was validated at construction. |
-| `start` | Refuses a second start, and a start while a previous listener still needs cleanup. Returns `Cancelled` without binding if the context is already cancelled; observes cancellation and the deadline while binding. A bind failure leaves nothing running and the sink startable. |
-| `pause` | See below. Honours cancellation and the deadline; an incomplete pause reopens the sink and returns `Cancelled` or a retryable error. |
+| `start` | Refuses a second start, and a start while a previous listener still needs cleanup. Returns `Cancelled` without binding if the context is already cancelled; observes cancellation and the deadline while binding. A bind failure leaves nothing running and the reaction startable. |
+| `pause` | See below. Honours cancellation and the deadline; an incomplete pause reopens the reaction and returns `Cancelled` or a retryable error. |
 | `resume` | Reopens new subscriptions, snapshot reads and heartbeats. |
 | `stop` | See below. Stop before start, or after a completed stop, succeeds. |
-| `dispose` | Requires a stopped sink. The sink owns no persistent or external state, so `Erase` removes nothing and is idempotent; `erases_owned_state` is declared so removal with Erase succeeds. |
+| `dispose` | Requires a stopped reaction. The reaction owns no persistent or external state, so `Erase` removes nothing and is idempotent; `erases_owned_state` is declared so removal with Erase succeeds. |
 | `handle` | Refused before start, after stop, after the listener failed, and while paused. |
 
 ### Pause
 
-The host does not call `handle` while the sink is paused; if it does, the call
+The host does not call `handle` while the reaction is paused; if it does, the call
 is refused. Pause additionally gates the listener, because it is independent
 work:
 
@@ -205,7 +205,7 @@ and update modes `InPlace`, `Restart` and `Recreate`.
 
 `apply` re-parses the request, refuses if the live configuration is no longer
 the assessed `current`, re-assesses and refuses a plan that no longer matches.
-A Pause apply requires a completed pause and a Stop apply a stopped sink.
+A Pause apply requires a completed pause and a Stop apply a stopped reaction.
 `Refused` leaves the object unchanged.
 
 In-place effects:
@@ -221,7 +221,7 @@ In-place effects:
 ## Security model
 
 The legacy reaction served every result to anyone who could reach its port,
-on all interfaces, to any web origin. The sink is closed by default.
+on all interfaces, to any web origin. The reaction is closed by default.
 
 | Threat | Mitigation |
 |---|---|

@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The graph's single sink delivery-failure model: a transient failure is
+//! The graph's single reaction delivery-failure model: a transient failure is
 //! retried in place with backoff and the node shows that it is retrying; a
-//! permanent failure follows the sink's declared `PermanentFailurePolicy`.
+//! permanent failure follows the reaction's declared `PermanentFailurePolicy`.
 
 #![cfg(test)]
 
@@ -25,7 +25,7 @@ use std::{
 use tokio::sync::{mpsc, watch, Notify};
 
 const SOURCE: &str = "00000000-0000-0000-0000-0000000005a1";
-const SINK: &str = "00000000-0000-0000-0000-0000000005a2";
+const REACTION: &str = "00000000-0000-0000-0000-0000000005a2";
 
 fn id(value: &str) -> drasi_core_types::ComponentId {
     drasi_core_types::ComponentId::try_new(value).expect("fixture UUID")
@@ -73,7 +73,7 @@ struct Record {
     delivered: Vec<u64>,
 }
 
-struct ScriptedSink {
+struct ScriptedReaction {
     descriptor: ComponentDescriptor,
     policy: PermanentFailurePolicy,
     script: BTreeMap<u64, VecDeque<Step>>,
@@ -83,7 +83,7 @@ struct ScriptedSink {
 }
 
 #[async_trait]
-impl Component for ScriptedSink {
+impl Component for ScriptedReaction {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared().with_permanent_failure(self.policy)
     }
@@ -94,9 +94,9 @@ impl Component for ScriptedSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for ScriptedSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ScriptedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let sequence = input.envelope.system().sequence();
@@ -138,13 +138,13 @@ fn fixture(policy: PermanentFailurePolicy, script: &[(u64, &[Step])]) -> Result<
     let record = Arc::new(Mutex::new(Record::default()));
     let (attempts, observed_attempts) = watch::channel(0);
     let gate = Arc::new(Notify::new());
-    let graph = Graph::builder("sink-delivery-failures")
+    let graph = Graph::builder("reaction-delivery-failures")
         .fixture_source(Box::new(ChannelSource {
             descriptor: descriptor(&id(SOURCE), &[], &["out"]),
             input: receiver,
         }))
-        .fixture_sink(Box::new(ScriptedSink {
-            descriptor: descriptor(&id(SINK), &["in"], &[]),
+        .fixture_reaction(Box::new(ScriptedReaction {
+            descriptor: descriptor(&id(REACTION), &["in"], &[]),
             policy,
             script: script
                 .iter()
@@ -156,7 +156,7 @@ fn fixture(policy: PermanentFailurePolicy, script: &[(u64, &[Step])]) -> Result<
         }))
         .bind_stream(endpoint(&id(SOURCE), "out"), stream("source"))
         .connect(
-            edge(&id(SOURCE), &id(SINK)),
+            edge(&id(SOURCE), &id(REACTION)),
             Box::new(BoundedPipeConfig { capacity: 4 }),
         )
         .build()?;
@@ -199,11 +199,11 @@ async fn observe(
 ) -> ObservedComponent {
     let mut observed = control.subscribe_observed();
     let graph = observed
-        .wait_for(|graph| graph.components.get(&id(SINK)).is_some_and(&accept))
+        .wait_for(|graph| graph.components.get(&id(REACTION)).is_some_and(&accept))
         .await
         .expect("observed graph")
         .clone();
-    graph.components[&id(SINK)].clone()
+    graph.components[&id(REACTION)].clone()
 }
 
 /// The failure's whole cause chain as text.
@@ -325,7 +325,7 @@ async fn stop_during_retry_backoff_exits_without_waiting_for_it() -> Result<()> 
         let report = control
             .stop_components(
                 control.desired_snapshot().revision,
-                GraphSelection::Exact(vec![id(SINK)]),
+                GraphSelection::Exact(vec![id(REACTION)]),
             )
             .await
             .expect("stop");
@@ -335,7 +335,10 @@ async fn stop_during_retry_backoff_exits_without_waiting_for_it() -> Result<()> 
             began.elapsed()
         );
         assert!(
-            matches!(report.components.get(&id(SINK)), Some(StopOutcome::Stopped)),
+            matches!(
+                report.components.get(&id(REACTION)),
+                Some(StopOutcome::Stopped)
+            ),
             "{report:?}"
         );
         let record = fixture.record.lock().unwrap();

@@ -783,7 +783,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
             .await
             .unwrap();
         let (_, mut output) = core
-            .add_graph_reaction("reaction", &["query"], true)
+            .add_application_reaction("reaction", &["query"], true)
             .await
             .unwrap();
         core.start().await.unwrap();
@@ -886,11 +886,11 @@ async fn query_component_ownership() {
         .await
         .unwrap();
     let (left_reaction, mut left_output) = core
-        .add_graph_reaction("left-output", &["left"], true)
+        .add_application_reaction("left-output", &["left"], true)
         .await
         .unwrap();
     let (right_reaction, mut right_output) = core
-        .add_graph_reaction("right-output", &["right"], true)
+        .add_application_reaction("right-output", &["right"], true)
         .await
         .unwrap();
     core.start().await.unwrap();
@@ -1043,7 +1043,7 @@ async fn query_component_ownership() {
     assert_ne!(replacement.id(), left.id());
     assert!(left.observed().is_err());
     let (_, mut replaced_output) = core
-        .add_graph_reaction("left-replacement-output", &["left"], true)
+        .add_application_reaction("left-replacement-output", &["left"], true)
         .await
         .unwrap();
     core.component_by_name(

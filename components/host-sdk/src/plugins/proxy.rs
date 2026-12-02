@@ -188,7 +188,7 @@ fn lifecycle_failure(error: Failure) -> anyhow::Error {
     }
 }
 
-/// The host-side cause of a failure. A sink's delivery classification
+/// The host-side cause of a failure. A reaction's delivery classification
 /// is restored as the typed [`DeliveryFailure`] the graph acts on.
 pub(super) fn plugin_operation_cause(error: Failure) -> anyhow::Error {
     if error.code == abi::status::PANICKED {
@@ -1303,8 +1303,8 @@ impl PluginComponentProxy {
             extension.version == abi::batching::VERSION
                 && extension.reserved == 0
                 && extension.policy.is_some()
-                && self.metadata.role == ComponentRole::Sink,
-            "invalid sink batching extension"
+                && self.metadata.role == ComponentRole::Reaction,
+            "invalid reaction batching extension"
         );
         self.batching = Some(extension);
         self.batching()?;
@@ -2551,8 +2551,8 @@ impl Transformer for PluginComponentProxy {
     }
 }
 #[async_trait]
-impl EnvelopeSink for PluginComponentProxy {
-    fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
+impl EnvelopeReaction for PluginComponentProxy {
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
         let Some(extension) = &self.batching else {
             return Ok(None);
         };
@@ -2560,7 +2560,7 @@ impl EnvelopeSink for PluginComponentProxy {
             take_reply(extension.policy.expect("validated")(self.inner.state()))
                 .map_err(operation_failure)?
         };
-        let mut policy: Option<SinkBatching> = wire::decode(&bytes)?;
+        let mut policy: Option<ReactionBatching> = wire::decode(&bytes)?;
         if let Some(policy) = &mut policy {
             policy.validate()?;
             if self.inner.context_enabled || !ExecutionContext::current().is_empty() {
@@ -2610,8 +2610,8 @@ impl EnvelopeSink for PluginComponentProxy {
             None
         }
     }
-    fn completion(&self) -> SinkCompletion {
-        self.metadata.completion.expect("sink role")
+    fn completion(&self) -> ReactionCompletion {
+        self.metadata.completion.expect("reaction role")
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let scope = drasi_lib::observability::ExecutionScope::for_input(&input.execution_context);
@@ -2650,7 +2650,7 @@ impl SnapshotConsumer for PluginComponentProxy {
                 .capabilities
                 .snapshot_inputs
                 .contains(&input.port),
-            "sink input {} does not support snapshot replacement",
+            "reaction input {} does not support snapshot replacement",
             input.port
         );
         self.inner

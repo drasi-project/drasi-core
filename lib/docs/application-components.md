@@ -115,7 +115,7 @@ configuration remains unavailable.
 
 ### Delivery modes
 
-`ApplicationReaction` implements `Component` and `EnvelopeSink`
+`ApplicationReaction` implements `Component` and `EnvelopeReaction`
 directly. It has one `in` port with an explicit schema and no processor task,
 subscription forwarder, Reaction trait adapter, journal, or automatic recovery service.
 Connect it to any output with the same full schema.
@@ -192,7 +192,7 @@ drasi.add_components(pipeline).await?;
 
 Create the reaction with `QueryChangeCodec::schema().descriptor().clone()`.
 Add it using `add_component(ComponentAddition::new(
-ConstructedComponent::sink(Box::new(reaction))))`, then connect
+ConstructedComponent::reaction(Box::new(reaction))))`, then connect
 `q1/out` to `reaction.input()` using `graph_control()?.connect(...)`.
 Capture the input endpoint before moving the reaction. **Connect before awaiting
 creation**: an unbound input can legitimately keep the node uncreated.

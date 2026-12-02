@@ -79,14 +79,14 @@ impl EnvelopeSource for Ingress {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     received: Received,
     hold: Arc<AtomicBool>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -97,9 +97,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         if self.hold.load(Ordering::Acquire) {
@@ -128,7 +128,7 @@ impl Fixture {
         let storage = path.join("storage");
         let source = source_id("a");
         let merge = config().id;
-        let sink = component(101);
+        let reaction = component(101);
         let input = QosChannel::persistent_with_recovery(
             QosChannelDefinition {
                 stream: stream("a"),
@@ -182,10 +182,10 @@ impl Fixture {
                 ComponentName::try_new("merge").expect("merger name"),
                 Box::new(merger),
             )
-            .sink(
-                ComponentName::try_new("sink").expect("sink name"),
-                Box::new(Sink {
-                    descriptor: descriptor(&sink, &["in"], &[]),
+            .reaction(
+                ComponentName::try_new("reaction").expect("reaction name"),
+                Box::new(Reaction {
+                    descriptor: descriptor(&reaction, &["in"], &[]),
                     received: received.clone(),
                     hold: hold.clone(),
                 }),
@@ -215,10 +215,10 @@ impl Fixture {
                 )),
             )
             .connect(
-                edge(&merge, &sink),
+                edge(&merge, &reaction),
                 Box::new(output.definition().pipe(
                     ResourceId::try_new("output").expect("output resource id"),
-                    "sink",
+                    "reaction",
                     SubscriptionStart::Earliest,
                 )),
             )
@@ -360,7 +360,7 @@ async fn merger_child_crash_worker() {
                 snapshot.emitted == 1 && snapshot.buffered_events == 0
             };
             if initialized
-                && fixture.output.progress().await.unwrap().processed["sink"] == 1
+                && fixture.output.progress().await.unwrap().processed["reaction"] == 1
                 && fixture.input.progress().await.unwrap().processed["merge"] == 1
             {
                 break;

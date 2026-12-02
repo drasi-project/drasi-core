@@ -281,7 +281,7 @@ async fn retained_close_wakes_a_full_capacity_sender_without_claiming_acceptance
 }
 
 #[tokio::test]
-async fn graph_negotiates_retained_pipe_resources_and_acknowledges_actual_sink_handling() {
+async fn graph_negotiates_retained_pipe_resources_and_acknowledges_actual_reaction_handling() {
     let store = memory(1, RetentionPolicy::Backpressure);
     let resource = ResourceId::try_new("journal").expect("resource");
     let provided = Arc::new(RetainedStoreResource(store.clone()));
@@ -307,10 +307,10 @@ async fn graph_negotiates_retained_pipe_resources_and_acknowledges_actual_sink_h
                 )),
             ],
         )))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         )))
@@ -390,10 +390,10 @@ async fn graph_broadcast_profile_does_not_hide_its_lag_or_claim_backpressure() {
                 &[7],
             ))],
         )))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         )))
@@ -431,10 +431,10 @@ async fn graph_broadcast_profile_does_not_hide_its_lag_or_claim_backpressure() {
     assert_eq!(received.lock().expect("received").len(), 1);
 }
 
-struct AcceptanceOnlySink(ComponentDescriptor);
+struct AcceptanceOnlyReaction(ComponentDescriptor);
 
 #[async_trait::async_trait]
-impl Component for AcceptanceOnlySink {
+impl Component for AcceptanceOnlyReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -445,9 +445,9 @@ impl Component for AcceptanceOnlySink {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for AcceptanceOnlySink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Accepted
+impl EnvelopeReaction for AcceptanceOnlyReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Accepted
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         panic!("must be rejected in preflight")
@@ -455,7 +455,8 @@ impl EnvelopeSink for AcceptanceOnlySink {
 }
 
 #[test]
-fn retained_graph_preflight_rejects_hidden_resources_shared_exclusive_logs_and_accepted_sinks() {
+fn retained_graph_preflight_rejects_hidden_resources_shared_exclusive_logs_and_accepted_reactions()
+{
     for case in ["undeclared", "shared", "accepted"] {
         let store = memory(1, RetentionPolicy::Backpressure);
         let resource = ResourceId::try_new("journal").expect("id");
@@ -481,17 +482,17 @@ fn retained_graph_preflight_rejects_hidden_resources_shared_exclusive_logs_and_a
                 stream("source"),
             );
         builder = if case == "accepted" {
-            builder.fixture_sink(Box::new(AcceptanceOnlySink(descriptor(
+            builder.fixture_reaction(Box::new(AcceptanceOnlyReaction(descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
                 &["in"],
                 &[],
             ))))
         } else {
-            builder.fixture_sink(Box::new(CollectSink::new(
+            builder.fixture_reaction(Box::new(CollectReaction::new(
                 drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
-                "sink",
+                "reaction",
                 &["in"],
                 Received::default(),
             )))
@@ -525,7 +526,7 @@ fn retained_graph_preflight_rejects_hidden_resources_shared_exclusive_logs_and_a
         );
         if case == "shared" {
             builder = builder
-                .fixture_sink(Box::new(CollectSink::new(
+                .fixture_reaction(Box::new(CollectReaction::new(
                     drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000029a")
                         .expect("fixture UUID"),
                     "other",

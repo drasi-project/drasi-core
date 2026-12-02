@@ -196,9 +196,9 @@ impl Component for Alerts {
 }
 
 #[async_trait]
-impl EnvelopeSink for Alerts {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Alerts {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         if self.stage {
@@ -314,7 +314,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
             query,
             query_factory.clone(),
         )
-        .sink(
+        .reaction(
             ComponentName::try_new("alerts")?,
             Box::new(Alerts {
                 descriptor: descriptor("alerts", true)?,

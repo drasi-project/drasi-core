@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Choosing a sink's output template: one rule for every templating sink.
+//! Choosing a reaction's output template: one rule for every templating reaction.
 //!
-//! A sink configures `routes`, keyed by output alias, and an optional
+//! A reaction configures `routes`, keyed by output alias, and an optional
 //! `defaultTemplate`. Each holds optional `added`, `updated` and `deleted`
 //! templates. For one change of one output, [`select`] looks, per
 //! operation, at:
@@ -14,7 +14,7 @@
 //! 3. `defaultTemplate`.
 //!
 //! The first of them that configures the operation wins, even when its
-//! template is empty: an explicitly empty template is a choice the sink
+//! template is empty: an explicitly empty template is a choice the reaction
 //! interprets (call nothing, or send its own default payload), never a
 //! reason to fall through to the next candidate. A route that does not
 //! configure the operation falls through.

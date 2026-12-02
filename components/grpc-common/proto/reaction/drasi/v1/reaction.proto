@@ -33,7 +33,7 @@ service ReactionService {
 }
 
 // Producer-neutral graph changes from any source, transformer or query,
-// delivered by the native gRPC sink. Unlike `ReactionService.ProcessResults`
+// delivered by the native gRPC reaction. Unlike `ReactionService.ProcessResults`
 // (the query reaction's row diffs), it carries no query identity or evaluator
 // row signature: each change states its real operation, its canonical element
 // identity and only the images the record actually holds.
@@ -138,7 +138,7 @@ message ProcessChangesRequest {
 
 // The configured output that produced a batch: a real component output port,
 // which may belong to a source, transformer or query. `alias` is only the
-// sink's route/display name for the output; it is not an identity.
+// reaction's route/display name for the output; it is not an identity.
 message OutputIdentity {
     string alias     = 1;
     string component = 2;

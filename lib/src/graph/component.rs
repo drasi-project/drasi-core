@@ -23,7 +23,7 @@ use super::{ApplyError, Assessment, ComponentDescriptor, PortId};
 pub use drasi_contracts::telemetry::ExecutionContext;
 pub use drasi_contracts::{
     ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, EnvelopeMessage, InputEnvelope,
-    OutputEnvelope, SinkBatching, SinkCompletion, SnapshotConsumer, SourceSchemaReader,
+    OutputEnvelope, ReactionBatching, ReactionCompletion, SnapshotConsumer, SourceSchemaReader,
     WakeupSource,
 };
 
@@ -319,7 +319,7 @@ pub trait Transformer: Component {
 
 /// A consumer. Its descriptor has input ports only.
 #[async_trait]
-pub trait EnvelopeSink: Component {
+pub trait EnvelopeReaction: Component {
     /// Administrative/forwarding outlets can complete their local contract
     /// without performing terminal effect work. Their success must not produce
     /// source-to-handled latency or be mistaken for the downstream worker.
@@ -329,14 +329,14 @@ pub trait EnvelopeSink: Component {
 
     /// Read only at an operation boundary. The graph owns bounded collection,
     /// timers and delivery receipts; no success is reported merely for buffering.
-    fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
         Ok(None)
     }
     /// Handle a host-collected batch at the declared completion boundary.
     async fn handle_batch(&mut self, _inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
-        anyhow::bail!("this sink does not implement host-owned batching")
+        anyhow::bail!("this reaction does not implement host-owned batching")
     }
-    /// The handler that replaces this sink's state from a snapshot on `port`, if
+    /// The handler that replaces this reaction's state from a snapshot on `port`, if
     /// that input registered one. Capability is per input port and read at
     /// construction/operation boundaries: it must perform no I/O and must not
     /// appear or disappear after activation. `None` means snapshots on that
@@ -344,12 +344,12 @@ pub trait EnvelopeSink: Component {
     fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         None
     }
-    /// Immutable for this component instance. A sink that only enqueues work
+    /// Immutable for this component instance. A reaction that only enqueues work
     /// must declare Accepted, never Handled. ExplicitAcknowledgement on a pipe
     /// cannot upgrade this declaration.
-    fn completion(&self) -> SinkCompletion;
+    fn completion(&self) -> ReactionCompletion;
 
-    /// Observer-only deliveries this sink makes, which a stop must not wait on.
+    /// Observer-only deliveries this reaction makes, which a stop must not wait on.
     /// Captured at construction/operation boundaries; `None` (the default) means
     /// every delivery is an obligation that stop drains. Durable obligations,
     /// such as QoS journals and delivery runners, must not use this.
@@ -377,7 +377,7 @@ pub trait WorkerFailures: Send + Sync {
     async fn wait(&self) -> anyhow::Error;
 }
 
-/// Live observers of a sink's deliveries (for example query-result
+/// Live observers of a reaction's deliveries (for example query-result
 /// subscribers) that backpressure while the component runs but are not
 /// delivery obligations. When a stop of the component is requested the graph
 /// releases them, so the stop's drain never waits for an observer that is not

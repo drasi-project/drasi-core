@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::component::LogSink;
+use crate::component::LogReaction;
 use crate::config::{LogFormat, LogLevel, LogOutput};
 use crate::output::{write_lines, Emitter, StreamWriter};
 use crate::render::format_plain;
@@ -14,7 +14,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleErrorKind, StopMode, UpdateBoundary};
-use drasi_plugin_sdk::testing::{contexts, create_sink, SinkConformance, SinkProbe};
+use drasi_plugin_sdk::testing::{contexts, create_reaction, ReactionConformance, ReactionProbe};
 use drasi_plugin_sdk::{ExportedPlugin, PluginComponent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
@@ -147,11 +147,11 @@ fn delete() -> Result<InputEnvelope> {
     envelope(SOURCE, &[SourceChange::Delete { metadata }], 3)
 }
 
-fn sink_with(configuration: Value, inputs: &[InputBinding]) -> Result<LogSink> {
-    let config = LogSinkConfig::parse(configuration)?;
-    let outputs = SinkOutputs::from_inputs(inputs, &config.outputs)?;
-    LogSink::new(
-        LogSinkFactory
+fn reaction_with(configuration: Value, inputs: &[InputBinding]) -> Result<LogReaction> {
+    let config = LogReactionConfig::parse(configuration)?;
+    let outputs = ReactionOutputs::from_inputs(inputs, &config.outputs)?;
+    LogReaction::new(
+        LogReactionFactory
             .metadata()
             .descriptor(ComponentId::try_new(ID)?)?,
         config,
@@ -159,14 +159,14 @@ fn sink_with(configuration: Value, inputs: &[InputBinding]) -> Result<LogSink> {
     )
 }
 
-fn sink(configuration: Value) -> Result<LogSink> {
-    sink_with(configuration, &inputs())
+fn reaction(configuration: Value) -> Result<LogReaction> {
+    reaction_with(configuration, &inputs())
 }
 
 /// The rendered messages without the `[id] ` prefix.
-fn messages(sink: &LogSink, input: &InputEnvelope) -> Result<Vec<String>> {
+fn messages(reaction: &LogReaction, input: &InputEnvelope) -> Result<Vec<String>> {
     let prefix = format!("[{ID}] ");
-    Ok(sink
+    Ok(reaction
         .lines(input)?
         .into_iter()
         .map(|line| {
@@ -204,7 +204,7 @@ impl Probe {
 }
 
 #[async_trait]
-impl SinkProbe for Probe {
+impl ReactionProbe for Probe {
     fn input(&self, sequence: u64) -> Result<InputEnvelope> {
         insert(sequence)
     }
@@ -219,16 +219,16 @@ impl SinkProbe for Probe {
     }
 }
 
-fn conformance(inputs: Vec<InputBinding>) -> SinkConformance<'static> {
-    SinkConformance::new(&LogSinkFactory, ID, inputs).expect("conformance")
+fn conformance(inputs: Vec<InputBinding>) -> ReactionConformance<'static> {
+    ReactionConformance::new(&LogReactionFactory, ID, inputs).expect("conformance")
 }
 
 #[test]
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
-    let metadata = LogSinkFactory.metadata();
-    assert_eq!(metadata.role, ComponentRole::Sink);
-    assert_eq!(metadata.completion, Some(SinkCompletion::Handled));
+    let metadata = LogReactionFactory.metadata();
+    assert_eq!(metadata.role, ComponentRole::Reaction);
+    assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     let capabilities = &metadata.capabilities;
     assert!(
         capabilities.binds_inputs && capabilities.management && capabilities.erases_owned_state
@@ -242,21 +242,24 @@ fn metadata_is_valid() -> Result<()> {
 
 #[test]
 fn published_defaults_match_the_parsed_defaults() -> Result<()> {
-    let details = LogSinkFactory.configuration_details();
-    details.validate_schema(&LogSinkFactory.metadata().configuration)?;
-    let defaults = serde_json::to_value(LogSinkConfig::default())?;
+    let details = LogReactionFactory.configuration_details();
+    details.validate_schema(&LogReactionFactory.metadata().configuration)?;
+    let defaults = serde_json::to_value(LogReactionConfig::default())?;
     for (name, field) in &details.fields {
         if let Some(default) = &field.default {
             assert_eq!(&defaults[name], default, "default of {name}");
         }
     }
-    assert_eq!(LogSinkConfig::parse(json!({}))?, LogSinkConfig::default());
+    assert_eq!(
+        LogReactionConfig::parse(json!({}))?,
+        LogReactionConfig::default()
+    );
     Ok(())
 }
 
 #[test]
 fn published_schema_types_routes_and_templates() -> Result<()> {
-    let schema = LogSinkFactory.metadata().configuration;
+    let schema = LogReactionFactory.metadata().configuration;
     schema.validate(&json!({"routes": {"a": {"added": {"template": "x"}}}}))?;
     assert!(schema
         .validate(&json!({"routes": {"a": {"inserted": {"template": "x"}}}}))
@@ -291,48 +294,48 @@ async fn erase_is_idempotent() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn every_dispose_reason_ends_an_initialized_sink() -> Result<()> {
+async fn every_dispose_reason_ends_an_initialized_reaction() -> Result<()> {
     conformance(inputs()).dispose_matrix(json!({})).await
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_start_reports_cancelled_and_stays_startable() -> Result<()> {
     let probe = Probe::new("test.cancelled");
-    let mut sink = create_sink(
-        &LogSinkFactory,
+    let mut reaction = create_reaction(
+        &LogReactionFactory,
         &ComponentId::try_new(ID)?,
         probe.config(),
         &inputs(),
     )?;
-    sink.initialize(&contexts::initialize()).await?;
-    let error = sink
+    reaction.initialize(&contexts::initialize()).await?;
+    let error = reaction
         .start(&mut contexts::cancelled_start())
         .await
         .err()
         .context("a pre-cancelled start must fail")?;
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
-    assert!(sink.handle(insert(1)?).await.is_err());
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(insert(1)?).await?;
+    assert!(reaction.handle(insert(1)?).await.is_err());
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(insert(1)?).await?;
     assert_eq!(records("test.cancelled").len(), 1);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn handle_while_paused_is_refused() -> Result<()> {
-    let mut sink = create_sink(
-        &LogSinkFactory,
+    let mut reaction = create_reaction(
+        &LogReactionFactory,
         &ComponentId::try_new(ID)?,
         json!({"target": "test.paused"}),
         &inputs(),
     )?;
-    sink.initialize(&contexts::initialize()).await?;
-    sink.start(&mut contexts::start()).await?;
-    sink.pause(&contexts::pause()).await?;
-    assert!(sink.handle(insert(1)?).await.is_err());
-    sink.resume(&contexts::resume()).await?;
-    sink.handle(insert(1)?).await?;
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.pause(&contexts::pause()).await?;
+    assert!(reaction.handle(insert(1)?).await.is_err());
+    reaction.resume(&contexts::resume()).await?;
+    reaction.handle(insert(1)?).await?;
     assert_eq!(records("test.paused").len(), 1);
     Ok(())
 }
@@ -431,14 +434,14 @@ fn assessment_matrix() -> Result<()> {
 fn changed_input_bindings_require_replacement() -> Result<()> {
     let config = json!({});
     let mut request = drasi_plugin_sdk::testing::update_request(
-        &LogSinkFactory,
+        &LogReactionFactory,
         &ComponentId::try_new(ID)?,
         config.clone(),
         config,
     );
     request.current.inputs = inputs();
     request.proposed.inputs = two_inputs();
-    match LogSinkFactory
+    match LogReactionFactory
         .update_planner()
         .expect("factory planner")
         .assess(&request)?
@@ -450,7 +453,7 @@ fn changed_input_bindings_require_replacement() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn in_place_update_applies_to_a_running_sink() -> Result<()> {
+async fn in_place_update_applies_to_a_running_reaction() -> Result<()> {
     let probe = Probe::new("test.apply.before");
     let current = aliased("items", probe.config());
     let proposed = aliased(
@@ -476,18 +479,18 @@ async fn apply_refuses_a_stale_or_unpaused_update() -> Result<()> {
     use drasi_plugin_sdk::ApplyUpdateRequest;
     let current = aliased("items", json!({}));
     let proposed = aliased("items", json!({"level": "debug"}));
-    let mut sink = sink(current.clone())?;
-    sink.initialize(&contexts::initialize()).await?;
-    sink.start(&mut contexts::start()).await?;
+    let mut reaction = reaction(current.clone())?;
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction.start(&mut contexts::start()).await?;
     let mut request = drasi_plugin_sdk::testing::update_request(
-        &LogSinkFactory,
+        &LogReactionFactory,
         &ComponentId::try_new(ID)?,
         current,
         proposed.clone(),
     );
     request.current.inputs = inputs();
     request.proposed.inputs = inputs();
-    let assessment = PluginManagement::assess(&sink, &request)?;
+    let assessment = PluginManagement::assess(&reaction, &request)?;
     let update = ApplyUpdateRequest {
         operation_id: "op".into(),
         request: request.clone(),
@@ -495,26 +498,27 @@ async fn apply_refuses_a_stale_or_unpaused_update() -> Result<()> {
         fingerprint: None,
     };
     let ctx = contexts::apply(UpdateBoundary::Pause);
-    assert!(sink
+    assert!(reaction
         .management()
         .context("management")?
         .apply(&ctx, &update)
         .await
         .is_err());
-    sink.pause(&contexts::pause()).await?;
+    reaction.pause(&contexts::pause()).await?;
     let mut stale = update.clone();
     stale.request.current.configuration = aliased("items", json!({"level": "warn"}));
-    assert!(sink
+    assert!(reaction
         .management()
         .context("management")?
         .apply(&ctx, &stale)
         .await
         .is_err());
-    sink.management()
+    reaction
+        .management()
         .context("management")?
         .apply(&ctx, &update)
         .await?;
-    assert_eq!(sink.configuration()?["level"], "debug");
+    assert_eq!(reaction.configuration()?["level"], "debug");
     Ok(())
 }
 
@@ -528,9 +532,12 @@ fn templates_and_default_json_use_change_context() -> Result<()> {
         "items",
         json!({"defaultTemplate": {"added": {"template": "{{output.alias}} {{operation}} {{identity.id}}"}}}),
     );
-    assert_eq!(messages(&sink(config)?, &insert(7)?)?, ["items ADD one"]);
+    assert_eq!(
+        messages(&reaction(config)?, &insert(7)?)?,
+        ["items ADD one"]
+    );
     let raw: Value =
-        serde_json::from_str(&messages(&sink(aliased("items", json!({})))?, &insert(7)?)?[0])?;
+        serde_json::from_str(&messages(&reaction(aliased("items", json!({})))?, &insert(7)?)?[0])?;
     assert_eq!(raw["output"]["alias"], "items");
     assert_eq!(raw["operation"], "ADD");
     assert_eq!(raw["sequence"], 7);
@@ -549,10 +556,10 @@ fn default_template_covers_every_operation() -> Result<()> {
             "[DEL] Item {{identity.id}}",
         )}),
     );
-    let sink = sink(config)?;
-    assert_eq!(messages(&sink, &insert(1)?)?, ["[NEW] Item one"]);
-    assert_eq!(messages(&sink, &update()?)?, ["[CHG] PATCH -> Bob"]);
-    assert_eq!(messages(&sink, &delete()?)?, ["[DEL] Item one"]);
+    let reaction = reaction(config)?;
+    assert_eq!(messages(&reaction, &insert(1)?)?, ["[NEW] Item one"]);
+    assert_eq!(messages(&reaction, &update()?)?, ["[CHG] PATCH -> Bob"]);
+    assert_eq!(messages(&reaction, &delete()?)?, ["[DEL] Item one"]);
     Ok(())
 }
 
@@ -572,10 +579,10 @@ fn per_output_routes_fall_back_to_the_default_per_operation() -> Result<()> {
             "deleted": {"template": "[DEFAULT-DEL] {{identity.id}}"},
         },
     });
-    let sink = sink_with(config, &two_inputs())?;
-    assert_eq!(messages(&sink, &insert(1)?)?, ["[SENSOR] New: one"]);
-    assert_eq!(messages(&sink, &update()?)?, ["[SENSOR-UPD] one"]);
-    assert_eq!(messages(&sink, &delete()?)?, ["[DEFAULT-DEL] one"]);
+    let reaction = reaction_with(config, &two_inputs())?;
+    assert_eq!(messages(&reaction, &insert(1)?)?, ["[SENSOR] New: one"]);
+    assert_eq!(messages(&reaction, &update()?)?, ["[SENSOR-UPD] one"]);
+    assert_eq!(messages(&reaction, &delete()?)?, ["[DEFAULT-DEL] one"]);
     let other = envelope(
         OTHER,
         &[SourceChange::Insert {
@@ -583,14 +590,14 @@ fn per_output_routes_fall_back_to_the_default_per_operation() -> Result<()> {
         }],
         1,
     )?;
-    assert_eq!(messages(&sink, &other)?, ["[DEFAULT] two"]);
+    assert_eq!(messages(&reaction, &other)?, ["[DEFAULT] two"]);
     Ok(())
 }
 
 #[test]
 fn invalid_template_syntax_is_rejected_at_construction() {
     for template in ["[ADD] {{after.id", "{{unclosed"] {
-        let error = sink(aliased(
+        let error = reaction(aliased(
             "items",
             json!({"defaultTemplate": {"added": {"template": template}}}),
         ))
@@ -605,7 +612,7 @@ fn invalid_template_syntax_is_rejected_at_construction() {
 
 #[test]
 fn route_without_matching_output_is_rejected() {
-    let error = sink(aliased(
+    let error = reaction(aliased(
         "query1",
         json!({"routes": {"non-existent-query": {"added": {"template": "x"}}}}),
     ))
@@ -626,16 +633,16 @@ fn complex_json_templates_render_valid_json() -> Result<()> {
             r#"{"event": "deleted", "id": "{{identity.id}}"}"#,
         )}),
     );
-    let sink = sink(config)?;
-    let added: Value = serde_json::from_str(&messages(&sink, &insert(1)?)?[0])?;
+    let reaction = reaction(config)?;
+    let added: Value = serde_json::from_str(&messages(&reaction, &insert(1)?)?[0])?;
     assert_eq!(
         added,
         json!({"event": "added", "id": "one", "data": {"id": "one", "name": "Alice"}})
     );
-    let updated: Value = serde_json::from_str(&messages(&sink, &update()?)?[0])?;
+    let updated: Value = serde_json::from_str(&messages(&reaction, &update()?)?[0])?;
     assert_eq!(updated["before"], Value::Null);
     assert_eq!(updated["after"]["name"], "Bob");
-    let deleted: Value = serde_json::from_str(&messages(&sink, &delete()?)?[0])?;
+    let deleted: Value = serde_json::from_str(&messages(&reaction, &delete()?)?[0])?;
     assert_eq!(deleted["id"], "one");
     Ok(())
 }
@@ -646,7 +653,7 @@ fn values_are_not_html_escaped() -> Result<()> {
         "items",
         json!({"defaultTemplate": {"added": {"template": "{{json after}} <{{after.name}}>"}}}),
     );
-    let message = messages(&sink(config)?, &insert(1)?)?.remove(0);
+    let message = messages(&reaction(config)?, &insert(1)?)?.remove(0);
     assert_eq!(message, r#"{"id":"one","name":"Alice"} <Alice>"#);
     Ok(())
 }
@@ -658,7 +665,7 @@ fn empty_template_uses_the_configured_format() -> Result<()> {
         json!({"format": "compact", "defaultTemplate": {"added": {"template": ""}}}),
     );
     assert_eq!(
-        messages(&sink(config)?, &insert(1)?)?,
+        messages(&reaction(config)?, &insert(1)?)?,
         [r#"[ADD] {"id":"one","name":"Alice"}"#]
     );
     Ok(())
@@ -666,15 +673,18 @@ fn empty_template_uses_the_configured_format() -> Result<()> {
 
 #[test]
 fn configuration_serialization_round_trips() -> Result<()> {
-    let config = LogSinkConfig::parse(json!({
+    let config = LogReactionConfig::parse(json!({
         "routes": {"test-query": {"added": {"template": "Test {{after.id}}"}}},
         "defaultTemplate": {"added": {"template": "Default {{after.id}}"}},
     }))?;
     let text = serde_json::to_string(&config)?;
     assert!(text.contains("Default {{after.id}}") && text.contains("Test {{after.id}}"));
-    assert_eq!(LogSinkConfig::parse(serde_json::from_str(&text)?)?, config);
-    assert!(LogSinkConfig::parse(json!({"routes": {"q": {"added": {}}}})).is_err());
-    assert!(LogSinkConfig::parse(json!({"target": ""})).is_err());
+    assert_eq!(
+        LogReactionConfig::parse(serde_json::from_str(&text)?)?,
+        config
+    );
+    assert!(LogReactionConfig::parse(json!({"routes": {"q": {"added": {}}}})).is_err());
+    assert!(LogReactionConfig::parse(json!({"target": ""})).is_err());
     Ok(())
 }
 
@@ -687,16 +697,16 @@ fn json_helper_renders_compact_json_and_a_missing_value_fails() -> Result<()> {
         json!({"defaultTemplate": {"added": {"template": "{{json after}}|{{json (lookup after \"name\")}}"}}}),
     );
     assert_eq!(
-        messages(&sink(config)?, &insert(1)?)?,
+        messages(&reaction(config)?, &insert(1)?)?,
         [r#"{"id":"one","name":"Alice"}|"Alice""#]
     );
-    // Strict, as in every native sink: an absent image is a render failure,
+    // Strict, as in every native reaction: an absent image is a render failure,
     // not `null`; under `strict` the failure is permanent.
     let config = aliased(
         "items",
         json!({"defaultTemplate": {"added": {"template": "{{json before}}"}}, "renderFailurePolicy": "strict"}),
     );
-    assert!(messages(&sink(config)?, &insert(1)?).is_err());
+    assert!(messages(&reaction(config)?, &insert(1)?).is_err());
     Ok(())
 }
 
@@ -711,7 +721,7 @@ fn unknown_helpers_partials_and_decorators_are_rejected_at_construction() {
         "{{> partial}}",
         "{{#*inline \"p\"}}x{{/inline}}",
     ] {
-        let result = sink(aliased(
+        let result = reaction(aliased(
             "items",
             json!({"defaultTemplate": {"added": {"template": template}}}),
         ));
@@ -724,7 +734,7 @@ fn unknown_helpers_partials_and_decorators_are_rejected_at_construction() {
         "{{#unless before}}new{{/unless}} {{len after}} {{eq operation \"ADD\"}}",
         "{{lookup after \"id\"}} {{json after}}",
     ] {
-        sink(aliased(
+        reaction(aliased(
             "items",
             json!({"defaultTemplate": {"added": {"template": template}}}),
         ))
@@ -742,14 +752,14 @@ async fn render_failure_strict_fails_and_fallback_emits_the_format() -> Result<(
         "items",
         json!({"defaultTemplate": failing, "renderFailurePolicy": "strict", "target": "test.strict", "includeHeader": true}),
     );
-    let mut sink = create_sink(
-        &LogSinkFactory,
+    let mut reaction = create_reaction(
+        &LogReactionFactory,
         &ComponentId::try_new(ID)?,
         strict,
         &inputs(),
     )?;
-    sink.start(&mut contexts::start()).await?;
-    let error = sink.handle(insert(1)?).await.unwrap_err();
+    reaction.start(&mut contexts::start()).await?;
+    let error = reaction.handle(insert(1)?).await.unwrap_err();
     assert_eq!(
         drasi_contracts::delivery_failure_class(&error),
         Some(drasi_contracts::DeliveryFailureClass::Permanent),
@@ -761,15 +771,15 @@ async fn render_failure_strict_fails_and_fallback_emits_the_format() -> Result<(
         "items",
         json!({"defaultTemplate": failing, "format": "compact", "target": "test.fallback"}),
     );
-    let mut sink = create_sink(
-        &LogSinkFactory,
+    let mut reaction = create_reaction(
+        &LogReactionFactory,
         &ComponentId::try_new(ID)?,
         fallback,
         &inputs(),
     )?;
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(insert(1)?).await?;
-    sink.handle(insert(2)?).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(insert(1)?).await?;
+    reaction.handle(insert(2)?).await?;
     let records = records("test.fallback");
     let warnings = records
         .iter()
@@ -792,12 +802,12 @@ async fn render_failure_strict_fails_and_fallback_emits_the_format() -> Result<(
 
 #[test]
 fn last_segment_routes_match_in_validation_and_lookup() -> Result<()> {
-    // Reproduction: the old sink accepted this route but never applied it.
+    // Reproduction: the old reaction accepted this route but never applied it.
     let config = aliased(
         "source.sensor-data",
         json!({"routes": {"sensor-data": {"added": {"template": "[SENSOR] {{after.id}}"}}}}),
     );
-    assert_eq!(messages(&sink(config)?, &insert(1)?)?, ["[SENSOR] one"]);
+    assert_eq!(messages(&reaction(config)?, &insert(1)?)?, ["[SENSOR] one"]);
     Ok(())
 }
 
@@ -813,8 +823,8 @@ fn exact_alias_routes_take_precedence_over_last_segment_routes() -> Result<()> {
             "orders": {"added": {"template": "suffix"}},
         },
     });
-    let sink = sink_with(config, &two_inputs())?;
-    assert_eq!(messages(&sink, &insert(1)?)?, ["exact"]);
+    let reaction = reaction_with(config, &two_inputs())?;
+    assert_eq!(messages(&reaction, &insert(1)?)?, ["exact"]);
     let west = envelope(
         OTHER,
         &[SourceChange::Insert {
@@ -822,7 +832,7 @@ fn exact_alias_routes_take_precedence_over_last_segment_routes() -> Result<()> {
         }],
         1,
     )?;
-    assert_eq!(messages(&sink, &west)?, ["suffix"]);
+    assert_eq!(messages(&reaction, &west)?, ["suffix"]);
     Ok(())
 }
 
@@ -838,11 +848,11 @@ fn routes_fall_back_per_operation_and_validation_uses_the_same_rule() -> Result<
         },
         "defaultTemplate": {"deleted": {"template": "default {{identity.id}}"}},
     });
-    let sink = sink(config)?;
-    assert_eq!(messages(&sink, &insert(1)?)?, ["exact one"]);
-    assert_eq!(messages(&sink, &update()?)?, ["segment Bob"]);
-    assert_eq!(messages(&sink, &delete()?)?.len(), 1);
-    assert!(messages(&sink, &delete()?)?[0].starts_with("default "));
+    let reaction = reaction(config)?;
+    assert_eq!(messages(&reaction, &insert(1)?)?, ["exact one"]);
+    assert_eq!(messages(&reaction, &update()?)?, ["segment Bob"]);
+    assert_eq!(messages(&reaction, &delete()?)?.len(), 1);
+    assert!(messages(&reaction, &delete()?)?[0].starts_with("default "));
     // Only the full alias and its last segment select a route: a deeper
     // suffix never fires, so it is refused rather than accepted silently.
     for (alias, route, accepted) in [
@@ -852,7 +862,7 @@ fn routes_fall_back_per_operation_and_validation_uses_the_same_rule() -> Result<
         ("east.orders", "rders", false),
         (".orders", "orders", true),
     ] {
-        let result = sink_with(
+        let result = reaction_with(
             aliased(
                 alias,
                 json!({"routes": {route: {"added": {"template": "x"}}}}),
@@ -900,7 +910,7 @@ fn compact_format_matches_the_established_shapes() -> Result<()> {
 #[test]
 fn header_line_precedes_indented_changes() -> Result<()> {
     let config = aliased("items", json!({"includeHeader": true, "format": "compact"}));
-    let sink = sink(config)?;
+    let reaction = reaction(config)?;
     let input = envelope(
         SOURCE,
         &[
@@ -914,7 +924,7 @@ fn header_line_precedes_indented_changes() -> Result<()> {
         9,
     )?;
     assert_eq!(
-        sink.lines(&input)?,
+        reaction.lines(&input)?,
         [
             format!("[{ID}] Output 'items' sequence 9 (2 changes):"),
             format!(r#"[{ID}]   [ADD] {{"id":"one","name":"Alice"}}"#),
@@ -923,7 +933,7 @@ fn header_line_precedes_indented_changes() -> Result<()> {
     );
     let empty = envelope(SOURCE, &[], 10)?;
     assert!(
-        sink.lines(&empty)?.is_empty(),
+        reaction.lines(&empty)?.is_empty(),
         "no header for an empty input"
     );
     Ok(())
@@ -1002,7 +1012,7 @@ async fn a_blocked_stream_never_blocks_the_runtime() -> Result<()> {
             Ok(())
         }
     }
-    let writer = StreamWriter::spawn("log-sink-test-gate", || Box::new(Gate))?;
+    let writer = StreamWriter::spawn("log-reaction-test-gate", || Box::new(Gate))?;
     // The blocked write leaves the current-thread runtime free to run timers,
     // and the input waiting for it is cancelled by dropping the wait.
     assert!(tokio::time::timeout(

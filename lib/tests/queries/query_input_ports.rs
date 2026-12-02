@@ -47,8 +47,8 @@ const SCOPE: &str = "query-input-ports";
 fn component(id: &str) -> ComponentId {
     fixture_support::component_id(match id {
         "plugin" => 1,
-        "audit-sink" => 2,
-        "data-sink" => 3,
+        "audit-reaction" => 2,
+        "data-reaction" => 3,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
@@ -306,13 +306,13 @@ impl EnvelopeSource for FixtureSource {
 
 type Received = Arc<Mutex<Vec<ChangeEnvelope>>>;
 
-struct FixtureSink {
+struct FixtureReaction {
     descriptor: ComponentDescriptor,
     received: Received,
 }
 
 #[async_trait]
-impl Component for FixtureSink {
+impl Component for FixtureReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -323,13 +323,13 @@ impl Component for FixtureSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for FixtureSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for FixtureReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
-        self.received.lock().expect("sink").push(input.envelope);
+        self.received.lock().expect("reaction").push(input.envelope);
         Ok(())
     }
 }
@@ -450,22 +450,22 @@ async fn install(primaries: PortPrimaries) -> Installed {
         factory,
     );
     for (name, received) in [("audit", &audit_received), ("data", &data_received)] {
-        let sink = format!("{name}-sink");
+        let reaction = format!("{name}-reaction");
         batch = batch
-            .sink(
-                ComponentName::try_new(sink.as_str()).expect("fixture name"),
-                Box::new(FixtureSink {
+            .reaction(
+                ComponentName::try_new(reaction.as_str()).expect("fixture name"),
+                Box::new(FixtureReaction {
                     descriptor: ComponentDescriptor::try_new(
-                        component(&sink),
+                        component(&reaction),
                         vec![graph_port("in", PortDirection::Input)],
                     )
-                    .expect("sink descriptor"),
+                    .expect("reaction descriptor"),
                     received: received.clone(),
                 }),
             )
             .bind_stream(endpoint("plugin", name), stream("plugin", name))
             .connect(
-                EdgeDefinition::new(endpoint("plugin", name), endpoint(&sink, "in")),
+                EdgeDefinition::new(endpoint("plugin", name), endpoint(&reaction, "in")),
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             );
     }
@@ -503,7 +503,7 @@ async fn install(primaries: PortPrimaries) -> Installed {
 
 impl Installed {
     async fn start_components(&self) {
-        for id in ["audit-sink", "data-sink", "plugin"] {
+        for id in ["audit-reaction", "data-reaction", "plugin"] {
             let name =
                 drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
             self.core
@@ -856,7 +856,7 @@ async fn primary_and_explicit_outputs_bind_and_read_their_own_data() {
                 }
             })
             .await
-            .expect("sink receives its own output");
+            .expect("reaction receives its own output");
             let received = received.lock().unwrap();
             assert_eq!(received.len(), 1, "{name}");
             assert_eq!(received[0].system().stream(), &stream("plugin", name));
@@ -1055,14 +1055,14 @@ async fn untimed_input_is_processed_after_the_snapshot() {
         assert!(
             delivered.is_ok(),
             "the untimed envelope was never delivered; failures: {:?}",
-            installed.failures(&["plugin", "data-sink", "untimed"])
+            installed.failures(&["plugin", "data-reaction", "untimed"])
         );
         {
             let received = installed.data_received.lock().unwrap();
             assert_eq!(received.len(), 1);
             assert_eq!(received[0].system().timestamp(), None);
         }
-        let failures = installed.failures(&["plugin", "data-sink", "untimed"]);
+        let failures = installed.failures(&["plugin", "data-reaction", "untimed"]);
         assert!(
             failures.iter().all(|(_, failure)| failure.is_none()),
             "a component failed on untimed input: {failures:?}"

@@ -57,40 +57,40 @@ struct FlowGate {
     release: [Arc<Notify>; 2],
 }
 
-struct HeldSink {
-    sink: Sink,
+struct HeldReaction {
+    reaction: Reaction,
     entered: Arc<Notify>,
     release: Option<Arc<Notify>>,
 }
 
 #[async_trait]
-impl Component for HeldSink {
+impl Component for HeldReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
-        self.sink.descriptor()
+        self.reaction.descriptor()
     }
     async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
-        self.sink.start(&crate::hooks::start_ctx()).await
+        self.reaction.start(&crate::hooks::start_ctx()).await
     }
     async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
-        self.sink.stop(&crate::hooks::stop_ctx()).await
+        self.reaction.stop(&crate::hooks::stop_ctx()).await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
 }
 
 #[async_trait]
-impl EnvelopeSink for HeldSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for HeldReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         if let Some(release) = self.release.take() {
             self.entered.notify_one();
             release.notified().await;
         }
-        self.sink.handle(input).await
+        self.reaction.handle(input).await
     }
 }
 
@@ -236,7 +236,7 @@ impl SharedFixture {
                     "00000000-0000-0000-0000-0000000001d1",
                 ][index],
             )?;
-            let sink = Sink {
+            let reaction = Reaction {
                 descriptor: ComponentDescriptor::try_new(
                     owner.clone(),
                     vec![port("in", PortDirection::Input)?],
@@ -244,13 +244,13 @@ impl SharedFixture {
                 received: seen[index].clone(),
                 notification: Arc::new(Notify::new()),
             };
-            let sink: Box<dyn EnvelopeSink> = match &flow {
-                Some(flow) => Box::new(HeldSink {
-                    sink,
+            let reaction: Box<dyn EnvelopeReaction> = match &flow {
+                Some(flow) => Box::new(HeldReaction {
+                    reaction,
                     entered: flow.entered[index].clone(),
                     release: Some(flow.release[index].clone()),
                 }),
-                None => Box::new(sink),
+                None => Box::new(reaction),
             };
             graph = graph
                 .declare_resource(ResourceSpecification {
@@ -260,7 +260,7 @@ impl SharedFixture {
                     binding: (*name).into(),
                 })?
                 .provide_resource(resource.clone(), channels[index].resource())?
-                .sink(ComponentName::try_new(*name)?, sink)
+                .reaction(ComponentName::try_new(*name)?, reaction)
                 .connect(
                     EdgeDefinition::new(
                         Endpoint::new(component_id()?, PortId::try_new("out")?),

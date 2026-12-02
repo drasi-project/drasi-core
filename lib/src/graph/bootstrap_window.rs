@@ -8,7 +8,7 @@
 use super::{
     BinaryEnvelopeCodec, BootstrapWindowLimits, Delivery, EnqueueReceipt, EnvelopeMessage,
     EnvelopeReceiver, EnvelopeSender, PipeControl, PipeError, PipeMetricsSnapshot, PortId,
-    SendFailure, SinkBatching,
+    ReactionBatching, SendFailure,
 };
 use async_trait::async_trait;
 use std::{
@@ -272,7 +272,7 @@ impl EnvelopeReceiver for Receiver {
     }
     async fn receive_batch(
         &mut self,
-        limits: SinkBatching,
+        limits: ReactionBatching,
         port: &PortId,
     ) -> Result<Vec<Delivery>, PipeError> {
         self.inner.receive_batch(limits, port).await

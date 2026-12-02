@@ -289,14 +289,14 @@ impl PluginTransform {
 
 pub type Received = Arc<Mutex<Vec<InputEnvelope>>>;
 
-pub struct CollectSink {
+pub struct CollectReaction {
     descriptor: ComponentDescriptor,
     annotation_label: String,
     received: Received,
     annotate: bool,
 }
 
-impl CollectSink {
+impl CollectReaction {
     pub fn new(
         id: ComponentId,
         annotation_label: &str,
@@ -351,7 +351,7 @@ macro_rules! component_impl {
 
 component_impl!(FiniteSource);
 component_impl!(PluginTransform);
-component_impl!(CollectSink);
+component_impl!(CollectReaction);
 
 #[async_trait]
 impl EnvelopeSource for FiniteSource {
@@ -369,9 +369,9 @@ impl Transformer for PluginTransform {
 }
 
 #[async_trait]
-impl EnvelopeSink for CollectSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for CollectReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, mut input: InputEnvelope) -> anyhow::Result<()> {
@@ -380,12 +380,12 @@ impl EnvelopeSink for CollectSink {
                 .envelope
                 .append_annotation(annotation(self.descriptor.id(), &self.annotation_label))?;
         }
-        self.received.lock().expect("sink lock").push(input);
+        self.received.lock().expect("reaction lock").push(input);
         Ok(())
     }
 }
 
-// Observe send attempts, not sink calls: cancellation can otherwise conceal a
+// Observe send attempts, not reaction calls: cancellation can otherwise conceal a
 // wrongly forwarded prefix of an invalid transform batch. Transport is still
 // the real bounded pipe, with its real receiver, capacity, and control handle.
 pub struct AuditedBoundedPipe {

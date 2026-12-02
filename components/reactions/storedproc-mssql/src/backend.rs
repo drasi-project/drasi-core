@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! What SQL Server contributes to the shared stored-procedure sink
-//! (`drasi_storedproc_common::sink`): the configuration, SQL or Entra ID
+//! What SQL Server contributes to the shared stored-procedure reaction
+//! (`drasi_storedproc_common::reaction`): the configuration, SQL or Entra ID
 //! authentication, the Tiberius connector and `@Pn` parameters within the
 //! RPC parameter limit.
 
@@ -13,7 +13,7 @@ use crate::{
     MSSQL_STOREDPROC,
 };
 use anyhow::{ensure, Result};
-use drasi_contracts::SinkOutputs;
+use drasi_contracts::ReactionOutputs;
 use drasi_mssql_common::sql::RenderedCommand;
 use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ConfigDefinition, Credentials};
 use drasi_reaction_common::OperationType;
@@ -21,7 +21,7 @@ use drasi_storedproc_common::{Settings, StoredProcBackend};
 use drasi_template_common::{BoundCommand, Placeholder};
 use serde_json::Value;
 
-/// The SQL Server backend of the stored-procedure sink.
+/// The SQL Server backend of the stored-procedure reaction.
 pub struct MsSql;
 
 impl StoredProcBackend for MsSql {
@@ -30,7 +30,7 @@ impl StoredProcBackend for MsSql {
     type Session = TiberiusSession;
     type Connector = TiberiusConnector;
 
-    const NAME: &'static str = "SQL Server sink";
+    const NAME: &'static str = "SQL Server reaction";
     const IMPLEMENTATION: &'static str = MSSQL_STOREDPROC;
     const PLACEHOLDER: Placeholder = Placeholder::AtP;
 
@@ -62,7 +62,7 @@ impl StoredProcBackend for MsSql {
         }
     }
 
-    fn validate_outputs(config: &MsSqlStoredProcConfig, outputs: &SinkOutputs) -> Result<()> {
+    fn validate_outputs(config: &MsSqlStoredProcConfig, outputs: &ReactionOutputs) -> Result<()> {
         config.validate_outputs(outputs)
     }
 
@@ -93,7 +93,7 @@ impl StoredProcBackend for MsSql {
         let Some(credentials) = credentials else {
             ensure!(
                 !credentials_bound,
-                "a provider-bound SQL Server sink cannot fall back to literal credentials"
+                "a provider-bound SQL Server reaction cannot fall back to literal credentials"
             );
             return Ok(Authentication::Sql {
                 user: config.user.clone(),
@@ -175,6 +175,6 @@ impl StoredProcBackend for MsSql {
     fn starting(config: &MsSqlStoredProcConfig) {
         config
             .connection_settings()
-            .warn_about_transport("SQL Server sink");
+            .warn_about_transport("SQL Server reaction");
     }
 }

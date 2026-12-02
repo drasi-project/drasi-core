@@ -51,7 +51,7 @@ impl Applied {
             Vec::new()
         } else {
             QueryChangeCodec::to_query_result(envelope)
-                .with_context(|| format!("sink projection: replace={replace}"))?
+                .with_context(|| format!("reaction projection: replace={replace}"))?
                 .results
         };
         let sequence = QueryChangeCodec::query_sequence(envelope)?;
@@ -105,13 +105,13 @@ impl Applied {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     applied: Arc<Applied>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -122,9 +122,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     fn snapshot_consumer(&mut self, _port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         Some(self)
@@ -135,7 +135,7 @@ impl EnvelopeSink for Sink {
 }
 
 #[async_trait]
-impl SnapshotConsumer for Sink {
+impl SnapshotConsumer for Reaction {
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> Result<()> {
         self.applied.apply(&input.envelope, true)
     }
@@ -214,7 +214,7 @@ async fn consumer(
     progress: Arc<dyn ConsumerProgressStore>,
     applied: Arc<Applied>,
     policy: ConsumerRecoveryPolicy,
-) -> Result<(QueryReplayTransformer, CheckpointedSink)> {
+) -> Result<(QueryReplayTransformer, CheckpointedReaction)> {
     let mut replay = QueryReplayTransformer::with_reader(
         ComponentId::try_new("3980ccaf-a77f-5bdf-b4df-7f85ade115a5")?,
         drasi_core::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
@@ -224,8 +224,8 @@ async fn consumer(
         progress.clone(),
         policy,
     );
-    let mut sink = CheckpointedSink::new(
-        Box::new(Sink {
+    let mut reaction = CheckpointedReaction::new(
+        Box::new(Reaction {
             descriptor: ComponentDescriptor::try_new(
                 ComponentId::try_new("95f3fb76-63b4-5b28-a8d1-7c831bbc86a1")?,
                 vec![PortDescriptor::new(
@@ -240,21 +240,22 @@ async fn consumer(
         progress,
     )?;
     if policy == ConsumerRecoveryPolicy::AutoSkipGap {
-        sink = sink.allow_skipped_resets();
+        reaction = reaction.allow_skipped_resets();
     }
     replay.start(&lifecycle_contexts::start()).await?;
-    sink.start(&lifecycle_contexts::start()).await?;
-    Ok((replay, sink))
+    reaction.start(&lifecycle_contexts::start()).await?;
+    Ok((replay, reaction))
 }
 
-async fn deliver(sink: &mut CheckpointedSink, output: Vec<OutputEnvelope>) -> Result<()> {
+async fn deliver(reaction: &mut CheckpointedReaction, output: Vec<OutputEnvelope>) -> Result<()> {
     for output in output {
-        sink.handle(InputEnvelope {
-            execution_context: Default::default(),
-            port: PortId::try_new("in")?,
-            envelope: output.envelope,
-        })
-        .await?;
+        reaction
+            .handle(InputEnvelope {
+                execution_context: Default::default(),
+                port: PortId::try_new("in")?,
+                envelope: output.envelope,
+            })
+            .await?;
     }
     Ok(())
 }
@@ -282,9 +283,9 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
         let applied = Arc::new(Applied::default());
         let mut old_query = producer(8).await?;
         let stale = insert(&mut old_query, 1, "Alice").await?;
-        let (mut replay, mut sink) =
+        let (mut replay, mut reaction) =
             consumer(&old_query, progress.clone(), applied.clone(), policy).await?;
-        deliver(&mut sink, replay.on_wakeup().await?).await?;
+        deliver(&mut reaction, replay.on_wakeup().await?).await?;
         assert_eq!(applied.names(), ["Alice"]);
         assert_eq!(
             progress
@@ -298,9 +299,9 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
             1
         );
         replay.stop(&lifecycle_contexts::stop()).await?;
-        sink.stop(&lifecycle_contexts::stop()).await?;
+        reaction.stop(&lifecycle_contexts::stop()).await?;
         old_query.stop(&lifecycle_contexts::stop()).await?;
-        drop((replay, sink, old_query));
+        drop((replay, reaction, old_query));
 
         let mut replacement = producer(8).await?;
         if !empty_replacement {
@@ -314,7 +315,7 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
                 .generation,
             0
         );
-        let (mut replay, mut sink) =
+        let (mut replay, mut reaction) =
             consumer(&replacement, progress.clone(), applied.clone(), policy).await?;
         let recovered = replay.on_wakeup().await;
         if policy == ConsumerRecoveryPolicy::Strict {
@@ -324,7 +325,7 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
             );
             assert_eq!(applied.names(), ["Alice"]);
         } else {
-            deliver(&mut sink, recovered?)
+            deliver(&mut reaction, recovered?)
                 .await
                 .with_context(|| format!("replacement {policy:?}, empty={empty_replacement}"))?;
             assert_eq!(
@@ -345,7 +346,7 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
             );
             let next_sequence = if empty_replacement { 1 } else { 2 };
             let next = insert(&mut replacement, next_sequence, "Charlie").await?;
-            deliver(&mut sink, replay.transform(input(next)).await?).await?;
+            deliver(&mut reaction, replay.transform(input(next)).await?).await?;
             assert_eq!(
                 applied.names(),
                 if policy == ConsumerRecoveryPolicy::AutoReset {
@@ -371,7 +372,7 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
             );
         }
         replay.stop(&lifecycle_contexts::stop()).await?;
-        sink.stop(&lifecycle_contexts::stop()).await?;
+        reaction.stop(&lifecycle_contexts::stop()).await?;
         replacement.stop(&lifecycle_contexts::stop()).await?;
     }
     Ok(())
@@ -389,9 +390,9 @@ async fn live_sequence_gaps_recover_or_apply_the_explicit_policy_before_advancin
             let applied = Arc::new(Applied::default());
             let mut query = producer(capacity).await?;
             insert(&mut query, 1, "Alice").await?;
-            let (mut replay, mut sink) =
+            let (mut replay, mut reaction) =
                 consumer(&query, progress.clone(), applied.clone(), policy).await?;
-            deliver(&mut sink, replay.on_wakeup().await?).await?;
+            deliver(&mut reaction, replay.on_wakeup().await?).await?;
             insert(&mut query, 2, "Bob").await?;
             let third = insert(&mut query, 3, "Charlie").await?;
             let output = replay.transform(input(third.clone())).await;
@@ -412,7 +413,7 @@ async fn live_sequence_gaps_recover_or_apply_the_explicit_policy_before_advancin
                     1
                 );
             } else {
-                deliver(&mut sink, output?).await?;
+                deliver(&mut reaction, output?).await?;
                 assert_eq!(
                     applied.names(),
                     if capacity == 1 && policy == ConsumerRecoveryPolicy::AutoSkipGap {
@@ -439,7 +440,7 @@ async fn live_sequence_gaps_recover_or_apply_the_explicit_policy_before_advancin
                 assert_eq!(applied.calls.lock().expect("calls").len(), count);
             }
             replay.stop(&lifecycle_contexts::stop()).await?;
-            sink.stop(&lifecycle_contexts::stop()).await?;
+            reaction.stop(&lifecycle_contexts::stop()).await?;
             query.stop(&lifecycle_contexts::stop()).await?;
         }
     }
@@ -447,25 +448,25 @@ async fn live_sequence_gaps_recover_or_apply_the_explicit_policy_before_advancin
 }
 
 #[tokio::test]
-async fn checkpointed_sink_rejects_an_unexplained_live_gap_without_running_the_handler(
+async fn checkpointed_reaction_rejects_an_unexplained_live_gap_without_running_the_handler(
 ) -> Result<()> {
     let progress = Arc::new(MemoryConsumerProgress::default());
     let applied = Arc::new(Applied::default());
     let mut query = producer(8).await?;
     insert(&mut query, 1, "Alice").await?;
-    let (mut replay, mut sink) = consumer(
+    let (mut replay, mut reaction) = consumer(
         &query,
         progress.clone(),
         applied.clone(),
         ConsumerRecoveryPolicy::Strict,
     )
     .await?;
-    deliver(&mut sink, replay.on_wakeup().await?).await?;
+    deliver(&mut reaction, replay.on_wakeup().await?).await?;
     insert(&mut query, 2, "Bob").await?;
     let third = insert(&mut query, 3, "Charlie").await?;
     let count = applied.calls.lock().expect("calls").len();
     assert!(
-        sink.handle(input(third)).await.is_err(),
+        reaction.handle(input(third)).await.is_err(),
         "a handling checkpoint cannot silently jump from 1 to 3"
     );
     assert_eq!(applied.calls.lock().expect("calls").len(), count);
@@ -482,7 +483,7 @@ async fn checkpointed_sink_rejects_an_unexplained_live_gap_without_running_the_h
         1
     );
     replay.stop(&lifecycle_contexts::stop()).await?;
-    sink.stop(&lifecycle_contexts::stop()).await?;
+    reaction.stop(&lifecycle_contexts::stop()).await?;
     query.stop(&lifecycle_contexts::stop()).await?;
     Ok(())
 }
@@ -493,19 +494,19 @@ async fn failed_gap_replay_does_not_checkpoint_the_unhandled_suffix() -> Result<
     let applied = Arc::new(Applied::default());
     let mut query = producer(8).await?;
     insert(&mut query, 1, "Alice").await?;
-    let (mut replay, mut sink) = consumer(
+    let (mut replay, mut reaction) = consumer(
         &query,
         progress.clone(),
         applied.clone(),
         ConsumerRecoveryPolicy::Strict,
     )
     .await?;
-    deliver(&mut sink, replay.on_wakeup().await?).await?;
+    deliver(&mut reaction, replay.on_wakeup().await?).await?;
     insert(&mut query, 2, "Bob").await?;
     let third = insert(&mut query, 3, "Charlie").await?;
     applied.fail_second.store(true, Ordering::SeqCst);
     let outputs = replay.transform(input(third)).await?;
-    let error = deliver(&mut sink, outputs)
+    let error = deliver(&mut reaction, outputs)
         .await
         .expect_err("failed handler");
     assert!(error.to_string().contains("injected handling failure"));
@@ -523,10 +524,10 @@ async fn failed_gap_replay_does_not_checkpoint_the_unhandled_suffix() -> Result<
     );
 
     replay.stop(&lifecycle_contexts::stop()).await?;
-    sink.stop(&lifecycle_contexts::stop()).await?;
+    reaction.stop(&lifecycle_contexts::stop()).await?;
     replay.start(&lifecycle_contexts::start()).await?;
-    sink.start(&lifecycle_contexts::start()).await?;
-    deliver(&mut sink, replay.on_wakeup().await?).await?;
+    reaction.start(&lifecycle_contexts::start()).await?;
+    deliver(&mut reaction, replay.on_wakeup().await?).await?;
     assert_eq!(applied.names(), ["Alice", "Bob", "Charlie"]);
     assert_eq!(
         progress
@@ -540,7 +541,7 @@ async fn failed_gap_replay_does_not_checkpoint_the_unhandled_suffix() -> Result<
         3
     );
     replay.stop(&lifecycle_contexts::stop()).await?;
-    sink.stop(&lifecycle_contexts::stop()).await?;
+    reaction.stop(&lifecycle_contexts::stop()).await?;
     query.stop(&lifecycle_contexts::stop()).await?;
     Ok(())
 }

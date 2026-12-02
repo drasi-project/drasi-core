@@ -22,8 +22,8 @@ use std::{
     time::Duration,
 };
 
-fn limits(count: usize) -> SinkBatching {
-    SinkBatching {
+fn limits(count: usize) -> ReactionBatching {
+    ReactionBatching {
         max_inputs: count,
         max_operations: count,
         max_bytes: 64 * 1024,
@@ -57,7 +57,7 @@ async fn subscribe(channel: &Arc<QosChannel>) -> Result<ProvidedPipe> {
     let resource = ResourceId::try_new("channel")?;
     Ok(channel
         .definition()
-        .pipe(resource.clone(), "sink", SubscriptionStart::Earliest)
+        .pipe(resource.clone(), "reaction", SubscriptionStart::Earliest)
         .bind(&BTreeMap::from([(resource, channel.resource())]))
         .await?)
 }
@@ -164,7 +164,7 @@ async fn qos_cancelled_collection_partial_ack_and_dropped_suffix_preserve_obliga
     let mut batch = receiver.receive_batch(limits(3), &port("in")).await?;
     assert_eq!(sequences(&batch), [1, 2, 3]);
     acknowledge(batch.remove(0)).await?;
-    assert_eq!(channel.progress().await?.processed["sink"], 1);
+    assert_eq!(channel.progress().await?.processed["reaction"], 1);
     let mut waiting = Box::pin(receiver.receive());
     assert!(
         poll!(&mut waiting).is_pending(),
@@ -175,12 +175,12 @@ async fn qos_cancelled_collection_partial_ack_and_dropped_suffix_preserve_obliga
     let mut replay = receiver.receive_batch(limits(2), &port("in")).await?;
     assert_eq!(sequences(&replay), [2, 3]);
     assert!(acknowledge(replay.remove(1)).await.is_err());
-    assert_eq!(channel.progress().await?.processed["sink"], 1);
+    assert_eq!(channel.progress().await?.processed["reaction"], 1);
     drop(replay);
     for delivery in receiver.receive_batch(limits(2), &port("in")).await? {
         acknowledge(delivery).await?;
     }
-    assert_eq!(channel.progress().await?.processed["sink"], 3);
+    assert_eq!(channel.progress().await?.processed["reaction"], 3);
     assert!(pipe.control.is_idle().await?);
     Ok(())
 }
@@ -265,7 +265,7 @@ async fn lease_collection_flushes_on_bytes_deadline_and_control_barriers() -> Re
             &[5],
         );
         let mut bound = limits(3);
-        bound.max_bytes = SinkBatching::input_size(&InputEnvelope {
+        bound.max_bytes = ReactionBatching::input_size(&InputEnvelope {
             execution_context: Default::default(),
             port: port("in"),
             envelope: a.clone(),
@@ -370,18 +370,18 @@ async fn cancelled_receiver_cannot_release_prefetched_events_after_its_binding_i
     for delivery in replay {
         acknowledge(delivery).await?;
     }
-    assert_eq!(channel.progress().await?.processed["sink"], 1);
+    assert_eq!(channel.progress().await?.processed["reaction"], 1);
     Ok(())
 }
 
 type Calls = Arc<Mutex<Vec<(bool, Vec<u64>)>>>;
-struct BatchSink {
+struct BatchReaction {
     descriptor: ComponentDescriptor,
-    policy: SinkBatching,
+    policy: ReactionBatching,
     calls: Calls,
 }
 #[async_trait]
-impl Component for BatchSink {
+impl Component for BatchReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -391,11 +391,11 @@ impl Component for BatchSink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for BatchSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for BatchReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    fn batching(&self) -> Result<Option<SinkBatching>> {
+    fn batching(&self) -> Result<Option<ReactionBatching>> {
         Ok(Some(self.policy))
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
@@ -421,7 +421,7 @@ impl EnvelopeSink for BatchSink {
 async fn graph_batches() -> Result<()> {
     for retained in [false, true] {
         let calls = Calls::default();
-        let mut builder = Graph::builder("sink-batches")
+        let mut builder = Graph::builder("reaction-batches")
             .fixture_source(Box::new(FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -439,7 +439,7 @@ async fn graph_batches() -> Result<()> {
                     })
                     .collect(),
             )))
-            .fixture_sink(Box::new(BatchSink {
+            .fixture_reaction(Box::new(BatchReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
@@ -558,12 +558,12 @@ struct Gate {
     release: tokio::sync::Notify,
     calls: Mutex<Vec<Vec<u64>>>,
 }
-struct GatedSink {
+struct GatedReaction {
     descriptor: ComponentDescriptor,
     gate: Arc<Gate>,
 }
 #[async_trait]
-impl Component for GatedSink {
+impl Component for GatedReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -573,12 +573,12 @@ impl Component for GatedSink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for GatedSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for GatedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    fn batching(&self) -> Result<Option<SinkBatching>> {
-        Ok(Some(SinkBatching {
+    fn batching(&self) -> Result<Option<ReactionBatching>> {
+        Ok(Some(ReactionBatching {
             max_delay_ms: 1000,
             ..limits(3)
         }))
@@ -615,9 +615,9 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
                 receiver,
             }),
         )
-        .sink(
-            ComponentName::try_new("sink")?,
-            Box::new(GatedSink {
+        .reaction(
+            ComponentName::try_new("reaction")?,
+            Box::new(GatedReaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
@@ -661,13 +661,13 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
             &[1],
         )))
         .await?;
-    // The source must dispatch before requesting a sink-only stop.
+    // The source must dispatch before requesting a reaction-only stop.
     tokio::time::sleep(Duration::from_millis(20)).await;
-    let sink = core.component_by_name(
-        &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),
+    let reaction = core.component_by_name(
+        &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
     )?;
     {
-        let stopping = sink.stop();
+        let stopping = reaction.stop();
         tokio::pin!(stopping);
         tokio::select! {
             result = &mut stopping => panic!("stop skipped a retained batch: {result:?}"),
@@ -678,7 +678,7 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
         tokio::time::timeout(Duration::from_secs(2), stopping).await??;
     }
     assert_eq!(*gate.calls.lock().unwrap(), [vec![1]]);
-    sink.start().await?;
+    reaction.start().await?;
     for sequence in 2..=4 {
         sender
             .send(output(root(
@@ -715,7 +715,7 @@ mod persistent {
                 RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
             ),
         )
-        .create_indexes("sink-batches", &fixture_support::component_id(201))
+        .create_indexes("reaction-batches", &fixture_support::component_id(201))
         .await?)
     }
     fn codec() -> Result<EnvelopeCodec> {
@@ -828,7 +828,7 @@ mod persistent {
         original.shutdown().await?;
         drop(original);
         let restored = channel(directory.path()).await?;
-        assert_eq!(restored.progress().await?.processed["sink"], 2);
+        assert_eq!(restored.progress().await?.processed["reaction"], 2);
         let mut pipe = subscribe(&restored).await?;
         let mut receiver = pipe.pipe.take_receiver()?;
         let batch = receiver.receive_batch(limits(3), &port("in")).await?;
@@ -836,7 +836,7 @@ mod persistent {
         for delivery in batch {
             acknowledge(delivery).await?;
         }
-        assert_eq!(restored.progress().await?.processed["sink"], 5);
+        assert_eq!(restored.progress().await?.processed["reaction"], 5);
         pipe.control.cancel();
         drop(receiver);
         drop(pipe);

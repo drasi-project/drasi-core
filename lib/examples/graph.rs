@@ -20,9 +20,9 @@
 //! ```text
 //! direct: input [2, 4, 6] -> [2, 4, 6] (Completed)
 //! chain: input [2, 4, 6] -> double -> add one -> [5, 9, 13] (Completed)
-//! lifecycle: restarted source without restarting sink -> [2, 4, 2, 4]; drained and removed
+//! lifecycle: restarted source without restarting reaction -> [2, 4, 2, 4]; drained and removed
 //! ```
-//! These bounded pipes are volatile; sink handling is not durable acknowledgement.
+//! These bounded pipes are volatile; reaction handling is not durable acknowledgement.
 
 #![allow(clippy::print_stdout)]
 
@@ -130,7 +130,7 @@ fn named_component_id(name: &str) -> ComponentId {
         "source" => 1,
         "double" => 2,
         "add-one" => 3,
-        "sink" => 4,
+        "reaction" => 4,
         other => panic!("missing explicit example component ID for {other}"),
     })
 }
@@ -305,9 +305,9 @@ impl Component for CollectReadings {
 }
 
 #[async_trait]
-impl EnvelopeSink for CollectReadings {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for CollectReadings {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
@@ -315,7 +315,7 @@ impl EnvelopeSink for CollectReadings {
         let mut collected = self
             .values
             .lock()
-            .map_err(|_| anyhow::anyhow!("sink lock poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("reaction lock poisoned"))?;
         collected.extend(values.into_iter().map(|(_, value)| value));
         Ok(())
     }
@@ -329,10 +329,10 @@ async fn run_pipeline(with_transforms: bool) -> anyhow::Result<()> {
             ComponentName::try_new("source")?,
             Box::new(FiniteReadings::new(inputs.clone())?),
         )
-        .sink(
-            ComponentName::try_new("sink")?,
+        .reaction(
+            ComponentName::try_new("reaction")?,
             Box::new(CollectReadings {
-                descriptor: descriptor("sink", &["in"], &[])?,
+                descriptor: descriptor("reaction", &["in"], &[])?,
                 values: values.clone(),
             }),
         )
@@ -352,9 +352,9 @@ async fn run_pipeline(with_transforms: bool) -> anyhow::Result<()> {
                 endpoint("add-one", "out")?,
                 StreamId::try_new("add-one/out")?,
             );
-        vec![("source", "double"), ("double", "add-one"), ("add-one", "sink")]
+        vec![("source", "double"), ("double", "add-one"), ("add-one", "reaction")]
     } else {
-        vec![("source", "sink")]
+        vec![("source", "reaction")]
     };
     for (from, to) in edges {
         builder = builder.connect(
@@ -370,7 +370,7 @@ async fn run_pipeline(with_transforms: bool) -> anyhow::Result<()> {
     ensure!(graph.state() == GraphState::Completed);
     let results = values
         .lock()
-        .map_err(|_| anyhow::anyhow!("sink lock poisoned"))?;
+        .map_err(|_| anyhow::anyhow!("reaction lock poisoned"))?;
     if with_transforms {
         ensure!(*results == [5, 9, 13]);
         println!("chain: input {inputs:?} -> double -> add one -> {results:?} (Completed)");
@@ -395,16 +395,16 @@ async fn run_lifecycle() -> anyhow::Result<()> {
             ComponentName::try_new("source")?,
             Box::new(FiniteReadings::new(vec![2, 4])?),
         )
-        .sink(
-            ComponentName::try_new("sink")?,
+        .reaction(
+            ComponentName::try_new("reaction")?,
             Box::new(CollectReadings {
-                descriptor: descriptor("sink", &["in"], &[])?,
+                descriptor: descriptor("reaction", &["in"], &[])?,
                 values: values.clone(),
             }),
         )
         .bind_stream(endpoint("source", "out")?, StreamId::try_new("source/out")?)
         .connect(
-            EdgeDefinition::new(endpoint("source", "out")?, endpoint("sink", "in")?),
+            EdgeDefinition::new(endpoint("source", "out")?, endpoint("reaction", "in")?),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()?;
@@ -463,10 +463,10 @@ async fn run_lifecycle() -> anyhow::Result<()> {
     ensure!(matches!(result, Err(GraphError::Cancelled)));
     let results = values
         .lock()
-        .map_err(|_| anyhow::anyhow!("sink lock poisoned"))?;
+        .map_err(|_| anyhow::anyhow!("reaction lock poisoned"))?;
     ensure!(*results == [2, 4, 2, 4]);
     println!(
-        "lifecycle: restarted source without restarting sink -> {results:?}; drained and removed"
+        "lifecycle: restarted source without restarting reaction -> {results:?}; drained and removed"
     );
     Ok(())
 }

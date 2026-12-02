@@ -1,19 +1,19 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Typed sink delivery failures and the declared permanent-failure policy.
+//! Typed reaction delivery failures and the declared permanent-failure policy.
 //!
-//! A sink classifies why it could not deliver one input:
+//! A reaction classifies why it could not deliver one input:
 //!
 //! - [`DeliveryFailureClass::Transient`]: the destination may accept the same
 //!   input later (an outage, a timeout, throttling). The graph retries the same
 //!   input in place with bounded exponential backoff, honouring an optional
 //!   retry-after hint, and never skips it.
 //! - [`DeliveryFailureClass::Permanent`]: this input can never be delivered
-//!   (the destination rejected its content). The graph applies the sink's
+//!   (the destination rejected its content). The graph applies the reaction's
 //!   declared [`PermanentFailurePolicy`].
 //! - [`DeliveryFailureClass::Skipped`]: this operation could never be
-//!   delivered and the sink, whose declared policy is
+//!   delivered and the reaction, whose declared policy is
 //!   [`PermanentFailurePolicy::Skip`], has already settled it as skipped: any
 //!   progress the destination keeps records the skip together with the
 //!   failure, atomically. A host-owned delivery runner advances past such an
@@ -26,7 +26,7 @@ use std::{fmt, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-/// Why a sink could not deliver one input.
+/// Why a reaction could not deliver one input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "class", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DeliveryFailureClass {
@@ -39,7 +39,7 @@ pub enum DeliveryFailureClass {
     },
     /// This input can never be delivered.
     Permanent,
-    /// This operation can never be delivered and the sink has durably
+    /// This operation can never be delivered and the reaction has durably
     /// recorded it as skipped under its declared skip policy.
     Skipped,
 }
@@ -59,7 +59,7 @@ impl DeliveryFailureClass {
     }
 }
 
-/// A classified sink delivery failure. Carry it in the error a sink's
+/// A classified reaction delivery failure. Carry it in the error a reaction's
 /// `handle` returns; the graph finds it anywhere in the error chain.
 #[derive(Debug)]
 pub struct DeliveryFailure {
@@ -100,7 +100,7 @@ impl DeliveryFailure {
         Self::new(DeliveryFailureClass::Permanent, source)
     }
 
-    /// This operation can never be delivered and the sink, declaring
+    /// This operation can never be delivered and the reaction, declaring
     /// [`PermanentFailurePolicy::Skip`], has already recorded the skip with
     /// any destination-side progress in one atomic step.
     pub fn skipped(source: impl Into<anyhow::Error>) -> Self {
@@ -136,8 +136,8 @@ pub fn delivery_failure_class(error: &anyhow::Error) -> Option<DeliveryFailureCl
         .map(DeliveryFailure::class)
 }
 
-/// What a sink's graph node does with an input that failed permanently.
-/// Every sink exposes it as its `onPermanentFailure` setting and declares it
+/// What a reaction's graph node does with an input that failed permanently.
+/// Every reaction exposes it as its `onPermanentFailure` setting and declares it
 /// in its component description.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,7 +151,7 @@ pub enum PermanentFailurePolicy {
 }
 
 impl PermanentFailurePolicy {
-    /// The JSON values a sink configuration accepts, for schema publication.
+    /// The JSON values a reaction configuration accepts, for schema publication.
     pub const VALUES: [&'static str; 2] = ["stall", "skip"];
 }
 

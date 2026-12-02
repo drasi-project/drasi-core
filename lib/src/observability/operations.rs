@@ -136,8 +136,8 @@ impl ObservedOperation {
                 "transformer.process"
             }
             Self::Transform | Self::Continue => "component.process",
-            Self::Handle => "sink.handle",
-            Self::HandleBatch => "sink.handle_batch",
+            Self::Handle => "reaction.handle",
+            Self::HandleBatch => "reaction.handle_batch",
             Self::Confirm
                 if scope.and_then(TelemetryScope::semantic_kind)
                     == Some(ComponentSemanticKind::Query) =>
@@ -199,8 +199,10 @@ impl ObservedOperation {
             Self::Start | Self::Stop | Self::Reconfigure => true,
             Self::Next | Self::Publish => role == ComponentRole::Source,
             Self::Transform | Self::Continue | Self::Confirm => role == ComponentRole::Transformer,
-            Self::Handle | Self::HandleBatch => role == ComponentRole::Sink,
-            Self::Acknowledge => matches!(role, ComponentRole::Transformer | ComponentRole::Sink),
+            Self::Handle | Self::HandleBatch => role == ComponentRole::Reaction,
+            Self::Acknowledge => {
+                matches!(role, ComponentRole::Transformer | ComponentRole::Reaction)
+            }
             Self::Run => role == ComponentRole::Service,
             Self::ServiceWork => role == ComponentRole::Service,
             _ => false,
@@ -346,11 +348,11 @@ impl ComponentObservations {
                 let supported = match completion {
                     "transformed" => matches!(role, Some(ComponentRole::Transformer)),
                     "handled" => {
-                        role == Some(ComponentRole::Sink)
+                        role == Some(ComponentRole::Reaction)
                             || config.scope().and_then(TelemetryScope::semantic_kind)
                                 == Some(drasi_contracts::ComponentSemanticKind::Reaction)
                     }
-                    _ => role == Some(ComponentRole::Sink),
+                    _ => role == Some(ComponentRole::Reaction),
                 };
                 if supported {
                     *handle = counter(
@@ -1387,8 +1389,8 @@ fn operation_span(
             span!("transformer.process")
         }
         ObservedOperation::Transform | ObservedOperation::Continue => span!("component.process"),
-        ObservedOperation::Handle => span!("sink.handle"),
-        ObservedOperation::HandleBatch => span!("sink.handle_batch"),
+        ObservedOperation::Handle => span!("reaction.handle"),
+        ObservedOperation::HandleBatch => span!("reaction.handle_batch"),
         ObservedOperation::Confirm
             if operation.span_name(scope) == Some("query.confirm_outputs") =>
         {

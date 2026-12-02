@@ -50,11 +50,11 @@ fn opt_in_policy_obeys_profiles_signals_exclusions_and_validates_limits() {
         .is_err());
 }
 
-fn key(output: u64, sink: &str) -> HandledBranchKey {
+fn key(output: u64, reaction: &str) -> HandledBranchKey {
     HandledBranchKey {
         producer_epoch: [1; 16],
         output_sequence: output,
-        sink: sink.into(),
+        reaction: reaction.into(),
     }
 }
 
@@ -102,7 +102,7 @@ async fn split_rows_retries_and_long_lived_work_do_not_duplicate_or_expire() {
     let tracker = tracker();
     let origin = tracker.start().unwrap();
     let token = origin.token().unwrap();
-    let branch = key(1, "sink");
+    let branch = key(1, "reaction");
     tracker.prepare(token, &branch, 3).unwrap();
     assert!(tracker.handled_rows(token, &branch, &[0, 3]).is_err());
     assert_eq!(tracker.handled_rows(token, &branch, &[1, 1]).unwrap(), None);
@@ -131,7 +131,7 @@ fn count_saturation_seals_new_branches_without_evicting_admitted_work() {
     .unwrap();
     let origin = tracker.start().unwrap();
     let token = origin.token().unwrap();
-    let branch = key(1, "sink");
+    let branch = key(1, "reaction");
     tracker.prepare(token, &branch, 1).unwrap();
     let transfer = tracker.retain_token(token).unwrap();
     assert_eq!(tracker.diagnostics().unwrap().records, 4);
@@ -140,7 +140,7 @@ fn count_saturation_seals_new_branches_without_evicting_admitted_work() {
         Err(TelemetryError::Capacity(_))
     ));
     tracker.release_token(transfer).unwrap();
-    assert!(tracker.prepare(token, &key(2, "sink"), 1).is_err());
+    assert!(tracker.prepare(token, &key(2, "reaction"), 1).is_err());
     assert!(tracker.handled_all(token, &branch).unwrap().is_some());
     drop(origin);
     assert_eq!(tracker.diagnostics().unwrap().records, 0);
@@ -148,8 +148,8 @@ fn count_saturation_seals_new_branches_without_evicting_admitted_work() {
 
 #[test]
 fn byte_limit_checks_row_storage_before_allocating() {
-    let branch = key(1, "sink");
-    let budget = ORIGIN_BYTES + LEASE_BYTES + BRANCH_BYTES + branch.sink.len() + 8;
+    let branch = key(1, "reaction");
+    let budget = ORIGIN_BYTES + LEASE_BYTES + BRANCH_BYTES + branch.reaction.len() + 8;
     for rows in [65, usize::MAX] {
         let tracker = HandledBranchTracker::new(HandledBranchLimits {
             max_records: 100,
@@ -186,11 +186,13 @@ fn default_record_and_byte_limits_admit_the_exact_boundary_only() {
     let token = origin.token().unwrap();
     let limits = HandledBranchLimits::default();
     for sequence in 0..(limits.max_records - 2) as u64 {
-        tracker.prepare(token, &key(sequence, "sink"), 1).unwrap();
+        tracker
+            .prepare(token, &key(sequence, "reaction"), 1)
+            .unwrap();
     }
     assert_eq!(tracker.diagnostics().unwrap().records, limits.max_records);
     assert!(matches!(
-        tracker.prepare(token, &key(limits.max_records as u64, "sink"), 1),
+        tracker.prepare(token, &key(limits.max_records as u64, "reaction"), 1),
         Err(TelemetryError::Capacity(_))
     ));
     drop(origin);
@@ -199,7 +201,7 @@ fn default_record_and_byte_limits_admit_the_exact_boundary_only() {
     let origin = tracker.start().unwrap();
     let branch = key(1, "12345678");
     let row_bytes =
-        limits.max_bytes - ORIGIN_BYTES - LEASE_BYTES - BRANCH_BYTES - branch.sink.len();
+        limits.max_bytes - ORIGIN_BYTES - LEASE_BYTES - BRANCH_BYTES - branch.reaction.len();
     assert_eq!(row_bytes % size_of::<u64>(), 0);
     let rows = row_bytes / size_of::<u64>() * 64;
     tracker
@@ -210,7 +212,7 @@ fn default_record_and_byte_limits_admit_the_exact_boundary_only() {
         limits.max_bytes
     );
     assert!(matches!(
-        tracker.prepare(origin.token().unwrap(), &key(2, "sink"), 1),
+        tracker.prepare(origin.token().unwrap(), &key(2, "reaction"), 1),
         Err(TelemetryError::Capacity(_))
     ));
     drop(origin);
@@ -228,11 +230,11 @@ fn retirement_foreign_tokens_and_double_release_are_explicit() {
     let plugin = one.retain_token(token).unwrap();
     one.release_token(plugin).unwrap();
     assert!(one.release_token(plugin).is_err());
-    one.prepare(token, &key(1, "sink"), 1).unwrap();
+    one.prepare(token, &key(1, "reaction"), 1).unwrap();
     one.retire().unwrap();
     assert!(matches!(one.acquire(token), Err(TelemetryError::Retired)));
     assert!(matches!(
-        one.handled_all(token, &key(1, "sink")),
+        one.handled_all(token, &key(1, "reaction")),
         Err(TelemetryError::Retired)
     ));
     drop(origin);
@@ -245,7 +247,7 @@ fn concurrent_completion_has_one_success_and_no_retained_history() {
     let tracker = tracker();
     let origin = tracker.start().unwrap();
     let token = origin.token().unwrap();
-    let branch = key(1, "sink");
+    let branch = key(1, "reaction");
     tracker.prepare(token, &branch, 1).unwrap();
     let barrier = Arc::new(std::sync::Barrier::new(8));
     let threads: Vec<_> = (0..8)
@@ -290,11 +292,11 @@ fn invalid_limits_keys_and_row_set_changes_do_not_mutate_completion() {
     let token = origin.token().unwrap();
     assert!(tracker.prepare(token, &key(1, ""), 1).is_err());
     assert!(tracker
-        .prepare(token, &key(1, &"x".repeat(MAX_SINK_BYTES + 1)), 1)
+        .prepare(token, &key(1, &"x".repeat(MAX_REACTION_BYTES + 1)), 1)
         .is_err());
-    assert!(tracker.prepare(token, &key(1, "sink"), 0).is_err());
-    tracker.prepare(token, &key(1, "sink"), 2).unwrap();
-    assert!(tracker.prepare(token, &key(1, "sink"), 1).is_err());
+    assert!(tracker.prepare(token, &key(1, "reaction"), 0).is_err());
+    tracker.prepare(token, &key(1, "reaction"), 2).unwrap();
+    assert!(tracker.prepare(token, &key(1, "reaction"), 1).is_err());
     assert_eq!(tracker.diagnostics().unwrap().completed_branches, 0);
 }
 

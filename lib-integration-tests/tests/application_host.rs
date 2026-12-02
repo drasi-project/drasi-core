@@ -184,7 +184,7 @@ impl Application {
         )?;
         let reaction_input = reaction.input();
         let mut batch = ComponentBatch::builder()
-            .sink(reaction_name, Box::new(reaction))
+            .reaction(reaction_name, Box::new(reaction))
             .build()?
             .auto_start(false);
         batch.definition.relationships.push(DesiredRelationship {
@@ -1010,7 +1010,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
         app.core
             .add_components(
                 ComponentBatch::builder()
-                    .sink(component_name("names-application")?, Box::new(reaction))
+                    .reaction(component_name("names-application")?, Box::new(reaction))
                     .connect(
                         EdgeDefinition::new(
                             Endpoint::new(names_id.clone(), PortId::try_new("out")?),
@@ -1110,7 +1110,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
                 .collect::<Result<Vec<_>>>()?,
         )?;
         let unused_id = component_id(783);
-        let (sink, _unused) = ApplicationReaction::channel(
+        let (unused_reaction, _unused) = ApplicationReaction::channel(
             unused_id.clone(),
             GraphChangeCodec::schema().descriptor().clone(),
             NonZeroUsize::new(4).context("capacity")?,
@@ -1129,7 +1129,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
                 },
                 factory.clone(),
             )
-            .sink(component_name("unused")?, Box::new(sink))
+            .reaction(component_name("unused")?, Box::new(unused_reaction))
             .bind_stream(
                 Endpoint::new(later_id.clone(), PortId::try_new("data")?),
                 StreamId::try_new("later/data")?,

@@ -25,7 +25,7 @@ struct Graph {
     core: DrasiLib,
     query: ComponentHandle,
     source: ComponentHandle,
-    sink: ComponentHandle,
+    reaction: ComponentHandle,
     outlet: Option<ComponentHandle>,
     catalog: Option<QueryResultsCatalog>,
     progress: Arc<QuerySourceProgress>,
@@ -252,12 +252,12 @@ impl Graph {
             .await?;
         let received = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
-        let sink = core
+        let reaction = core
             .add_component(
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("sqlite")
                         .expect("fixture component name"),
-                    ConstructedComponent::sink(Box::new(Sink {
+                    ConstructedComponent::reaction(Box::new(Reaction {
                         descriptor: ComponentDescriptor::try_new(
                             ComponentId::try_new("53381860-79f7-547a-bec1-33cf704cf05a")?,
                             vec![port_descriptor("in", PortDirection::Input)?],
@@ -276,7 +276,7 @@ impl Graph {
             ),
             EdgeDefinition::new(
                 Endpoint::new(query.id().clone(), PortId::try_new("out")?),
-                Endpoint::new(sink.id().clone(), PortId::try_new("in")?),
+                Endpoint::new(reaction.id().clone(), PortId::try_new("in")?),
             ),
         ];
         let outlet = if let Some(catalog) = &catalog {
@@ -344,7 +344,7 @@ impl Graph {
             core,
             query,
             source,
-            sink,
+            reaction,
             outlet,
             catalog,
             progress,
@@ -358,7 +358,7 @@ impl Graph {
     }
 
     async fn start(&self) -> Result<()> {
-        self.sink.start().await?;
+        self.reaction.start().await?;
         if let Some(outlet) = &self.outlet {
             outlet.start().await?;
         }
@@ -418,7 +418,7 @@ async fn interrupted_coordinated_bootstrap() -> Result<()> {
     let gate = super::lifecycle::Gate::new(false);
     let graph = Graph::with_gate(&database, &indexes, 1, Some(gate.clone())).await?;
     let exercise = async {
-        graph.sink.start().await?;
+        graph.reaction.start().await?;
         let intent = {
             let start = graph.query.start();
             tokio::pin!(start);

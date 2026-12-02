@@ -4,7 +4,7 @@
 //! Channel construction and failure classification.
 
 use crate::{
-    config::{Compression, GrpcSinkConfig},
+    config::{Compression, GrpcReactionConfig},
     proto::reaction,
 };
 use anyhow::Result;
@@ -23,7 +23,7 @@ pub(crate) type ChangeClient = reaction::change_service_client::ChangeServiceCli
 /// Mozilla roots plus `tlsCaPem`, the optional client identity and server
 /// name. There is no endpoint-wide request timeout: each call carries its own
 /// deadline (`timeoutMs`), and connection setup has `connectTimeoutMs`.
-pub(crate) fn endpoint(config: &GrpcSinkConfig) -> Result<Endpoint> {
+pub(crate) fn endpoint(config: &GrpcReactionConfig) -> Result<Endpoint> {
     let destination = config.destination()?;
     let mut endpoint = Endpoint::from_shared(destination.uri)?
         .connect_timeout(Duration::from_millis(config.connect_timeout_ms))
@@ -54,7 +54,7 @@ pub(crate) fn endpoint(config: &GrpcSinkConfig) -> Result<Endpoint> {
 }
 
 /// A client over `channel` with the configured message limits and compression.
-pub(crate) fn client(channel: Channel, config: &GrpcSinkConfig) -> ChangeClient {
+pub(crate) fn client(channel: Channel, config: &GrpcReactionConfig) -> ChangeClient {
     let client = ChangeClient::new(channel)
         .max_encoding_message_size(config.max_request_bytes)
         .max_decoding_message_size(config.max_request_bytes);

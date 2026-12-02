@@ -63,7 +63,7 @@ runtime. Each DrasiLib has one root graph; configured query components and their
 input/output helpers are members of that graph using these same mechanisms.
 
 Pipes are in-process connections. Network protocols and network ingestion belong
-to source/sink components; a durable pipe alone is not a durable network receiver.
+to source/reaction components; a durable pipe alone is not a durable network receiver.
 
 ## 3. Schemas: from a description to checked data
 
@@ -173,7 +173,7 @@ and required pipe capabilities (delivery guarantees). It is a description, not a
 queue, running task, or storage owner. Port names must be unique **within the component**,
 including across its input and output ports.
 
-Sources have outputs only; sinks have inputs only; transformers and queries have
+Sources have outputs only; reactions have inputs only; transformers and queries have
 both; services have no data ports. Port descriptions must remain fixed for a
 running component instance. A change of interface requires an appropriate
 replacement, not silently changing the description while processing.
@@ -185,7 +185,7 @@ Before establishing a connection, the graph checks:
 3. The pipe satisfies both ports' requirements and any graph-wide requirements.
 4. The pipe has a finite nonzero capacity, compatible resources, and an ordering
    capability the graph supports.
-5. A sink claiming only acceptance is not connected as though it confirms handling.
+5. A reaction claiming only acceptance is not connected as though it confirms handling.
 6. Stream ownership and graph structure are valid: no duplicate connection, data
    cycle, or conflicting producer-stream binding.
 
@@ -572,10 +572,10 @@ for limits, recovery and the remaining integration boundary.
 6. Only after that local work succeeds does the graph acknowledge the input, if
    the pipe supplied an acknowledgement.
 
-For a sink, successful `handle` means either **accepted** or **handled**, as
-declared by the sink. A sink that merely enqueues work cannot be treated as
+For a reaction, successful `handle` means either **accepted** or **handled**, as
+declared by the reaction. A reaction that merely enqueues work cannot be treated as
 though the external effect finished. The graph rejects that
-acceptance-only sink behind an acknowledgement-requiring pipe.
+acceptance-only reaction behind an acknowledgement-requiring pipe.
 
 For a transformer, forwarding success means downstream **acceptance**, not that
 every downstream consumer has finished. This is why a stateful transformer needs

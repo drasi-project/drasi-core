@@ -171,7 +171,7 @@ are rejected. All members belong to the same ComputationGraph.
 In persistent mode, preconstructed builder components and ordinary imperative
 configuration mutations are rejected with guidance to use `apply_desired_state`.
 They cannot be promised automatic reconstruction. Use factory specifications for
-sources, queries, transformers and sinks. Controller operations also reject
+sources, queries, transformers and reactions. Controller operations also reject
 configuration writes to managed members that bypass this API. Read-only inspection, data processing
 and runtime start/stop remain available.
 

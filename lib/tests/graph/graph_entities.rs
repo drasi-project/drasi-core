@@ -68,7 +68,7 @@ fn named_component(name: &str) -> ComponentId {
         "dynamic-source" => 1019,
         "dynamic-reaction" => 1020,
         "transformer" => 431,
-        "sink" => 101,
+        "output" => 101,
         "service" => 432,
         "first" => 451,
         "second" => 768,
@@ -313,10 +313,10 @@ fn pipeline() -> GraphBuilder {
                 .expect("fixture UUID"),
             vec![],
         )))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "output",
             &["in"],
             Received::default(),
         )))
@@ -1614,10 +1614,10 @@ fn semantic_kinds_follow_declared_execution_roles() {
             .with_semantic_kind(ComponentSemanticKind::Query)
             .with_output_progress(OutputProgress::Origin),
         ))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "output",
             &["in"],
             Received::default(),
         )))
@@ -1627,7 +1627,7 @@ fn semantic_kinds_follow_declared_execution_roles() {
             None,
         ));
     for (producer, consumer) in
-        [("source", "transformer"), ("transformer", "query"), ("query", "sink")]
+        [("source", "transformer"), ("transformer", "query"), ("query", "output")]
     {
         builder = builder
             .bind_stream(
@@ -1657,7 +1657,11 @@ fn semantic_kinds_follow_declared_execution_roles() {
             ComponentRole::Transformer,
             ComponentSemanticKind::Query,
         ),
-        ("sink", ComponentRole::Sink, ComponentSemanticKind::Reaction),
+        (
+            "output",
+            ComponentRole::Reaction,
+            ComponentSemanticKind::Reaction,
+        ),
         (
             "service",
             ComponentRole::Service,

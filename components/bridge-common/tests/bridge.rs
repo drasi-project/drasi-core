@@ -35,7 +35,7 @@ use drasi_bridge_common::*;
 use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_plugin_sdk::testing::contexts;
 
-/// The bridge failure inside a sink or lifecycle error, which also carries the
+/// The bridge failure inside a reaction or lifecycle error, which also carries the
 /// graph's delivery-failure or lifecycle classification.
 trait BridgeCause {
     fn bridge_cause(&self) -> Option<&BridgeError>;
@@ -52,7 +52,7 @@ impl BridgeCause for drasi_plugin_sdk::lifecycle::LifecycleError {
         self.source_error().bridge_cause()
     }
 }
-use drasi_reaction_bridge::BridgeSink;
+use drasi_reaction_bridge::BridgeReaction;
 use drasi_source_bridge::BridgeSource;
 
 /// How a graph reaches the bridge plugins: linked into this test binary, or
@@ -114,7 +114,7 @@ impl Link {
         let expected = if role == ComponentRole::Source {
             BRIDGE_SOURCE
         } else {
-            BRIDGE_SINK
+            BRIDGE_REACTION
         };
         anyhow::ensure!(
             plugin.factories().len() == 1
@@ -497,14 +497,14 @@ fn input(envelope: ChangeEnvelope) -> InputEnvelope {
 /// link does, and checks that the cut is the sender's last resolved receipt.
 /// The control connection closes on return.
 async fn finish(
-    sink: &BridgeSink,
+    reaction: &BridgeReaction,
     config: &BridgeConfig,
     tls: Option<Arc<TlsResource>>,
 ) -> Result<IngressCut> {
     let mut endpoint =
-        BridgeEndpointControl::connect(config.clone(), ComponentRole::Sink, tls).await?;
+        BridgeEndpointControl::connect(config.clone(), ComponentRole::Reaction, tls).await?;
     let cut = endpoint.seal(DEADLINE).await?;
-    match sink.last_receipt() {
+    match reaction.last_receipt() {
         Some(receipt) => {
             assert_eq!(cut.session.as_ref(), Some(&receipt.admission.session));
             assert_eq!(cut.client_sequence, receipt.admission.sequence);

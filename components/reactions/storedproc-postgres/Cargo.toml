@@ -19,7 +19,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "sink-storedproc-postgres"
+kind = "reaction-storedproc-postgres"
 
 [dependencies]
 drasi-template-common.workspace = true

@@ -85,7 +85,7 @@ fails when it returns.
 ### TLS
 
 `sslMode` has the same values as in the PostgreSQL source and the
-stored-procedure sinks: `disable` (plaintext), `prefer` (TLS when the server
+stored-procedure reactions: `disable` (plaintext), `prefer` (TLS when the server
 offers it, plaintext otherwise) and `require` (TLS; a server that does not
 offer it is refused). A TLS connection checks the server certificate as
 `tlsVerify` says: `full` (the default) checks the chain against the system

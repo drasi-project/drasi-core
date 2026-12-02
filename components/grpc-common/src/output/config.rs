@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Template and payload configuration of the gRPC sink.
+//! Template and payload configuration of the gRPC reaction.
 
 use drasi_reaction_common::QueryConfig;
 use serde::{Deserialize, Serialize};

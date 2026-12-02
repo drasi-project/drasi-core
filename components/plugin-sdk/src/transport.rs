@@ -29,7 +29,7 @@ pub struct Failure {
     /// Operation-specific structured detail, such as a management apply outcome.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<serde_json::Value>,
-    /// A sink's classification of a failed delivery, carried from the
+    /// A reaction's classification of a failed delivery, carried from the
     /// [`drasi_contracts::DeliveryFailure`] in the plugin's error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<drasi_contracts::DeliveryFailureClass>,

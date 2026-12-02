@@ -6,9 +6,9 @@ use crate::{
     client::Client,
     protocol::{read_message, write_message, DataHello, DataResponse, Lane, CONTROL_BYTES},
     transport::connect,
-    BridgeSink, BridgeSource, ErrorCode, TlsResourceRecipe,
+    BridgeReaction, BridgeSource, ErrorCode, TlsResourceRecipe,
 };
-use drasi_plugin_sdk::{PluginComponent, PluginSink, PluginSource};
+use drasi_plugin_sdk::{PluginComponent, PluginReaction, PluginSource};
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
     RootCertStore,
@@ -188,7 +188,7 @@ fn tls_configurations(
     };
     let mut source_config =
         configuration(directory, true, Profile::Volatile, PortableDelivery::Events);
-    let mut sink_config = configuration(
+    let mut reaction_config = configuration(
         directory,
         false,
         Profile::Volatile,
@@ -196,9 +196,9 @@ fn tls_configurations(
     );
     source_config.transport = transport.clone();
     source_config.tls = Some(server.clone());
-    sink_config.transport = transport;
-    sink_config.tls = Some(client.clone());
-    Ok((source_config, sink_config, data_address))
+    reaction_config.transport = transport;
+    reaction_config.tls = Some(client.clone());
+    Ok((source_config, reaction_config, data_address))
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -229,7 +229,7 @@ async fn mutual_tls_uses_the_same_protocol_and_rejects_wrong_peer_pins_and_plain
     invalid = client_recipe.clone();
     invalid.private_key = directory.path().join("key-link.der");
     assert!(invalid.resolve(here).is_err());
-    let (source_config, sink_config, data_address) =
+    let (source_config, reaction_config, data_address) =
         tls_configurations(&directory, &client_recipe, &server_recipe)?;
     let mut mismatched = source_config.clone();
     mismatched.tls = None;
@@ -237,24 +237,29 @@ async fn mutual_tls_uses_the_same_protocol_and_rejects_wrong_peer_pins_and_plain
         BridgeSource::new(mismatched, GRAPH.into(), None).is_err(),
         "the TLS transport requires its identity"
     );
-    let mut mismatched = sink_config.clone();
+    let mut mismatched = reaction_config.clone();
     mismatched.tls = Some(server_recipe.clone());
     assert!(
-        BridgeSink::new(mismatched, GRAPH.into()).is_err(),
+        BridgeReaction::new(mismatched, GRAPH.into()).is_err(),
         "a sender presents a client identity"
     );
     let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
-    let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
+    let mut reaction = BridgeReaction::new(reaction_config.clone(), GRAPH.into())?;
     source.start(&mut contexts::start()).await?;
-    sink.start(&mut contexts::start()).await?;
+    reaction.start(&mut contexts::start()).await?;
     let input = graph_input(77, 18)?;
-    sink.handle(super::input(input.clone())).await?;
-    let control = sink.control().expect("started sink control");
+    reaction.handle(super::input(input.clone())).await?;
+    let control = reaction.control().expect("started reaction control");
     assert_eq!(control.status().await?.accepted, 1);
     let output = source.next().await?.unwrap().envelope;
     assert_eq!(output.changes().operations(), input.changes().operations());
     assert_eq!(output.system().timestamp(), input.system().timestamp());
-    let cut = finish(&sink, &sink_config, Some(client_recipe.resolve(here)?)).await?;
+    let cut = finish(
+        &reaction,
+        &reaction_config,
+        Some(client_recipe.resolve(here)?),
+    )
+    .await?;
     let mut observer = observe(
         &source_config,
         Some(server_recipe.resolve_local_observer(here)?),
@@ -262,7 +267,7 @@ async fn mutual_tls_uses_the_same_protocol_and_rejects_wrong_peer_pins_and_plain
     .await?;
     assert!(observer.wait_drained(&cut, DEADLINE).await?.drained);
     drop(observer);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
 
     let mut plaintext = tokio::net::TcpStream::connect(data_address).await?;
     plaintext
@@ -278,11 +283,11 @@ async fn mutual_tls_uses_the_same_protocol_and_rejects_wrong_peer_pins_and_plain
         );
     }
 
-    let mut wrong = sink_config;
+    let mut wrong = reaction_config;
     if let Some(tls) = &mut wrong.tls {
         tls.peer_certificate_sha256 = pin_of([0; 32]);
     }
-    let mut rejected = BridgeSink::new(wrong, GRAPH.into())?;
+    let mut rejected = BridgeReaction::new(wrong, GRAPH.into())?;
     rejected.start(&mut contexts::start()).await?;
     let error = rejected
         .handle(super::input(graph_input(78, 19)?))
@@ -312,19 +317,19 @@ async fn receiver_local_observer_observes_and_seals_but_never_sends() -> Result<
         "only a server identity observes its own receiver"
     );
     let local = server_recipe.resolve_local_observer(here)?;
-    let (source_config, sink_config, _) =
+    let (source_config, reaction_config, _) =
         tls_configurations(&directory, &client_recipe, &server_recipe)?;
     let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
     source.start(&mut contexts::start()).await?;
 
-    let mut impostor = Client::new(sink_config.clone(), Some(local.clone()));
+    let mut impostor = Client::new(reaction_config.clone(), Some(local.clone()));
     let error = impostor
         .connect(None)
         .await
         .expect_err("the receiver's own identity cannot open a producer session");
     assert_eq!(error.code, crate::ErrorCode::Incompatible, "{error}");
     let refused = async {
-        let mut io = connect(&sink_config.transport, false, Some(&local), DEADLINE).await?;
+        let mut io = connect(&reaction_config.transport, false, Some(&local), DEADLINE).await?;
         let hello = DataHello {
             version: crate::PROTOCOL_VERSION,
             generation: 1,
@@ -334,7 +339,7 @@ async fn receiver_local_observer_observes_and_seals_but_never_sends() -> Result<
                     .expect("fixture UUID"),
                 epoch: 1,
             },
-            contract: sink_config.contract(false).fingerprint(),
+            contract: reaction_config.contract(false).fingerprint(),
         };
         write_message(&mut io, Lane::DataHello, &hello, CONTROL_BYTES).await?;
         read_message::<_, DataResponse>(&mut io, Lane::Receipt, CONTROL_BYTES).await
@@ -350,14 +355,14 @@ async fn receiver_local_observer_observes_and_seals_but_never_sends() -> Result<
     assert_eq!(observer.sealed_cut().await?, Some(cut.clone()));
     assert!(observer.drain_status(&cut).await?.drained);
 
-    let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
-    sink.start(&mut contexts::start()).await?;
-    let error = sink
+    let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    let error = reaction
         .handle(super::input(graph_input(1, 1)?))
         .await
         .unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Sealed);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }

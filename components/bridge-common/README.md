@@ -3,7 +3,7 @@
 [`drasi-source-bridge`](../sources/bridge) and
 [`drasi-reaction-bridge`](../reactions/bridge) connect two **complete
 DrasiLib instances**. They are plugin-SDK plugins: a `PluginSource` and a
-`PluginSink`, each exported by its own library (`export_plugin!`
+`PluginReaction`, each exported by its own library (`export_plugin!`
 behind the `dynamic-plugin` feature) and linkable in process. They are not
 remote component-method execution, a transformer facade, or process
 supervision. A host links them statically through the host SDK:
@@ -26,12 +26,12 @@ state. It contains no component and depends on neither `drasi-lib` nor
 | Factory | Implementation/configuration version | Port | Host services |
 |---|---|---|---|
 | `drasi.bridge/source` | `"1"` / `1` | output `out` | `source_admission` (bound for the durable profile) |
-| `drasi.bridge/sink` | `"1"` / `1` | input `in` | none |
+| `drasi.bridge/reaction` | `"1"` / `1` | input `in` | none |
 
 Both ports require FIFO and backpressure. Plugin factory ports are fixed, so
 they no longer add the durable pipe requirements per profile: a durable link is
 enforced by the receiver's admission journal and the sender's exactly-once
-input description. The sink completes an input as `Handled` in both profiles
+input description. The reaction completes an input as `Handled` in both profiles
 (see below). Neither factory declares management, so every configuration
 change reconstructs the endpoint. The independently versioned bridge wire is
 **2** (`PROTOCOL_VERSION`), containing standard binary computation envelopes
@@ -110,8 +110,8 @@ absent:
 
 | Key | Endpoint | Meaning |
 |---|---|---|
-| `tls` | both, required exactly for the `tls` transport | The endpoint's mutual-TLS identity as a `bridgeTls` recipe (`kind`, `version`, `role`, `trustRoots`, `certificateChain`, `privateKey`, `peerCertificateSha256`); `role` is `server` for the source and `client` for the sink. Relative paths resolve against the process working directory. Key files are read at Start. |
-| `mappingDirectory` | sink, required exactly for the durable profile | Directory of the sender's mapping file (below). |
+| `tls` | both, required exactly for the `tls` transport | The endpoint's mutual-TLS identity as a `bridgeTls` recipe (`kind`, `version`, `role`, `trustRoots`, `certificateChain`, `privateKey`, `peerCertificateSha256`); `role` is `server` for the source and `client` for the reaction. Relative paths resolve against the process working directory. Key files are read at Start. |
+| `mappingDirectory` | reaction, required exactly for the durable profile | Directory of the sender's mapping file (below). |
 
 A host builds a component specification from the factory
 (`PluginComponentFactory::specification(id, configuration)`). The only resource
@@ -142,11 +142,11 @@ identity/schema/namespace contract cannot silently register a second producer
 The durable sender keeps its mapping in a file it owns:
 `<mappingDirectory>/<sha256(senderInstance, graphId, senderEndpoint)>.mapping`,
 replaced atomically (synced temporary file, rename, synced directory) and
-guarded by an exclusive `.lock` file while the sink is started, so a second
+guarded by an exclusive `.lock` file while the reaction is started, so a second
 sender cannot share it. A synced local file survives process restarts and
 power loss, so `failureScope: storageLoss` is refused. Erasing disposal
 removes the file idempotently. Use an actual retained/acknowledged input pipe.
-Calling the sink manually makes preserving that upstream obligation the
+Calling the reaction manually makes preserving that upstream obligation the
 caller's job. Receiver journals and sender mappings belong to their respective
 instances.
 
@@ -169,9 +169,9 @@ admission. No fragment gets its own acknowledgement.
 - **Durable:** success means the actual receiver QoS transaction committed both
   the envelope and its retry receipt, at `failureScope`.
 
-The sink declares `Handled` in both profiles (plugin sink completion is fixed
+The reaction declares `Handled` in both profiles (plugin reaction completion is fixed
 per factory): `handle` returns only once the receiver has admitted the input,
-like a network sink whose destination is volatile. It holds **at this admission
+like a network reaction whose destination is volatile. It holds **at this admission
 boundary only**. This does not mean the receiving query/subgraph finished, an
 external effect completed, or a composition drained.
 
@@ -285,9 +285,9 @@ The receiver's SourceAdmission mailbox supplies the existing bounded producer
 metadata and commit operations. Full queues return explicit `Busy`; the sender
 holds its input and uses only its bounded retry policy.
 
-A linked `BridgeSink::control()` exposes a cloneable, read-only `BridgeControl`:
+A linked `BridgeReaction::control()` exposes a cloneable, read-only `BridgeControl`:
 `status`, `producer_status`, and `receipt` remain independently callable while
-data is pending. `BridgeSource::status()` and `BridgeSink::last_receipt()` expose
+data is pending. `BridgeSource::status()` and `BridgeReaction::last_receipt()` expose
 bounded local evidence. None proves whole-graph/composition drain. Supervisors
 must separately quiesce producers and retain required return/control paths
 until obligations are drained or explicitly retained for recovery.
@@ -306,7 +306,7 @@ connection from serialized configuration; it does not register a producer or
 replace the sender's data generation.
 
 After quiescing an egress and its **entire upstream path** (so the sender holds
-no unresolved input), its host connects with the sink's configuration and
+no unresolved input), its host connects with the reaction's configuration and
 client identity and calls `seal(timeout)`. The receiver resolves the actual
 accepted session/sequence/journal position behind its admission gate and
 refuses fresh data from then on (`Sealed`); receipt lookup stays live.

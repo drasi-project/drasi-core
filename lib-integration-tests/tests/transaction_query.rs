@@ -184,12 +184,12 @@ async fn total(query: &Query) -> Result<i64> {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     journal: PathBuf,
 }
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -199,9 +199,9 @@ impl Component for Sink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let mut file = OpenOptions::new()
@@ -218,13 +218,13 @@ impl EnvelopeSink for Sink {
     }
 }
 
-async fn sink(
+async fn reaction(
     root: &Path,
     name: &str,
     id: &ComponentId,
     store: &dyn IndexProvider,
-) -> Result<CheckpointedSink> {
-    let sink = Sink {
+) -> Result<CheckpointedReaction> {
+    let reaction = Reaction {
         descriptor: ComponentDescriptor::try_new(
             id.clone(),
             vec![PortDescriptor::new(
@@ -236,25 +236,29 @@ async fn sink(
         )?,
         journal: root.join(format!("{name}.effects")),
     };
-    let mut sink = CheckpointedSink::new(
-        Box::new(sink),
+    let mut reaction = CheckpointedReaction::new(
+        Box::new(reaction),
         Arc::new(IndexConsumerProgress::open(store, "transaction-query", id).await?),
     )?;
-    sink.start(&lifecycle_contexts::start()).await?;
-    Ok(sink)
+    reaction.start(&lifecycle_contexts::start()).await?;
+    Ok(reaction)
 }
 
-async fn consume(receiver: &mut dyn EnvelopeReceiver, sink: &mut CheckpointedSink) -> Result<()> {
+async fn consume(
+    receiver: &mut dyn EnvelopeReceiver,
+    reaction: &mut CheckpointedReaction,
+) -> Result<()> {
     let delivery = tokio::time::timeout(Duration::from_secs(3), receiver.receive())
         .await??
         .context("expected output delivery")?;
     let (envelope, _, acknowledgement) = delivery.into_parts();
-    sink.handle(InputEnvelope {
-        execution_context: Default::default(),
-        port: PortId::try_new("in")?,
-        envelope,
-    })
-    .await?;
+    reaction
+        .handle(InputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::try_new("in")?,
+            envelope,
+        })
+        .await?;
     acknowledgement
         .context("QoS acknowledgement")?
         .complete(HandlingOutcome::Handled)
@@ -339,16 +343,16 @@ async fn query_handoff_worker() -> Result<()> {
     for (name, id) in [("fast", component_id(0x504)), ("slow", component_id(0x505))] {
         let mut output_endpoint = endpoint(&outgoing, &definition("query"), name).await?;
         let mut receiver = output_endpoint.pipe.take_receiver()?;
-        let mut sink = sink(&root, name, &id, &store).await?;
+        let mut reaction = reaction(&root, name, &id, &store).await?;
         let count = outgoing.progress().await?.accepted;
         for _ in 0..count {
-            consume(receiver.as_mut(), &mut sink).await?;
+            consume(receiver.as_mut(), &mut reaction).await?;
         }
         assert_eq!(
             std::fs::read_to_string(root.join(format!("{name}.effects")))?,
             "1\n"
         );
-        sink.stop(&lifecycle_contexts::stop()).await?;
+        reaction.stop(&lifecycle_contexts::stop()).await?;
     }
     assert_eq!(incoming.progress().await?.processed["query"], 1);
     query.stop(&lifecycle_contexts::stop()).await?;

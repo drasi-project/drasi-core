@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The MySQL session of the stored-procedure sink: the destination-cursor
+//! The MySQL session of the stored-procedure reaction: the destination-cursor
 //! [`delivery::MySqlSession`] and [`delivery::MySqlConnector`] (with the
 //! session KILL proof), and the conversion of each bound JSON value to a
-//! positional MySQL parameter. The sink itself is the shared
-//! `drasi_storedproc_common::sink`.
+//! positional MySQL parameter. The reaction itself is the shared
+//! `drasi_storedproc_common::reaction`.
 
 use serde_json::Value;
 

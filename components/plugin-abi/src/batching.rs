@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional host-owned sink collection. Base metadata and table layouts are
+//! Optional host-owned reaction collection. Base metadata and table layouts are
 //! unchanged. Call policy only at a serialized component-operation boundary.
 
 use crate::{Header, Reply};
@@ -15,7 +15,7 @@ pub struct PluginBatchingV1 {
     pub header: Header,
     pub version: u32,
     pub reserved: u32,
-    /// Bounded MessagePack Option<SinkBatching> for a borrowed component handle.
+    /// Bounded MessagePack Option<ReactionBatching> for a borrowed component handle.
     pub policy: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
 }
 

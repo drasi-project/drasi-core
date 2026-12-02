@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! HTTP sink plugins.
+//! HTTP reaction plugins.
 //!
-//! * `drasi.network/http-sink` sends each graph change (or, with adaptive
+//! * `drasi.network/http-reaction` sends each graph change (or, with adaptive
 //!   batching, each run of changes) as an HTTP request rendered from
 //!   optional Handlebars templates. Completion is `Handled`: the destination
 //!   answered a configured success status. Every request carries a stable
@@ -22,7 +22,7 @@ pub mod delivery;
 mod render;
 mod transport;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, SinkCompletion, SinkOutputs};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
 use drasi_network_common::wire;
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ConsumerMode, ControlSender, CreateRequest,
@@ -30,27 +30,27 @@ use drasi_plugin_sdk::{
 };
 use std::sync::Arc;
 
-pub use config::{HttpSinkConfig, PermanentFailurePolicy};
+pub use config::{HttpReactionConfig, PermanentFailurePolicy};
 pub use consumer::{HttpDeliveryConfig, HttpDeliveryConsumer};
 pub use transport::{StatusError, MAX_RESPONSE_BODY_BYTES};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const NETWORK_HTTP_SINK: &str = "drasi.network/http-sink";
+pub const NETWORK_HTTP_REACTION: &str = "drasi.network/http-reaction";
 pub const NETWORK_HTTP_DELIVERY: &str = "drasi.network/http-delivery";
 
-/// Factory for `drasi.network/http-sink`.
-pub struct HttpSinkFactory;
+/// Factory for `drasi.network/http-reaction`.
+pub struct HttpReactionFactory;
 
 /// Factory for `drasi.network/http-delivery`.
 pub struct HttpDeliveryFactory;
 
-/// The plugin definition exported by the dynamic library. The HTTP sink is
+/// The plugin definition exported by the dynamic library. The HTTP reaction is
 /// the first factory.
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(
         PLUGIN_ID,
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(HttpSinkFactory), Arc::new(HttpDeliveryFactory)],
+        vec![Arc::new(HttpReactionFactory), Arc::new(HttpDeliveryFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }
@@ -71,29 +71,29 @@ fn managed() -> Capabilities {
     }
 }
 
-impl Factory for HttpSinkFactory {
+impl Factory for HttpReactionFactory {
     /// Inputs do not key delivery on producer identity.
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        let config = HttpSinkConfig::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_sink(config.on_permanent_failure))
+        let config = HttpReactionConfig::parse(request.request.configuration.clone())?;
+        Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        HttpSinkConfig::definition().details()
+        HttpReactionConfig::definition().details()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::sink(
-            NETWORK_HTTP_SINK,
-            HttpSinkConfig::definition().schema(),
-            SinkCompletion::Handled,
+        FactoryMetadata::reaction(
+            NETWORK_HTTP_REACTION,
+            HttpReactionConfig::definition().schema(),
+            ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
             binds_inputs: true,
             services: drasi_plugin_sdk::HostServices {
-                sink_batching: true,
+                reaction_batching: true,
                 ..Default::default()
             },
             ..managed()
@@ -106,9 +106,9 @@ impl Factory for HttpSinkFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        let config = HttpSinkConfig::parse(request.configuration.clone())?;
-        let outputs = SinkOutputs::from_inputs(&request.inputs, &config.outputs)?;
-        Ok(Component::Sink(Box::new(component::HttpSink::new(
+        let config = HttpReactionConfig::parse(request.configuration.clone())?;
+        let outputs = ReactionOutputs::from_inputs(&request.inputs, &config.outputs)?;
+        Ok(Component::Reaction(Box::new(component::HttpReaction::new(
             self.metadata().descriptor(request.id.clone())?,
             config,
             outputs,
@@ -120,7 +120,7 @@ impl Factory for HttpSinkFactory {
     }
 }
 
-impl drasi_plugin_sdk::UpdatePlanner for HttpSinkFactory {
+impl drasi_plugin_sdk::UpdatePlanner for HttpReactionFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
         component::assess(request)
     }
@@ -143,10 +143,10 @@ impl Factory for HttpDeliveryFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::sink(
+        FactoryMetadata::reaction(
             NETWORK_HTTP_DELIVERY,
             HttpDeliveryConfig::definition().schema(),
-            SinkCompletion::Handled,
+            ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
             services: drasi_plugin_sdk::HostServices {

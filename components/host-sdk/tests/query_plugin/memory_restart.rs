@@ -136,7 +136,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
         )?;
         let reaction_input = reaction.input();
         let mut batch = ComponentBatch::builder()
-            .sink(name("names-application")?, Box::new(reaction))
+            .reaction(name("names-application")?, Box::new(reaction))
             .build()?
             .auto_start(false);
         batch.definition.relationships.push(DesiredRelationship {

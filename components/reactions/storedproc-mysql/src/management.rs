@@ -20,7 +20,7 @@
 //!   change them, which makes the break explicit.
 //!
 //! The graph identity, the proposed outputs and a reconstruction directive
-//! are checked by the rules every stored-procedure sink shares
+//! are checked by the rules every stored-procedure reaction shares
 //! (`drasi_storedproc_common::update`); each configuration is parsed with its
 //! own activation-credential binding.
 
@@ -34,7 +34,7 @@ use drasi_plugin_sdk::{
 };
 
 /// Classifies the MySQL fields: the login and transport (Stop) and the
-/// routes (Pause). The shared rules (`drasi_storedproc_common::sink::plan`)
+/// routes (Pause). The shared rules (`drasi_storedproc_common::reaction::plan`)
 /// classify the cursor identity, the edges, the guarantees, `maxStreams`
 /// and the timeouts.
 pub(crate) fn fields(
@@ -73,7 +73,7 @@ pub fn plan(
     proposed: &MySqlStoredProcConfig,
     inputs_changed: bool,
 ) -> Assessment {
-    drasi_storedproc_common::sink::plan::<MySql>(current, proposed, inputs_changed)
+    drasi_storedproc_common::reaction::plan::<MySql>(current, proposed, inputs_changed)
 }
 
 /// Pure planning used by the factory and the live instance. The proposed

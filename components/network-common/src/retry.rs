@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Delivery retry policy for network sinks.
+//! Delivery retry policy for network reactions.
 //!
 //! Retries use the shared pacing policy (`drasi_contracts::reconnect`):
 //! exponential backoff with equal jitter, raised to a delay the destination
@@ -34,7 +34,7 @@ pub struct RetryPolicy {
 }
 
 impl RetryPolicy {
-    /// The shared pacing policy with the network sinks' delay ceilings.
+    /// The shared pacing policy with the network reactions' delay ceilings.
     pub fn backoff(self) -> BackoffPolicy {
         BackoffPolicy {
             initial: BASE_BACKOFF,
@@ -72,8 +72,8 @@ impl Retry {
     }
 }
 
-/// Applies a sink's declared `onPermanentFailure` to the changes of one
-/// input, which a network sink delivers one request at a time.
+/// Applies a reaction's declared `onPermanentFailure` to the changes of one
+/// input, which a network reaction delivers one request at a time.
 ///
 /// * A transient failure stops the input at once; the graph retries the whole
 ///   input in place, and every request carries the same delivery identity.

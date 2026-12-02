@@ -8,10 +8,10 @@
 //! (`drasi-template-common`): strict, unescaped, and checked
 //! statically against the shared helper set in every branch.
 
-use crate::config::{LogFormat, LogSinkConfig, RenderFailurePolicy};
+use crate::config::{LogFormat, LogReactionConfig, RenderFailurePolicy};
 use anyhow::{Context, Result};
 use drasi_contracts::DeliveryFailure;
-use drasi_contracts::{ChangeNotification, ChangeRoute, SinkOutputs};
+use drasi_contracts::{ChangeNotification, ChangeRoute, ReactionOutputs};
 use drasi_template_common::{change_context, Templates};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -55,7 +55,7 @@ pub(crate) struct Renderer {
 impl Renderer {
     /// Compiles and validates every template and resolves every route
     /// against the bound outputs.
-    pub(crate) fn new(config: &LogSinkConfig, outputs: &SinkOutputs) -> Result<Self> {
+    pub(crate) fn new(config: &LogReactionConfig, outputs: &ReactionOutputs) -> Result<Self> {
         let mut renderer = Self::compile(config)?;
         validate_routes(config, outputs)?;
         for alias in outputs.aliases() {
@@ -67,7 +67,7 @@ impl Renderer {
     }
 
     /// Compiles and validates templates only, for planning without inputs.
-    pub(crate) fn compile(config: &LogSinkConfig) -> Result<Self> {
+    pub(crate) fn compile(config: &LogReactionConfig) -> Result<Self> {
         let mut engine = Templates::new();
         let named = config
             .routes
@@ -146,7 +146,7 @@ impl Renderer {
 /// the default template; the first that defines the operation wins, and
 /// none means `Plain`. An empty template is `Plain`. Without an alias only
 /// the default template applies.
-fn selections(alias: Option<&str>, config: &LogSinkConfig) -> [Selection; 3] {
+fn selections(alias: Option<&str>, config: &LogReactionConfig) -> [Selection; 3] {
     std::array::from_fn(|index| {
         let chosen = match alias {
             Some(alias) => drasi_template_common::routing::select(
@@ -169,7 +169,7 @@ fn selections(alias: Option<&str>, config: &LogSinkConfig) -> [Selection; 3] {
 
 /// Every route must select at least one incoming output, fully or by its
 /// last dotted segment: the rule changes are routed with.
-pub(crate) fn validate_routes(config: &LogSinkConfig, outputs: &SinkOutputs) -> Result<()> {
+pub(crate) fn validate_routes(config: &LogReactionConfig, outputs: &ReactionOutputs) -> Result<()> {
     drasi_template_common::routing::validate_routes(
         config.routes.keys().map(String::as_str),
         outputs.aliases(),

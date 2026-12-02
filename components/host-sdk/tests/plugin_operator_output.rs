@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Operator-visible output from loaded plugin libraries reaches the host's
-//! logger through the logging extension: the log sink's default
+//! logger through the logging extension: the log reaction's default
 //! `output: log` and the profiler's reports (LGA-1, PFA-1).
 //!
 //! This target installs its own process-wide logger, so it is a separate
@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 
-const SINK_ID: &str = "00000000-0000-0000-0000-0000000007a1";
+const REACTION_ID: &str = "00000000-0000-0000-0000-0000000007a1";
 const SOURCE_ID: &str = "00000000-0000-0000-0000-0000000007a2";
 
 /// Every record any library forwarded to this host.
@@ -108,7 +108,7 @@ fn create(plugin: &PluginLibrary, configuration: Value) -> Result<PluginComponen
     } else {
         Vec::new()
     };
-    factory.create_component_with_inputs(ComponentId::try_new(SINK_ID)?, configuration, inputs)
+    factory.create_component_with_inputs(ComponentId::try_new(REACTION_ID)?, configuration, inputs)
 }
 
 fn input(sequence: u64) -> Result<InputEnvelope> {
@@ -138,15 +138,15 @@ fn input(sequence: u64) -> Result<InputEnvelope> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn loaded_log_sink_default_output_reaches_the_host_logger() -> Result<()> {
+async fn loaded_log_reaction_default_output_reaches_the_host_logger() -> Result<()> {
     let plugin = library("drasi-reaction-log")?;
-    let mut sink = create(
+    let mut reaction = create(
         &plugin,
         json!({"outputs": {"items": {"component": SOURCE_ID, "port": "out"}}}),
     )?;
-    sink.initialize(&hooks::initialize_ctx()).await?;
-    sink.start(&hooks::start_ctx()).await?;
-    sink.handle(input(1)?).await?;
+    reaction.initialize(&hooks::initialize_ctx()).await?;
+    reaction.start(&hooks::start_ctx()).await?;
+    reaction.handle(input(1)?).await?;
     let lines = records("drasi.log");
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(lines[0].0, log::Level::Info);
@@ -154,16 +154,16 @@ async fn loaded_log_sink_default_output_reaches_the_host_logger() -> Result<()> 
         lines[0].1.contains("visible-change") && lines[0].1.contains("Alice"),
         "{lines:?}"
     );
-    sink.stop(&hooks::stop_ctx()).await?;
+    reaction.stop(&hooks::stop_ctx()).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn loaded_profiler_reports_reach_the_host_logger() -> Result<()> {
     let plugin = library("drasi-reaction-profiler")?;
-    let mut sink = create(&plugin, json!({"reportIntervalSecs": 1}))?;
-    sink.initialize(&hooks::initialize_ctx()).await?;
-    sink.start(&hooks::start_ctx()).await?;
+    let mut reaction = create(&plugin, json!({"reportIntervalSecs": 1}))?;
+    reaction.initialize(&hooks::initialize_ctx()).await?;
+    reaction.start(&hooks::start_ctx()).await?;
     let report = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             if let Some(report) = records("drasi.profiler").into_iter().next() {
@@ -175,7 +175,7 @@ async fn loaded_profiler_reports_reach_the_host_logger() -> Result<()> {
     .await
     .context("no profiler report reached the host logger")?;
     assert_eq!(report.0, log::Level::Info);
-    assert!(report.1.contains(SINK_ID), "{report:?}");
-    sink.stop(&hooks::stop_ctx()).await?;
+    assert!(report.1.contains(REACTION_ID), "{report:?}");
+    reaction.stop(&hooks::stop_ctx()).await?;
     Ok(())
 }

@@ -88,7 +88,7 @@ struct Branch {
     channel: Arc<QosChannel>,
     seen: Arc<Mutex<Vec<ChangeEnvelope>>>,
     changed: Arc<Notify>,
-    sink: ComponentHandle,
+    reaction: ComponentHandle,
 }
 
 impl Branch {
@@ -145,12 +145,12 @@ async fn branches(
         .await?;
         let seen = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
-        let sink = graph
+        let reaction = graph
             .core
             .add_component(
                 ComponentAddition::new(
                     ComponentName::try_new(name.clone())?,
-                    ConstructedComponent::sink(Box::new(Sink {
+                    ConstructedComponent::reaction(Box::new(Reaction {
                         descriptor: ComponentDescriptor::try_new(
                             id.clone(),
                             vec![port_descriptor("in", PortDirection::Input)?],
@@ -187,12 +187,12 @@ async fn branches(
             channel,
             seen,
             changed,
-            sink,
+            reaction,
         });
     }
     crate::bootstrap::connect_relationships(&graph.core, edges).await?;
     for branch in &branches {
-        branch.sink.start().await?;
+        branch.reaction.start().await?;
     }
     Ok(branches)
 }

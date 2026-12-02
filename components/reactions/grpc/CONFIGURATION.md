@@ -1,7 +1,7 @@
-# gRPC sink: configuration and management
+# gRPC reaction: configuration and management
 
-Implementation `drasi.network/grpc-sink`, version `1`, configuration version
-`1`. For how the sink works, see [DESIGN.md](DESIGN.md).
+Implementation `drasi.network/grpc-reaction`, version `1`, configuration version
+`1`. For how the reaction works, see [DESIGN.md](DESIGN.md).
 
 ```sh
 cargo build -p drasi-reaction-grpc --features dynamic-plugin
@@ -29,19 +29,19 @@ Update boundaries: **Pause** = applied in place, **Stop** = restart,
 | `requireConnectedAtStart` | boolean | `false` | When `true`, Start connects within the retry policy, its deadline and its cancellation. When `false`, the first delivery connects. | no | Pause (read at the next Start) |
 | `maxRetries` | integer | `5` | `0..=100`. Retries of one request after a retryable failure; also connection retries at Start. | no | Pause |
 | `retryBudgetMs` | integer | `120000` | `1..=3600000`. No retry starts later than this after a request's first attempt (or Start's first connection attempt). | no | Pause |
-| `onPermanentFailure` | string | `stall` | What the graph does with an input the receiver can never accept: `stall` records a terminal failure on the sink; `skip` logs it, counts it on the sink and continues. Transient failures are always retried in place. See [Operations](#operations). | no | Replace |
+| `onPermanentFailure` | string | `stall` | What the graph does with an input the receiver can never accept: `stall` records a terminal failure on the reaction; `skip` logs it, counts it on the reaction and continues. Transient failures are always retried in place. See [Operations](#operations). | no | Replace |
 | `keepaliveIntervalMs` | integer | `30000` | `0..=3600000`. HTTP/2 PING interval while a call is open; `0` disables keepalive. | no | Stop |
 | `keepaliveTimeoutMs` | integer | `20000` | `1..=3600000`. PING acknowledgement timeout before the connection is closed. | no | Stop |
 | `compression` | string | `none` | `none` or `gzip`. With `gzip`, the receiver must accept gzip requests. | no | Stop |
 | `batchSize` | integer | `1` | `1..=65536`. Fixed batching target in changes; `1` disables host batching. Not with `adaptive`. | no | Pause |
 | `batchFlushTimeoutMs` | integer | `100` | `1..=60000`. Host collection deadline in fixed mode. Not with `adaptive`. | no | Pause |
-| `adaptive` | object | none | The shared adaptive object, identical in the HTTP sink and HTTP source: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Mutually exclusive with `batchSize`/`batchFlushTimeoutMs`. | no | Pause |
+| `adaptive` | object | none | The shared adaptive object, identical in the HTTP reaction and HTTP source: `minBatchSize` (10), `maxBatchSize` (1000, ≤ 65536), `minWaitMs` (1), `maxWaitMs` (100, ≤ 60000), `windowMs` (5000, ≤ 3600000); unknown keys reject. Mutually exclusive with `batchSize`/`batchFlushTimeoutMs`. | no | Pause |
 | `outputTemplates` | object | none | See [Templates](#templates). | no | Pause |
 | `maxBatchBytes` | integer | `16777216` | `1..=67108864`. Host collection byte bound. | no | Pause |
 | `maxRequestBytes` | integer | `4194304` | `1..=33554432`. Maximum encoded request (and decoded response). Requests split before it; a larger single change fails permanently. | no | Stop |
 | `outputFormat` | string | `canonicalJson` | `canonicalJson` puts the canonical change JSON in `payload`; `proto` omits it unless a body template renders one. | no | Pause |
 
-Reserved metadata names, set by the sink on every request:
+Reserved metadata names, set by the reaction on every request:
 `x-drasi-component`, `x-drasi-port` (the real producing output) and
 `x-drasi-delivery-id` (see [DESIGN.md](DESIGN.md#idempotency-key)).
 
@@ -121,7 +121,7 @@ reaction protocol and:
 2. Return `success=true` and `items_processed` equal to the number of changes
    only after the effect is complete (durable, if you rely on that).
 3. Return `success=false` with `error` for a request you will never accept;
-   the sink does not retry it.
+   the reaction does not retry it.
 4. Use status codes for transient conditions: `UNAVAILABLE` or
    `RESOURCE_EXHAUSTED`, optionally with `grpc-retry-pushback-ms` or
    `retry-after` metadata. Codes such as `INVALID_ARGUMENT` or
@@ -161,7 +161,7 @@ Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
   (`{alias, component, port}`), `sequence`, `timestamp` (when known),
   `identity`, `element`, `before`, `after`, `removedProperties` (patches),
   `effectiveFrom`. Absent fields are absent, not null.
-- **Engine:** the [shared template engine](../../template-common/README.md), the same in every sink.
+- **Engine:** the [shared template engine](../../template-common/README.md), the same in every reaction.
   Helpers: `json` (renders its argument as JSON) and the Handlebars built-ins
   `if`, `unless`, `each`, `with`, `lookup`, `raw`, `log`, `eq`, `ne`, `gt`,
   `gte`, `lt`, `lte`, `and`, `or`, `not`, `len`; any other helper, a partial or
@@ -193,7 +193,7 @@ rejected at assessment.
 
 ## Removal and Erase
 
-The sink owns no destination-side state. Removal with `StateIntent::Erase` is
+The reaction owns no destination-side state. Removal with `StateIntent::Erase` is
 an idempotent no-op and the factory declares `erases_owned_state`. Receiver
 data is never touched.
 
@@ -207,10 +207,10 @@ data is never touched.
   incomplete acknowledgement, a render failure and a change over
   `maxRequestBytes`. Under `skip` a permanently rejected request is logged, the
   input's other requests are still sent, and the graph counts the input as
-  skipped; under `stall` the sink records a terminal failure.
+  skipped; under `stall` the reaction records a terminal failure.
 - **Receiver down:** Start succeeds (unless `requireConnectedAtStart`); each
   delivery retries within `retryBudgetMs`, then fails the input transiently and
-  the graph retries it in place with backoff; the sink shows as retrying
+  the graph retries it in place with backoff; the reaction shows as retrying
   (health `Degraded`, the last error) until the receiver accepts it. Warnings
   name the attempt and status.
 - **Bounding a stuck delivery:** `timeoutMs` bounds one call,
@@ -235,7 +235,7 @@ This is a breaking change (D-9); there is no compatibility mode.
 | `maxRetries` default 3 | `maxRetries` default **5**, plus `retryBudgetMs` 120000 | Permanent codes are no longer retried. |
 | `connectionRetryAttempts` (5), `initialConnectionTimeoutMs` (10000) | `connectTimeoutMs` (10000) and the retry policy; `requireConnectedAtStart` | Removed fields are rejected. |
 | fixed batching default `batchSize` 100, `batchFlushTimeoutMs` 1000 | default `batchSize` **1**, `batchFlushTimeoutMs` **100** | Set `batchSize: 100, batchFlushTimeoutMs: 1000` for the legacy behaviour. |
-| `batching` object (`{"mode":"fixed",…}` or `{"mode":"adaptive","adaptiveMinBatchSize",…,"adaptiveWindowSize" in 100 ms units,"adaptiveBatchTimeoutMs"}`) | fixed: `batchSize`/`batchFlushTimeoutMs`; adaptive: the shared `adaptive` object (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`) | The `batching` key is rejected. Idle adaptive batches now wait `minWaitMs` (default 1 ms) instead of 100 ms, the same as the HTTP sink. |
+| `batching` object (`{"mode":"fixed",…}` or `{"mode":"adaptive","adaptiveMinBatchSize",…,"adaptiveWindowSize" in 100 ms units,"adaptiveBatchTimeoutMs"}`) | fixed: `batchSize`/`batchFlushTimeoutMs`; adaptive: the shared `adaptive` object (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`) | The `batching` key is rejected. Idle adaptive batches now wait `minWaitMs` (default 1 ms) instead of 100 ms, the same as the HTTP reaction. |
 | `outputFormat` | `outputFormat` | Unchanged values. |
 | `outputTemplates` keyed by query id; context `query_id`, `query_name`, `data`, `row_signature`, `before`/`after` | keyed by output alias; truthful change context (`operation`, `output`, `identity`, `before`, `after`, …) | `query_id` → `output.component`, `query_name` → `output.alias`, `data`/`row` → `after` (or `before` for deletes); a `PATCH`'s `after` holds only the changed properties. |
 | render failure falls back to the canonical payload | render failure is permanent, under `onPermanentFailure` | |

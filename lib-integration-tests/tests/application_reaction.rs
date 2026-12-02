@@ -73,7 +73,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
         .expect("query batch");
     core.add_components(pipeline).await.expect("query addition");
     let addition = ComponentBatch::builder()
-        .sink(
+        .reaction(
             drasi_lib::graph::ComponentName::try_new("fixture-addition-1")
                 .expect("fixture component name"),
             Box::new(reaction),
@@ -84,7 +84,9 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
         )
         .build()
         .expect("managed reaction batch");
-    core.add_components(addition).await.expect("sink addition");
+    core.add_components(addition)
+        .await
+        .expect("reaction addition");
     let status = core
         .reconcile_desired_state()
         .await
@@ -96,9 +98,9 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
                 .expect("fixture component name"),
         )
         .expect("managed reaction");
-    component.wait_created().await.expect("sink creation");
+    component.wait_created().await.expect("reaction creation");
     core.start().await.expect("start instance");
-    component.wait_started().await.expect("sink readiness");
+    component.wait_started().await.expect("reaction readiness");
     (core, source_handle)
 }
 

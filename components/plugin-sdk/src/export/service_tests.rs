@@ -90,14 +90,14 @@ impl Factory for ShapedFactory {
             )]),
             ports: match role {
                 ComponentRole::Source => vec![port("out", PortDirection::Output)],
-                ComponentRole::Sink => vec![port("in", PortDirection::Input)],
+                ComponentRole::Reaction => vec![port("in", PortDirection::Input)],
                 _ => vec![
                     port("in", PortDirection::Input),
                     port("out", PortDirection::Output),
                 ],
             },
-            completion: (role == ComponentRole::Sink)
-                .then_some(drasi_contracts::SinkCompletion::Handled),
+            completion: (role == ComponentRole::Reaction)
+                .then_some(drasi_contracts::ReactionCompletion::Handled),
             capabilities: crate::Capabilities {
                 services: self.shape.services.clone(),
                 ..self.shape.capabilities.clone()
@@ -327,14 +327,14 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         let error = refusal(source(services));
         assert!(error.contains(reason), "{error}");
     }
-    let sink = |services| Shape {
-        role: Some(ComponentRole::Sink),
+    let reaction = |services| Shape {
+        role: Some(ComponentRole::Reaction),
         services,
         ..described()
     };
-    let error = refusal(sink(crate::HostServices {
+    let error = refusal(reaction(crate::HostServices {
         consumer: Some(crate::ConsumerMode::External),
-        sink_batching: true,
+        reaction_batching: true,
         ..Default::default()
     }));
     assert!(
@@ -342,18 +342,18 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         "{error}"
     );
     // Services that do not contradict each other are declared together.
-    define(sink(crate::HostServices {
+    define(reaction(crate::HostServices {
         consumer: Some(crate::ConsumerMode::External),
         output_snapshot_reads: true,
         ..Default::default()
     }))
     .expect("a consumer may also read output snapshots");
-    define(sink(crate::HostServices {
-        sink_batching: true,
+    define(reaction(crate::HostServices {
+        reaction_batching: true,
         output_snapshot_reads: true,
         ..Default::default()
     }))
-    .expect("a batching sink may also read output snapshots");
+    .expect("a batching reaction may also read output snapshots");
     // Role rules are declared facts too.
     let error = refusal(Shape {
         services: crate::HostServices {

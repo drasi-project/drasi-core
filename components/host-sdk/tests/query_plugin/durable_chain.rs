@@ -135,13 +135,13 @@ impl Child {
             .await?;
         let received = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
-        let sink = graph
+        let reaction = graph
             .core
             .add_component(
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("downstream-results")
                         .expect("fixture component name"),
-                    ConstructedComponent::sink(Box::new(Sink {
+                    ConstructedComponent::reaction(Box::new(Reaction {
                         descriptor: ComponentDescriptor::try_new(
                             ComponentId::try_new("6f9b567b-37a1-5cf5-ba29-fa86ef698e32")?,
                             vec![port_descriptor("in", PortDirection::Input)?],
@@ -161,7 +161,7 @@ impl Child {
         }
         edges.push(EdgeDefinition::new(
             Endpoint::new(handle.id().clone(), PortId::try_new("out")?),
-            Endpoint::new(sink.id().clone(), PortId::try_new("in")?),
+            Endpoint::new(reaction.id().clone(), PortId::try_new("in")?),
         ));
         crate::bootstrap::connect_relationships(
             &graph.core,
@@ -179,7 +179,7 @@ impl Child {
             }),
         )
         .await?;
-        sink.start().await?;
+        reaction.start().await?;
         Ok(Self {
             handle,
             progress,

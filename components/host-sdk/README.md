@@ -142,7 +142,7 @@ The `configuration` recipe resolves environment values and its own local
 Factories declaring `HostServices::activation_credentials` or
 `HostServices::credentials` accept an optional `identity` dependency of
 concrete type `plugins::IdentityResource`, for sources, transformers,
-sinks and consumers alike. Static callers can also use
+reactions and consumers alike. Static callers can also use
 `PluginComponentFactory::create_component_with_services` with
 `PluginServices { identity: Some(resource), .. }`.
 No provider object crosses the boundary; in-process providers are
@@ -172,7 +172,7 @@ plugin-owned progress store. Programmatic construction uses
 one `consumer` dependency, an `IndexBackend` resource whose handle contains
 `PluginConsumerResource { provider, options }`. Scope comes from the graph.
 External completion and transactional state/completion are distinct persisted
-modes; neither upgrades acceptance-only sinks or promises external exactly-once
+modes; neither upgrades acceptance-only reactions or promises external exactly-once
 effects. Ordinary factories require no delivery resource and acquire no ledger.
 See the [consumer contract](../plugin-sdk/README.md#optional-host-owned-consumer-completion)
 for lifecycle, storage, retry and handler restrictions.
@@ -182,7 +182,7 @@ Managed construction uses a graph-owned `IndexBackend` recipe:
 "receiptsPerStream":64}`. Its `resource_dependencies` must name exactly one actual
 index-provider resource. The runner makes one attempt per delivery; a failed
 operation keeps the completed prefix and the graph retries the input in place
-under the sink delivery-failure model. The recipe reuses the
+under the reaction delivery-failure model. The recipe reuses the
 declared provider while isolating delivery storage by instance and graph. It
 cannot substitute a producer's shared transaction group for the consumer's
 own per-operation transaction. Component specifications bind this resource
@@ -190,13 +190,13 @@ under `consumer`. Actual constructed storage must meet the requested guarantee.
 
 ## Handled input progress and position policy
 
-Standalone transformers and ordinary **Handled** sinks may
+Standalone transformers and ordinary **Handled** reactions may
 additionally bind an optional `input_progress` dependency. It is a `Checkpoint`
 resource containing `QuerySourceProgressResource` for that exact graph/component.
 The Host attaches `ComponentRecovery::with_volatile_input_progress`; the graph,
 not the proxy or plugin, publishes completed input after handling and output
 completion. The owner remains volatile (`persistent=false`) and implies neither
-restart durability nor a remote transaction. Accepted sinks, sources, services,
+restart durability nor a remote transaction. Accepted reactions, sources, services,
 transaction participants and consumer-wrapper factories cannot opt into this
 tracker. A transformer factory may also support transaction participation; that
 capability does not prevent tracking its separately constructed standalone
@@ -217,7 +217,7 @@ pending. Its opaque handle remains producer-owned; no Rust comparator or storage
 pointer crosses the ABI.
 
 A query binds its own `sourceProgress` resource to `source_progress`; an
-eligible transformer/handled sink binds it to `input_progress`. Matching names
+eligible transformer/handled reaction binds it to `input_progress`. Matching names
 alone do not establish ownership. A source never binds a subscriber's progress:
 for any factory that declares `source_progress`, the Host creates the source's
 own port view (`QuerySourceProgress::port_view`), which the graph keeps from
@@ -245,7 +245,7 @@ transport V3 ownership or changing their completion/durability semantics.
 Build the actual SDK fixture before qualification:
 `make build-telemetry-fixtures`; the
 `plugin_handled_branch_latency` test then exercises a transformer retaining
-input across a continuation and the final source-to-sink histogram without OTel.
+input across a continuation and the final source-to-reaction histogram without OTel.
 
 Secret-bearing configuration uses canonical component specifications with
 `ConfigurationValue` references to declared configuration resources. Server's
@@ -530,7 +530,7 @@ the implementation, or `ComponentAddition::declaration(specification)` followed
 by `register_component_factory(factory)` when the implementation arrives later.
 Declare output streams and connections explicitly. Sources use the
 `Source` role or an explicitly source-labelled service; reactions must declare
-`ComponentSemanticKind::Reaction` on a sink or service descriptor.
+`ComponentSemanticKind::Reaction` on a reaction or service descriptor.
 
 The returned handle acknowledges declaration, not readiness. A failed source
 constructor can leave its reaction waiting for the input connection; retry the
@@ -560,7 +560,7 @@ cargo run --offline -p drasi-host-sdk --example yaml_pipeline -- \
   target/debug/libdrasi_reaction_log.dylib
 ```
 
-Use `.so` or `.dll` as appropriate. The log sink prints the query's results,
+Use `.so` or `.dll` as appropriate. The log reaction prints the query's results,
 `[ADD] {"value":2}` through `[ADD] {"value":10}`. Each component names
 its plugin's exact package and version and stores the plugin's full descriptor.
 
@@ -693,7 +693,7 @@ annotations and lineage.
 opted-in factories, `TransactionalTransformerFactory`. Its `specification(id,
 configuration)` helper builds an exact graph recipe with plugin provenance;
 `create_component` is configuration-only. Proxies implement the real
-source/transformer/sink/service interfaces. `configuration()` reads the actual
+source/transformer/reaction/service interfaces. `configuration()` reads the actual
 component, not a second mutable registry. The graph publishes configuration at
 construction and successful update boundaries rather than invoking getters
 during in-flight data. Managed changes require explicit factory planning and

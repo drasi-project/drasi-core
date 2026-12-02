@@ -24,7 +24,7 @@ use graph_support::{component, descriptor, endpoint, stream};
 fn named_component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {
         "source" => 77,
-        "sink" => 101,
+        "reaction" => 101,
         "left-source" => 3,
         "left" => 743,
         "right-source" => 5,
@@ -87,13 +87,13 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
-    completion: SinkCompletion,
+    completion: ReactionCompletion,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -104,8 +104,8 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
         self.completion
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
@@ -137,10 +137,10 @@ fn source(
     })
 }
 
-fn sink(id: &drasi_core_types::ComponentId, inputs: &[&str]) -> Box<dyn EnvelopeSink> {
-    Box::new(Sink {
+fn reaction(id: &drasi_core_types::ComponentId, inputs: &[&str]) -> Box<dyn EnvelopeReaction> {
+    Box::new(Reaction {
         descriptor: descriptor(id, inputs, &[]),
-        completion: SinkCompletion::Handled,
+        completion: ReactionCompletion::Handled,
     })
 }
 
@@ -211,7 +211,7 @@ fn simple() -> GraphResult<GraphBuilder> {
                     .expect("fixture UUID"),
                 memory_source(),
             ))
-            .fixture_sink(sink(
+            .fixture_reaction(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
                 &["in"],
@@ -239,7 +239,7 @@ fn independent(builder: GraphBuilder) -> GraphBuilder {
                 .expect("fixture UUID"),
             ComponentRecovery::default(),
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b5")
                 .expect("fixture UUID"),
             &["in"],
@@ -272,14 +272,14 @@ fn independent(builder: GraphBuilder) -> GraphBuilder {
 #[test]
 fn memory_replay_and_process_restart_are_different_requirements() -> GraphResult<()> {
     let requirement = request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     );
     let graph = simple()?.require_recovery(requirement.clone()).build()?;
     assert!(graph.recovery_report(&requirement)?.satisfied());
     let durable = request(
-        "sink",
+        "reaction",
         RecoveryScope::Failure(FailureMode::ProcessRestart),
         RecoveryGuarantee::Replay,
     );
@@ -302,7 +302,7 @@ fn memory_replay_and_process_restart_are_different_requirements() -> GraphResult
 #[test]
 fn an_unrelated_lossy_monitor_does_not_weaken_the_required_consumer() -> GraphResult<()> {
     let graph = simple()?
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b6")
                 .expect("fixture UUID"),
             &["in"],
@@ -327,7 +327,7 @@ fn an_unrelated_lossy_monitor_does_not_weaken_the_required_consumer() -> GraphRe
         )
         .build()?;
     let reliable = graph.recovery_report(&request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     ))?;
@@ -359,7 +359,7 @@ fn fan_in_includes_every_contributing_producer() -> GraphResult<()> {
                     .expect("fixture UUID"),
                 ComponentRecovery::default(),
             ))
-            .fixture_sink(sink(
+            .fixture_reaction(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
                 &["a", "b"],
@@ -396,7 +396,7 @@ fn fan_in_includes_every_contributing_producer() -> GraphResult<()> {
     )?
     .build()?;
     let report = graph.recovery_report(&request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     ))?;
@@ -433,7 +433,7 @@ fn source_acceptance_is_not_processing_or_external_effect_completion() -> GraphR
         .satisfied());
     assert!(!graph
         .recovery_report(&request(
-            "sink",
+            "reaction",
             RecoveryScope::MemoryLifetime,
             RecoveryGuarantee::ExternalEffects,
         ))?
@@ -454,7 +454,7 @@ fn host_subscriptions_and_missing_dependencies_are_not_omitted() -> GraphResult<
     let mut desired = graph.snapshot().select(GraphSelection::All)?;
     desired.subscriptions.push((component(77), component(101)));
     desired.recovery_requirements.push(request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     ));
@@ -479,8 +479,8 @@ fn host_subscriptions_and_missing_dependencies_are_not_omitted() -> GraphResult<
         )),
     );
     bindings.components.insert(
-        binding_for("sink"),
-        ConstructedComponent::sink(sink(
+        binding_for("reaction"),
+        ConstructedComponent::reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
             &["in"],
@@ -514,7 +514,7 @@ fn requirements_round_trip_without_changing_fast_topology_json() -> GraphResult<
     let fast = desired.to_json()?;
     assert!(!fast.contains("recovery_requirements"));
     desired.recovery_requirements.push(request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     ));
@@ -534,7 +534,7 @@ fn lossy_retention_and_gap_skipping_cannot_satisfy_replay() -> GraphResult<()> {
                         .expect("fixture UUID"),
                     memory_source(),
                 ))
-                .fixture_sink(sink(
+                .fixture_reaction(reaction(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
                     &["in"],
@@ -559,7 +559,7 @@ fn lossy_retention_and_gap_skipping_cannot_satisfy_replay() -> GraphResult<()> {
         )?
         .build()?;
         let report = graph.recovery_report(&request(
-            "sink",
+            "reaction",
             RecoveryScope::MemoryLifetime,
             RecoveryGuarantee::Replay,
         ))?;
@@ -572,7 +572,7 @@ fn lossy_retention_and_gap_skipping_cannot_satisfy_replay() -> GraphResult<()> {
 }
 
 #[test]
-fn a_retained_pipe_does_not_upgrade_an_acceptance_only_sink() -> GraphResult<()> {
+fn a_retained_pipe_does_not_upgrade_an_acceptance_only_reaction() -> GraphResult<()> {
     let result = retained(
         Graph::builder("acceptance-only")
             .fixture_source(source(
@@ -580,14 +580,14 @@ fn a_retained_pipe_does_not_upgrade_an_acceptance_only_sink() -> GraphResult<()>
                     .expect("fixture UUID"),
                 memory_source(),
             ))
-            .fixture_sink(Box::new(Sink {
+            .fixture_reaction(Box::new(Reaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                         .expect("fixture UUID"),
                     &["in"],
                     &[],
                 ),
-                completion: SinkCompletion::Accepted,
+                completion: ReactionCompletion::Accepted,
             }))
             .bind_stream(
                 endpoint(
@@ -607,8 +607,8 @@ fn a_retained_pipe_does_not_upgrade_an_acceptance_only_sink() -> GraphResult<()>
     assert!(matches!(
         result,
         Err(GraphError::Contract(
-            ContractError::InsufficientSinkCompletion {
-                actual: SinkCompletion::Accepted,
+            ContractError::InsufficientReactionCompletion {
+                actual: ReactionCompletion::Accepted,
                 required: PipeCapability::ExplicitAcknowledgement,
             }
         ))
@@ -626,7 +626,7 @@ async fn live_changes() {
             OperationSummary::Completed,
         );
         let requirement = request(
-            "sink",
+            "reaction",
             RecoveryScope::MemoryLifetime,
             RecoveryGuarantee::Replay,
         );
@@ -719,12 +719,12 @@ async fn overlapping_assertions_pause_their_whole_closure_regardless_of_order() 
                         .expect("fixture UUID"),
                     memory_source(),
                 ))
-                .fixture_sink(sink(
+                .fixture_reaction(reaction(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002e7")
                         .expect("fixture UUID"),
                     &["in"],
                 ))
-                .fixture_sink(sink(
+                .fixture_reaction(reaction(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d1")
                         .expect("fixture UUID"),
                     &["in"],
@@ -796,7 +796,7 @@ async fn adding_an_assertion_does_not_pause_an_independent_asserted_path() {
         builder = retained(
             builder
                 .fixture_source(source(&producer_id, memory_source()))
-                .fixture_sink(sink(&consumer_id, &["in"]))
+                .fixture_reaction(reaction(&consumer_id, &["in"]))
                 .bind_stream(endpoint(&producer_id, "out"), stream(producer)),
             &producer_id,
             &consumer_id,
@@ -913,7 +913,7 @@ fn a_timer_cannot_hide_behind_a_stateless_declaration() -> GraphResult<()> {
                 &["in"],
                 &["out"],
             ))))
-            .fixture_sink(sink(
+            .fixture_reaction(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
                 &["in"],
@@ -950,7 +950,7 @@ fn a_timer_cannot_hide_behind_a_stateless_declaration() -> GraphResult<()> {
     )?
     .build()?;
     let report = graph.recovery_report(&request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     ))?;
@@ -964,7 +964,7 @@ fn a_timer_cannot_hide_behind_a_stateless_declaration() -> GraphResult<()> {
 async fn instance_batches() {
     for initial in [false, true] {
         let requirement = request(
-            "sink",
+            "reaction",
             RecoveryScope::MemoryLifetime,
             RecoveryGuarantee::Replay,
         );
@@ -980,7 +980,7 @@ async fn instance_batches() {
                     .expect("fixture UUID"),
                 memory_source(),
             ))
-            .fixture_sink(sink(
+            .fixture_reaction(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
                 &["in"],
@@ -1189,7 +1189,7 @@ async fn deferred_activation() {
         let calls = Arc::new(Calls::default());
         let (specification, factory) = deferred_source(supported, calls.clone());
         let requirement = request(
-            "sink",
+            "reaction",
             RecoveryScope::MemoryLifetime,
             RecoveryGuarantee::Replay,
         );
@@ -1197,7 +1197,7 @@ async fn deferred_activation() {
             independent(
                 Graph::builder("deferred-recovery")
                     .component(fixture_support::component_name(), specification, factory)
-                    .fixture_sink(sink(
+                    .fixture_reaction(reaction(
                         &drasi_core_types::ComponentId::try_new(
                             "00000000-0000-0000-0000-000000000065",
                         )
@@ -1277,7 +1277,7 @@ async fn deferred_contract_checked_before_activation_multi_thread() {
 async fn activation_cannot_change_a_validated_contract_before_processing() {
     let calls = Arc::new(Calls::default());
     let requirement = request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     );
@@ -1294,7 +1294,7 @@ async fn activation_cannot_change_a_validated_contract_before_processing() {
                 calls: calls.clone(),
                 activate_as: Some(ComponentRecovery::default()),
             }))
-            .fixture_sink(sink(
+            .fixture_reaction(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
                 &["in"],
@@ -1341,7 +1341,7 @@ async fn activation_cannot_change_a_validated_contract_before_processing() {
 #[tokio::test]
 async fn replacement_checks_actual_contract_before_resuming_existing_consumers() {
     let requirement = request(
-        "sink",
+        "reaction",
         RecoveryScope::MemoryLifetime,
         RecoveryGuarantee::Replay,
     );
@@ -1353,7 +1353,7 @@ async fn replacement_checks_actual_contract_before_resuming_existing_consumers()
             specification,
             factory,
         )
-        .fixture_sink(sink(&named_component("sink"), &["in"]))
+        .fixture_reaction(reaction(&named_component("reaction"), &["in"]))
         .bind_stream(
             endpoint(&named_component("source"), "out"),
             stream("source"),
@@ -1362,7 +1362,7 @@ async fn replacement_checks_actual_contract_before_resuming_existing_consumers()
         retained(
             initial,
             &named_component("source"),
-            &named_component("sink"),
+            &named_component("reaction"),
             "in",
         )
         .expect("builder"),

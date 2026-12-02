@@ -20,9 +20,9 @@ enum Claim {
     Extra,
     Duplicate,
     Unknown,
-    /// A sink cannot have an output port to claim.
+    /// A reaction cannot have an output port to claim.
     OutputPort,
-    NonSink,
+    NonReaction,
 }
 
 struct Factory(Claim);
@@ -70,7 +70,7 @@ impl sdk::Factory for Factory {
     fn metadata(&self) -> FactoryMetadata {
         let (role, ports, snapshot_inputs) = match self.0 {
             Claim::Exact => (
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 vec![
                     port("a", PortDirection::Input),
                     port("b", PortDirection::Input),
@@ -78,7 +78,7 @@ impl sdk::Factory for Factory {
                 ids(&["a"]),
             ),
             Claim::Missing => (
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 vec![
                     port("a", PortDirection::Input),
                     port("b", PortDirection::Input),
@@ -86,7 +86,7 @@ impl sdk::Factory for Factory {
                 Vec::new(),
             ),
             Claim::Extra => (
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 vec![
                     port("a", PortDirection::Input),
                     port("b", PortDirection::Input),
@@ -94,24 +94,24 @@ impl sdk::Factory for Factory {
                 ids(&["a", "b"]),
             ),
             Claim::Duplicate => (
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 vec![port("a", PortDirection::Input)],
                 ids(&["a", "a"]),
             ),
             Claim::Unknown => (
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 vec![port("a", PortDirection::Input)],
                 ids(&["a", "missing"]),
             ),
             Claim::OutputPort => (
-                ComponentRole::Sink,
+                ComponentRole::Reaction,
                 vec![
                     port("a", PortDirection::Input),
                     port("out", PortDirection::Output),
                 ],
                 ids(&["out"]),
             ),
-            Claim::NonSink => (
+            Claim::NonReaction => (
                 ComponentRole::Transformer,
                 vec![
                     port("a", PortDirection::Input),
@@ -121,7 +121,7 @@ impl sdk::Factory for Factory {
             ),
         };
         FactoryMetadata {
-            implementation: ImplementationIdentity::try_new("test/snapshot-sink", "1").unwrap(),
+            implementation: ImplementationIdentity::try_new("test/snapshot-reaction", "1").unwrap(),
             role,
             configuration_version: 1,
             configuration: ConfigSchema {
@@ -130,7 +130,7 @@ impl sdk::Factory for Factory {
                 conditions: Vec::new(),
             },
             ports,
-            completion: (role == ComponentRole::Sink).then_some(SinkCompletion::Handled),
+            completion: (role == ComponentRole::Reaction).then_some(ReactionCompletion::Handled),
             capabilities: Capabilities {
                 snapshot_inputs,
                 ..Capabilities::default()
@@ -151,7 +151,7 @@ impl sdk::Factory for Factory {
             "fixture claim is rejected before construction"
         );
         Ok(sdk::CreatedComponent {
-            component: sdk::Component::Sink(Box::new(Sink {
+            component: sdk::Component::Reaction(Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
                     request.id.clone(),
                     sdk::Factory::metadata(self).ports,
@@ -165,13 +165,13 @@ impl sdk::Factory for Factory {
 }
 
 /// Snapshot replacement is registered on input `a` only.
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     snapshots: u64,
     handled: u64,
 }
 #[async_trait]
-impl sdk::PluginComponent for Sink {
+impl sdk::PluginComponent for Reaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -181,9 +181,9 @@ impl sdk::PluginComponent for Sink {
     drasi_plugin_sdk::passive_lifecycle!();
 }
 #[async_trait]
-impl sdk::PluginSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl sdk::PluginReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         // A misbehaving plugin cannot add an undeclared capability after creation.
@@ -196,7 +196,7 @@ impl sdk::PluginSink for Sink {
     }
 }
 #[async_trait]
-impl SnapshotConsumer for Sink {
+impl SnapshotConsumer for Reaction {
     async fn replace_snapshot(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         self.snapshots += 1;
         Ok(())
@@ -229,53 +229,64 @@ async fn snapshot_replacement_is_registered_per_input_and_reaches_the_handler() 
     let plugin = plugin(Claim::Exact)?;
     let factory = plugin.factories()[0].clone();
     assert_eq!(factory.metadata().capabilities.snapshot_inputs, ids(&["a"]));
-    let mut sink = factory.create_component(
+    let mut reaction = factory.create_component(
         ComponentId::try_new("1fc4ace9-ce11-5939-badc-9f2589586b5c")?,
         json!({}),
     )?;
-    sink.initialize(&crate::plugins::test_hooks::initialize_ctx())
+    reaction
+        .initialize(&crate::plugins::test_hooks::initialize_ctx())
         .await?;
-    sink.start(&crate::plugins::test_hooks::start_ctx()).await?;
+    reaction
+        .start(&crate::plugins::test_hooks::start_ctx())
+        .await?;
     let (a, b) = (PortId::try_new("a")?, PortId::try_new("b")?);
-    assert!(sink.snapshot_consumer(&b).is_none());
-    sink.snapshot_consumer(&a)
+    assert!(reaction.snapshot_consumer(&b).is_none());
+    reaction
+        .snapshot_consumer(&a)
         .expect("input a registered a handler")
         .replace_snapshot(input("a")?)
         .await?;
-    assert_eq!(sink.configuration()?["snapshots"], 1);
+    assert_eq!(reaction.configuration()?["snapshots"], 1);
 
-    assert!(SnapshotConsumer::replace_snapshot(&mut sink, input("b")?)
-        .await
-        .is_err());
-    let bytes = sdk::wire::encode(&sdk::wire::Envelope::input(&input("b")?, &sink.codec)?)?;
     assert!(
-        sink.inner
+        SnapshotConsumer::replace_snapshot(&mut reaction, input("b")?)
+            .await
+            .is_err()
+    );
+    let bytes = sdk::wire::encode(&sdk::wire::Envelope::input(&input("b")?, &reaction.codec)?)?;
+    assert!(
+        reaction
+            .inner
             .unit(abi::operation::SNAPSHOT, &bytes)
             .await
             .is_err(),
         "unsupported input snapshot must fail explicitly"
     );
 
-    sink.handle(input("b")?).await?;
-    let state = sink.configuration()?;
+    reaction.handle(input("b")?).await?;
+    let state = reaction.configuration()?;
     assert_eq!(state["snapshots"], 1);
     assert_eq!(state["handled"], 1);
-    sink.stop(&crate::plugins::test_hooks::stop_ctx()).await?;
+    reaction
+        .stop(&crate::plugins::test_hooks::stop_ctx())
+        .await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn sink_without_snapshot_handlers_has_no_snapshot_capability() -> anyhow::Result<()> {
+async fn reaction_without_snapshot_handlers_has_no_snapshot_capability() -> anyhow::Result<()> {
     let plugin = super::plugin();
     let factory = plugin.factories()[2].clone();
     assert!(factory.metadata().capabilities.snapshot_inputs.is_empty());
-    let mut sink = factory.create_component(
+    let mut reaction = factory.create_component(
         ComponentId::try_new("1382bb01-9c2a-53a8-8e00-5dae3c7f3e3f")?,
         json!({}),
     )?;
-    assert!(sink.snapshot_consumer(&PortId::try_new("in")?).is_none());
-    let bytes = sdk::wire::encode(&sdk::wire::Envelope::input(&input("in")?, &sink.codec)?)?;
-    assert!(sink
+    assert!(reaction
+        .snapshot_consumer(&PortId::try_new("in")?)
+        .is_none());
+    let bytes = sdk::wire::encode(&sdk::wire::Envelope::input(&input("in")?, &reaction.codec)?)?;
+    assert!(reaction
         .inner
         .unit(abi::operation::SNAPSHOT, &bytes)
         .await
@@ -301,7 +312,7 @@ async fn snapshot_claims_must_match_registered_input_handlers() -> anyhow::Resul
         Claim::Duplicate,
         Claim::Unknown,
         Claim::OutputPort,
-        Claim::NonSink,
+        Claim::NonReaction,
     ] {
         assert!(
             plugin(claim).is_err(),

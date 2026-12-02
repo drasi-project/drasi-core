@@ -123,7 +123,7 @@ pub(crate) trait CoreFixtures {
     ) -> crate::Result<ComponentHandle>;
     /// Add a built-in application reaction named `name` reading the outputs of
     /// `queries`; the instance must permit external IDs.
-    async fn add_graph_reaction(
+    async fn add_application_reaction(
         &self,
         name: &str,
         queries: &[&str],
@@ -132,13 +132,13 @@ pub(crate) trait CoreFixtures {
         ComponentHandle,
         tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>,
     )>;
-    /// Add `sink`, whose input port is `input`, reading the outputs of `queries`.
-    async fn add_graph_sink(
+    /// Add `reaction`, whose input port is `input`, reading the outputs of `queries`.
+    async fn add_graph_reaction(
         &self,
         name: &str,
         queries: &[&str],
         auto_start: bool,
-        sink: Box<dyn crate::graph::EnvelopeSink>,
+        reaction: Box<dyn crate::graph::EnvelopeReaction>,
         input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle>;
     /// Remove the referenced source and add `fixture` in its place.
@@ -171,7 +171,7 @@ impl CoreFixtures for DrasiLib {
         self.add_component(fixture.addition()).await
     }
 
-    async fn add_graph_reaction(
+    async fn add_application_reaction(
         &self,
         name: &str,
         queries: &[&str],
@@ -191,17 +191,17 @@ impl CoreFixtures for DrasiLib {
         let reaction = reaction.with_properties(HashMap::new());
         let input = reaction.input();
         let handle = self
-            .add_graph_sink(name, queries, auto_start, Box::new(reaction), input)
+            .add_graph_reaction(name, queries, auto_start, Box::new(reaction), input)
             .await?;
         Ok((handle, receiver))
     }
 
-    async fn add_graph_sink(
+    async fn add_graph_reaction(
         &self,
         name: &str,
         queries: &[&str],
         auto_start: bool,
-        sink: Box<dyn crate::graph::EnvelopeSink>,
+        reaction: Box<dyn crate::graph::EnvelopeReaction>,
         input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle> {
         use crate::graph::{
@@ -209,9 +209,9 @@ impl CoreFixtures for DrasiLib {
         };
         let mut batch = ComponentBatch::builder()
             .lifecycle_policy(input.component.clone(), LifecyclePolicy { auto_start })
-            .sink(
+            .reaction(
                 ComponentName::try_new(name).expect("fixture component name"),
-                sink,
+                reaction,
             );
         for query in queries {
             let query =

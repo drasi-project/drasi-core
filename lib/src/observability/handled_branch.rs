@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 pub(crate) const HANDLED_LATENCY: &str = "drasi.pipeline.end_to_end.duration";
 
-/// A positively observable sink branch. Keeps the original origin live through
+/// A positively observable reaction branch. Keeps the original origin live through
 /// handling but never retains the component owner/cache.
 #[derive(Debug, Clone)]
 pub(crate) struct HandledBranchObservation {
@@ -190,11 +190,11 @@ impl ComponentObservations {
             }
         };
         let output = context.handled_output()?;
-        let sink = self.config.scope()?.component_id()?;
+        let reaction = self.config.scope()?.component_id()?;
         let key = HandledBranchKey {
             producer_epoch: output.producer_epoch,
             output_sequence: output.sequence,
-            sink: sink.as_str().into(),
+            reaction: reaction.as_str().into(),
         };
         let result = self.lifetime.with_active(|| {
             let mut handles = self

@@ -52,8 +52,8 @@ impl ComponentBatchBuilder {
         self
     }
 
-    pub fn sink(mut self, name: ComponentName, sink: Box<dyn EnvelopeSink>) -> Self {
-        self.inner = self.inner.sink(name, sink);
+    pub fn reaction(mut self, name: ComponentName, reaction: Box<dyn EnvelopeReaction>) -> Self {
+        self.inner = self.inner.reaction(name, reaction);
         self
     }
 

@@ -64,7 +64,7 @@ fn total(variables: &drasi_core::evaluation::context::QueryVariables) -> Option<
     variables.get("total")?.as_i64()
 }
 
-/// The `(before, after)` totals of every aggregate result the sink received.
+/// The `(before, after)` totals of every aggregate result the reaction received.
 fn totals(received: &Mutex<Vec<ChangeEnvelope>>) -> Result<Vec<(Option<i64>, Option<i64>)>> {
     let received = received
         .lock()
@@ -93,7 +93,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
     let provider = ComponentId::try_new("0f6f6b1e-7a47-5b8e-9a43-1b4f3d0c2a02")?;
     let upstream = ComponentId::try_new("0f6f6b1e-7a47-5b8e-9a43-1b4f3d0c2a03")?;
     let downstream = ComponentId::try_new("0f6f6b1e-7a47-5b8e-9a43-1b4f3d0c2a04")?;
-    let sink = ComponentId::try_new("0f6f6b1e-7a47-5b8e-9a43-1b4f3d0c2a05")?;
+    let reaction = ComponentId::try_new("0f6f6b1e-7a47-5b8e-9a43-1b4f3d0c2a05")?;
     let endpoint = |component: &ComponentId, port: &str| -> Result<Endpoint> {
         Ok(Endpoint::new(component.clone(), PortId::try_new(port)?))
     };
@@ -176,11 +176,11 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
             )?,
             factory.clone(),
         )
-        .sink(
-            ComponentName::try_new("sink")?,
-            Box::new(Sink {
+        .reaction(
+            ComponentName::try_new("reaction")?,
+            Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
-                    sink.clone(),
+                    reaction.clone(),
                     vec![port("in", PortDirection::Input)?],
                 )?,
                 received: received.clone(),
@@ -203,7 +203,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
             pipe(),
         )
         .connect(
-            EdgeDefinition::new(endpoint(&downstream, "out")?, endpoint(&sink, "in")?),
+            EdgeDefinition::new(endpoint(&downstream, "out")?, endpoint(&reaction, "in")?),
             pipe(),
         )
         .bind_stream(endpoint(&source, "out")?, StreamId::try_new("source/out")?)

@@ -317,7 +317,7 @@ mod durable {
     use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
     use std::{num::NonZeroUsize, sync::Mutex};
 
-    const SINK_ID: &str = "8f0d0c1e-5a43-5b7e-9e0a-0c6b9e4a1d27";
+    const REACTION_ID: &str = "8f0d0c1e-5a43-5b7e-9e0a-0c6b9e4a1d27";
 
     struct Capture {
         descriptor: ComponentDescriptor,
@@ -334,9 +334,9 @@ mod durable {
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSink for Capture {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for Capture {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
         async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
             let progress = GraphProducerProgress::from_envelope(&input.envelope)?
@@ -413,7 +413,7 @@ mod durable {
             .dependencies
             .insert("admission".into(), vec![resource.clone()]);
         let source = Endpoint::new(ComponentId::try_new(SOURCE_ID)?, PortId::try_new("out")?);
-        let target = Endpoint::new(ComponentId::try_new(SINK_ID)?, PortId::try_new("in")?);
+        let target = Endpoint::new(ComponentId::try_new(REACTION_ID)?, PortId::try_new("in")?);
         Ok(Graph::builder("otel-durable")
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
@@ -423,11 +423,11 @@ mod durable {
             })?
             .provide_resource(resource.clone(), channel.resource())?
             .component(ComponentName::try_new("otel")?, specification, factory)
-            .sink(
+            .reaction(
                 ComponentName::try_new("capture")?,
                 Box::new(Capture {
                     descriptor: ComponentDescriptor::try_new(
-                        ComponentId::try_new(SINK_ID)?,
+                        ComponentId::try_new(REACTION_ID)?,
                         vec![PortDescriptor::new(
                             PortId::try_new("in")?,
                             PortDirection::Input,

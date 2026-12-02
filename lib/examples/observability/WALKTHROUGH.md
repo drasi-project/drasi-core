@@ -127,7 +127,7 @@ source.publish                    (http)
     query.finalize
     pipe.send
     query.confirm_outputs
-    sink.handle                   (http-output; completion=handled)
+    reaction.handle                   (http-output; completion=handled)
 ```
 
 **Point out:**
@@ -144,7 +144,7 @@ source.publish                    (http)
 - `pipe.send`: downstream acceptance, distinct from handling.
 - `transformer.confirm_outputs` / `query.confirm_outputs`: the producing
   component's hook after outgoing acceptance, not downstream reaction completion.
-- `sink.handle`: the actual application reaction.
+- `reaction.handle`: the actual application reaction.
 - Component identities, parentage, successful outcomes, and durations.
 
 Click span details to compare `component_id=http-transform`, `component_id=http-query`, and

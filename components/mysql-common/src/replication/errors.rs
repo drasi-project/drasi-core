@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Failure classification shared by the MySQL source, its bootstrap
-//! providers and the stored-procedure sink.
+//! providers and the stored-procedure reaction.
 //!
 //! Classification is by type and MySQL error number, never by message text.
 //! Permanent source failures are the shared typed
@@ -49,7 +49,7 @@ pub fn transient_server_code(code: u16) -> bool {
 
 /// Connection failures worth another attempt: transport errors and timeouts,
 /// server overload and server shutdown. Authentication and authorization
-/// fail at once. Used by the stored-procedure sink's connect loop.
+/// fail at once. Used by the stored-procedure reaction's connect loop.
 pub fn connect_retryable(error: &anyhow::Error) -> bool {
     match server_error(error) {
         Some(error) => matches!(error.code, 1040 | 1053 | 1203),
@@ -145,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    fn connect_retry_keeps_the_sink_contract() {
+    fn connect_retry_keeps_the_reaction_contract() {
         assert!(connect_retryable(&server(1040)));
         assert!(connect_retryable(&server(1203)));
         assert!(!connect_retryable(&server(1045)));

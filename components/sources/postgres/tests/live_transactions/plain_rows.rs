@@ -78,7 +78,7 @@ async fn row_graph(
         query = query.with_lane()?;
     }
     let results = query.results();
-    let (sink, received) = drasi_lib::application::ApplicationReaction::channel(
+    let (reaction, received) = drasi_lib::application::ApplicationReaction::channel(
         component_id(101).clone(),
         QueryChangeCodec::schema().descriptor().clone(),
         size(8),
@@ -184,9 +184,9 @@ async fn row_graph(
             drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
             Box::new(query.into_component()),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
-            Box::new(sink),
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("reaction").expect("reaction component name"),
+            Box::new(reaction),
         )
         .bind_stream(
             endpoint(
@@ -244,7 +244,7 @@ async fn row_graph(
         .await?;
     let started = async {
         core.start().await?;
-        for name in ["source", "query", "sink"] {
+        for name in ["source", "query", "reaction"] {
             tokio::time::timeout(
                 Duration::from_secs(10),
                 core.component_by_name(
@@ -712,7 +712,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             )?,
             receiver,
         };
-        let (sink, mut received) = drasi_lib::application::ApplicationReaction::channel(
+        let (reaction, mut received) = drasi_lib::application::ApplicationReaction::channel(
             component_id(101).clone(),
             QueryChangeCodec::schema().descriptor().clone(),
             size(1),
@@ -727,9 +727,10 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
                 drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
                 Box::new(query.into_component()),
             )
-            .sink(
-                drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
-                Box::new(sink),
+            .reaction(
+                drasi_lib::graph::ComponentName::try_new("reaction")
+                    .expect("reaction component name"),
+                Box::new(reaction),
             )
             .bind_stream(
                 endpoint(

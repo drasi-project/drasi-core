@@ -67,14 +67,14 @@ pub(super) struct InstanceSlot {
     observers: Mutex<Option<Arc<dyn crate::graph::ObserverDelivery>>>,
     requires_readiness: std::sync::atomic::AtomicBool,
     pub(super) processing_ready: std::sync::atomic::AtomicBool,
-    delivery: Arc<super::sink_delivery::SinkDeliveryStatus>,
+    delivery: Arc<super::reaction_delivery::ReactionDeliveryStatus>,
 }
 
 struct Instance {
     component: NodeObject,
     sequences: BTreeMap<PortId, u64>,
     inputs: Vec<Incoming>,
-    sink_batch: Option<Box<super::sink_batching::SinkBatchState>>,
+    reaction_batch: Option<Box<super::reaction_batching::ReactionBatchState>>,
     input_progress: Option<Box<super::input_progress::InputProgress>>,
     outputs: Vec<Outgoing>,
     bootstrap: crate::graph::BootstrapPorts,
@@ -92,7 +92,7 @@ struct Instance {
 }
 
 impl InstanceSlot {
-    pub(super) fn delivery(&self) -> &super::sink_delivery::SinkDeliveryStatus {
+    pub(super) fn delivery(&self) -> &super::reaction_delivery::ReactionDeliveryStatus {
         &self.delivery
     }
 
@@ -144,7 +144,7 @@ impl InstanceSlot {
         metadata_changes: super::registry::MetadataChanges,
     ) -> Arc<Self> {
         let slot = Arc::new(Self {
-            delivery: Arc::new(super::sink_delivery::SinkDeliveryStatus::new(
+            delivery: Arc::new(super::reaction_delivery::ReactionDeliveryStatus::new(
                 id.clone(),
                 generation,
                 metadata_changes.clone(),
@@ -172,7 +172,7 @@ impl InstanceSlot {
                 component,
                 sequences: BTreeMap::new(),
                 inputs: Vec::new(),
-                sink_batch: None,
+                reaction_batch: None,
                 input_progress: None,
                 outputs: Vec::new(),
                 bootstrap: Default::default(),
@@ -5692,7 +5692,7 @@ impl Operations {
                         sequences,
                         inputs,
                         outputs,
-                        sink_batch,
+                        reaction_batch,
                         input_progress,
                         ..
                     } = &mut *lease;
@@ -5721,7 +5721,7 @@ impl Operations {
                                 view: port_view.as_deref(),
                             },
                             &budget,
-                            sink_batch,
+                            reaction_batch,
                             input_progress,
                             &delivery,
                             startup_work,
@@ -5735,7 +5735,7 @@ impl Operations {
                         }
                     };
                     // A failed owned worker fails the node even while no
-                    // operation of the component is in flight (an idle sink).
+                    // operation of the component is in flight (an idle reaction).
                     let result = match &worker_failures {
                         Some(failures) => tokio::select! {
                             biased;
@@ -7785,7 +7785,7 @@ pub(super) async fn run(
         let deadline = operations.next_drain_deadline();
         tokio::select! {
             _ = cancelled(cancel) => return Err(GraphError::Cancelled),
-            _ = metadata_changes.notified() => super::sink_delivery::publish(graph),
+            _ = metadata_changes.notified() => super::reaction_delivery::publish(graph),
             job = graph.tasks.resources.next(), if !graph.tasks.resources.is_empty() => {
                 if let Err(error) = super::resource_tasks::complete(graph, &job) {
                     log::debug!("Resource callback completed with a retained failure: {error}");
@@ -8093,7 +8093,7 @@ fn handle_command<'a>(
                         let observed = graph.observed();
                         for node in &desired.components {
                             if observed.components.get(node.descriptor.id()).is_some_and(|node| {
-                                // A running sink retrying a delivery in place recovers by itself.
+                                // A running reaction retrying a delivery in place recovers by itself.
                                 node.failure.as_ref().is_some_and(|failure| failure.disposition == FailureDisposition::Retryable
                                     && !(failure.phase == FailurePhase::Processing && node.lifecycle == ComponentLifecycle::Running))
                                     || node.realization == RealizationState::CreationFailed && node.failure.is_none()
@@ -8852,7 +8852,7 @@ pub(super) async fn cleanup(graph: &mut Graph, dispose: bool) -> Vec<GraphError>
             };
             if let Err(error) = identity.call(|| {
                 lease.inputs.clear();
-                lease.sink_batch = None;
+                lease.reaction_batch = None;
                 lease.outputs.clear();
                 lease.bootstrap.clear();
                 Ok(())
@@ -8909,7 +8909,7 @@ pub(super) fn needs_cleanup(graph: &Graph) -> GraphResult<bool> {
             || !lease.inputs.is_empty()
             || !lease.outputs.is_empty()
             || lease
-                .sink_batch
+                .reaction_batch
                 .as_ref()
                 .is_some_and(|batch| !batch.is_empty())
         {

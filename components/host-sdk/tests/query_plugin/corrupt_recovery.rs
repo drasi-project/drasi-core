@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::retained_recovery::{deliver, replay, sink};
+use super::retained_recovery::{deliver, reaction, replay};
 use super::*;
 use drasi_core::{
     graph::{IndexProvider, Transaction},
@@ -118,7 +118,7 @@ async fn corrupted_state_recovery() -> Result<()> {
                 .context("recovery reader")?;
             let initial = original_reader.recovery_head().await?;
             let progress = Arc::new(MemoryConsumerProgress::default());
-            let mut destination = sink(progress.clone())?;
+            let mut destination = reaction(progress.clone())?;
             let mut consumer = replay(
                 original_reader,
                 progress.clone(),

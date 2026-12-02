@@ -30,10 +30,10 @@ impl BridgeEndpointControl {
         config.validate()?;
         let source = match role {
             ComponentRole::Source => true,
-            ComponentRole::Sink => false,
+            ComponentRole::Reaction => false,
             _ => {
                 return Err(BridgeError::invalid(
-                    "endpoint control needs a source or sink definition",
+                    "endpoint control needs a source or reaction definition",
                 ))
             }
         };

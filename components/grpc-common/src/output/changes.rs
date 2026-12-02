@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Producer-neutral `ChangeService` items for the gRPC sink.
+//! Producer-neutral `ChangeService` items for the gRPC reaction.
 //!
 //! A change states its real operation, its canonical element identity and only
 //! the images the record carries. Nothing here names a query or invents an
@@ -195,7 +195,8 @@ mod tests {
     use super::*;
     use chrono::DateTime;
     use drasi_contracts::{
-        ComponentId, GraphChangeBatch, GraphChangeCodec, PortId, SinkOutput, SinkOutputs, StreamId,
+        ComponentId, GraphChangeBatch, GraphChangeCodec, PortId, ReactionOutput, ReactionOutputs,
+        StreamId,
     };
     use drasi_core_types::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -242,9 +243,9 @@ mod tests {
             DateTime::from_timestamp(10, 0),
         )
         .unwrap();
-        let outputs = SinkOutputs::new(BTreeMap::from([(
+        let outputs = ReactionOutputs::new(BTreeMap::from([(
             "db".to_owned(),
-            SinkOutput {
+            ReactionOutput {
                 component: ComponentId::try_new(COMPONENT_ID).unwrap(),
                 port: PortId::try_new("out").unwrap(),
                 stream: StreamId::try_new("db/out").unwrap(),

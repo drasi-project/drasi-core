@@ -8,7 +8,7 @@ CREATE TABLE {{schema}}.Parameters(kind nvarchar(20), unsigned_value decimal(20,
   unicode_value nvarchar(max), json_value nvarchar(max), before_value nvarchar(max), after_value nvarchar(max));
 CREATE TABLE {{schema}}.Scalars(flag bit, signed_value bigint, floating_value float, json_value nvarchar(max));
 CREATE TABLE {{schema}}.Signals(name nvarchar(80) NOT NULL PRIMARY KEY);
--- The stored-procedure sink's delivery cursor (format 4) and dead-letter
+-- The stored-procedure reaction's delivery cursor (format 4) and dead-letter
 -- tables, pre-created so the least-privilege application login needs only
 -- DML on them.
 CREATE TABLE {{schema}}.drasi_delivery_progress(

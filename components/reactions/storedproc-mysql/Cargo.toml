@@ -19,7 +19,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "sink-storedproc-mysql"
+kind = "reaction-storedproc-mysql"
 
 [dependencies]
 drasi-contracts.workspace = true

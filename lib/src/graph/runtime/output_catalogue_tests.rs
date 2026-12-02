@@ -485,10 +485,10 @@ impl Transformer for FixtureTransformer {
     }
 }
 
-struct FixtureSink(ComponentDescriptor);
+struct FixtureReaction(ComponentDescriptor);
 
 #[async_trait]
-impl Component for FixtureSink {
+impl Component for FixtureReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -499,9 +499,9 @@ impl Component for FixtureSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for FixtureSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for FixtureReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -525,16 +525,16 @@ async fn bounded<T>(future: impl std::future::Future<Output = T>) -> T {
         .expect("output reads must remain responsive")
 }
 
-async fn sink(core: &DrasiLib) -> ComponentHandle {
+async fn reaction(core: &DrasiLib) -> ComponentHandle {
     if let Ok(existing) = core.component_by_name(
-        &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
     ) {
         return existing;
     }
     core.add_component(
         ComponentAddition::new(
-            ComponentName::try_new("sink").unwrap(),
-            ConstructedComponent::sink(Box::new(FixtureSink(
+            ComponentName::try_new("reaction").unwrap(),
+            ConstructedComponent::reaction(Box::new(FixtureReaction(
                 ComponentDescriptor::try_new(
                     crate::test_helpers::component_id(101),
                     vec![port("in", PortDirection::Input)],
@@ -559,8 +559,8 @@ async fn add_source(core: &DrasiLib, source: FixtureSource) -> ComponentHandle {
         )
         .await
         .unwrap();
-    let sink = sink(core).await;
-    connect(core, (&handle, "out"), (&sink, "in")).await;
+    let reaction = reaction(core).await;
+    connect(core, (&handle, "out"), (&reaction, "in")).await;
     bounded(handle.wait_created()).await.unwrap();
     handle
 }
@@ -606,8 +606,8 @@ async fn add_transformer(
     )
     .await;
     connect(core, (&feed, "out"), (&handle, "in")).await;
-    let sink = sink(core).await;
-    connect(core, (&handle, "out"), (&sink, "in")).await;
+    let reaction = reaction(core).await;
+    connect(core, (&handle, "out"), (&reaction, "in")).await;
     bounded(handle.wait_created()).await.unwrap();
     handle
 }
@@ -1038,10 +1038,10 @@ async fn a_registration_that_changes_after_validation_fails_creation_explicitly(
         )
         .await
         .unwrap();
-    let sink = sink(&core).await;
+    let reaction = reaction(&core).await;
     // The damaged generation reports its cause from whichever operation first
     // touches it: connecting its pipe or creating it.
-    let message = match try_connect(&core, (&handle, "out"), (&sink, "in")).await {
+    let message = match try_connect(&core, (&handle, "out"), (&reaction, "in")).await {
         Err(error) => chain(&error),
         Ok(report) if report.error.is_some() => report.error.unwrap(),
         Ok(report) => match tokio::time::timeout(Duration::from_secs(5), handle.wait_created())
@@ -1213,7 +1213,7 @@ async fn started_fixture_with(epoch: u128, value: i64, registration: Registratio
         .map(Arc::downgrade)
         .unwrap_or_else(|| std::sync::Weak::<InventorySnapshot>::new());
     let handle = add_source(&core, source).await;
-    bounded(sink(&core).await.start()).await.unwrap();
+    bounded(reaction(&core).await.start()).await.unwrap();
     bounded(handle.start()).await.unwrap();
     Fixture {
         core,

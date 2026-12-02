@@ -3,10 +3,10 @@
 
 use super::*;
 use crate::graph::{
-    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeSink, Graph,
+    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeReaction, Graph,
     GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
     InputPositionComparator, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
-    PortId, RelationshipPolicy, SinkCompletion, SourceProgressKey, StreamId, SystemMetadata,
+    PortId, ReactionCompletion, RelationshipPolicy, SourceProgressKey, StreamId, SystemMetadata,
     Transformer,
 };
 use crate::test_helpers::eventually;
@@ -453,7 +453,7 @@ impl Collect {
                     PipeRequirements::default(),
                 )],
             )
-            .expect("sink descriptor"),
+            .expect("reaction descriptor"),
             received: received.clone(),
             progress: progress.cloned(),
         }
@@ -479,9 +479,9 @@ impl crate::graph::Component for Collect {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -596,11 +596,11 @@ fn builder(log: &Arc<ReplayLog>) -> crate::graph::GraphBuilder {
         .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
 }
 
-/// The source fanned out over capacity-2 bounded edges to two sinks.
+/// The source fanned out over capacity-2 bounded edges to two reactions.
 fn fanout(log: &Arc<ReplayLog>, first: Collect, second: Collect) -> Graph {
     builder(log)
-        .sink(name("first"), Box::new(first))
-        .sink(name("second"), Box::new(second))
+        .reaction(name("first"), Box::new(first))
+        .reaction(name("second"), Box::new(second))
         .connect(edge(SOURCE, FIRST), bounded())
         .connect(edge(SOURCE, SECOND), bounded())
         .build()
@@ -685,11 +685,11 @@ async fn a_failed_subscriber_never_stalls_the_producer_or_its_siblings() {
             Box::new(Relay::new(RELAY, "relay/out", Some(2))),
         )
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-        .sink(
+        .reaction(
             name("first"),
             Box::new(Collect::new(FIRST, &Received::default(), None)),
         )
-        .sink(
+        .reaction(
             name("second"),
             Box::new(Collect::new(SECOND, &second, None)),
         )
@@ -790,8 +790,8 @@ async fn a_re_emitted_range_is_dropped_at_every_edge() {
     );
     let progress = Arc::new(QuerySourceProgress::new(GRAPH, id(LATE)).expect("progress"));
     let mut graph = builder(&log)
-        .sink(name("first"), Box::new(Collect::new(FIRST, &first, None)))
-        .sink(
+        .reaction(name("first"), Box::new(Collect::new(FIRST, &first, None)))
+        .reaction(
             name("second"),
             Box::new(Collect::new(SECOND, &second, None)),
         )
@@ -800,7 +800,7 @@ async fn a_re_emitted_range_is_dropped_at_every_edge() {
             Box::new(Relay::new(RELAY, "relay/out", None)),
         )
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-        .sink(
+        .reaction(
             name("late"),
             Box::new(Collect::new(LATE, &relayed, Some(&progress))),
         )
@@ -854,7 +854,7 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
     let mut graph = Graph::builder(GRAPH)
         .source(name("source"), Box::new(source))
         .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
-        .sink(name("first"), Box::new(Collect::new(FIRST, &first, None)))
+        .reaction(name("first"), Box::new(Collect::new(FIRST, &first, None)))
         .connect(edge(SOURCE, FIRST), bounded())
         .build()
         .expect("graph");
@@ -869,7 +869,7 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
         let handle = control
             .add_component(crate::graph::ComponentAddition::new(
                 name("late"),
-                crate::graph::ConstructedComponent::sink(Box::new(Collect::new(
+                crate::graph::ConstructedComponent::reaction(Box::new(Collect::new(
                     LATE,
                     &late,
                     Some(&progress),

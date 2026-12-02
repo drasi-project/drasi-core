@@ -19,7 +19,7 @@ pub(super) const TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) struct Plugins {
     pub(super) source: Arc<PluginLibrary>,
     pub(super) bootstrap: Arc<PluginLibrary>,
-    pub(super) sink: Arc<PluginLibrary>,
+    pub(super) reaction: Arc<PluginLibrary>,
 }
 
 fn load(package: &str) -> Result<Arc<PluginLibrary>> {
@@ -51,13 +51,13 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
         Plugins {
             source: load("drasi-source-postgres")?,
             bootstrap: load("drasi-bootstrap-postgres")?,
-            sink: load("drasi-reaction-storedproc-postgres")?,
+            reaction: load("drasi-reaction-storedproc-postgres")?,
         }
     } else {
         Plugins {
             source: PluginLibrary::from_definition(drasi_source_postgres::plugin()?)?,
             bootstrap: PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?,
-            sink: PluginLibrary::from_definition(drasi_reaction_storedproc_postgres::plugin()?)?,
+            reaction: PluginLibrary::from_definition(drasi_reaction_storedproc_postgres::plugin()?)?,
         }
     };
     assert_eq!(
@@ -84,10 +84,10 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
             "drasi.postgres/coordinated-row-bootstrap"
         ],
     );
-    assert_eq!(plugins.sink.factories().len(), 1);
-    assert!(plugins.sink.bootstrap_factories().is_empty());
+    assert_eq!(plugins.reaction.factories().len(), 1);
+    assert!(plugins.reaction.bootstrap_factories().is_empty());
     assert_eq!(
-        plugins.sink.factories()[0].consumer_mode(),
+        plugins.reaction.factories()[0].consumer_mode(),
         Some(ConsumerMode::External)
     );
     Ok(plugins)
@@ -120,7 +120,7 @@ pub(super) fn options() -> DeliveryOptions {
     }
 }
 
-pub(super) fn sink_inputs() -> Result<Vec<InputBinding>> {
+pub(super) fn reaction_inputs() -> Result<Vec<InputBinding>> {
     Ok(vec![InputBinding {
         input_port: PortId::try_new("in")?,
         output: OutputEndpoint::new(component_id(46), PortId::try_new("out")?),
@@ -128,7 +128,7 @@ pub(super) fn sink_inputs() -> Result<Vec<InputBinding>> {
     }])
 }
 
-pub(super) fn sink_settings(database: &Database) -> Value {
+pub(super) fn reaction_settings(database: &Database) -> Value {
     let connection = &database.config;
     let mut settings = json!({
         "host": connection.host, "port": connection.port,
@@ -176,7 +176,7 @@ pub(super) async fn prepare_destination(database: &Database) -> Result<()> {
     Ok(())
 }
 
-async fn sink(
+async fn reaction(
     plugin: &PluginLibrary,
     database: &Database,
     path: &Path,
@@ -185,11 +185,11 @@ async fn sink(
     plugin.factories()[0]
         .create_consumer(
             component_id(101),
-            sink_settings(database),
+            reaction_settings(database),
             scope(graph),
             indexes(path)?,
             options(),
-            sink_inputs()?,
+            reaction_inputs()?,
         )
         .await
 }
@@ -212,8 +212,8 @@ async fn open(
         &component_id(77),
     )?;
     let results = query.results();
-    let sink = sink(
-        &plugins.sink,
+    let reaction = reaction(
+        &plugins.reaction,
         database,
         &path.join("consumer"),
         ComponentBatch::GRAPH_ID,
@@ -293,9 +293,9 @@ async fn open(
             drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
             Box::new(query.into_component()),
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
-            Box::new(sink),
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("reaction").expect("reaction component name"),
+            Box::new(reaction),
         )
         .bind_stream(
             endpoint(
@@ -353,7 +353,7 @@ async fn open(
         .await?;
     let started = async {
         core.start().await?;
-        for name in ["query", "source", "sink"] {
+        for name in ["query", "source", "reaction"] {
             tokio::time::timeout(
                 TIMEOUT,
                 core.component_by_name(
@@ -452,7 +452,7 @@ async fn end_to_end() -> Result<()> {
                  WHERE a.backend_type='walsender' OR a.application_name='drasi-plugin-storedproc-postgres'",
                 &[],
             ).await?.get(0);
-            assert!(encrypted, "source and sink must verify and use TLS");
+            assert!(encrypted, "source and reaction must verify and use TLS");
         }
         let hostile = "007'); DROP TABLE person; --";
         database
@@ -591,7 +591,7 @@ async fn storedproc_resumes_partial_batches_and_deduplicates_destination_receipt
         envelope: outputs[0].envelope.clone(),
     };
     let path = directory.path().join("consumer");
-    let mut consumer = sink(&plugins.sink, &database, &path, "plugin-postgres").await?;
+    let mut consumer = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
     assert!(consumer.handle(input()).await.is_err());
@@ -603,7 +603,7 @@ async fn storedproc_resumes_partial_batches_and_deduplicates_destination_receipt
         .client()
         .batch_execute("UPDATE failure_gate SET enabled=false")
         .await?;
-    let mut consumer = sink(&plugins.sink, &database, &path, "plugin-postgres").await?;
+    let mut consumer = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
     consumer.handle(input()).await?;
@@ -614,8 +614,8 @@ async fn storedproc_resumes_partial_batches_and_deduplicates_destination_receipt
 
     // A fresh local receipt owner models recovery after a lost local response;
     // the existing destination receipt remains authoritative and is not deleted.
-    let mut duplicate = sink(
-        &plugins.sink,
+    let mut duplicate = reaction(
+        &plugins.reaction,
         &database,
         &directory.path().join("unconfirmed-local-receipt"),
         "plugin-postgres",
@@ -688,8 +688,8 @@ async fn storedproc_retries_only_rolled_back_retryable_sql_outcomes() -> Result<
         "INSERT INTO person VALUES(1, 'retried')",
     )
     .await?;
-    let mut consumer = sink(
-        &plugins.sink,
+    let mut consumer = reaction(
+        &plugins.reaction,
         &database,
         &directory.path().join("consumer"),
         "plugin-postgres",
@@ -762,16 +762,16 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
         envelope: outputs[0].envelope.clone(),
     };
     let path = directory.path().join("consumer");
-    let mut settings = sink_settings(&database);
+    let mut settings = reaction_settings(&database);
     settings["commandTimeoutMs"] = json!(1000);
-    let mut consumer = plugins.sink.factories()[0]
+    let mut consumer = plugins.reaction.factories()[0]
         .create_consumer(
             component_id(101),
             settings,
             scope("plugin-postgres"),
             indexes(&path)?,
             options(),
-            sink_inputs()?,
+            reaction_inputs()?,
         )
         .await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
@@ -821,7 +821,7 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
          END $$;",
         )
         .await?;
-    let mut consumer = sink(&plugins.sink, &database, &path, "plugin-postgres").await?;
+    let mut consumer = reaction(&plugins.reaction, &database, &path, "plugin-postgres").await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
     consumer.handle(input()).await?;

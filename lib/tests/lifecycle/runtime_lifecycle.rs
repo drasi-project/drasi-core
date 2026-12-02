@@ -35,7 +35,7 @@ use tokio::sync::Notify;
 fn component(id: &str) -> ComponentId {
     fixture_support::component_id(match id {
         "source" => 1,
-        "sink" => 2,
+        "reaction" => 2,
         "transform" => 3,
         "second" => 4,
         "duplicate" => 5,
@@ -124,7 +124,7 @@ struct Fixture {
     behavior: Behavior,
     values: VecDeque<ChangeEnvelope>,
     sequence: u64,
-    completion: SinkCompletion,
+    completion: ReactionCompletion,
 }
 
 impl Fixture {
@@ -150,7 +150,7 @@ impl Fixture {
             behavior: Behavior::Normal,
             values: VecDeque::new(),
             sequence: 0,
-            completion: SinkCompletion::Handled,
+            completion: ReactionCompletion::Handled,
         }
     }
 
@@ -158,8 +158,8 @@ impl Fixture {
         Self::new("source", &[("out", PortDirection::Output)], signals)
     }
 
-    fn sink(signals: &Signals) -> Self {
-        Self::new("sink", &[("in", PortDirection::Input)], signals)
+    fn reaction(signals: &Signals) -> Self {
+        Self::new("reaction", &[("in", PortDirection::Input)], signals)
     }
 
     fn transformer(signals: &Signals) -> Self {
@@ -277,8 +277,8 @@ impl EnvelopeSource for Fixture {
 }
 
 #[async_trait]
-impl EnvelopeSink for Fixture {
-    fn completion(&self) -> SinkCompletion {
+impl EnvelopeReaction for Fixture {
+    fn completion(&self) -> ReactionCompletion {
         self.completion
     }
 
@@ -308,25 +308,25 @@ impl Transformer for Fixture {
     }
 }
 
-fn direct(source: Fixture, sink: Fixture, provider: Box<dyn PipeProvider>) -> GraphBuilder {
+fn direct(source: Fixture, reaction: Fixture, provider: Box<dyn PipeProvider>) -> GraphBuilder {
     Graph::builder("lifecycle")
         .fixture_source(Box::new(source))
-        .fixture_sink(Box::new(sink))
+        .fixture_reaction(Box::new(reaction))
         .bind_stream(
             endpoint("source", "out"),
             StreamId::try_new("source/out").expect("valid fixture stream"),
         )
         .connect(
-            EdgeDefinition::new(endpoint("source", "out"), endpoint("sink", "in")),
+            EdgeDefinition::new(endpoint("source", "out"), endpoint("reaction", "in")),
             provider,
         )
 }
 
-fn chain(source: Fixture, transform: Fixture, sink: Fixture) -> Graph {
+fn chain(source: Fixture, transform: Fixture, reaction: Fixture) -> Graph {
     Graph::builder("chain")
         .fixture_source(Box::new(source))
         .fixture_transformer(Box::new(transform))
-        .fixture_sink(Box::new(sink))
+        .fixture_reaction(Box::new(reaction))
         .bind_stream(
             endpoint("source", "out"),
             StreamId::try_new("source/out").expect("valid fixture stream"),
@@ -340,7 +340,7 @@ fn chain(source: Fixture, transform: Fixture, sink: Fixture) -> Graph {
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint("transform", "out"), endpoint("sink", "in")),
+            EdgeDefinition::new(endpoint("transform", "out"), endpoint("reaction", "in")),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()
@@ -489,17 +489,17 @@ async fn bounded_pipe_multi_thread() {
 }
 
 async fn startup_failures() {
-    for failing in ["sink", "transform", "source"] {
+    for failing in ["reaction", "transform", "source"] {
         let signals = Signals::default();
         let mut source = Fixture::source(&signals);
         let mut transform = Fixture::transformer(&signals);
-        let mut sink = Fixture::sink(&signals);
+        let mut reaction = Fixture::reaction(&signals);
         match failing {
             "source" => source.behavior = Behavior::FailStart,
             "transform" => transform.behavior = Behavior::FailStart,
-            _ => sink.behavior = Behavior::FailStart,
+            _ => reaction.behavior = Behavior::FailStart,
         }
-        let mut graph = chain(source, transform, sink);
+        let mut graph = chain(source, transform, reaction);
         let run = graph.run().expect("run valid graph");
         let control = run.control();
         let (result, ()) = tokio::join!(run, async {
@@ -527,7 +527,7 @@ async fn startup_failures() {
         // independent hooks in either order. Every attempted owner must stop once.
         started.sort();
         stopped.sort();
-        assert_eq!(started, ["sink", "source", "transform"]);
+        assert_eq!(started, ["reaction", "source", "transform"]);
         assert_eq!(stopped, started);
         assert_eq!(signals.active.load(Ordering::SeqCst), 0);
         assert_eq!(graph.state(), GraphState::Cancelled);
@@ -568,24 +568,24 @@ async fn wait_for_pending_operation(run: &mut std::pin::Pin<Box<GraphRun<'_>>>, 
 }
 
 async fn cancel_operations() {
-    for position in ["source", "transform", "sink"] {
+    for position in ["source", "transform", "reaction"] {
         for startup in [false, true] {
             let signals = Signals::default();
             let mut source = Fixture::source(&signals);
             source.values.push_back(envelope(1));
             let mut transform = Fixture::transformer(&signals);
-            let mut sink = Fixture::sink(&signals);
+            let mut reaction = Fixture::reaction(&signals);
             let target = match position {
                 "source" => &mut source,
                 "transform" => &mut transform,
-                _ => &mut sink,
+                _ => &mut reaction,
             };
             target.behavior = if startup {
                 Behavior::PendingStart
             } else {
                 Behavior::PendingProcessing
             };
-            let mut graph = chain(source, transform, sink);
+            let mut graph = chain(source, transform, reaction);
             let mut run = Box::pin(graph.start().expect("start valid graph"));
             let control = run.control();
             wait_for_pending_operation(&mut run, &signals).await;
@@ -629,11 +629,15 @@ async fn drop_retains_cleanup_ownership_without_detached_operations() {
         let signals = Signals::default();
         let mut source = Fixture::source(&signals);
         source.values.push_back(envelope(1));
-        let mut sink = Fixture::sink(&signals);
-        sink.behavior = behavior;
-        let mut graph = direct(source, sink, Box::new(BoundedPipeConfig { capacity: 1 }))
-            .build()
-            .unwrap();
+        let mut reaction = Fixture::reaction(&signals);
+        reaction.behavior = behavior;
+        let mut graph = direct(
+            source,
+            reaction,
+            Box::new(BoundedPipeConfig { capacity: 1 }),
+        )
+        .build()
+        .unwrap();
         let mut run = Box::pin(graph.start().unwrap());
         let control = run.control();
         wait_for_pending_operation(&mut run, &signals).await;
@@ -667,7 +671,7 @@ async fn dropping_unpolled_run_has_no_start_effects_and_is_terminal() {
     let signals = Signals::default();
     let mut graph = direct(
         Fixture::source(&signals),
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .build()
@@ -685,7 +689,7 @@ async fn precancellation_does_not_create_pipes_or_stop_unstarted_components() {
     let creates = Arc::new(AtomicUsize::new(0));
     let mut graph = direct(
         Fixture::source(&signals),
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(FailingProvider {
             creates: creates.clone(),
             capabilities: BoundedPipeConfig { capacity: 1 }.capabilities().unwrap(),
@@ -704,19 +708,19 @@ async fn precancellation_does_not_create_pipes_or_stop_unstarted_components() {
 
 #[tokio::test]
 async fn processing_errors_are_visible_without_stopping_independent_components() {
-    for position in ["source", "transform", "sink"] {
+    for position in ["source", "transform", "reaction"] {
         let signals = Signals::default();
         let mut source = Fixture::source(&signals);
         source.values.push_back(envelope(1));
         let mut transform = Fixture::transformer(&signals);
-        let mut sink = Fixture::sink(&signals);
+        let mut reaction = Fixture::reaction(&signals);
         let target = match position {
             "source" => &mut source,
             "transform" => &mut transform,
-            _ => &mut sink,
+            _ => &mut reaction,
         };
         target.behavior = Behavior::FailProcessing;
-        let mut graph = chain(source, transform, sink);
+        let mut graph = chain(source, transform, reaction);
         let run = graph.run().unwrap();
         let control = run.control();
         let (result, ()) = tokio::join!(run, async {
@@ -742,7 +746,7 @@ async fn processing_errors_are_visible_without_stopping_independent_components()
         assert_eq!(graph.state(), GraphState::Cancelled);
         assert_eq!(
             &*signals.stops.lock().unwrap(),
-            &["source", "transform", "sink"]
+            &["source", "transform", "reaction"]
         );
     }
 }
@@ -750,11 +754,11 @@ async fn processing_errors_are_visible_without_stopping_independent_components()
 #[tokio::test]
 async fn stop_errors_are_retained_and_cleanup_retry_is_not_restart() {
     let signals = Signals::default();
-    let mut sink = Fixture::sink(&signals);
-    sink.behavior = Behavior::FailStop;
+    let mut reaction = Fixture::reaction(&signals);
+    reaction.behavior = Behavior::FailStop;
     let mut graph = direct(
         Fixture::source(&signals),
-        sink,
+        reaction,
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .build()
@@ -770,7 +774,10 @@ async fn stop_errors_are_retained_and_cleanup_retry_is_not_restart() {
         graph.start(),
         Err(GraphError::InvalidState { .. })
     ));
-    assert_eq!(&*signals.stops.lock().unwrap(), &["source", "sink", "sink"]);
+    assert_eq!(
+        &*signals.stops.lock().unwrap(),
+        &["source", "reaction", "reaction"]
+    );
 }
 
 struct ObservedProvider {
@@ -801,19 +808,19 @@ async fn full_queue_cancel() {
     let signals = Signals::default();
     let mut source = Fixture::source(&signals);
     source.values.extend((1..=10).map(envelope));
-    let mut sink = Fixture::sink(&signals);
-    sink.behavior = Behavior::PendingProcessing;
+    let mut reaction = Fixture::reaction(&signals);
+    reaction.behavior = Behavior::PendingProcessing;
     let senders = Arc::new(Mutex::new(Vec::new()));
     let provider = ObservedProvider {
         senders: senders.clone(),
         creations: Arc::new(AtomicUsize::new(0)),
     };
-    let mut graph = direct(source, sink, Box::new(provider))
+    let mut graph = direct(source, reaction, Box::new(provider))
         .build()
         .expect("valid graph");
     let mut run = Box::pin(graph.start().expect("start valid graph"));
     let control = run.control();
-    // Source can hold one blocked emission, queue one, sink one: never all ten.
+    // Source can hold one blocked emission, queue one, reaction one: never all ten.
     wait_for_full_pipe(&mut run, &signals).await;
     assert!(signals.produced.load(Ordering::SeqCst) <= 3);
     let stale = senders.lock().expect("observed sender lock")[0].clone();
@@ -871,12 +878,12 @@ async fn drop_closes_old_senders_before_explicit_async_cleanup() {
     let signals = Signals::default();
     let mut source = Fixture::source(&signals);
     source.values.extend((1..=10).map(envelope));
-    let mut sink = Fixture::sink(&signals);
-    sink.behavior = Behavior::PendingProcessing;
+    let mut reaction = Fixture::reaction(&signals);
+    reaction.behavior = Behavior::PendingProcessing;
     let senders = Arc::new(Mutex::new(Vec::new()));
     let mut graph = direct(
         source,
-        sink,
+        reaction,
         Box::new(ObservedProvider {
             senders: senders.clone(),
             creations: Arc::new(AtomicUsize::new(0)),
@@ -905,7 +912,7 @@ async fn finite_drain_restarts_retained_components_with_fresh_pipes_and_controls
     source.values.push_back(envelope(1));
     let mut graph = direct(
         source,
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .build()
@@ -946,7 +953,7 @@ async fn provider_failure_before_start_is_visible_and_terminal() {
     let creates = Arc::new(AtomicUsize::new(0));
     let mut graph = direct(
         Fixture::source(&signals),
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(FailingProvider {
             creates: creates.clone(),
             capabilities: BoundedPipeConfig { capacity: 1 }.capabilities().unwrap(),
@@ -1009,10 +1016,10 @@ fn whole_topology_preflight_rejects_invalid_structure_before_any_side_effects() 
         let signals = Signals::default();
         let creates = Arc::new(AtomicUsize::new(0));
         let source = Fixture::source(&signals);
-        let mut sink = Fixture::sink(&signals);
+        let mut reaction = Fixture::reaction(&signals);
         if case == "wrong-schema" {
-            sink.descriptor = ComponentDescriptor::try_new(
-                component("sink"),
+            reaction.descriptor = ComponentDescriptor::try_new(
+                component("reaction"),
                 vec![PortDescriptor::new(
                     port("in"),
                     PortDirection::Input,
@@ -1035,9 +1042,9 @@ fn whole_topology_preflight_rejects_invalid_structure_before_any_side_effects() 
         })
         .fixture_source(Box::new(source));
         if case == "role" {
-            builder = builder.fixture_source(Box::new(sink));
+            builder = builder.fixture_source(Box::new(reaction));
         } else {
-            builder = builder.fixture_sink(Box::new(sink));
+            builder = builder.fixture_reaction(Box::new(reaction));
         }
         if case == "duplicate-node" {
             builder = builder.fixture_source(Box::new(Fixture::source(&signals)));
@@ -1045,7 +1052,7 @@ fn whole_topology_preflight_rejects_invalid_structure_before_any_side_effects() 
         if case != "missing-stream" {
             builder = builder.bind_stream(
                 if case == "input-binding" {
-                    endpoint("sink", "in")
+                    endpoint("reaction", "in")
                 } else {
                     endpoint("source", "out")
                 },
@@ -1060,15 +1067,15 @@ fn whole_topology_preflight_rejects_invalid_structure_before_any_side_effects() 
         }
         let definition = match case {
             "unknown-node" => {
-                EdgeDefinition::new(endpoint("unknown", "out"), endpoint("sink", "in"))
+                EdgeDefinition::new(endpoint("unknown", "out"), endpoint("reaction", "in"))
             }
             "unknown-port" => {
-                EdgeDefinition::new(endpoint("source", "unknown"), endpoint("sink", "in"))
+                EdgeDefinition::new(endpoint("source", "unknown"), endpoint("reaction", "in"))
             }
             "wrong-direction" => {
-                EdgeDefinition::new(endpoint("sink", "in"), endpoint("source", "out"))
+                EdgeDefinition::new(endpoint("reaction", "in"), endpoint("source", "out"))
             }
-            _ => EdgeDefinition::new(endpoint("source", "out"), endpoint("sink", "in")),
+            _ => EdgeDefinition::new(endpoint("source", "out"), endpoint("reaction", "in")),
         };
         let capabilities = match case {
             "unsupported" => PipeCapabilities::try_new(
@@ -1164,7 +1171,7 @@ fn empty_and_deferred_graphs_build_without_startup_side_effects() {
     let signals = Signals::default();
     let unconnected = Graph::builder("unconnected")
         .fixture_source(Box::new(Fixture::source(&signals)))
-        .fixture_sink(Box::new(Fixture::sink(&signals)))
+        .fixture_reaction(Box::new(Fixture::reaction(&signals)))
         .bind_stream(
             endpoint("source", "out"),
             StreamId::try_new("source/out").unwrap(),
@@ -1205,7 +1212,7 @@ fn duplicate_ports_and_invalid_cleanup_timeouts_are_rejected() {
     for timeout in [std::time::Duration::ZERO, std::time::Duration::MAX] {
         assert!(direct(
             Fixture::source(&signals),
-            Fixture::sink(&signals),
+            Fixture::reaction(&signals),
             Box::new(BoundedPipeConfig { capacity: 1 })
         )
         .cleanup_timeout(timeout)
@@ -1234,7 +1241,7 @@ async fn waiting_receiver_wakes_on_all_senders_drop_and_close() {
 }
 
 #[test]
-fn endpoint_and_graph_requirements_never_upgrade_accepted_sinks() {
+fn endpoint_and_graph_requirements_never_upgrade_accepted_reactions() {
     for location in ["graph", "input", "output"] {
         for capability in [
             PipeCapability::ExplicitAcknowledgement,
@@ -1243,12 +1250,12 @@ fn endpoint_and_graph_requirements_never_upgrade_accepted_sinks() {
         ] {
             let signals = Signals::default();
             let mut source = Fixture::source(&signals);
-            let mut sink = Fixture::sink(&signals);
-            sink.completion = SinkCompletion::Accepted;
+            let mut reaction = Fixture::reaction(&signals);
+            reaction.completion = ReactionCompletion::Accepted;
             let requirements = PipeRequirements::new([capability]);
             if location == "input" {
-                sink.descriptor = ComponentDescriptor::try_new(
-                    component("sink"),
+                reaction.descriptor = ComponentDescriptor::try_new(
+                    component("reaction"),
                     vec![PortDescriptor::new(
                         port("in"),
                         PortDirection::Input,
@@ -1269,14 +1276,18 @@ fn endpoint_and_graph_requirements_never_upgrade_accepted_sinks() {
                 )
                 .unwrap();
             }
-            let mut builder = direct(source, sink, Box::new(BoundedPipeConfig { capacity: 1 }));
+            let mut builder = direct(
+                source,
+                reaction,
+                Box::new(BoundedPipeConfig { capacity: 1 }),
+            );
             if location == "graph" {
                 builder = builder.requirements(requirements);
             }
             assert!(matches!(
                 builder.build(),
                 Err(GraphError::Contract(
-                    ContractError::InsufficientSinkCompletion { .. }
+                    ContractError::InsufficientReactionCompletion { .. }
                 ))
             ));
             assert!(signals.starts.lock().unwrap().is_empty());
@@ -1286,7 +1297,7 @@ fn endpoint_and_graph_requirements_never_upgrade_accepted_sinks() {
     assert!(matches!(
         direct(
             Fixture::source(&signals),
-            Fixture::sink(&signals),
+            Fixture::reaction(&signals),
             Box::new(BoundedPipeConfig { capacity: 1 })
         )
         .requirements(PipeRequirements::new([PipeCapability::Replay]))
@@ -1338,14 +1349,14 @@ async fn partial_provider_setup_retains_good_bindings_until_scoped_cleanup() {
         let retained = Arc::new(Mutex::new(Vec::new()));
         let mut builder = direct(
             Fixture::source(&signals),
-            Fixture::sink(&signals),
+            Fixture::reaction(&signals),
             Box::new(ObservedProvider {
                 senders: retained.clone(),
                 creations: Arc::new(AtomicUsize::new(0)),
             }),
         );
         builder = builder
-            .fixture_sink(Box::new(Fixture::new(
+            .fixture_reaction(Box::new(Fixture::new(
                 "second",
                 &[("in", PortDirection::Input)],
                 &signals,
@@ -1387,7 +1398,7 @@ async fn clean_restart_creates_fresh_provider_instances_and_old_controls_are_ine
     source.values.push_back(envelope(1));
     let mut graph = direct(
         source,
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(WrappedProvider {
             controls: controls.clone(),
             failure: "",
@@ -1432,7 +1443,7 @@ async fn cleanup_deadline_polls_all_hooks_and_reports_incomplete_cleanup() {
     source.behavior = Behavior::PendingStop;
     let mut graph = direct(
         source,
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .cleanup_timeout(std::time::Duration::from_nanos(1))
@@ -1443,7 +1454,7 @@ async fn cleanup_deadline_polls_all_hooks_and_reports_incomplete_cleanup() {
         Err(GraphError::Cleanup { .. })
     ));
     assert_eq!(graph.state(), GraphState::CleanupRequired);
-    assert_eq!(&*signals.stops.lock().unwrap(), &["source", "sink"]);
+    assert_eq!(&*signals.stops.lock().unwrap(), &["source", "reaction"]);
     assert_eq!(signals.active.load(Ordering::SeqCst), 0);
 }
 
@@ -1454,10 +1465,10 @@ async fn fanout_send_failure_reports_prior_branch_acceptance_without_retry() {
     source.values.push_back(envelope(1));
     let mut graph = direct(
         source,
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
-    .fixture_sink(Box::new(Fixture::new(
+    .fixture_reaction(Box::new(Fixture::new(
         "second",
         &[("in", PortDirection::Input)],
         &signals,
@@ -1518,10 +1529,10 @@ async fn one_slow_fanout_branch_does_not_prevent_whole_graph_cancellation() {
     second.behavior = Behavior::PendingProcessing;
     let mut graph = direct(
         source,
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
-    .fixture_sink(Box::new(second))
+    .fixture_reaction(Box::new(second))
     .connect(
         EdgeDefinition::new(endpoint("source", "out"), endpoint("second", "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
@@ -1546,7 +1557,7 @@ async fn clean_restart_retains_sequence_state_and_rejects_regression() {
         source.behavior = behavior;
         let mut graph = direct(
             source,
-            Fixture::sink(&signals),
+            Fixture::reaction(&signals),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .build()
@@ -1620,7 +1631,7 @@ async fn stale_senders_stay_closed_across_clean_restart() {
     let epochs = Arc::new(Mutex::new(Vec::new()));
     let mut graph = direct(
         source,
-        Fixture::sink(&signals),
+        Fixture::reaction(&signals),
         Box::new(RestartProvider(epochs.clone())),
     )
     .build()
@@ -1654,22 +1665,22 @@ async fn stale_senders_stay_closed_across_clean_restart() {
 fn one_stream_cannot_reconverge_through_multiple_ports_of_one_component() {
     let signals = Signals::default();
     let source = Fixture::source(&signals);
-    let sink = Fixture::new(
-        "sink",
+    let reaction = Fixture::new(
+        "reaction",
         &[("left", PortDirection::Input), ("right", PortDirection::Input)],
         &signals,
     );
     let creates = Arc::new(AtomicUsize::new(0));
     let mut builder = Graph::builder("no-duplicate-stream-queues")
         .fixture_source(Box::new(source))
-        .fixture_sink(Box::new(sink))
+        .fixture_reaction(Box::new(reaction))
         .bind_stream(
             endpoint("source", "out"),
             StreamId::try_new("source/out").unwrap(),
         );
     for input in ["left", "right"] {
         builder = builder.connect(
-            EdgeDefinition::new(endpoint("source", "out"), endpoint("sink", input)),
+            EdgeDefinition::new(endpoint("source", "out"), endpoint("reaction", input)),
             Box::new(FailingProvider {
                 creates: creates.clone(),
                 capabilities: BoundedPipeConfig { capacity: 1 }.capabilities().unwrap(),

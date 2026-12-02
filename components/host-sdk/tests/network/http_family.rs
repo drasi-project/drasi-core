@@ -16,8 +16,8 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrar
         return PluginLibrary::from_definition(match kind {
             NETWORK_HTTP_SOURCE => drasi_source_http::plugin()?,
             NETWORK_GRPC_SOURCE => drasi_source_grpc::plugin()?,
-            NETWORK_HTTP_SINK => drasi_reaction_http::plugin()?,
-            NETWORK_GRPC_SINK => drasi_reaction_grpc::plugin()?,
+            NETWORK_HTTP_REACTION => drasi_reaction_http::plugin()?,
+            NETWORK_GRPC_REACTION => drasi_reaction_grpc::plugin()?,
             drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP => drasi_bootstrap_http::plugin()?,
             _ => anyhow::bail!("unknown test family"),
         });
@@ -432,9 +432,9 @@ fn snapshot_config(address: SocketAddr) -> Value {
 async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract() -> Result<()> {
     let server = rest().await?;
     for linked in [true, false] {
-        let mut sink = family_component(
-            NETWORK_HTTP_SINK,
-            NETWORK_SINK_ID,
+        let mut reaction = family_component(
+            NETWORK_HTTP_REACTION,
+            NETWORK_REACTION_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"baseUrl":format!("http://{}",server.address),
                 "outputTemplates":{"routes":{"q":{"added":{"method":"PUT","url":"/row/{{after.value}}",
@@ -443,11 +443,11 @@ async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract(
             }),
             linked,
         )?;
-        sink.initialize(&crate::hooks::initialize_ctx()).await?;
-        sink.start(&crate::hooks::start_ctx()).await?;
-        sink.handle(result_input(1)?).await?;
-        sink.stop(&crate::hooks::stop_ctx()).await?;
-        sink.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
+        reaction.handle(result_input(1)?).await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
         let request = server
             .state
             .requests
@@ -469,7 +469,7 @@ async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract(
         assert!(request.3["identity"]["namespace"].as_str().is_some());
         assert_eq!(request.3["identity"]["id"].as_str().map(str::len), Some(16));
         let mut batch = family_component(
-            NETWORK_HTTP_SINK,
+            NETWORK_HTTP_REACTION,
             "00000000-0000-0000-0000-000000000608",
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"baseUrl":format!("http://{}",server.address),
@@ -571,8 +571,8 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 .and_then(|node| node.output_streams.get(&query_port))
                 .cloned()
                 .context("actual query output stream")?;
-            let sink = family_plugin(NETWORK_HTTP_SINK, linked)?.factories()[0].create_component_with_inputs(
-                ComponentId::try_new(NETWORK_SINK_ID)?,
+            let reaction = family_plugin(NETWORK_HTTP_REACTION, linked)?.factories()[0].create_component_with_inputs(
+                ComponentId::try_new(NETWORK_REACTION_ID)?,
                 json!({
                     "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction",server.address)
                 }),
@@ -582,14 +582,14 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                     stream: query_stream,
                 }],
             )?;
-            let sink_id = sink.descriptor().id().clone();
+            let reaction_id = reaction.descriptor().id().clone();
             core.add_components(
                 ComponentBatch::builder()
-                    .sink(drasi_lib::graph::ComponentName::try_new("sink").expect("fixture component name"), Box::new(sink))
+                    .reaction(drasi_lib::graph::ComponentName::try_new("reaction").expect("fixture component name"), Box::new(reaction))
                     .connect(
                         EdgeDefinition::new(
                             Endpoint::new(query_id, PortId::try_new("out")?),
-                            Endpoint::new(sink_id, PortId::try_new("in")?),
+                            Endpoint::new(reaction_id, PortId::try_new("in")?),
                         ),
                         Box::new(BoundedPipeConfig { capacity: 2 }),
                     )
@@ -636,7 +636,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 core.component_by_name(&drasi_core_types::ComponentName::try_new("source").expect("fixture component name"))?.observed()?.lifecycle,
                 ComponentLifecycle::Running
             );
-            assert!(core.component_by_name(&drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"))?.observed()?.failure.is_none());
+            assert!(core.component_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"))?.observed()?.failure.is_none());
             Ok::<_, anyhow::Error>(())
         }
         .await;

@@ -261,7 +261,7 @@ async fn draining_replacement() -> TestResult<()> {
                 transport: 0,
             }))
             .component(fixture_support::component_name(), spec, factory.clone())
-            .fixture_sink(Box::new(Collector {
+            .fixture_reaction(Box::new(Collector {
                 descriptor: ComponentDescriptor::try_new(
                     id("collector"),
                     vec![PortDescriptor::new(

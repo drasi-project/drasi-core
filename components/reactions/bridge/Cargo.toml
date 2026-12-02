@@ -4,7 +4,7 @@ name = "drasi-reaction-bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Inter-instance ComputationGraph bridge sink plugin"
+description = "Inter-instance ComputationGraph bridge reaction plugin"
 readme = "README.md"
 
 [lib]
@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "sink-bridge"
+kind = "reaction-bridge"
 
 [dependencies]
 drasi-bridge-common = { workspace = true }

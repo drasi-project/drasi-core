@@ -8,7 +8,7 @@ use drasi_core::interface::StorageDurability;
 
 const QUERY: &str = "6ddf3eb2-187f-5740-a6ba-a07f98257ca8";
 const PROVIDER: &str = "1d4f4a3d-6cce-5052-b017-09f1341b67af";
-const SINK: &str = "28c0b5df-4504-5437-b597-468cb73ff237";
+const REACTION: &str = "28c0b5df-4504-5437-b597-468cb73ff237";
 const SOURCE: &str = "f0d98da5-9a87-5a60-adc0-9dc6bf36a2d2";
 
 fn graph_id() -> &'static str {
@@ -70,12 +70,12 @@ fn progress() -> Arc<QuerySourceProgress> {
     Arc::new(QuerySourceProgress::new(graph_id(), ComponentId::try_new(QUERY).unwrap()).unwrap())
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -86,19 +86,19 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
     }
 }
 
-fn sink() -> anyhow::Result<Sink> {
-    Ok(Sink {
+fn reaction() -> anyhow::Result<Reaction> {
+    Ok(Reaction {
         descriptor: ComponentDescriptor::try_new(
-            ComponentId::try_new(SINK)?,
+            ComponentId::try_new(REACTION)?,
             vec![PortDescriptor::new(
                 PortId::try_new("in")?,
                 PortDirection::Input,
@@ -227,7 +227,7 @@ pub(crate) async fn run(
         .component(name("provider")?, provider, node)
         .component(name("query")?, query, query_factory())
         .source(name("source")?, Box::new(idle()?))
-        .sink(name("sink")?, Box::new(sink()?))
+        .reaction(name("reaction")?, Box::new(reaction()?))
         .bind_stream(endpoint(SOURCE, "out"), StreamId::try_new("live")?)
         .bind_stream(endpoint(query_id, "out"), StreamId::try_new("results")?)
         .connect(
@@ -242,7 +242,7 @@ pub(crate) async fn run(
             Box::new(BoundedPipeConfig { capacity: 16 }),
         )
         .connect(
-            EdgeDefinition::new(endpoint(query_id, "out"), endpoint(SINK, "in")),
+            EdgeDefinition::new(endpoint(query_id, "out"), endpoint(REACTION, "in")),
             Box::new(BoundedPipeConfig { capacity: 16 }),
         )
         .build()?;

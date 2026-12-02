@@ -36,7 +36,7 @@ const SOURCE_ID: &str = "e07b5b54-840c-4c48-bac0-0bbdf637d306";
 const MIDDLE_ID: &str = "3531a429-8ac1-4c60-985f-82ea080c5281";
 const COLLECTED_ID: &str = "f027d30c-f549-4d41-a5cf-bd7f0bc1e606";
 const BATCH_SOURCE_ID: &str = "8342ceea-94a0-4511-9ae5-c35d894ebf5f";
-const BATCH_SINK_ID: &str = "b9ac4ff2-60b2-4689-ad89-a9e1d37795cf";
+const BATCH_REACTION_ID: &str = "b9ac4ff2-60b2-4689-ad89-a9e1d37795cf";
 
 fn fixture(base: bool) -> PathBuf {
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -142,9 +142,9 @@ impl Component for Collector {
 }
 
 #[async_trait]
-impl EnvelopeSink for Collector {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collector {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         tokio::task::yield_now().await;
@@ -195,7 +195,7 @@ async fn pipeline(plugin: &PluginLibrary, instance: &str, seed: u8, sampled: boo
             middle.specification(ComponentId::try_new(MIDDLE_ID)?, json!({"trace": true}))?,
             middle,
         )
-        .sink(
+        .reaction(
             ComponentName::try_new("collected")?,
             Box::new(Collector {
                 descriptor: ComponentDescriptor::try_new(
@@ -234,17 +234,19 @@ async fn pipeline(plugin: &PluginLibrary, instance: &str, seed: u8, sampled: boo
 async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
     let scope = ExecutionScope::new(context(51, true))
         .with_adapter(Some(Arc::new(OpenTelemetryContextAdapter)));
-    let mut sink = scope.in_scope(|| {
-        factory(plugin, "sink")
-            .create_component(ComponentId::try_new(BATCH_SINK_ID)?, json!({"trace": true}))
+    let mut reaction = scope.in_scope(|| {
+        factory(plugin, "reaction").create_component(
+            ComponentId::try_new(BATCH_REACTION_ID)?,
+            json!({"trace": true}),
+        )
     })?;
-    sink.initialize(&hooks::initialize_ctx()).await?;
-    sink.start(&hooks::start_ctx()).await?;
+    reaction.initialize(&hooks::initialize_ctx()).await?;
+    reaction.start(&hooks::start_ctx()).await?;
     scope
-        .scope(sink.handle_batch(vec![input(52), input(53)]))
+        .scope(reaction.handle_batch(vec![input(52), input(53)]))
         .await?;
-    sink.stop(&hooks::stop_ctx()).await?;
-    sink.dispose(&hooks::dispose_ctx()).await?;
+    reaction.stop(&hooks::stop_ctx()).await?;
+    reaction.dispose(&hooks::dispose_ctx()).await?;
 
     let mut middle = scope.in_scope(|| {
         factory(plugin, "transformer").create_component(
@@ -274,7 +276,9 @@ async fn batch_and_cancellation(plugin: &PluginLibrary) -> Result<()> {
     let calls = observed["calls"].as_array().unwrap();
     let batch = calls
         .iter()
-        .find(|call| call["phase"] == "sink" && call["operation"]["trace"] == json!(vec![51u8; 16]))
+        .find(|call| {
+            call["phase"] == "reaction" && call["operation"]["trace"] == json!(vec![51u8; 16])
+        })
         .context("batch observation")?;
     assert_eq!(batch["inputs"][0]["trace"], json!(vec![52u8; 16]));
     assert_eq!(batch["inputs"][1]["trace"], json!(vec![53u8; 16]));
@@ -316,7 +320,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
             Sampler::AlwaysOn,
         ))
         .build();
-    let sink = factory(plugin, "sink");
+    let reaction = factory(plugin, "reaction");
     let instance = if sampled {
         "batch-sampled"
     } else {
@@ -376,9 +380,12 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
                 }),
             )
             .component(
-                ComponentName::try_new("batch-sink")?,
-                sink.specification(ComponentId::try_new(BATCH_SINK_ID)?, json!({"trace": true}))?,
-                sink,
+                ComponentName::try_new("batch-reaction")?,
+                reaction.specification(
+                    ComponentId::try_new(BATCH_REACTION_ID)?,
+                    json!({"trace": true}),
+                )?,
+                reaction,
             )
             .bind_stream(
                 Endpoint::new(
@@ -393,7 +400,10 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
                         ComponentId::try_new(BATCH_SOURCE_ID)?,
                         PortId::try_new("out")?,
                     ),
-                    Endpoint::new(ComponentId::try_new(BATCH_SINK_ID)?, PortId::try_new("in")?),
+                    Endpoint::new(
+                        ComponentId::try_new(BATCH_REACTION_ID)?,
+                        PortId::try_new("in")?,
+                    ),
                 ),
                 Box::new(BoundedPipeConfig { capacity: 8 }),
             )
@@ -442,7 +452,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
         .as_array()
         .unwrap()
         .iter()
-        .find(|call| call["phase"] == "sink" && call["graph"] == instance)
+        .find(|call| call["phase"] == "reaction" && call["graph"] == instance)
         .context("graph-owned batch call")?;
     assert_eq!(call["inputs"].as_array().unwrap().len(), 2);
     assert_eq!(call["operation"]["sampled"], sampled);
@@ -465,7 +475,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
         .all(|span| span.parent_span_id == controls[0].span_context.span_id()));
     let batches: Vec<_> = spans
         .iter()
-        .filter(|span| span.name == "sink.handle_batch")
+        .filter(|span| span.name == "reaction.handle_batch")
         .collect();
     if sampled {
         assert_eq!(batches.len(), 1);
@@ -479,7 +489,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
             .unwrap()
             .iter()
             .any(|span| {
-                span["name"] == "fixture.sink" && span["parent"] == call["operation"]["span"]
+                span["name"] == "fixture.reaction" && span["parent"] == call["operation"]["span"]
             }));
     } else {
         assert!(batches.is_empty());

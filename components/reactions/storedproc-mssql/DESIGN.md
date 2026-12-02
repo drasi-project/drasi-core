@@ -1,4 +1,4 @@
-# SQL Server stored-procedure sink: design
+# SQL Server stored-procedure reaction: design
 
 `drasi.mssql/storedproc` (crate `drasi-reaction-storedproc-mssql`,
 plugin ABI 0.1.0) calls a SQL Server stored procedure, or any
@@ -15,16 +15,16 @@ parameterized T-SQL batch, for each graph change it receives.
 | Part | File | Role |
 |---|---|---|
 | Configuration | `src/config.rs` | Flat camelCase settings, published defaults, validation, template rule |
-| Factory and sink | `src/lib.rs`, `storedproc-common::sink` | `MsSqlStoredProcFactory` and `MsSqlStoredProcSink` are the shared `StoredProcFactory` and `StoredProcSink` (metadata, `ConsumerMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
-| Backend | `src/backend.rs` | `MsSql`: what SQL Server contributes to the shared sink (configuration, SQL or Entra ID login, connector, `@Pn` parameter limit, transport warning) |
+| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `MsSqlStoredProcFactory` and `MsSqlStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction` (metadata, `ConsumerMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
+| Backend | `src/backend.rs` | `MsSql`: what SQL Server contributes to the shared reaction (configuration, SQL or Entra ID login, connector, `@Pn` parameter limit, transport warning) |
 | Classification | `src/delivery.rs` | SQL Server error numbers for the shared protocol |
 | Session | `src/session.rs` | The protocol's statements over one Tiberius connection |
 | Planning | `src/management.rs` | Update boundaries for the SQL Server fields; the shared rules classify the rest |
 | Shared | `mssql-common::sql` | `RenderedCommand::checked` (the parameter limit), parameter binding, `connect` |
 
-The sink is an **external consumer**. The host `DeliveryRunner` records each
+The reaction is an **external consumer**. The host `DeliveryRunner` records each
 input before any effect and calls `handle` once per operation (one change).
-The sink owns **one persistent connection** for its activation. It opens the
+The reaction owns **one persistent connection** for its activation. It opens the
 connection at Start and reopens it on demand after a failure. It starts no
 workers and holds no state outside the running call, apart from that
 connection.
@@ -51,7 +51,7 @@ Templates are **parameter-only** (SMS-01). At construction every template is
 compiled once by the shared template engine (`drasi-template-common`,
 `ParameterTemplate` with `@P1…@Pn` placeholders, through
 `storedproc-common`'s `Commands`), which applies the parameter-only rule shared by the three
-stored-procedure sinks. The following are rejected:
+stored-procedure reactions. The following are rejected:
 
 * plain interpolation `{{x}}`, anywhere in the SQL text;
 * raw output `{{{x}}}` and `{{& x}}`;
@@ -74,13 +74,13 @@ error.
 ## Delivery profile: Consumer/External with a destination cursor
 
 Each operation runs in its own SQL Server transaction (`XACT_ABORT ON`)
-through the protocol shared by the three stored-procedure sinks
+through the protocol shared by the three stored-procedure reactions
 (`drasi-storedproc-common`,
 [README](../../storedproc-common/README.md)); `session.rs` implements its
 SQL Server `Session`:
 
 1. `BEGIN TRANSACTION`.
-2. Read this sink's cursor row for the stream `WITH (UPDLOCK, HOLDLOCK)`.
+2. Read this reaction's cursor row for the stream `WITH (UPDLOCK, HOLDLOCK)`.
 3. If there is no row, take the per-owner admission lock (`sp_getapplock`,
    transaction-owned) and read again. This serialises only a stream's first
    admission; existing streams use their own row lock.
@@ -99,7 +99,7 @@ SQL Server `Session`:
 
 An operation's effect and its cursor advance commit atomically, so an
 operation takes effect **exactly once** when the procedure keeps its work in
-the sink's transaction and causes no effects outside SQL Server's transaction
+the reaction's transaction and causes no effects outside SQL Server's transaction
 (linked servers without distributed transactions, `xp_cmdshell`, Service
 Broker sends to other instances, external REST calls, and similar).
 
@@ -127,7 +127,7 @@ procedure again, so a replay cannot duplicate the effect.
 
 ### Cursor table (shared format 4)
 
-The table is identical across the three stored-procedure sinks:
+The table is identical across the three stored-procedure reactions:
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -148,11 +148,11 @@ table holds one row per stream, not one per operation; a query reset rolls
 its row over instead of adding one. The dead-letter table
 `<progressTable>_dead_letter` records skipped operations with their error.
 
-`owner` makes rows belong to exactly one sink in one graph, so several sinks
-(and the other dialects' sinks, in their own databases) can share a table.
+`owner` makes rows belong to exactly one reaction in one graph, so several reactions
+(and the other dialects' reactions, in their own databases) can share a table.
 Each owner may keep at most `maxStreams` streams; other owners do not count.
 
-At Start the sink creates the tables if they are missing. Creation runs in a
+At Start the reaction creates the tables if they are missing. Creation runs in a
 transaction under an exclusive application lock, so concurrent starts do not
 race. Start then checks the login's SELECT, INSERT, UPDATE and DELETE
 permissions and the column names of both tables, and fails with a message that
@@ -202,11 +202,11 @@ The template context carries `deliveryId`, the host's `DeliveryItem::id`. It
 is derived from the consumer scope, port, stream, producer and the change's
 ordinal, and excludes retry and configuration identity, so a procedure can
 record it for its own deduplication (for example when it cannot stay inside
-the sink's transaction).
+the reaction's transaction).
 
 ## Owned and borrowed destination state
 
-The sink owns only its rows (`owner`) in the progress and dead-letter tables.
+The reaction owns only its rows (`owner`) in the progress and dead-letter tables.
 It never drops or truncates the tables, and it never touches business tables
 except through the configured procedures. `dispose` with
 `StateIntent::Erase` deletes this owner's rows from both; a missing table
@@ -238,7 +238,7 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 > **Host gap.** The Host SDK does not yet bind identity resources to
 > external-consumer factories (`"identity"` requires a non-consumer factory
 > in `host-sdk/src/plugins/factory.rs`). Until it does, only literal SQL
-> authentication works at runtime; the sink side of activation credentials and
+> authentication works at runtime; the reaction side of activation credentials and
 > Entra ID tokens is implemented and unit tested.
 
 ## Security
@@ -255,15 +255,15 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 
 ## Delivery guarantee and producer epochs
 
-The factory's pure describer (`Factory::describe`) reads the sink's own
+The factory's pure describer (`Factory::describe`) reads the reaction's own
 `deliveryGuarantee` and declares it as the input's `InputDelivery` in the
-sink's `ComponentDescription`; the Host forwards the description unchanged.
+reaction's `ComponentDescription`; the Host forwards the description unchanged.
 The graph compares it with the producer's declared output when it binds the
 edge (`check_edge`). `deliveryGuarantee: exactlyOnce` (the default) accepts
 only a `Durable`, replayable producer; a `Volatile` one fails the edge with
 `Incompatibility::ProducerIdentity`, and an `Untracked` or undeclared producer
 fails under either guarantee. The failure is recorded on the edge
-(`BindingState::Failed`) and on the sink node (terminal `Binding` failure);
+(`BindingState::Failed`) and on the reaction node (terminal `Binding` failure);
 the graph change itself is accepted. The plugin's own check at delivery is an
 internal invariant guard, not the compatibility check.
 
@@ -309,7 +309,7 @@ The retired legacy reaction accepted inline `{{json}}`.
 
 ## Delivery failures in the graph
 
-The sink follows the graph's
+The reaction follows the graph's
 [delivery-failure model](../REACTION-GUIDE.md#delivery-failures) through
 the shared protocol: one attempt per `handle`, a transient failure (rolled
 back, connection lost, commit outcome unknown, deadlock, lock timeout)

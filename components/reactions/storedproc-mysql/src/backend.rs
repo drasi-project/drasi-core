@@ -1,14 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! What MySQL contributes to the shared stored-procedure sink
-//! (`drasi_storedproc_common::sink`): the configuration, the endpoint login,
+//! What MySQL contributes to the shared stored-procedure reaction
+//! (`drasi_storedproc_common::reaction`): the configuration, the endpoint login,
 //! the connector with the session KILL proof, and positional `?` parameters.
 
 use crate::{config::MySqlStoredProcConfig, management, MYSQL_STOREDPROC};
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{SecretString, SinkOutputs};
+use drasi_contracts::{ReactionOutputs, SecretString};
 use drasi_mysql_common::{
     replication::{MySqlConnectionConfig, ServerVerification},
     storedproc::{
@@ -27,7 +27,7 @@ use std::{
     time::Duration,
 };
 
-/// The MySQL backend of the stored-procedure sink.
+/// The MySQL backend of the stored-procedure reaction.
 pub struct MySql;
 
 fn timeouts(config: &MySqlStoredProcConfig) -> Timeouts {
@@ -72,7 +72,7 @@ impl StoredProcBackend for MySql {
     type Session = MySqlSession;
     type Connector = MySqlConnector;
 
-    const NAME: &'static str = "MySQL sink";
+    const NAME: &'static str = "MySQL reaction";
     const IMPLEMENTATION: &'static str = MYSQL_STOREDPROC;
     const PLACEHOLDER: Placeholder = Placeholder::Question;
 
@@ -100,7 +100,7 @@ impl StoredProcBackend for MySql {
         }
     }
 
-    fn validate_outputs(config: &MySqlStoredProcConfig, outputs: &SinkOutputs) -> Result<()> {
+    fn validate_outputs(config: &MySqlStoredProcConfig, outputs: &ReactionOutputs) -> Result<()> {
         config.validate_outputs(outputs)
     }
 
@@ -136,8 +136,12 @@ impl StoredProcBackend for MySql {
                 let (user, password) = credentials.try_into_auth_pair()?;
                 endpoint(config, user, password.into())
             }
-            (true, None) => anyhow::bail!("MySQL sink requires its bound activation credentials"),
-            (false, Some(_)) => anyhow::bail!("MySQL sink has no activation credential binding"),
+            (true, None) => {
+                anyhow::bail!("MySQL reaction requires its bound activation credentials")
+            }
+            (false, Some(_)) => {
+                anyhow::bail!("MySQL reaction has no activation credential binding")
+            }
             (false, None) => endpoint(config, config.user.clone(), config.password.clone()),
         }
     }

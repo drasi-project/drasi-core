@@ -1,11 +1,11 @@
-# HTTP sinks
+# HTTP reactions
 
 `drasi-reaction-http` provides two ComputationGraph factories
 (implementation `1`, configuration version `1`, plugin ABI 0.1). Both consume
 standard graph-change envelopes on their `in` port from any producer: a source,
-a transformer or a query ([sink input contract](../REACTION-INPUT.md)).
+a transformer or a query ([reaction input contract](../REACTION-INPUT.md)).
 
-- **`drasi.network/http-sink`** sends each change, or each batch of changes
+- **`drasi.network/http-reaction`** sends each change, or each batch of changes
   with adaptive batching, as an HTTP request shaped by optional Handlebars
   templates. Completion is `Handled`: the destination answered a configured
   success status (`200`, `201`, `203`, `204` by default; `202` only when

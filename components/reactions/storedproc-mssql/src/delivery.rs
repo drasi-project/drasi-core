@@ -42,7 +42,7 @@ fn class(class: FailureClass) -> ErrorClass {
     }
 }
 
-/// Classifies a SQL Server error number: the shared rules, plus this sink's
+/// Classifies a SQL Server error number: the shared rules, plus this reaction's
 /// admission-lock error, which is retryable on the same connection.
 pub fn classify_server_code(code: u32) -> FailureClass {
     if code == ADMISSION_LOCK_ERROR {

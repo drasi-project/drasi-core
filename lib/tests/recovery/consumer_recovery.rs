@@ -65,7 +65,7 @@ fn id(value: &str) -> ComponentId {
     fixture_support::component_id(match value {
         "query" => 1,
         "replay" => 2,
-        "sink" => 3,
+        "reaction" => 3,
         "invalid" => 4,
         other => panic!("missing explicit fixture component ID for {other}"),
     })
@@ -155,9 +155,9 @@ impl Component for Capture {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.outputs.lock().unwrap().push(input.envelope);
@@ -200,7 +200,7 @@ async fn emit(capacity: usize, names: &[&str]) -> Vec<ChangeEnvelope> {
         plugin_query::Bindings::default(),
     )
     .unwrap()
-    .sink(
+    .reaction(
         ComponentName::try_new("capture").unwrap(),
         Box::new(Capture {
             descriptor: ComponentDescriptor::try_new(
@@ -255,8 +255,8 @@ fn checkpoint(output: &ChangeEnvelope, sequence: u64) -> ConsumerCheckpoint {
     }
 }
 
-fn sink_without_skips(progress: Arc<dyn ConsumerProgressStore>) -> CheckpointedSink {
-    sink(progress, Arc::new(Handled::default()), false)
+fn reaction_without_skips(progress: Arc<dyn ConsumerProgressStore>) -> CheckpointedReaction {
+    reaction(progress, Arc::new(Handled::default()), false)
 }
 
 #[derive(Default)]
@@ -304,17 +304,17 @@ impl Handled {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     state: Arc<Handled>,
-    completion: SinkCompletion,
+    completion: ReactionCompletion,
 }
 
-impl Sink {
+impl Reaction {
     fn new(state: Arc<Handled>) -> Self {
         Self {
             descriptor: ComponentDescriptor::try_new(
-                id("sink"),
+                id("reaction"),
                 vec![PortDescriptor::new(
                     PortId::try_new("in").unwrap(),
                     PortDirection::Input,
@@ -324,13 +324,13 @@ impl Sink {
             )
             .unwrap(),
             state,
-            completion: SinkCompletion::Handled,
+            completion: ReactionCompletion::Handled,
         }
     }
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -341,8 +341,8 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
         self.completion
     }
     fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
@@ -361,7 +361,7 @@ impl EnvelopeSink for Sink {
 }
 
 #[async_trait]
-impl SnapshotConsumer for Sink {
+impl SnapshotConsumer for Reaction {
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         if self.state.block_snapshot.swap(false, Ordering::AcqRel) {
             self.state.entered.notify_one();
@@ -377,29 +377,30 @@ impl SnapshotConsumer for Sink {
     }
 }
 
-fn sink(
+fn reaction(
     progress: Arc<dyn ConsumerProgressStore>,
     state: Arc<Handled>,
     skips: bool,
-) -> CheckpointedSink {
-    let sink = CheckpointedSink::new(Box::new(Sink::new(state)), progress).unwrap();
+) -> CheckpointedReaction {
+    let reaction = CheckpointedReaction::new(Box::new(Reaction::new(state)), progress).unwrap();
     if skips {
-        sink.allow_skipped_resets()
+        reaction.allow_skipped_resets()
     } else {
-        sink
+        reaction
     }
 }
 
 #[tokio::test]
-async fn checkpointed_sink_independently_rejects_unexplained_gaps_and_acceptance_only_sinks() {
+async fn checkpointed_reaction_independently_rejects_unexplained_gaps_and_acceptance_only_reactions(
+) {
     let outputs = emit(4, &["Alice", "Bob", "Charlie"]).await;
     let [first, second, third] = <[ChangeEnvelope; 3]>::try_from(outputs).unwrap();
     for skips in [false, true] {
         let progress = Arc::new(MemoryConsumerProgress::default());
         let handled = Arc::new(Handled::default());
-        let mut sink = sink(progress.clone(), handled.clone(), skips);
-        sink.handle(input(first.clone())).await.unwrap();
-        let error = sink.handle(input(third.clone())).await.unwrap_err();
+        let mut reaction = reaction(progress.clone(), handled.clone(), skips);
+        reaction.handle(input(first.clone())).await.unwrap();
+        let error = reaction.handle(input(third.clone())).await.unwrap_err();
         assert!(matches!(
             error.downcast_ref::<ConsumerRecoveryError>(),
             Some(ConsumerRecoveryError::Gap { .. })
@@ -409,14 +410,14 @@ async fn checkpointed_sink_independently_rejects_unexplained_gaps_and_acceptance
             Some(checkpoint(&first, 1))
         );
         assert_eq!(handled.names(), ["Alice"]);
-        sink.handle(input(second.clone())).await.unwrap();
-        sink.handle(input(third.clone())).await.unwrap();
-        sink.handle(input(third.clone())).await.unwrap();
+        reaction.handle(input(second.clone())).await.unwrap();
+        reaction.handle(input(third.clone())).await.unwrap();
+        reaction.handle(input(third.clone())).await.unwrap();
         assert_eq!(*handled.sequences.lock().unwrap(), [1, 2, 3]);
     }
-    let mut accepted = Sink::new(Arc::new(Handled::default()));
-    accepted.completion = SinkCompletion::Accepted;
-    assert!(CheckpointedSink::new(
+    let mut accepted = Reaction::new(Arc::new(Handled::default()));
+    accepted.completion = ReactionCompletion::Accepted;
+    assert!(CheckpointedReaction::new(
         Box::new(accepted),
         Arc::new(MemoryConsumerProgress::default()),
     )
@@ -459,7 +460,7 @@ impl ConsumerProgressStore for FailingWrites {
 /// continues past it, and only a restart before a later successful write
 /// redelivers the inputs since the last stored checkpoint.
 #[tokio::test]
-async fn checkpoint_write_failures_stop_or_continue_under_the_sink_policy() {
+async fn checkpoint_write_failures_stop_or_continue_under_the_reaction_policy() {
     let outputs = emit(4, &["Alice", "Bob", "Charlie"]).await;
     let [first, second, third] = <[ChangeEnvelope; 3]>::try_from(outputs).unwrap();
     for policy in [
@@ -472,21 +473,21 @@ async fn checkpoint_write_failures_stop_or_continue_under_the_sink_policy() {
             failures: AtomicUsize::new(0),
         });
         let handled = Arc::new(Handled::default());
-        let mut sink =
-            sink(progress.clone(), handled.clone(), false).checkpoint_failure_policy(policy);
-        sink.handle(input(first.clone())).await.unwrap();
+        let mut reaction =
+            reaction(progress.clone(), handled.clone(), false).checkpoint_failure_policy(policy);
+        reaction.handle(input(first.clone())).await.unwrap();
         // The second write fails after its effect.
         progress.failures.store(1, Ordering::Release);
-        let result = sink.handle(input(second.clone())).await;
+        let result = reaction.handle(input(second.clone())).await;
         if policy == ConsumerRecoveryPolicy::AutoSkipGap {
             result.unwrap();
-            sink.handle(input(second.clone())).await.unwrap();
+            reaction.handle(input(second.clone())).await.unwrap();
             assert_eq!(
                 *handled.sequences.lock().unwrap(),
                 [1, 2],
                 "no repeat in process"
             );
-            sink.handle(input(third.clone())).await.unwrap();
+            reaction.handle(input(third.clone())).await.unwrap();
             assert_eq!(*handled.sequences.lock().unwrap(), [1, 2, 3]);
             assert_eq!(
                 progress.load(&id("query")).await.unwrap(),
@@ -499,8 +500,8 @@ async fn checkpoint_write_failures_stop_or_continue_under_the_sink_policy() {
                 progress.load(&id("query")).await.unwrap(),
                 Some(checkpoint(&first, 1))
             );
-            sink.handle(input(second.clone())).await.unwrap();
-            sink.handle(input(third.clone())).await.unwrap();
+            reaction.handle(input(second.clone())).await.unwrap();
+            reaction.handle(input(third.clone())).await.unwrap();
             assert_eq!(
                 *handled.sequences.lock().unwrap(),
                 [1, 2, 2, 3],
@@ -514,13 +515,13 @@ async fn checkpoint_write_failures_stop_or_continue_under_the_sink_policy() {
         failures: AtomicUsize::new(0),
     });
     let handled = Arc::new(Handled::default());
-    let mut sink = sink(progress.clone(), handled.clone(), false)
+    let mut reaction = reaction(progress.clone(), handled.clone(), false)
         .checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap);
-    sink.handle(input(first.clone())).await.unwrap();
+    reaction.handle(input(first.clone())).await.unwrap();
     progress.failures.store(1, Ordering::Release);
-    sink.handle(input(second.clone())).await.unwrap();
-    drop(sink);
-    let mut restarted = restarted_sink(progress.clone(), handled.clone());
+    reaction.handle(input(second.clone())).await.unwrap();
+    drop(reaction);
+    let mut restarted = restarted_reaction(progress.clone(), handled.clone());
     restarted.handle(input(second.clone())).await.unwrap();
     assert_eq!(*handled.sequences.lock().unwrap(), [1, 2, 2]);
     assert_eq!(
@@ -529,11 +530,11 @@ async fn checkpoint_write_failures_stop_or_continue_under_the_sink_policy() {
     );
 }
 
-fn restarted_sink(
+fn restarted_reaction(
     progress: Arc<dyn ConsumerProgressStore>,
     state: Arc<Handled>,
-) -> CheckpointedSink {
-    sink(progress, state, false).checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap)
+) -> CheckpointedReaction {
+    reaction(progress, state, false).checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap)
 }
 
 fn without_identity(envelope: &ChangeEnvelope) -> ChangeEnvelope {
@@ -589,9 +590,9 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
     .unwrap();
     for invalid in [without_identity(&valid), malformed, wrong_scope, wrong_config] {
         let progress = Arc::new(MemoryConsumerProgress::default());
-        let mut sink = sink_without_skips(progress.clone());
-        sink.handle(input(valid.clone())).await.unwrap();
-        assert!(sink.handle(input(invalid)).await.is_err());
+        let mut reaction = reaction_without_skips(progress.clone());
+        reaction.handle(input(valid.clone())).await.unwrap();
+        assert!(reaction.handle(input(invalid)).await.is_err());
         assert_eq!(
             progress.load(&id("query")).await.unwrap(),
             Some(checkpoint(&valid, 1))
@@ -757,9 +758,9 @@ mod construction_scopes {
         assert_ne!(a, b);
         let progress = Arc::new(MemoryConsumerProgress::default());
         let handled = Arc::new(Handled::default());
-        let mut sink = sink(progress.clone(), handled.clone(), false);
-        sink.handle(input(alice)).await.unwrap();
-        assert!(sink.handle(input(bob)).await.is_err());
+        let mut reaction = reaction(progress.clone(), handled.clone(), false);
+        reaction.handle(input(alice)).await.unwrap();
+        assert!(reaction.handle(input(bob)).await.is_err());
         assert_eq!(handled.names(), ["Alice"]);
         assert_eq!(
             progress.load(&id("query")).await.unwrap().unwrap().identity,
@@ -771,7 +772,7 @@ mod construction_scopes {
             .unwrap();
         assert_eq!(reopened_scope, scope_a);
         assert_eq!(QueryRecoveryIdentity::from_envelope(&reopened).unwrap(), a);
-        sink.handle(input(reopened)).await.unwrap();
+        reaction.handle(input(reopened)).await.unwrap();
         assert_eq!(
             progress.load(&id("query")).await.unwrap().unwrap().sequence,
             2
@@ -824,12 +825,12 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
     }
 }
 
-struct PlainSink {
+struct PlainReaction {
     descriptor: ComponentDescriptor,
 }
 
 #[async_trait]
-impl Component for PlainSink {
+impl Component for PlainReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -840,9 +841,9 @@ impl Component for PlainSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for PlainSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for PlainReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -851,20 +852,21 @@ impl EnvelopeSink for PlainSink {
 
 #[tokio::test]
 async fn snapshot_support_is_absent_by_default_and_a_wrapped_unsupported_snapshot_is_absent() {
-    let mut plain = PlainSink {
-        descriptor: Sink::new(Arc::new(Handled::default())).descriptor,
+    let mut plain = PlainReaction {
+        descriptor: Reaction::new(Arc::new(Handled::default())).descriptor,
     };
     let port = PortId::try_new("in").unwrap();
     assert!(plain.snapshot_consumer(&port).is_none());
 
-    let sink = CheckpointedSink::new(Box::new(plain), Arc::new(MemoryConsumerProgress::default()))
-        .unwrap();
-    let mut sink = sink;
-    assert!(sink.snapshot_consumer(&port).is_none());
+    let reaction =
+        CheckpointedReaction::new(Box::new(plain), Arc::new(MemoryConsumerProgress::default()))
+            .unwrap();
+    let mut reaction = reaction;
+    assert!(reaction.snapshot_consumer(&port).is_none());
 }
 
 /// Consumer progress in a persistent computation index provider: the durable
-/// `CheckpointedSink` store that replaces the state-store wrapper.
+/// `CheckpointedReaction` store that replaces the state-store wrapper.
 mod index_progress {
     use super::*;
     use drasi_core::{

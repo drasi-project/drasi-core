@@ -140,7 +140,7 @@ fn graph(
     release: Option<Arc<Notify>>,
     seen: Arc<Mutex<Vec<ChangeEnvelope>>>,
 ) -> Result<Graph> {
-    let [left, right] = ["left", "right"].map(|name| -> Result<Box<dyn EnvelopeSink>> {
+    let [left, right] = ["left", "right"].map(|name| -> Result<Box<dyn EnvelopeReaction>> {
         let mut capture = HostCapture::new(seen.clone(), Arc::new(AtomicBool::new(false)));
         capture.descriptor = ComponentDescriptor::try_new(
             id(name),
@@ -153,7 +153,7 @@ fn graph(
         )?;
         Ok(Box::new(capture))
     });
-    graph_with_sinks(
+    graph_with_reactions(
         plugin,
         group.resource(),
         channels,
@@ -164,13 +164,13 @@ fn graph(
     )
 }
 
-fn graph_with_sinks(
+fn graph_with_reactions(
     plugin: &[Arc<PluginLibrary>],
     storage: ResourceHandle,
     channels: &[Arc<QosChannel>; 2],
     input: ChangeEnvelope,
     release: Option<Arc<Notify>>,
-    sinks: [Box<dyn EnvelopeSink>; 2],
+    reactions: [Box<dyn EnvelopeReaction>; 2],
     shared: bool,
 ) -> Result<Graph> {
     let indexes = ResourceId::try_new("shared")?;
@@ -219,7 +219,7 @@ fn graph_with_sinks(
         )
         .bind_stream(endpoint("stable", "out"), stream("stable-host/out"))
         .bind_stream(endpoint("transaction", "out"), stream("transaction/out"));
-    for ((name, channel), sink) in ["left", "right"].into_iter().zip(channels).zip(sinks) {
+    for ((name, channel), reaction) in ["left", "right"].into_iter().zip(channels).zip(reactions) {
         let resource = ResourceId::try_new(name)?;
         let pipe =
             channel
@@ -238,7 +238,7 @@ fn graph_with_sinks(
                 binding: name.into(),
             })?
             .provide_resource(resource.clone(), channel.resource())?
-            .sink(super::name(name), sink)
+            .reaction(super::name(name), reaction)
             .connect(edge("transaction", name), Box::new(pipe));
     }
     Ok(builder.build()?)
@@ -434,13 +434,13 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
             for (generation, fail) in [(1, true), (2, false)] {
                 let (storage, channels) =
                     delivery_channels(&root.join("processing"), shared).await?;
-                let mut sinks: Vec<Box<dyn EnvelopeSink>> = Vec::new();
+                let mut reactions: Vec<Box<dyn EnvelopeReaction>> = Vec::new();
                 for name in ["left", "right"] {
                     let configuration = json!({
                         "mode": if name == "left" && fail { "fail-second" } else { "normal" },
                         "path": root.join(format!("{name}.db")),
                     });
-                    let sink = factory
+                    let reaction = factory
                         .create_consumer(
                             id(name),
                             configuration,
@@ -458,15 +458,15 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
                             Vec::new(),
                         )
                         .await?;
-                    sinks.push(Box::new(sink));
+                    reactions.push(Box::new(reaction));
                 }
-                let mut graph = graph_with_sinks(
+                let mut graph = graph_with_reactions(
                     &producer,
                     storage,
                     &channels,
                     multi_operation_input()?,
                     None,
-                    sinks
+                    reactions
                         .try_into()
                         .map_err(|_| anyhow::anyhow!("expected two consumers"))?,
                     shared,

@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::graph::{
-    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeSink, Graph,
+    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeReaction, Graph,
     GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
-    InputPositionComparator, PipeRequirements, PortDescriptor, PortDirection, SinkCompletion,
+    InputPositionComparator, PipeRequirements, PortDescriptor, PortDirection, ReactionCompletion,
 };
 use crate::test_helpers::eventually;
 use crate::test_helpers::replayable_source::{
@@ -679,7 +679,7 @@ impl Received {
     }
 }
 
-/// A Handled sink with volatile input progress (the graph publishes it), or
+/// A Handled reaction with volatile input progress (the graph publishes it), or
 /// with committed progress the test publishes itself.
 struct Collect {
     descriptor: ComponentDescriptor,
@@ -699,7 +699,7 @@ impl Collect {
                     PipeRequirements::default(),
                 )],
             )
-            .expect("sink descriptor"),
+            .expect("reaction descriptor"),
             received: received.clone(),
             recovery,
         }
@@ -721,9 +721,9 @@ impl crate::graph::Component for Collect {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         let at = match input.envelope.system().source_position() {
@@ -758,8 +758,8 @@ async fn stop(control: &GraphControl, component: u128) {
         .expect("stop");
 }
 
-/// The source with a stored port view, fanned out to a sink with volatile
-/// progress (`first`) and a sink whose committed progress the test publishes
+/// The source with a stored port view, fanned out to a reaction with volatile
+/// progress (`first`) and a reaction whose committed progress the test publishes
 /// (`second`).
 fn graph(
     log: &Arc<ReplayLog>,
@@ -788,7 +788,7 @@ fn graph(
             ),
         )
         .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
-        .sink(
+        .reaction(
             name("first"),
             Box::new(Collect::new(
                 FIRST,
@@ -796,7 +796,7 @@ fn graph(
                 ComponentRecovery::default().with_volatile_input_progress(progress.clone()),
             )),
         )
-        .sink(
+        .reaction(
             name("second"),
             Box::new(Collect::new(
                 SECOND,
@@ -914,7 +914,7 @@ async fn subscribing_and_unsubscribing_never_waits_for_or_restarts_the_producer(
         let handle = control
             .add_component(crate::graph::ComponentAddition::new(
                 name("late"),
-                crate::graph::ConstructedComponent::sink(Box::new(Collect::new(
+                crate::graph::ConstructedComponent::reaction(Box::new(Collect::new(
                     0x5404,
                     &Received::default(),
                     ComponentRecovery::default().with_committed_progress(late.clone()),
@@ -1107,7 +1107,7 @@ async fn a_transformer_keeps_a_port_view_ordered_by_its_own_numbering() {
             Endpoint::new(id(NUMBERING), port("out")),
             stream("numbering/out"),
         )
-        .sink(
+        .reaction(
             name("first"),
             Box::new(Collect::new(
                 FIRST,

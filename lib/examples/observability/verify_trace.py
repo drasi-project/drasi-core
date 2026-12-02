@@ -53,7 +53,7 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
         "query.finalize": 1,
         "pipe.send": 1 + len(outputs),
         "query.confirm_outputs": 1,
-        "sink.handle": len(outputs),
+        "reaction.handle": len(outputs),
     })
     if transformer:
         expected["transformer.process"] = 1
@@ -78,7 +78,7 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
         require(len(matching) == 1, f"expected one {name} for {component}")
         return matching[0]
     processing = component_span("query.process", f"{source}-query")
-    handlers = [component_span("sink.handle", component) for component in outputs]
+    handlers = [component_span("reaction.handle", component) for component in outputs]
     if parent_span_id:
         require(publication.get("parentSpanId") == parent_span_id, "source publication did not preserve the incoming parent span")
         require(all(span["spanId"] != parent_span_id for span in spans), "Drasi must create new local span IDs")
@@ -121,8 +121,8 @@ def verify(data, source, trace_id, profile="debug", scenario="follow", parent_sp
         )
     for handling in handlers:
         require(handling.get("parentSpanId") == processing["spanId"], "reaction handling did not inherit query output context")
-        require(text(handling, "completion") == "handled", "sink only confirms acceptance")
-        require(text(handling, "component_kind") == "reaction", "wrong sink semantic identity")
+        require(text(handling, "completion") == "handled", "reaction only confirms acceptance")
+        require(text(handling, "component_kind") == "reaction", "wrong reaction semantic identity")
         count(handling, "input_count", 1)
         count(handling, "change_count", rows)
     count(publication, "output_count", 1)

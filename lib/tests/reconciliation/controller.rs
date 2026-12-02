@@ -104,14 +104,14 @@ impl EnvelopeSource for ControlledSource {
     }
 }
 
-struct ControlledSink {
+struct ControlledReaction {
     descriptor: ComponentDescriptor,
     calls: Arc<Calls>,
     received: mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for ControlledSink {
+impl Component for ControlledReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -140,15 +140,15 @@ impl Component for ControlledSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for ControlledSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ControlledReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
 
     async fn handle(&mut self, mut input: InputEnvelope) -> anyhow::Result<()> {
         input
             .envelope
-            .append_annotation(annotation(self.descriptor.id(), "controlled-sink"))?;
+            .append_annotation(annotation(self.descriptor.id(), "controlled-reaction"))?;
         self.received
             .send(input.envelope)
             .await
@@ -168,12 +168,12 @@ fn source(
     })
 }
 
-fn sink(
+fn reaction(
     id: &drasi_core_types::ComponentId,
     calls: Arc<Calls>,
     received: mpsc::Sender<ChangeEnvelope>,
-) -> Box<dyn EnvelopeSink> {
-    Box::new(ControlledSink {
+) -> Box<dyn EnvelopeReaction> {
+    Box::new(ControlledReaction {
         descriptor: descriptor(id, &["in"], &[]),
         calls,
         received,
@@ -369,13 +369,13 @@ impl EnvelopeSource for ReadySource {
     }
 }
 
-struct ProgressSink {
+struct ProgressReaction {
     descriptor: ComponentDescriptor,
     received: Arc<AtomicUsize>,
 }
 
 #[async_trait]
-impl Component for ProgressSink {
+impl Component for ProgressReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -386,9 +386,9 @@ impl Component for ProgressSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for ProgressSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ProgressReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         self.received.fetch_add(1, Ordering::SeqCst);
@@ -414,7 +414,7 @@ async fn ready_source_fairness() {
             produced: produced.clone(),
             limit: EVENTS,
         }))
-        .fixture_sink(Box::new(ProgressSink {
+        .fixture_reaction(Box::new(ProgressReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -556,7 +556,7 @@ async fn ready_output_burst_fairness() {
                     .collect())
             },
         )))
-        .fixture_sink(Box::new(ProgressSink {
+        .fixture_reaction(Box::new(ProgressReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -627,7 +627,7 @@ async fn stop_ready_source() {
             produced: produced.clone(),
             limit: EVENTS,
         }))
-        .fixture_sink(Box::new(ProgressSink {
+        .fixture_reaction(Box::new(ProgressReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),
@@ -742,10 +742,10 @@ async fn stop_ready_continuation() {
             remaining: 0,
             progressed: progressed.clone(),
         }))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             Default::default(),
         )))
@@ -819,7 +819,7 @@ both_tokio_flavors!(ready_continuation_control_commands, stop_ready_continuation
 async fn independent_activation() {
     let source_calls = Arc::new(Calls::default());
     source_calls.failures.store(1, Ordering::SeqCst);
-    let sink_calls = Arc::new(Calls::default());
+    let reaction_calls = Arc::new(Calls::default());
     let (received_tx, mut received) = mpsc::channel(4);
     let transform = PluginTransform::new(
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ad")
@@ -849,10 +849,10 @@ async fn independent_activation() {
             ))],
         ))
         .fixture_transformer(Box::new(transform))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            sink_calls.clone(),
+            reaction_calls.clone(),
             received_tx,
         ))
         .bind_stream(
@@ -941,7 +941,7 @@ async fn independent_activation() {
                 .availability,
             DataAvailability::Unavailable
         );
-        assert_eq!(sink_calls.stop.load(Ordering::SeqCst), 0);
+        assert_eq!(reaction_calls.stop.load(Ordering::SeqCst), 0);
         assert!(received.try_recv().is_err(), "failure is not data or EOF");
 
         let stopped = control
@@ -966,24 +966,24 @@ async fn independent_activation() {
             .expect("existing consumers receive after source recovers");
         assert_eq!(values(&result), [7]);
         assert_eq!(
-            sink_calls.start.load(Ordering::SeqCst),
+            reaction_calls.start.load(Ordering::SeqCst),
             1,
             "downstream was not restarted"
         );
-        assert_eq!(sink_calls.stop.load(Ordering::SeqCst), 0);
+        assert_eq!(reaction_calls.stop.load(Ordering::SeqCst), 0);
         assert_eq!(source_calls.start.load(Ordering::SeqCst), 2);
         control.cancel();
     });
     assert!(matches!(result, Err(GraphError::Cancelled)));
     assert_eq!(source_calls.stop.load(Ordering::SeqCst), 2);
-    assert_eq!(sink_calls.stop.load(Ordering::SeqCst), 1);
+    assert_eq!(reaction_calls.stop.load(Ordering::SeqCst), 1);
 }
 
 both_tokio_flavors!(source_failure_is_not_eof, independent_activation);
 
 async fn restart_reports_each_port_floor() {
     let source_id = component(77);
-    let sink_id = component(101);
+    let reaction_id = component(101);
     let source_calls = Arc::new(Calls::default());
     let (received_tx, mut received) = mpsc::channel(4);
     let mut graph = Graph::builder("restart-port-floors")
@@ -995,10 +995,10 @@ async fn restart_reports_each_port_floor() {
                 output(root(&source_id, "source", 5, &[2])),
             ],
         ))
-        .fixture_sink(sink(&sink_id, Arc::default(), received_tx))
+        .fixture_reaction(reaction(&reaction_id, Arc::default(), received_tx))
         .bind_stream(endpoint(&source_id, "out"), stream("source"))
         .connect(
-            edge(&source_id, &sink_id),
+            edge(&source_id, &reaction_id),
             Box::new(BoundedPipeConfig { capacity: 2 }),
         )
         .build()
@@ -1038,7 +1038,7 @@ both_tokio_flavors!(restart_port_floors, restart_reports_each_port_floor);
 
 async fn revision_and_generation() {
     let source_calls = Arc::new(Calls::default());
-    let sink_calls = Arc::new(Calls::default());
+    let reaction_calls = Arc::new(Calls::default());
     let (received, _receiver) = mpsc::channel(4);
     let mut graph = Graph::builder("revision-and-generation")
         .fixture_source(source(
@@ -1047,10 +1047,10 @@ async fn revision_and_generation() {
             source_calls.clone(),
             vec![],
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            sink_calls.clone(),
+            reaction_calls.clone(),
             received,
         ))
         .bind_stream(
@@ -1081,7 +1081,7 @@ async fn revision_and_generation() {
             .expect("create without start");
         assert_eq!(deployment.summary, OperationSummary::Completed);
         assert_eq!(source_calls.start.load(Ordering::SeqCst), 0);
-        assert_eq!(sink_calls.start.load(Ordering::SeqCst), 0);
+        assert_eq!(reaction_calls.start.load(Ordering::SeqCst), 0);
         let revision = control
             .set_lifecycle_policy(
                 GraphRevision(1),
@@ -1168,7 +1168,7 @@ async fn revision_and_generation() {
     });
     assert!(matches!(result, Err(GraphError::Cancelled)));
     assert_eq!(source_calls.stop.load(Ordering::SeqCst), 1);
-    assert_eq!(sink_calls.stop.load(Ordering::SeqCst), 0);
+    assert_eq!(reaction_calls.stop.load(Ordering::SeqCst), 0);
     assert!(matches!(
         control
             .start_components(GraphRevision(2), GraphSelection::All)
@@ -1196,9 +1196,9 @@ impl PipeProvider for FailingPipe {
 #[tokio::test]
 async fn independent_branch_survives_partial_binding_creation_failure() {
     let failed_source = Arc::new(Calls::default());
-    let failed_sink = Arc::new(Calls::default());
+    let failed_reaction = Arc::new(Calls::default());
     let good_source = Arc::new(Calls::default());
-    let good_sink = Arc::new(Calls::default());
+    let good_reaction = Arc::new(Calls::default());
     let (received_tx, mut received_rx) = mpsc::channel(4);
     let mut graph = Graph::builder("partial-binding")
         .fixture_source(source(
@@ -1207,10 +1207,10 @@ async fn independent_branch_survives_partial_binding_creation_failure() {
             failed_source.clone(),
             vec![],
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f3")
                 .expect("fixture UUID"),
-            failed_sink.clone(),
+            failed_reaction.clone(),
             received_tx.clone(),
         ))
         .fixture_source(source(
@@ -1225,10 +1225,10 @@ async fn independent_branch_survives_partial_binding_creation_failure() {
                 &[9],
             ))],
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002d7")
                 .expect("fixture UUID"),
-            good_sink.clone(),
+            good_reaction.clone(),
             received_tx,
         ))
         .bind_stream(
@@ -1305,18 +1305,18 @@ async fn independent_branch_survives_partial_binding_creation_failure() {
             "failed desired items remain"
         );
         assert_eq!(failed_source.start.load(Ordering::SeqCst), 0);
-        assert_eq!(failed_sink.start.load(Ordering::SeqCst), 0);
+        assert_eq!(failed_reaction.start.load(Ordering::SeqCst), 0);
         control.cancel();
     });
     assert!(matches!(result, Err(GraphError::Cancelled)));
-    assert_eq!(good_sink.stop.load(Ordering::SeqCst), 1);
+    assert_eq!(good_reaction.stop.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
 async fn explicit_activation_coupling_blocks_only_the_declared_dependency() {
     let source_calls = Arc::new(Calls::default());
     source_calls.failures.store(1, Ordering::SeqCst);
-    let sink_calls = Arc::new(Calls::default());
+    let reaction_calls = Arc::new(Calls::default());
     let (received, _receiver) = mpsc::channel(1);
     let connection = edge(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -1331,10 +1331,10 @@ async fn explicit_activation_coupling_blocks_only_the_declared_dependency() {
             source_calls,
             vec![],
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            sink_calls.clone(),
+            reaction_calls.clone(),
             received,
         ))
         .bind_stream(
@@ -1370,7 +1370,7 @@ async fn explicit_activation_coupling_blocks_only_the_declared_dependency() {
             report.components[&component(101)],
             StartOutcome::Blocked { .. }
         ));
-        assert_eq!(sink_calls.start.load(Ordering::SeqCst), 0);
+        assert_eq!(reaction_calls.start.load(Ordering::SeqCst), 0);
         control.cancel();
     });
     assert!(matches!(result, Err(GraphError::Cancelled)));
@@ -1422,7 +1422,7 @@ impl EnvelopeSource for PendingStartSource {
 async fn a_live_stop_command_cancels_pending_start_without_waiting_for_its_component_lock() {
     let entered = Arc::new(tokio::sync::Notify::new());
     let source_stops = Arc::new(AtomicUsize::new(0));
-    let sink_calls = Arc::new(Calls::default());
+    let reaction_calls = Arc::new(Calls::default());
     let (received, _receiver) = mpsc::channel(1);
     let mut graph = Graph::builder("interrupt-start")
         .fixture_source(Box::new(PendingStartSource {
@@ -1435,10 +1435,10 @@ async fn a_live_stop_command_cancels_pending_start_without_waiting_for_its_compo
             entered: entered.clone(),
             stops: source_stops.clone(),
         }))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            sink_calls.clone(),
+            reaction_calls.clone(),
             received,
         ))
         .bind_stream(
@@ -1482,7 +1482,7 @@ async fn a_live_stop_command_cancels_pending_start_without_waiting_for_its_compo
             StopOutcome::Stopped
         ));
         assert_eq!(source_stops.load(Ordering::SeqCst), 1);
-        assert_eq!(sink_calls.stop.load(Ordering::SeqCst), 0);
+        assert_eq!(reaction_calls.stop.load(Ordering::SeqCst), 0);
         assert_eq!(
             control.observed().components[&component(101)].lifecycle,
             ComponentLifecycle::Running
@@ -1501,7 +1501,7 @@ async fn a_live_stop_command_cancels_pending_start_without_waiting_for_its_compo
     });
     assert!(matches!(result, Err(GraphError::Cancelled)));
     assert_eq!(source_stops.load(Ordering::SeqCst), 1);
-    assert_eq!(sink_calls.stop.load(Ordering::SeqCst), 1);
+    assert_eq!(reaction_calls.stop.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -1518,7 +1518,7 @@ async fn explicit_failure_propagation_stops_only_its_dependent_closure() {
             failed,
             vec![],
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f4")
                 .expect("fixture UUID"),
             dependent.clone(),
@@ -1536,7 +1536,7 @@ async fn explicit_failure_propagation_stops_only_its_dependent_closure() {
                 &[11],
             ))],
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f5")
                 .expect("fixture UUID"),
             independent.clone(),
@@ -1650,7 +1650,7 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
     let independent = Arc::new(Calls::default());
     let (received, mut receiver) = mpsc::channel(4);
     let (producer_id, consumer_id) = (component(1793), component(1794));
-    let (other_id, other_sink_id) = (component(1795), component(1796));
+    let (other_id, other_reaction_id) = (component(1795), component(1796));
     let fenced = edge(&producer_id, &consumer_id);
     let mut graph = Graph::builder("fencing")
         .fixture_source(source(
@@ -1662,12 +1662,12 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
             descriptor: descriptor(&consumer_id, &["in"], &["out"]),
         }))
         .fixture_source(source(&other_id, Arc::new(Calls::default()), vec![]))
-        .fixture_sink(sink(&other_sink_id, independent.clone(), received))
+        .fixture_reaction(reaction(&other_reaction_id, independent.clone(), received))
         .bind_stream(endpoint(&producer_id, "out"), stream("fenced"))
         .bind_stream(endpoint(&other_id, "out"), stream("independent"))
         .connect(fenced.clone(), Box::new(BoundedPipeConfig { capacity: 1 }))
         .connect(
-            edge(&other_id, &other_sink_id),
+            edge(&other_id, &other_reaction_id),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .relationship_policy(
@@ -1703,7 +1703,7 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
         assert_eq!(producer.stop.load(Ordering::SeqCst), 1);
         assert_eq!(independent.stop.load(Ordering::SeqCst), 0);
         assert_eq!(
-            observed.components[&other_sink_id].lifecycle,
+            observed.components[&other_reaction_id].lifecycle,
             ComponentLifecycle::Running
         );
         assert_eq!(
@@ -1728,13 +1728,13 @@ async fn explicit_creation_dependency_blocks_when_its_required_instance_is_unrea
             Arc::new(Calls::default()),
             vec![],
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f6")
                 .expect("fixture UUID"),
             Arc::new(Calls::default()),
             received.clone(),
         ))
-        .fixture_sink(sink(
+        .fixture_reaction(reaction(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f4")
                 .expect("fixture UUID"),
             Arc::new(Calls::default()),
@@ -1855,13 +1855,13 @@ async fn failed_optional_binding_never_becomes_available_idle_or_exhausted() {
         };
         let mut graph = Graph::builder("optional-binding")
             .fixture_source(source)
-            .fixture_sink(sink(
+            .fixture_reaction(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001cf")
                     .expect("fixture UUID"),
                 Arc::new(Calls::default()),
                 received.clone(),
             ))
-            .fixture_sink(sink(
+            .fixture_reaction(reaction(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c5")
                     .expect("fixture UUID"),
                 Arc::new(Calls::default()),

@@ -1343,9 +1343,9 @@ impl EnvelopeSource for TrafficNode {
 }
 
 #[async_trait]
-impl EnvelopeSink for TrafficNode {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for TrafficNode {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let gate = self.probe.gate.lock().expect("handler gate").take();
@@ -1442,7 +1442,7 @@ impl ComponentFactory for TrafficFactory {
         Ok(if self.descriptor.role == ComponentRole::Source {
             ConstructedComponent::source(node)
         } else {
-            ConstructedComponent::sink(node)
+            ConstructedComponent::reaction(node)
         })
     }
 }
@@ -1457,7 +1457,7 @@ fn traffic_factory(
                 if role == ComponentRole::Source {
                     "test/traffic-source"
                 } else {
-                    "test/traffic-sink"
+                    "test/traffic-reaction"
                 },
                 "1",
             )?,
@@ -1517,13 +1517,13 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
         let role = if source {
             ComponentRole::Source
         } else {
-            ComponentRole::Sink
+            ComponentRole::Reaction
         };
         graph.topology.components.push(DesiredComponent {
             descriptor: descriptor.clone(),
             name: ComponentName::try_new(id)?,
             role,
-            completion: (!source).then_some(SinkCompletion::Handled),
+            completion: (!source).then_some(ReactionCompletion::Handled),
             streams: if source {
                 BTreeMap::from([(
                     PortId::try_new("out")?,
@@ -1537,12 +1537,12 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
             construction: ComponentConstruction::Factory(ComponentSpecification {
                 descriptor,
                 role,
-                completion: (!source).then_some(SinkCompletion::Handled),
+                completion: (!source).then_some(ReactionCompletion::Handled),
                 implementation: ImplementationIdentity::try_new(
                     if source {
                         "test/traffic-source"
                     } else {
-                        "test/traffic-sink"
+                        "test/traffic-reaction"
                     },
                     "1",
                 )?,
@@ -1559,7 +1559,7 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
             }),
         });
     }
-    for (source, sink) in [
+    for (source, reaction) in [
         ("producer", "consumer"),
         ("producer", "mirror"),
         ("heartbeat", "observer"),
@@ -1567,11 +1567,15 @@ fn traffic_desired(capacity: usize, version: u64) -> Result<DesiredInstance> {
         graph.topology.relationships.push(DesiredRelationship {
             definition: EdgeDefinition::new(
                 Endpoint::new(topology_component_id(source), PortId::try_new("out")?),
-                Endpoint::new(topology_component_id(sink), PortId::try_new("in")?),
+                Endpoint::new(topology_component_id(reaction), PortId::try_new("in")?),
             ),
             policy: RelationshipPolicy::default(),
             pipe: if source == "producer" {
-                DesiredPipe::Qos(channel.pipe(journal.clone(), sink, SubscriptionStart::Earliest))
+                DesiredPipe::Qos(channel.pipe(
+                    journal.clone(),
+                    reaction,
+                    SubscriptionStart::Earliest,
+                ))
             } else {
                 DesiredPipe::Bounded { capacity: 1 }
             },
@@ -1616,7 +1620,7 @@ async fn open_traffic(directory: &std::path::Path) -> Result<Traffic> {
         probes.clone(),
     )?))?;
     factories.register(Arc::new(traffic_factory(
-        ComponentRole::Sink,
+        ComponentRole::Reaction,
         probes.clone(),
     )?))?;
     let core = lib_integration_tests::query_builder()
@@ -1874,7 +1878,8 @@ async fn live_traffic_transition(
 }
 
 #[tokio::test]
-async fn live_full_queues_preserve_exact_work_across_sink_and_journal_replacement() -> Result<()> {
+async fn live_full_queues_preserve_exact_work_across_reaction_and_journal_replacement() -> Result<()>
+{
     for (journal, construction, handling) in [
         (false, false, false),
         (false, false, true),
@@ -1891,7 +1896,7 @@ async fn live_full_queues_preserve_exact_work_across_sink_and_journal_replacemen
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn live_full_queues_preserve_exact_work_across_sink_and_journal_replacement_multithread(
+async fn live_full_queues_preserve_exact_work_across_reaction_and_journal_replacement_multithread(
 ) -> Result<()> {
     for (journal, construction, handling) in [
         (false, false, false),

@@ -14,10 +14,10 @@ are `"1"` and configuration versions are `1`.
 | `drasi.standard/middleware` | `Transformer` | Required `stream`, `middleware`, `pipeline`; declared stateless kinds `decoder`, `map`, `parse_json`, `promote`, `relabel` (the schema rejects others at binding) |
 | `drasi.standard/stateful-middleware` | `Transformer` | The same pipeline configuration and kinds, plus the stateful transformer options `bootstrap`, `volatile`, `publication`, `recovery`, `resetConfiguration`, `outboxCapacity`; maintains the transformed current state |
 | `drasi.standard/view` | `Transformer` | Required `stream`, `middleware`, `pipeline`; same declared kinds and shared pipeline as `middleware`, over complete images (insert-only map rules); maintains projections and recorded output associations as a stateful transformer |
-| `drasi.standard/capture` | `EnvelopeSink` | `path` required; `append=false` |
+| `drasi.standard/capture` | `EnvelopeReaction` | `path` required; `append=false` |
 | `drasi.standard/arithmetic` | `Transformer`, optional transaction participant | `stream` required; `field="value"`, `add=0`, `multiply=1`, `counterProperty="batch_count"` |
 
-Every data port uses `GraphChangeCodec::schema()`. Sources expose `out`, sinks
+Every data port uses `GraphChangeCodec::schema()`. Sources expose `out`, reactions
 expose `in`, and transformers expose both. Configuration getters return the
 complete normalized configuration, including defaults, never transient counters.
 Construction performs validation only; file/timer work begins in host-owned
@@ -92,12 +92,12 @@ processing provider its retained inputs, output associations and output
 survive restart, and it supports bootstrap, current-state, follow, replay and
 rebuild. With `volatile`, each initialization starts a new output epoch.
 
-The capture sink writes one complete `EnvelopeCodec` JSON frame per line to its
+The capture reaction writes one complete `EnvelopeCodec` JSON frame per line to its
 configured file. `append=false` truncates on start; `append=true` preserves prior
 contents. Successful handling means the write and flush completed, **not** fsync
 durability, transactional external effects or exactly-once delivery. Cancellation
 or an I/O failure can leave a partial line. Retained transaction output can be
-redelivered and will be written again; a durable application sink must implement
+redelivered and will be written again; a durable application reaction must implement
 its own appropriate idempotency/acceptance contract.
 
 ## Transactional arithmetic
@@ -160,7 +160,7 @@ and topology reconstruction, lifecycle and codec rejection, independent control
 while data is pending, cancellation, and real RocksDB-backed transaction state
 isolation, error rollback, cancellation rollback and committed replay. A complete
 durable graph additionally roundtrips host-owned RocksDB/retained-store recipes
-and reconstructs its participants and sink.
+and reconstructs its participants and reaction.
 Shared-storage cases interrupt the actual commit before and after it takes effect,
 both by cancellation and abrupt child-process exit. Reconstruction retries the
 same input with one committed count per step and one acceptance in each of two

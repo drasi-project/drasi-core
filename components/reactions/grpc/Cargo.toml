@@ -4,7 +4,7 @@ name = "drasi-reaction-grpc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ComputationGraph gRPC graph-change sink"
+description = "ComputationGraph gRPC graph-change reaction"
 readme = "README.md"
 
 [lib]
@@ -16,12 +16,12 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "sink-grpc"
+kind = "reaction-grpc"
 
 [dependencies]
 drasi-template-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
-drasi-network-common = { workspace = true, features = ["grpc-sink"] }
+drasi-network-common = { workspace = true, features = ["grpc-reaction"] }
 drasi-grpc-common = { workspace = true, features = ["output"] }
 drasi-contracts = { workspace = true }
 drasi-reaction-common = { workspace = true }

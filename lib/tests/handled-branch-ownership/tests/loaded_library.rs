@@ -170,7 +170,7 @@ fn retained_input_and_reply_preserve_original_host_start() {
     assert_eq!(registry.diagnostics().unwrap().records, 2);
     let received = registry.acquire(output.reply.token).unwrap();
     drop(output);
-    let branch = BranchKey { output: 1, sink: 1 };
+    let branch = BranchKey { output: 1, reaction: 1 };
     registry.prepare(received.token(), branch, 1).unwrap();
     clock.store(250_000_000, Ordering::Release);
     assert_eq!(
@@ -331,7 +331,7 @@ fn concurrent_transfers_and_completion_share_one_receipt() {
                 let output = input.emit().unwrap();
                 let received = registry.acquire(output.reply.token).unwrap();
                 drop((input, output));
-                let branch = BranchKey { output: 1, sink: 1 };
+                let branch = BranchKey { output: 1, reaction: 1 };
                 registry.prepare(received.token(), branch, 1).unwrap();
                 registry.handled(received.token(), branch, &[0]).unwrap()
             })
@@ -436,7 +436,7 @@ mod production {
         let branch = HandledBranchKey {
             producer_epoch: [1; 16],
             output_sequence: 7,
-            sink: "sink".into(),
+            reaction: "reaction".into(),
         };
         let token = received.token().unwrap();
         tracker.prepare(token, &branch, 2).unwrap();

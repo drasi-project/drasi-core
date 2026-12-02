@@ -12,19 +12,19 @@ use drasi_bridge_common::{
 };
 use drasi_contracts::{
     ComponentDescriptor, ComponentRole, DeliveryFailure, DeliveryScope, InputEnvelope,
-    SinkCompletion,
+    ReactionCompletion,
 };
 use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, LifecycleError, LifecycleResult, PauseContext,
         StartContext, StopContext,
     },
-    PluginComponent, PluginSink,
+    PluginComponent, PluginReaction,
 };
 
 /// The sending endpoint. Construction opens nothing; Start loads (and owns)
 /// the sender mapping and Stop releases it.
-pub struct BridgeSink {
+pub struct BridgeReaction {
     config: BridgeConfig,
     graph_id: String,
     descriptor: ComponentDescriptor,
@@ -34,10 +34,10 @@ pub struct BridgeSink {
     client: Option<Client>,
 }
 
-impl BridgeSink {
+impl BridgeReaction {
     pub fn new(config: BridgeConfig, graph_id: String) -> anyhow::Result<Self> {
-        config.validate_role(ComponentRole::Sink)?;
-        let descriptor = config.descriptor(ComponentRole::Sink)?;
+        config.validate_role(ComponentRole::Reaction)?;
+        let descriptor = config.descriptor(ComponentRole::Reaction)?;
         drasi_bridge_common::config::identifier(&graph_id)?;
         let scope = DeliveryScope::new(
             config.sender_instance.clone(),
@@ -133,7 +133,7 @@ impl BridgeSink {
 }
 
 #[async_trait]
-impl PluginComponent for BridgeSink {
+impl PluginComponent for BridgeReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -152,7 +152,7 @@ impl PluginComponent for BridgeSink {
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if self.state.is_some() || self.client.is_some() {
             return Err(LifecycleError::terminal(anyhow::anyhow!(
-                "bridge sink requires completed cleanup before restart"
+                "bridge reaction requires completed cleanup before restart"
             )));
         }
         let tls = self.tls()?;
@@ -171,7 +171,7 @@ impl PluginComponent for BridgeSink {
     }
 
     /// The Host calls no `handle` while paused and lets the one in flight
-    /// settle first; the sink has no worker of its own.
+    /// settle first; the reaction has no worker of its own.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
         Ok(())
     }
@@ -199,19 +199,19 @@ impl PluginComponent for BridgeSink {
 }
 
 #[async_trait]
-impl PluginSink for BridgeSink {
-    fn completion(&self) -> SinkCompletion {
+impl PluginReaction for BridgeReaction {
+    fn completion(&self) -> ReactionCompletion {
         self.config.completion()
     }
 
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.state.is_some() && self.client.is_some(),
-            "bridge sink is not started"
+            "bridge reaction is not started"
         );
         anyhow::ensure!(
             input.port.as_str() == "in" && input.envelope.system().stream() == &self.config.stream,
-            "bridge sink accepts only its configured input stream and port"
+            "bridge reaction accepts only its configured input stream and port"
         );
         let bytes = self.codec.encode(&input.envelope)?;
         let identity = LogicalInput::identify(
@@ -227,7 +227,7 @@ impl PluginSink for BridgeSink {
         let mut retry = self.config.limits.retry_policy().start();
         loop {
             let (Some(state), Some(client)) = (self.state.as_ref(), self.client.as_mut()) else {
-                anyhow::bail!("bridge sink is not started");
+                anyhow::bail!("bridge reaction is not started");
             };
             let expected = state.session().cloned();
             let welcome = client.connect(expected.as_ref()).await;
@@ -236,7 +236,7 @@ impl PluginSink for BridgeSink {
                     self.check_receiver_state(&welcome)?;
                     let (Some(state), Some(client)) = (self.state.as_mut(), self.client.as_mut())
                     else {
-                        anyhow::bail!("bridge sink is not started");
+                        anyhow::bail!("bridge reaction is not started");
                     };
                     state.bind_session(welcome.session.clone()).await?;
                     // This commit precedes every first data transmission.

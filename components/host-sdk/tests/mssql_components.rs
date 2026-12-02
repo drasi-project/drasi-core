@@ -4,7 +4,7 @@
 //! Real SQL Server tests never skip ARM/emulation failures. Build the three
 //! matching plugin libraries, then run with Podman available.
 //!
-//! Live qualification is deferred (CW-78). The stored-procedure sink is an
+//! Live qualification is deferred (CW-78). The stored-procedure reaction is an
 //! external consumer with a destination cursor; its live scenarios need the
 //! fixture to pre-create `<schema>.drasi_delivery_progress` (and its dead-letter table) and grant the
 //! application login SELECT, INSERT, UPDATE and DELETE on it.
@@ -17,8 +17,8 @@ mod credentials;
 mod database;
 #[path = "common/hooks.rs"]
 mod hooks;
-#[path = "fixtures/sink_inputs.rs"]
-mod sink_inputs;
+#[path = "fixtures/reaction_inputs.rs"]
+mod reaction_inputs;
 #[path = "fixtures/mssql/subscribers.rs"]
 mod subscribers;
 
@@ -89,9 +89,9 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     .collect()
 }
 
-/// Flat sink settings for the fixture's application login, merged
+/// Flat reaction settings for the fixture's application login, merged
 /// with `extra` (outputs, templates, timeouts).
-fn sink_settings(db: &Database, extra: Value) -> Value {
+fn reaction_settings(db: &Database, extra: Value) -> Value {
     let connection = db.settings();
     let mut settings = json!({
         "host": connection["host"], "port": connection["port"],
@@ -205,15 +205,15 @@ fn consumer_options() -> DeliveryOptions {
     }
 }
 
-/// The sink through its actual consumer path: the host DeliveryRunner owns
+/// The reaction through its actual consumer path: the host DeliveryRunner owns
 /// input progress (in the returned directory, which must outlive the proxy),
-/// the sink owns the destination cursor.
-async fn create_sink(
+/// the reaction owns the destination cursor.
+async fn create_reaction(
     factory: &plugins::PluginComponentFactory,
     id: ComponentId,
     configuration: Value,
 ) -> Result<(plugins::PluginConsumerProxy, tempfile::TempDir)> {
-    let inputs = sink_inputs::inputs_for(&configuration);
+    let inputs = reaction_inputs::inputs_for(&configuration);
     let state = tempfile::Builder::new()
         .prefix("plugin-mssql-consumer-")
         .tempdir()?;
@@ -335,16 +335,16 @@ async fn wait_rows(result: &QueryRows, expected: Value) -> Result<()> {
 }
 
 /// Two subscribers with different filters on one source, both bootstrapped
-/// through its paired provider, with the procedure sink on `all`. Stopping
+/// through its paired provider, with the procedure reaction on `all`. Stopping
 /// and restarting `high` never restarts the source or changes `all`.
 async fn exercise(dynamic: bool) -> Result<()> {
     use subscribers::{activation, start_query, stop_query, wait_started, Subscriber};
     let mut db = Database::new().await?;
     let plugins = plugins(dynamic)?;
-    let (sink, _sink_state) = create_sink(
+    let (reaction, _reaction_state) = create_reaction(
         &plugins[2].factories()[0],
         id("effect"),
-        sink_settings(&db, json!({
+        reaction_settings(&db, json!({
             "outputs":{"all":{"component":"all","port":"out"}},
             "defaultTemplate":{
                 "added":{"template":db.scoped_sql("EXEC {{schema}}.ApplyEffect {{param operation}},{{param after.id}},{{param after.value}}")},
@@ -368,7 +368,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         ],
         |builder| {
             Ok(builder
-                .sink(subscribers::component_name("effect"), Box::new(sink))
+                .reaction(subscribers::component_name("effect"), Box::new(reaction))
                 .connect(
                     EdgeDefinition::new(endpoint("all", "out"), endpoint("effect", "in")),
                     Box::new(BoundedPipeConfig { capacity: 1 }),

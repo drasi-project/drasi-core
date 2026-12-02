@@ -4,7 +4,7 @@
 use super::*;
 use drasi_contracts::GraphChangeBatch;
 use drasi_host_sdk::plugins::{OutputSelector, PluginOutputSnapshotsResource};
-use drasi_reaction_sse::NETWORK_SSE_SINK;
+use drasi_reaction_sse::NETWORK_SSE_REACTION;
 use std::collections::BTreeMap;
 
 async fn roundtrip(statically_linked: bool) -> Result<()> {
@@ -16,21 +16,21 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
         // CORS is off by default; this round trip opts in explicitly.
         "corsAllowedOrigins": ["*"],
     });
-    let mut sink = if statically_linked {
+    let mut reaction = if statically_linked {
         let plugin = PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?;
         network_component(
             &plugin.factories()[0],
-            ComponentId::try_new(NETWORK_SINK_ID)?,
+            ComponentId::try_new(NETWORK_REACTION_ID)?,
             config,
         )?
     } else {
-        component(NETWORK_SSE_SINK, NETWORK_SINK_ID, config)?
+        component(NETWORK_SSE_REACTION, NETWORK_REACTION_ID, config)?
     };
-    assert_eq!(sink.completion(), SinkCompletion::Accepted);
-    assert!(sink.handle(result_input(1)?).await.is_err());
-    sink.initialize(&crate::hooks::initialize_ctx()).await?;
-    sink.start(&crate::hooks::start_ctx()).await?;
-    let original = sink.configuration()?;
+    assert_eq!(reaction.completion(), ReactionCompletion::Accepted);
+    assert!(reaction.handle(result_input(1)?).await.is_err());
+    reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    let original = reaction.configuration()?;
     let client = drasi_http_common::client::builder()?.build()?;
     assert_eq!(
         client
@@ -63,7 +63,7 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
         .error_for_status()?;
     assert_eq!(response.headers()["content-type"], "text/event-stream");
     assert_eq!(response.headers()["access-control-allow-origin"], "*");
-    sink.handle(result_input(42)?).await?;
+    reaction.handle(result_input(42)?).await?;
     let mut frames = Vec::new();
     tokio::time::timeout(DEADLINE, async {
         let mut pending = String::new();
@@ -103,23 +103,23 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
     assert!(frame.get("producer").is_none() && frame.get("timestamp").is_none());
     assert!(
         frame["publishedAt"].as_i64().is_some(),
-        "sink publication time"
+        "reaction publication time"
     );
     assert_eq!(frame["sequence"], 42);
     assert_eq!(frame["changes"][0]["operation"], "ADD");
     assert_eq!(frame["changes"][0]["after"], json!({"value": 42}));
-    assert_eq!(sink.configuration()?, original);
-    sink.stop(&crate::hooks::stop_ctx()).await?;
+    assert_eq!(reaction.configuration()?, original);
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
     tokio::time::timeout(DEADLINE, async {
         while response.chunk().await?.is_some() {}
         Ok::<_, anyhow::Error>(())
     })
     .await??;
-    assert!(sink.handle(result_input(43)?).await.is_err());
-    sink.start(&crate::hooks::start_ctx()).await?;
-    sink.handle(result_input(44)?).await?;
-    sink.stop(&crate::hooks::stop_ctx()).await?;
-    sink.dispose(&crate::hooks::dispose_ctx()).await?;
+    assert!(reaction.handle(result_input(43)?).await.is_err());
+    reaction.start(&crate::hooks::start_ctx()).await?;
+    reaction.handle(result_input(44)?).await?;
+    reaction.stop(&crate::hooks::stop_ctx()).await?;
+    reaction.dispose(&crate::hooks::dispose_ctx()).await?;
     let _released = TcpListener::bind(("127.0.0.1", port)).await?;
     Ok(())
 }
@@ -151,31 +151,31 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
                 "added": {"template": "{\"value\":{{after.value}}}", "path": "values/{{after.value}}"}
             },
         });
-        let mut sink = if linked {
+        let mut reaction = if linked {
             network_component(
                 &PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?.factories()[0],
-                ComponentId::try_new(NETWORK_SINK_ID)?,
+                ComponentId::try_new(NETWORK_REACTION_ID)?,
                 config,
             )?
         } else {
-            component(NETWORK_SSE_SINK, NETWORK_SINK_ID, config)?
+            component(NETWORK_SSE_REACTION, NETWORK_REACTION_ID, config)?
         };
-        sink.initialize(&crate::hooks::initialize_ctx()).await?;
-        sink.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
         let client = drasi_http_common::client::builder()?.build()?;
         let path = format!("http://127.0.0.1:{port}/events/values/42");
         assert_eq!(
             client.get(&path).send().await?.status(),
             StatusCode::NOT_FOUND
         );
-        sink.handle(result_input(1)?).await?;
+        reaction.handle(result_input(1)?).await?;
         let mut events = EventReader {
             response: client.get(&path).send().await?.error_for_status()?,
             pending: String::new(),
         };
-        sink.handle(result_input(2)?).await?;
+        reaction.handle(result_input(2)?).await?;
         assert_eq!(events.next().await?, json!({"value": 42}));
-        assert!(sink.handle(result_inputs(3, &[42, 43])?).await.is_err());
+        assert!(reaction.handle(result_inputs(3, &[42, 43])?).await.is_err());
         assert!(
             tokio::time::timeout(Duration::from_millis(50), events.next())
                 .await
@@ -190,7 +190,7 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
                 .status(),
             StatusCode::NOT_FOUND,
         );
-        sink.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
         tokio::time::timeout(DEADLINE, async {
             while events.response.chunk().await?.is_some() {}
             Ok::<_, anyhow::Error>(())
@@ -198,17 +198,17 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
         .await??;
         drop(events);
         drop(client);
-        sink.start(&crate::hooks::start_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
         // Route reconstruction must use a connection to the new listener.
         let client = drasi_http_common::client::builder()?.build()?;
         assert_eq!(
             client.get(&path).send().await?.status(),
             StatusCode::NOT_FOUND
         );
-        sink.handle(result_input(4)?).await?;
+        reaction.handle(result_input(4)?).await?;
         assert_eq!(client.get(&path).send().await?.status(), StatusCode::OK);
-        sink.stop(&crate::hooks::stop_ctx()).await?;
-        sink.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
         let _released = TcpListener::bind(("127.0.0.1", port)).await?;
     }
     Ok(())
@@ -307,15 +307,15 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         let sse_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
-            plugin(NETWORK_SSE_SINK)?
+            plugin(NETWORK_SSE_REACTION)?
         };
         let source = source_plugin.factories()[0].clone();
-        let sink = sse_plugin.factories()[0].clone();
+        let reaction = sse_plugin.factories()[0].clone();
         core.create_components(move |ids| {
             (|| -> Result<ComponentBatch> {
                 let source_id = ids.allocate()?;
                 let query_id = ids.allocate()?;
-                let sink_id = ids.allocate()?;
+                let reaction_id = ids.allocate()?;
                 let indexes_id = ResourceId::try_new("indexes")?;
                 let catalog_id = ResourceId::try_new("catalog")?;
                 let snapshots_id = ResourceId::try_new("snapshots")?;
@@ -340,8 +340,8 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                     ("indexes".into(), vec![indexes_id.clone()]),
                     ("catalog".into(), vec![catalog_id.clone()]),
                 ]);
-                let mut sink_spec = sink.specification(
-            sink_id.clone(),
+                let mut reaction_spec = reaction.specification(
+            reaction_id.clone(),
             json!({
                 "outputs": {QUERY: {"component": query_id, "port": "out"}},
                 "host": "127.0.0.1", "port": sse_port, "heartbeatIntervalMs": 25,
@@ -352,7 +352,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                 }}
             }),
         )?;
-                sink_spec
+                reaction_spec
                     .dependencies
                     .insert("output_snapshots".into(), vec![snapshots_id.clone()]);
                 let endpoint = |component: &str, port: &str| -> Result<Endpoint> {
@@ -416,15 +416,15 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                     .component(
                         drasi_lib::graph::ComponentName::try_new("ui")
                             .expect("fixture component name"),
-                        sink_spec,
-                        sink,
+                        reaction_spec,
+                        reaction,
                     )
                     .connect(live.clone(), Box::new(BoundedPipeConfig { capacity: 16 }))
                     .relationship_policy(live, RelationshipPolicy::live_only())
                     .connect(
                         EdgeDefinition::new(
                             endpoint(query_id.as_str(), "out")?,
-                            endpoint(sink_id.as_str(), "in")?,
+                            endpoint(reaction_id.as_str(), "in")?,
                         ),
                         Box::new(BoundedPipeConfig { capacity: 16 }),
                     )
@@ -550,7 +550,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
             json!([]),
         );
         drop(events);
-        // A large snapshot is served whole, and the sink serves the same
+        // A large snapshot is served whole, and the reaction serves the same
         // snapshot after it is stopped and started again.
         for value in 10..110 {
             client
@@ -586,7 +586,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         tokio::time::timeout(DEADLINE, ui.stop()).await??;
         assert!(
             client.get(&snapshots).send().await.is_err(),
-            "stopped sink serves nothing"
+            "stopped reaction serves nothing"
         );
         tokio::time::timeout(DEADLINE, ui.start()).await??;
         let restarted = client.get(&snapshots).send().await?.error_for_status()?;
@@ -663,10 +663,10 @@ async fn post_event(
     .context("source did not accept the event")
 }
 
-/// One real loaded SSE sink is constructed from the host-declared incoming edge,
+/// One real loaded SSE reaction is constructed from the host-declared incoming edge,
 /// then a managed graph rebind removes that edge and declares another producer.
-/// The sink must be reconstructed (a new generation) with the new mapping, while
-/// an untouched sink on the old producer keeps its instance.
+/// The reaction must be reconstructed (a new generation) with the new mapping, while
+/// an untouched reaction on the old producer keeps its instance.
 async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result<()> {
     let core = drasi_lib::DrasiLib::builder()
         .with_query_factory(crate::query_factory())
@@ -683,13 +683,13 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         } else {
             plugin(NETWORK_HTTP_SOURCE)?
         };
-        let sink_plugin = if statically_linked {
+        let reaction_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
-            plugin(NETWORK_SSE_SINK)?
+            plugin(NETWORK_SSE_REACTION)?
         };
         let source = source_plugin.factories()[0].clone();
-        let sink = sink_plugin.factories()[0].clone();
+        let reaction = reaction_plugin.factories()[0].clone();
         let initial_source = source.clone();
         core.create_components(move |ids| {
             (|| -> Result<ComponentBatch> {
@@ -709,8 +709,8 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
                         json!({"stream": data_stream, "host": "127.0.0.1", "port": port}),
                     )
                 };
-                let sink_spec = |id: &ComponentId, port: u16| {
-                    sink.specification(
+                let reaction_spec = |id: &ComponentId, port: u16| {
+                    reaction.specification(
                         id.clone(),
                         json!({"host": "127.0.0.1", "port": port, "heartbeatIntervalMs": 25}),
                     )
@@ -724,14 +724,14 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
                     .component(
                         drasi_lib::graph::ComponentName::try_new("ui")
                             .expect("fixture component name"),
-                        sink_spec(&ui_id, ui_port)?,
-                        sink.clone(),
+                        reaction_spec(&ui_id, ui_port)?,
+                        reaction.clone(),
                     )
                     .component(
                         drasi_lib::graph::ComponentName::try_new("mirror")
                             .expect("fixture component name"),
-                        sink_spec(&mirror_id, mirror_port)?,
-                        sink.clone(),
+                        reaction_spec(&mirror_id, mirror_port)?,
+                        reaction.clone(),
                     )
                     .connect(
                         EdgeDefinition::new(
@@ -776,7 +776,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         }
         let client = drasi_http_common::client::builder()?.build()?;
 
-        // The sink was built from the declared edge, not from configuration.
+        // The reaction was built from the declared edge, not from configuration.
         let mut ui = open_events(&client, ui_port).await?;
         let mut mirror = open_events(&client, mirror_port).await?;
         post_event(&client, facilities_port, id("facilities-db")?.as_str(), 1).await?;

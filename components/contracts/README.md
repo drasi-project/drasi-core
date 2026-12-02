@@ -89,7 +89,7 @@ Enable the runtime measurement with
 `TelemetrySettings::with_handled_branch_latency(HandledBranchLimits::default())`.
 It remains off in every profile unless opted in, and metric disablement/exclusions
 still take precedence. The histogram is in seconds, per fully handled
-query-output envelope and sink, with `query_id` and `phase=steady`. Queue
+query-output envelope and reaction, with `query_id` and `phase=steady`. Queue
 acceptance, administrative forwarding, progress confirmation and acknowledgement
 are not completion. The host starts at framework source publication/admission,
 not a persisted event timestamp or a source's polling wait.

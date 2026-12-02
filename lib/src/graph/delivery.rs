@@ -132,7 +132,7 @@ pub enum DeliveryError {
     /// The handler settled `skipped` operations as skipped
     /// ([`DeliveryFailureClass::Skipped`]); the runner advanced past them
     /// and delivered the rest of the input. Carried in a permanent
-    /// [`DeliveryFailure`] so the graph applies the sink's skip policy.
+    /// [`DeliveryFailure`] so the graph applies the reaction's skip policy.
     #[error(
         "{} of the input's operations were skipped; the first: {first}",
         skipped
@@ -322,7 +322,7 @@ impl Ledger {
 /// One explicitly owned progress ledger over a dedicated atomic index bundle.
 /// It never retains input payloads: an upstream lossless journal must keep input
 /// until deliver succeeds. No worker, retry, hashing or storage is added to
-/// ordinary sinks. Serialize calls and await shutdown before opening a replacement.
+/// ordinary reactions. Serialize calls and await shutdown before opening a replacement.
 pub struct DeliveryRunner {
     transaction: Transaction,
     scope: DeliveryScope,

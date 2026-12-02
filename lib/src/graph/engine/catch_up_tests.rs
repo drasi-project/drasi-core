@@ -404,9 +404,9 @@ impl crate::graph::Component for Durable {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for Durable {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Durable {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -433,7 +433,7 @@ impl DurableFactory {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new("test/catch-up-durable", "1")
                     .expect("implementation"),
-                role: crate::graph::ComponentRole::Sink,
+                role: crate::graph::ComponentRole::Reaction,
                 configuration_version: 1,
                 configuration: ConfigurationSchema::default(),
                 dependencies: BTreeMap::new(),
@@ -447,8 +447,8 @@ impl DurableFactory {
     fn specification(&self, component: u128) -> ComponentSpecification {
         ComponentSpecification {
             descriptor: durable_descriptor(component),
-            role: crate::graph::ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: crate::graph::ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -495,7 +495,7 @@ impl ComponentFactory for DurableFactory {
                 .forget();
         }
         let component = context.specification.descriptor.id().as_uuid().as_u128();
-        Ok(ConstructedComponent::sink(Box::new(Durable::new(
+        Ok(ConstructedComponent::reaction(Box::new(Durable::new(
             component,
             &self.saved,
             self.policy,
@@ -763,7 +763,7 @@ fn fanout(
 ) -> Graph {
     let mut builder = source
         .add(Graph::builder(GRAPH), answer)
-        .sink(
+        .reaction(
             name("sibling"),
             Box::new(Collect::new(
                 SIBLING,
@@ -774,7 +774,7 @@ fn fanout(
         .connect(edge(source.source, SIBLING), pipe());
     for (component, saved) in durables {
         builder = source.subscribe(
-            builder.sink(
+            builder.reaction(
                 name(&format!("durable-{component:x}")),
                 Box::new(Durable::new(*component, saved, policy)),
             ),
@@ -1199,7 +1199,7 @@ async fn multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_m
             active.add(Graph::builder(GRAPH), Answer::History),
             Answer::History,
         );
-        let builder = builder.sink(
+        let builder = builder.reaction(
             name("durable"),
             Box::new(Durable::new(DURABLE, &saved, policy)),
         );
@@ -1254,7 +1254,7 @@ async fn a_replaced_subscriber_catches_up_from_its_saved_position() {
         let sibling = Received::default();
         let builder = source
             .add(Graph::builder(GRAPH), answer)
-            .sink(
+            .reaction(
                 name("sibling"),
                 Box::new(Collect::new(
                     SIBLING,
@@ -1358,7 +1358,7 @@ async fn a_restarted_relay_passes_on_what_it_skipped() {
             .add(Graph::builder(GRAPH), answer)
             .transformer(name("relay"), Box::new(Relay::new()))
             .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-            .sink(
+            .reaction(
                 name("relayed"),
                 Box::new(Collect::new(
                     RELAYED,
@@ -1366,7 +1366,7 @@ async fn a_restarted_relay_passes_on_what_it_skipped() {
                     ComponentRecovery::default().with_volatile_input_progress(relayed_progress),
                 )),
             )
-            .sink(
+            .reaction(
                 name("sibling"),
                 Box::new(Collect::new(
                     SIBLING,
@@ -1438,7 +1438,7 @@ async fn a_subscriber_behind_a_running_relay_catches_up_through_a_reread() {
         .add(Graph::builder(GRAPH), Answer::Reread)
         .transformer(name("relay"), Box::new(Relay::new()))
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-        .sink(
+        .reaction(
             name("relayed"),
             Box::new(Collect::new(
                 RELAYED,
@@ -1446,7 +1446,7 @@ async fn a_subscriber_behind_a_running_relay_catches_up_through_a_reread() {
                 ComponentRecovery::default().with_volatile_input_progress(subscriber(RELAYED)),
             )),
         )
-        .sink(
+        .reaction(
             name("beside"),
             Box::new(Collect::new(
                 QUIET,
@@ -1454,7 +1454,7 @@ async fn a_subscriber_behind_a_running_relay_catches_up_through_a_reread() {
                 ComponentRecovery::default().with_volatile_input_progress(subscriber(QUIET)),
             )),
         )
-        .sink(
+        .reaction(
             name("sibling"),
             Box::new(Collect::new(
                 SIBLING,
@@ -1548,7 +1548,7 @@ fn diamond_builder(
         .add(Graph::builder(GRAPH), answer)
         .transformer(name("relay"), Box::new(Relay::gated(gate)))
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-        .sink(name("durable"), Box::new(durable))
+        .reaction(name("durable"), Box::new(durable))
         // Room for the relay's input, so a held relay does not hold back
         // the source (a slow memory pipe would).
         .connect(
@@ -1820,7 +1820,7 @@ async fn a_relay_that_derives_several_changes_from_one_passes_on_every_one() {
             .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
             .transformer(name("relay"), Box::new(Relay::fanning_out(2)))
             .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
-            .sink(
+            .reaction(
                 name("sibling"),
                 Box::new(Collect::new(
                     SIBLING,
@@ -1936,7 +1936,7 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
                 ),
                 bootstrap_pipe(),
             )
-            .sink(name("durable"), Box::new(durable))
+            .reaction(name("durable"), Box::new(durable))
             .connect(edge(SOURCE, DURABLE), capacity_two())
             .build()
             .expect("graph");

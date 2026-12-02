@@ -5,9 +5,9 @@ protocol rendering reused by the reaction plugins. It owns no graph,
 query evaluator, plugin registry, processing worker or output queue.
 
 `TemplateSpec` and `QueryConfig` were extracted from the removed
-`drasi-lib::reactions::common` module. Sinks choose a template with
+`drasi-lib::reactions::common` module. Reactions choose a template with
 `drasi_template_common::routing::select`. The optional `sse`
-feature provides the SSE reaction's template configuration types; the sink
+feature provides the SSE reaction's template configuration types; the reaction
 renders through `drasi-template-common`.
 
 Run `cargo test -p drasi-reaction-common --features sse` from the workspace.

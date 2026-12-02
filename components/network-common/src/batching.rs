@@ -2,26 +2,26 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The one adaptive batching configuration and policy shared by every native
-//! network plugin that batches: the HTTP and gRPC sinks (host collection
+//! network plugin that batches: the HTTP and gRPC reactions (host collection
 //! limits) and the HTTP source's volatile ingress prefetch.
 //!
 //! Every plugin publishes the same `adaptive` object
 //! ([`AdaptiveBatchSettings`]), validates it with the same rule
 //! ([`AdaptiveBatchSettings::validate`]) and derives its parameters from the
 //! same throughput tiers. The only difference between users is the largest
-//! batch they can hold: [`MAX_BATCH_SIZE`] for sinks, the configured
+//! batch they can hold: [`MAX_BATCH_SIZE`] for reactions, the configured
 //! `ingressCapacity` for a source.
 
-use drasi_contracts::SinkBatching;
+use drasi_contracts::ReactionBatching;
 pub use drasi_http_common::adaptive_batcher::AdaptiveBatchConfig;
 use drasi_http_common::adaptive_batcher::ThroughputMonitor;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// Largest adaptive batch, in operations; the host's operation bound.
-pub const MAX_BATCH_SIZE: usize = SinkBatching::MAX_OPERATIONS;
+pub const MAX_BATCH_SIZE: usize = ReactionBatching::MAX_OPERATIONS;
 /// Largest adaptive wait, in milliseconds; the host's delay bound.
-pub const MAX_WAIT_MS: u64 = SinkBatching::MAX_DELAY_MS;
+pub const MAX_WAIT_MS: u64 = ReactionBatching::MAX_DELAY_MS;
 /// Largest throughput observation window, in milliseconds (one hour).
 pub const MAX_WINDOW_MS: u64 = 3_600_000;
 /// Default smallest batch target, used at idle throughput.
@@ -116,8 +116,8 @@ pub struct BatchLimit {
 }
 
 impl BatchLimit {
-    /// The host's operation bound, the limit of every batching sink.
-    pub const SINK: Self = Self {
+    /// The host's operation bound, the limit of every batching reaction.
+    pub const REACTION: Self = Self {
         value: MAX_BATCH_SIZE,
         name: "host batch operation bound",
     };
@@ -192,7 +192,7 @@ impl AdaptiveBatchSettings {
     }
 }
 
-/// A sink's live adaptive host-batching declaration.
+/// A reaction's live adaptive host-batching declaration.
 pub struct AdaptivePolicy {
     config: AdaptiveBatchConfig,
     monitor: ThroughputMonitor,
@@ -200,13 +200,13 @@ pub struct AdaptivePolicy {
 }
 
 impl AdaptivePolicy {
-    /// Builds a sink policy from the published settings and the sink's host
+    /// Builds a reaction policy from the published settings and the reaction's host
     /// collection byte bound.
     pub fn from_settings(
         settings: &AdaptiveBatchSettings,
         max_bytes: usize,
     ) -> anyhow::Result<Self> {
-        let config = settings.batch_config(BatchLimit::SINK)?;
+        let config = settings.batch_config(BatchLimit::REACTION)?;
         let policy = Self {
             monitor: ThroughputMonitor::new(config.throughput_window),
             config,
@@ -217,10 +217,10 @@ impl AdaptivePolicy {
     }
 
     /// The host batching declaration for the current throughput tier.
-    pub fn current(&self) -> SinkBatching {
+    pub fn current(&self) -> ReactionBatching {
         let (operations, delay) = self.config.parameters(self.monitor.get_throughput_level());
-        SinkBatching {
-            max_inputs: self.config.max_batch_size.min(SinkBatching::MAX_INPUTS),
+        ReactionBatching {
+            max_inputs: self.config.max_batch_size.min(ReactionBatching::MAX_INPUTS),
             max_operations: operations,
             max_bytes: self.max_bytes,
             max_delay_ms: delay.as_millis() as u64,
@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn one_validator_applies_the_same_bounds_with_the_users_limit() {
         let ok = AdaptiveBatchSettings::default();
-        assert!(ok.validate(BatchLimit::SINK).is_ok());
+        assert!(ok.validate(BatchLimit::REACTION).is_ok());
         assert!(ok.validate(BatchLimit::ingress(1000)).is_ok());
         assert_eq!(
             ok.validate(BatchLimit::ingress(999)),
@@ -279,7 +279,7 @@ mod tests {
         let with = |change: fn(&mut AdaptiveBatchSettings)| {
             let mut settings = AdaptiveBatchSettings::default();
             change(&mut settings);
-            settings.validate(BatchLimit::SINK)
+            settings.validate(BatchLimit::REACTION)
         };
         assert!(matches!(
             with(|s| s.min_batch_size = 0),
@@ -326,7 +326,7 @@ mod tests {
             max_wait_ms: 40,
             window_ms: 2500,
         };
-        let config = settings.batch_config(BatchLimit::SINK).unwrap();
+        let config = settings.batch_config(BatchLimit::REACTION).unwrap();
         assert_eq!(config.min_batch_size, 4);
         assert_eq!(config.max_batch_size, 2000);
         assert_eq!(config.min_wait_time, Duration::from_millis(3));
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn sink_policy_starts_idle_and_caps_inputs_at_the_host_bound() {
+    fn reaction_policy_starts_idle_and_caps_inputs_at_the_host_bound() {
         let settings = AdaptiveBatchSettings {
             max_batch_size: 5000,
             ..AdaptiveBatchSettings::default()
@@ -344,8 +344,8 @@ mod tests {
         let policy = AdaptivePolicy::from_settings(&settings, 1 << 20).unwrap();
         assert_eq!(
             policy.current(),
-            SinkBatching {
-                max_inputs: SinkBatching::MAX_INPUTS,
+            ReactionBatching {
+                max_inputs: ReactionBatching::MAX_INPUTS,
                 max_operations: DEFAULT_MIN_BATCH_SIZE,
                 max_bytes: 1 << 20,
                 max_delay_ms: DEFAULT_MIN_WAIT_MS,

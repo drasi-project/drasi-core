@@ -67,12 +67,12 @@ fn event(stream_name: &str, sequence: u64) -> Result<ChangeEnvelope> {
     .map_err(Into::into)
 }
 
-fn capture(name: &str) -> Result<Box<dyn EnvelopeSink>> {
-    let mut sink = HostCapture::new(
+fn capture(name: &str) -> Result<Box<dyn EnvelopeReaction>> {
+    let mut reaction = HostCapture::new(
         Arc::new(Mutex::new(Vec::new())),
         Arc::new(AtomicBool::new(false)),
     );
-    sink.descriptor = ComponentDescriptor::try_new(
+    reaction.descriptor = ComponentDescriptor::try_new(
         id(name),
         vec![PortDescriptor::new(
             PortId::try_new("in")?,
@@ -81,7 +81,7 @@ fn capture(name: &str) -> Result<Box<dyn EnvelopeSink>> {
             PipeRequirements::default(),
         )],
     )?;
-    Ok(Box::new(sink))
+    Ok(Box::new(reaction))
 }
 
 async fn observations(path: &Path, count: usize) -> Result<Vec<Value>> {
@@ -139,13 +139,13 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
             factory.specification(id("transformer"), json!({"observations":path}))?,
             factory,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
             capture("spare")?,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-2")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-2")
                 .expect("fixture component name"),
             capture("terminal")?,
         )

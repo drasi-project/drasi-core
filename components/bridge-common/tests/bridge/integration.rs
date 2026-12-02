@@ -10,11 +10,12 @@ use crate::{
     },
     state::{LogicalInput, MappingFile, SenderState},
     transport::connect,
-    AcceptanceBoundary, BridgeError, BridgeSink, BridgeSource, ErrorCode, PortableEnvelopeCodec,
+    AcceptanceBoundary, BridgeError, BridgeReaction, BridgeSource, ErrorCode,
+    PortableEnvelopeCodec,
 };
 use async_trait::async_trait;
 use drasi_lib::DrasiLib;
-use drasi_plugin_sdk::{PluginComponent, PluginSink, PluginSource};
+use drasi_plugin_sdk::{PluginComponent, PluginReaction, PluginSource};
 use tokio::sync::mpsc;
 
 struct Capture {
@@ -60,9 +61,9 @@ impl Component for Capture {
 }
 
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.output.send(input.envelope).await?;
@@ -98,8 +99,9 @@ async fn receiver_core_gated(
     let (mut capture, captured) = Capture::new(config.delivery)?;
     capture.gate = gate;
     let (mut specification, factory) = link.component(config, ComponentRole::Source)?;
-    let mut builder = ComponentBatch::builder().sink(
-        drasi_lib::graph::ComponentName::try_new("fixture-sink-1").expect("fixture component name"),
+    let mut builder = ComponentBatch::builder().reaction(
+        drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
+            .expect("fixture component name"),
         Box::new(capture),
     );
     let channel = if config.profile == Profile::Durable {
@@ -258,12 +260,12 @@ async fn exchange_each_portable_schema(link: Link) -> Result<()> {
     ] {
         let directory = Directory::new()?;
         let source_config = configuration(&directory, true, Profile::Volatile, schema);
-        let sink_config = configuration(&directory, false, Profile::Volatile, schema);
+        let reaction_config = configuration(&directory, false, Profile::Volatile, schema);
         let (right, _, mut captured) =
             receiver_core(link, &source_config, &directory.path().join("right")).await?;
         let (send, receive) = mpsc::channel(1);
-        let (sink_specification, sink_factory) =
-            link.component(&sink_config, ComponentRole::Sink)?;
+        let (reaction_specification, reaction_factory) =
+            link.component(&reaction_config, ComponentRole::Reaction)?;
         let batch = ComponentBatch::builder()
             .source(
                 drasi_lib::graph::ComponentName::try_new("fixture-source-1")
@@ -276,8 +278,8 @@ async fn exchange_each_portable_schema(link: Link) -> Result<()> {
             .component(
                 drasi_lib::graph::ComponentName::try_new("bridge-out")
                     .expect("fixture component name"),
-                sink_specification,
-                sink_factory,
+                reaction_specification,
+                reaction_factory,
             )
             .connect(
                 EdgeDefinition::new(endpoint("input", "out"), endpoint("bridge-out", "in")),
@@ -334,7 +336,7 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
     let directory = Directory::new()?;
     let schema = PortableDelivery::CompleteTransactions;
     let source_config = configuration(&directory, true, Profile::Durable, schema);
-    let sink_config = configuration(&directory, false, Profile::Durable, schema);
+    let reaction_config = configuration(&directory, false, Profile::Durable, schema);
     let (right, receiver_journal, mut captured) =
         receiver_core(link, &source_config, &directory.path().join("right")).await?;
     let receiver_journal = receiver_journal.expect("durable receiver journal");
@@ -348,7 +350,8 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
     )
     .await?;
     let admission = SourceAdmission::new(upstream.clone(), PortId::try_new("out")?).await?;
-    let (specification, sink_factory) = link.component(&sink_config, ComponentRole::Sink)?;
+    let (specification, reaction_factory) =
+        link.component(&reaction_config, ComponentRole::Reaction)?;
     let batch = ComponentBatch::builder()
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-2")
@@ -363,7 +366,7 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
             drasi_lib::graph::ComponentName::try_new("fixture-component-2")
                 .expect("fixture component name"),
             specification,
-            sink_factory,
+            reaction_factory,
         )
         .declare_resource(declaration("upstream", ResourceRole::StateStore))?
         .provide_resource(ResourceId::try_new("upstream")?, upstream.resource())?
@@ -443,7 +446,7 @@ async fn durable_sender_refuses_a_volatile_producer_when_wired() -> Result<()> {
 async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
     let directory = Directory::new()?;
     let schema = PortableDelivery::CompleteTransactions;
-    let sink_config = configuration(&directory, false, Profile::Durable, schema);
+    let reaction_config = configuration(&directory, false, Profile::Durable, schema);
     let upstream = channel(
         &directory.path().join("upstream"),
         "sender/out",
@@ -454,7 +457,8 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
     )
     .await?;
     let admission = SourceAdmission::new(upstream.clone(), PortId::try_new("out")?).await?;
-    let (specification, sink_factory) = link.component(&sink_config, ComponentRole::Sink)?;
+    let (specification, reaction_factory) =
+        link.component(&reaction_config, ComponentRole::Reaction)?;
     let batch = ComponentBatch::builder()
         .source(
             ComponentName::try_new("volatile-producer")?,
@@ -467,7 +471,7 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
         .component(
             ComponentName::try_new("durable-sender")?,
             specification,
-            sink_factory,
+            reaction_factory,
         )
         .declare_resource(declaration("upstream", ResourceRole::StateStore))?
         .provide_resource(ResourceId::try_new("upstream")?, upstream.resource())?
@@ -489,7 +493,7 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
         .await?;
     let _ = left.start().await;
     let observed = left.graph_control()?.observed();
-    let sender = &observed.components[&sink_config.sender_endpoint];
+    let sender = &observed.components[&reaction_config.sender_endpoint];
     let failure = sender.failure.as_ref().expect("sender binding failure");
     assert_eq!(failure.phase, FailurePhase::Binding, "{failure:?}");
     assert_eq!(failure.disposition, FailureDisposition::Terminal);
@@ -527,20 +531,20 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
         Profile::Volatile,
         PortableDelivery::Events,
     );
-    let sink_config = configuration(
+    let reaction_config = configuration(
         &directory,
         false,
         Profile::Volatile,
         PortableDelivery::Events,
     );
     let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
-    let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
+    let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
     source.start(&mut contexts::start()).await?;
-    sink.start(&mut contexts::start()).await?;
-    let control = sink.control().expect("started sink control");
+    reaction.start(&mut contexts::start()).await?;
+    let control = reaction.control().expect("started reaction control");
     let first = graph_input(5, 5)?;
-    sink.handle(input(first.clone())).await?;
-    let first_receipt = sink.last_receipt().unwrap().clone();
+    reaction.handle(input(first.clone())).await?;
+    let first_receipt = reaction.last_receipt().unwrap().clone();
     assert_eq!(first_receipt.boundary, AcceptanceBoundary::VolatileQueue);
     assert_eq!(control.status().await?.accepted, 1);
     assert_eq!(
@@ -548,7 +552,7 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
         Some(first_receipt)
     );
     let second = graph_input(99, 99)?;
-    let error = sink.handle(input(second.clone())).await.unwrap_err();
+    let error = reaction.handle(input(second.clone())).await.unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);
     let first_output = source.next().await?.unwrap().envelope;
     assert_eq!(first_output.system().sequence(), 1);
@@ -556,8 +560,8 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
         first_output.changes().operations(),
         first.changes().operations()
     );
-    sink.handle(input(second.clone())).await?;
-    let second_receipt = sink.last_receipt().unwrap().clone();
+    reaction.handle(input(second.clone())).await?;
+    let second_receipt = reaction.last_receipt().unwrap().clone();
     assert_eq!(
         second_receipt.admission.sequence, 2,
         "upstream gaps map to consecutive admission"
@@ -568,7 +572,7 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
         second_output.changes().operations(),
         second.changes().operations()
     );
-    sink.handle(input(second)).await?;
+    reaction.handle(input(second)).await?;
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(20), source.next())
             .await
@@ -582,7 +586,7 @@ async fn full_volatile_queue_keeps_receipts_and_control_live_and_retries_fifo() 
             .code,
         ErrorCode::Expired
     );
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
@@ -596,20 +600,20 @@ async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Re
         Profile::Volatile,
         PortableDelivery::Events,
     );
-    let sink_config = configuration(
+    let reaction_config = configuration(
         &directory,
         false,
         Profile::Volatile,
         PortableDelivery::Events,
     );
     let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
-    let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
+    let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
     source.start(&mut contexts::start()).await?;
-    sink.start(&mut contexts::start()).await?;
-    let control = sink.control().expect("started sink control");
+    reaction.start(&mut contexts::start()).await?;
+    let control = reaction.control().expect("started reaction control");
     let first = graph_input(5, 5)?;
-    sink.handle(input(first.clone())).await?;
-    let first_receipt = sink.last_receipt().unwrap().clone();
+    reaction.handle(input(first.clone())).await?;
+    let first_receipt = reaction.last_receipt().unwrap().clone();
 
     source.pause(&contexts::pause()).await?;
     assert_eq!(
@@ -619,7 +623,7 @@ async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Re
     );
     assert_eq!(control.status().await?.accepted, 1);
     let second = graph_input(7, 7)?;
-    let error = sink.handle(input(second.clone())).await.unwrap_err();
+    let error = reaction.handle(input(second.clone())).await.unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);
 
     source.resume(&contexts::resume()).await?;
@@ -627,22 +631,25 @@ async fn paused_receiver_refuses_new_data_as_busy_and_keeps_control_live() -> Re
         source.next().await?.unwrap().envelope.system().sequence(),
         1
     );
-    sink.handle(input(second.clone())).await?;
-    assert_eq!(sink.last_receipt().unwrap().admission.sequence, 2);
+    reaction.handle(input(second.clone())).await?;
+    assert_eq!(reaction.last_receipt().unwrap().admission.sequence, 2);
     let resumed = source.next().await?.unwrap().envelope;
     assert_eq!(resumed.system().sequence(), 2);
     assert_eq!(
         resumed.changes().operations(),
         second.changes().operations()
     );
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 /// A started volatile link with the retry limits of `retry` (both endpoints
 /// declare the same limits) whose receiver is paused.
-async fn paused_link(directory: &Directory, retry: Limits) -> Result<(BridgeSource, BridgeSink)> {
+async fn paused_link(
+    directory: &Directory,
+    retry: Limits,
+) -> Result<(BridgeSource, BridgeReaction)> {
     let config = |source| {
         let mut config = configuration(
             directory,
@@ -654,27 +661,27 @@ async fn paused_link(directory: &Directory, retry: Limits) -> Result<(BridgeSour
         config.limits.retry_budget_ms = retry.retry_budget_ms;
         config
     };
-    let (source_config, sink_config) = (config(true), config(false));
+    let (source_config, reaction_config) = (config(true), config(false));
     let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
-    let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
+    let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
     source.start(&mut contexts::start()).await?;
-    sink.start(&mut contexts::start()).await?;
+    reaction.start(&mut contexts::start()).await?;
     source.pause(&contexts::pause()).await?;
-    Ok((source, sink))
+    Ok((source, reaction))
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn sender_waits_out_a_one_second_receiver_pause_with_default_limits() -> Result<()> {
     let directory = Directory::new()?;
-    let (mut source, mut sink) = paused_link(&directory, Limits::default()).await?;
-    let (sent, resumed) = tokio::join!(sink.handle(input(graph_input(5, 5)?)), async {
+    let (mut source, mut reaction) = paused_link(&directory, Limits::default()).await?;
+    let (sent, resumed) = tokio::join!(reaction.handle(input(graph_input(5, 5)?)), async {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         source.resume(&contexts::resume()).await
     });
     resumed?;
     sent?;
-    assert_eq!(sink.last_receipt().unwrap().admission.sequence, 1);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert_eq!(reaction.last_receipt().unwrap().admission.sequence, 1);
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
@@ -687,9 +694,12 @@ async fn a_receiver_paused_longer_than_the_retry_budget_fails_the_input() -> Res
         retry_budget_ms: 300,
         ..Limits::default()
     };
-    let (mut source, mut sink) = paused_link(&directory, limits).await?;
+    let (mut source, mut reaction) = paused_link(&directory, limits).await?;
     let started = std::time::Instant::now();
-    let error = sink.handle(input(graph_input(5, 5)?)).await.unwrap_err();
+    let error = reaction
+        .handle(input(graph_input(5, 5)?))
+        .await
+        .unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);
     assert!(
         error
@@ -708,7 +718,7 @@ async fn a_receiver_paused_longer_than_the_retry_budget_fails_the_input() -> Res
         "{elapsed:?}"
     );
     assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
@@ -720,22 +730,22 @@ async fn stop_after_a_handle_dropped_in_its_retry_wait_releases_the_link() -> Re
         retry_delay_ms: 5_000,
         ..Limits::default()
     };
-    let (mut source, mut sink) = paused_link(&directory, limits).await?;
+    let (mut source, mut reaction) = paused_link(&directory, limits).await?;
     // The host drops `handle` on an aborting Stop or at its deadline.
     let interrupted = tokio::time::timeout(
         std::time::Duration::from_millis(300),
-        sink.handle(input(graph_input(5, 5)?)),
+        reaction.handle(input(graph_input(5, 5)?)),
     )
     .await;
     assert!(interrupted.is_err(), "the retry wait is still running");
     let stopping = std::time::Instant::now();
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     assert!(stopping.elapsed() < std::time::Duration::from_secs(1));
     // The released sender can start and deliver again.
     source.resume(&contexts::resume()).await?;
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(input(graph_input(6, 6)?)).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(graph_input(6, 6)?)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
@@ -789,7 +799,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
     use std::os::unix::fs::PermissionsExt;
     let directory = Directory::new()?;
     let source_config = configuration(&directory, true, Profile::Durable, PortableDelivery::Events);
-    let mut sink_config = configuration(
+    let mut reaction_config = configuration(
         &directory,
         false,
         Profile::Durable,
@@ -802,7 +812,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
     let proxy_path = directory.path().join("proxy.sock");
     let listener = tokio::net::UnixListener::bind(&proxy_path)?;
     std::fs::set_permissions(&proxy_path, std::fs::Permissions::from_mode(0o600))?;
-    if let Transport::Unix { data_path, .. } = &mut sink_config.transport {
+    if let Transport::Unix { data_path, .. } = &mut reaction_config.transport {
         *data_path = proxy_path.to_string_lossy().into();
     }
     let (right, receiver_journal, mut captured) =
@@ -834,9 +844,9 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
         anyhow::ensure!(matches!(&receipt, DataResponse::Receipt(_)));
         Ok::<_, anyhow::Error>(receipt)
     });
-    let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    sink.start(&mut contexts::start()).await?;
-    let error = sink
+    let mut reaction = BridgeReaction::new(reaction_config.clone(), GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    let error = reaction
         .handle(input(original.clone()))
         .await
         .expect_err("the receipt was lost on the wire");
@@ -848,7 +858,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
     else {
         panic!("committed receipt");
     };
-    assert!(sink.last_receipt().is_none());
+    assert!(reaction.last_receipt().is_none());
     let received = tokio::time::timeout(DEADLINE, captured.recv())
         .await?
         .expect("one received envelope");
@@ -857,14 +867,14 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
         original.changes().operations()
     );
     wait_ack(&receiver_journal, "capture", 1).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     receiver_journal.shutdown().await?;
-    drop(sink);
+    drop(reaction);
     drop(receiver_journal);
     drop(right);
     std::fs::remove_file(proxy_path)?;
-    if let Transport::Unix { data_path, .. } = &mut sink_config.transport {
+    if let Transport::Unix { data_path, .. } = &mut reaction_config.transport {
         if let Transport::Unix {
             data_path: original,
             ..
@@ -876,11 +886,12 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
     let (right, reopened, mut captured) =
         receiver_core(link, &source_config, &directory.path().join("receiver")).await?;
     let reopened = reopened.expect("durable receiver journal");
-    let mut sink = BridgeSink::new(sink_config, GRAPH.into())?;
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(input(replay_transport(&original, u64::MAX)?))
+    let mut reaction = BridgeReaction::new(reaction_config, GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction
+        .handle(input(replay_transport(&original, u64::MAX)?))
         .await?;
-    assert_eq!(sink.last_receipt(), Some(&remote_receipt));
+    assert_eq!(reaction.last_receipt(), Some(&remote_receipt));
     assert_eq!(reopened.progress().await?.accepted, 1);
     assert!(
         tokio::time::timeout(std::time::Duration::from_millis(30), captured.recv())
@@ -894,7 +905,8 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
         ContextValue::Bool(true),
     )?)?;
     assert_eq!(
-        sink.handle(input(conflict))
+        reaction
+            .handle(input(conflict))
             .await
             .expect_err("changed content conflicts")
             .bridge_cause()
@@ -902,7 +914,7 @@ async fn lost_wire_ack_resolves_exact_persisted_mapping(link: Link) -> Result<()
             .code,
         ErrorCode::Conflict
     );
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     reopened.shutdown().await?;
     Ok(())
@@ -919,7 +931,7 @@ async fn receiver_state_loss_and_missing_sender_state_never_create_fresh_input()
 async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
     let directory = Directory::new()?;
     let source_config = configuration(&directory, true, Profile::Durable, PortableDelivery::Events);
-    let sink_config = configuration(
+    let reaction_config = configuration(
         &directory,
         false,
         Profile::Durable,
@@ -929,14 +941,14 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
         receiver_core(link, &source_config, &directory.path().join("receiver")).await?;
     let journal = journal.expect("durable receiver journal");
     let original = upstream_input(&directory.path().join("upstream"), &graph_input(1, 1)?).await?;
-    let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(input(original.clone())).await?;
+    let mut reaction = BridgeReaction::new(reaction_config.clone(), GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(original.clone())).await?;
     tokio::time::timeout(DEADLINE, captured.recv())
         .await?
         .expect("one input");
     wait_ack(&journal, "capture", 1).await?;
-    let mut lost_sender = sink_config;
+    let mut lost_sender = reaction_config;
     lost_sender.mapping_directory = Some(
         directory
             .path()
@@ -944,7 +956,7 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
             .to_string_lossy()
             .into(),
     );
-    let mut empty_sender = BridgeSink::new(lost_sender, GRAPH.into())?;
+    let mut empty_sender = BridgeReaction::new(lost_sender, GRAPH.into())?;
     empty_sender.start(&mut contexts::start()).await?;
     assert_eq!(
         empty_sender
@@ -969,7 +981,8 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
     .await?;
     let empty = empty.expect("durable receiver journal");
     assert_eq!(
-        sink.handle(input(original))
+        reaction
+            .handle(input(original))
             .await
             .expect_err("lost receiver state is refused")
             .bridge_cause()
@@ -978,7 +991,7 @@ async fn state_loss_never_creates_fresh_input(link: Link) -> Result<()> {
         ErrorCode::StateLost
     );
     assert_eq!(empty.progress().await?.accepted, 0);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     empty.shutdown().await?;
     Ok(())
@@ -995,7 +1008,7 @@ async fn malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_contro
         Profile::Volatile,
         PortableDelivery::Events,
     );
-    let sink_config = configuration(
+    let reaction_config = configuration(
         &directory,
         false,
         Profile::Volatile,
@@ -1003,9 +1016,9 @@ async fn malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_contro
     );
     let mut source = BridgeSource::new(source_config, GRAPH.into(), None)?;
     source.start(&mut contexts::start()).await?;
-    let mut client = Client::new(sink_config.clone(), None);
+    let mut client = Client::new(reaction_config.clone(), None);
     let welcome = client.connect(None).await?;
-    let mut io = connect(&sink_config.transport, false, None, DEADLINE).await?;
+    let mut io = connect(&reaction_config.transport, false, None, DEADLINE).await?;
     let hello = DataHello {
         version: PROTOCOL_VERSION,
         generation: welcome.generation,
@@ -1044,10 +1057,10 @@ async fn malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_contro
             .accepted,
         0
     );
-    let mut replacement = Client::new(sink_config.clone(), None);
+    let mut replacement = Client::new(reaction_config.clone(), None);
     let replacement_welcome = replacement.connect(Some(&welcome.session)).await?;
     assert!(replacement_welcome.generation > welcome.generation);
-    let mut stale = connect(&sink_config.transport, false, None, DEADLINE).await?;
+    let mut stale = connect(&reaction_config.transport, false, None, DEADLINE).await?;
     write_message(&mut stale, Lane::DataHello, &hello, CONTROL_BYTES).await?;
     let stale_reply: DataResponse = read_message(&mut stale, Lane::Receipt, CONTROL_BYTES).await?;
     assert!(matches!(
@@ -1060,9 +1073,9 @@ async fn malformed_peer_and_stale_connections_do_not_stop_the_receiver_or_contro
     drop(stale);
     drop(io);
     let codec = PortableEnvelopeCodec::new(
-        sink_config.delivery,
-        sink_config.namespace.clone(),
-        sink_config.limits.clone(),
+        reaction_config.delivery,
+        reaction_config.namespace.clone(),
+        reaction_config.limits.clone(),
     )?;
     let input = graph_input(1, 1)?;
     let receipt = replacement
@@ -1199,16 +1212,16 @@ async fn sealed_volatile_cut_requires_actual_queue_handoff_and_revokes_old_lifet
         Profile::Volatile,
         PortableDelivery::Events,
     );
-    let sink_config = configuration(
+    let reaction_config = configuration(
         &directory,
         false,
         Profile::Volatile,
         PortableDelivery::Events,
     );
     let mut source = BridgeSource::new(source_config.clone(), GRAPH.into(), None)?;
-    let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
+    let mut reaction = BridgeReaction::new(reaction_config.clone(), GRAPH.into())?;
     source.start(&mut contexts::start()).await?;
-    sink.start(&mut contexts::start()).await?;
+    reaction.start(&mut contexts::start()).await?;
     {
         // The receiver accepts two control connections at a time; this
         // observer closes before the sender and its finishing seal connect.
@@ -1219,10 +1232,10 @@ async fn sealed_volatile_cut_requires_actual_queue_handoff_and_revokes_old_lifet
             "observing a sealed cut never seals"
         );
     }
-    sink.handle(input(graph_input(1, 1)?)).await?;
-    let control = sink.control().expect("started sink control");
+    reaction.handle(input(graph_input(1, 1)?)).await?;
+    let control = reaction.control().expect("started reaction control");
     let generation = control.status().await?.generation;
-    let cut = finish(&sink, &sink_config, None).await?;
+    let cut = finish(&reaction, &reaction_config, None).await?;
     assert_eq!(cut.position, 1);
     assert!(cut.required_subscribers.is_empty());
     assert_eq!(
@@ -1240,7 +1253,8 @@ async fn sealed_volatile_cut_requires_actual_queue_handoff_and_revokes_old_lifet
         .await
         .is_err());
     assert_eq!(
-        sink.handle(input(graph_input(2, 2)?))
+        reaction
+            .handle(input(graph_input(2, 2)?))
             .await
             .unwrap_err()
             .bridge_cause()
@@ -1253,7 +1267,7 @@ async fn sealed_volatile_cut_requires_actual_queue_handoff_and_revokes_old_lifet
         .await?
         .expect("accepted envelope still retained");
     assert!(observer.wait_drained(&cut, DEADLINE).await?.drained);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     assert!(observer.sealed_cut().await.is_err());
     source.start(&mut contexts::start()).await?;
@@ -1288,7 +1302,7 @@ async fn durable_cut_drains_through_the_journal_owners_subscriber_progress() -> 
 async fn durable_cut_drains_through_journal_progress(link: Link) -> Result<()> {
     let directory = Directory::new()?;
     let source_config = configuration(&directory, true, Profile::Durable, PortableDelivery::Events);
-    let sink_config = configuration(
+    let reaction_config = configuration(
         &directory,
         false,
         Profile::Durable,
@@ -1304,13 +1318,13 @@ async fn durable_cut_drains_through_journal_progress(link: Link) -> Result<()> {
     .await?;
     let journal = journal.expect("durable receiver journal");
     let original = upstream_input(&directory.path().join("upstream"), &graph_input(1, 1)?).await?;
-    let mut sink = BridgeSink::new(sink_config.clone(), GRAPH.into())?;
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(input(original)).await?;
+    let mut reaction = BridgeReaction::new(reaction_config.clone(), GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(original)).await?;
     tokio::time::timeout(DEADLINE, captured.recv())
         .await?
         .expect("consumer is handling");
-    let cut = finish(&sink, &sink_config, None).await?;
+    let cut = finish(&reaction, &reaction_config, None).await?;
     assert!(cut.required_subscribers.is_empty());
     let mut observer = observe(&source_config, None).await?;
     assert_eq!(observer.sealed_cut().await?, Some(cut.clone()));
@@ -1325,7 +1339,7 @@ async fn durable_cut_drains_through_journal_progress(link: Link) -> Result<()> {
     assert!(journal.progress().await?.processed["capture"] < cut.position);
     release.notify_one();
     wait_ack(&journal, "capture", cut.position).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     right.shutdown().await?;
     journal.shutdown().await?;
     assert!(observer.sealed_cut().await.is_err());
@@ -1360,23 +1374,25 @@ async fn durable_sender_erase_removes_its_mapping_idempotently() -> Result<()> {
         .await?;
     state.shutdown().await?;
     assert!(path.is_file());
-    let mut sink = BridgeSink::new(config, GRAPH.into())?;
-    sink.start(&mut contexts::start()).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    sink.dispose(&contexts::dispose(
-        DisposeReason::Shutdown,
-        StateIntent::Preserve,
-        1,
-    )?)
-    .await?;
-    assert!(path.is_file(), "a preserving dispose keeps the mapping");
-    for _ in 0..2 {
-        sink.dispose(&contexts::dispose(
-            DisposeReason::Removal,
-            StateIntent::Erase,
+    let mut reaction = BridgeReaction::new(config, GRAPH.into())?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction
+        .dispose(&contexts::dispose(
+            DisposeReason::Shutdown,
+            StateIntent::Preserve,
             1,
         )?)
         .await?;
+    assert!(path.is_file(), "a preserving dispose keeps the mapping");
+    for _ in 0..2 {
+        reaction
+            .dispose(&contexts::dispose(
+                DisposeReason::Removal,
+                StateIntent::Erase,
+                1,
+            )?)
+            .await?;
         assert!(!path.exists());
     }
     Ok(())
@@ -1392,8 +1408,8 @@ async fn sender_mapping_lock_refuses_a_second_owner() -> Result<()> {
         Profile::Durable,
         PortableDelivery::Events,
     );
-    let mut first = BridgeSink::new(config.clone(), GRAPH.into())?;
-    let mut second = BridgeSink::new(config, GRAPH.into())?;
+    let mut first = BridgeReaction::new(config.clone(), GRAPH.into())?;
+    let mut second = BridgeReaction::new(config, GRAPH.into())?;
     first.start(&mut contexts::start()).await?;
     let error = second.start(&mut contexts::start()).await.unwrap_err();
     assert_eq!(error.bridge_cause().unwrap().code, ErrorCode::Busy);

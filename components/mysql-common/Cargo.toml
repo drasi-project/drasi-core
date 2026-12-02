@@ -28,7 +28,7 @@ categories = ["database"]
 workspace = true
 
 [features]
-# The stored-procedure sink's session: destination-cursor delivery and
+# The stored-procedure reaction's session: destination-cursor delivery and
 # parameter conversion.
 storedproc = [
     "dep:drasi-storedproc-common",

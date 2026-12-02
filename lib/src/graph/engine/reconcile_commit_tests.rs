@@ -312,9 +312,9 @@ impl crate::graph::EnvelopeSource for Source {
         std::future::pending().await
     }
 }
-struct Sink(ComponentDescriptor);
+struct Reaction(ComponentDescriptor);
 #[async_trait]
-impl crate::graph::Component for Sink {
+impl crate::graph::Component for Reaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -324,22 +324,23 @@ impl crate::graph::Component for Sink {
     crate::passive_component_lifecycle!();
 }
 #[async_trait]
-impl crate::graph::EnvelopeSink for Sink {
-    fn completion(&self) -> crate::graph::SinkCompletion {
-        crate::graph::SinkCompletion::Handled
+impl crate::graph::EnvelopeReaction for Reaction {
+    fn completion(&self) -> crate::graph::ReactionCompletion {
+        crate::graph::ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: crate::graph::InputEnvelope) -> anyhow::Result<()> {
         Ok(())
     }
 }
 
-struct SinkFactory(FactoryDescriptor);
+struct ReactionFactory(FactoryDescriptor);
 
-impl SinkFactory {
+impl ReactionFactory {
     fn new() -> Self {
         Self(FactoryDescriptor {
-            implementation: ImplementationIdentity::try_new("test/reconcile-sink", "1").unwrap(),
-            role: ComponentRole::Sink,
+            implementation: ImplementationIdentity::try_new("test/reconcile-reaction", "1")
+                .unwrap(),
+            role: ComponentRole::Reaction,
             configuration_version: 1,
             configuration: ConfigurationSchema::default(),
             dependencies: BTreeMap::new(),
@@ -349,8 +350,8 @@ impl SinkFactory {
     fn specification(&self) -> ComponentSpecification {
         ComponentSpecification {
             descriptor: descriptor(2, false),
-            role: ComponentRole::Sink,
-            completion: Some(crate::graph::SinkCompletion::Handled),
+            role: ComponentRole::Reaction,
+            completion: Some(crate::graph::ReactionCompletion::Handled),
             implementation: self.0.implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -360,7 +361,7 @@ impl SinkFactory {
 }
 
 #[async_trait]
-impl ComponentFactory for SinkFactory {
+impl ComponentFactory for ReactionFactory {
     fn describe(
         &self,
         _context: &crate::graph::ConstructionContext,
@@ -390,7 +391,7 @@ impl ComponentFactory for SinkFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::sink(Box::new(Sink(
+        Ok(ConstructedComponent::reaction(Box::new(Reaction(
             context.specification.descriptor.clone(),
         ))))
     }
@@ -498,7 +499,7 @@ fn descriptor(value: u128, output: bool) -> ComponentDescriptor {
 async fn busy_start_group_does_not_drop_unrelated_start_requests() {
     let (graph, mut operations, _, _, _) = fixture().await;
     let source = graph.ids[&id(1)];
-    let sink = graph.ids[&id(2)];
+    let reaction = graph.ids[&id(2)];
     update(&graph, |state| {
         state.components.get_mut(&id(1)).unwrap().lifecycle = ComponentLifecycle::Failed;
         state.components.get_mut(&id(2)).unwrap().lifecycle = ComponentLifecycle::Running;
@@ -508,7 +509,7 @@ async fn busy_start_group_does_not_drop_unrelated_start_requests() {
     let (reply, mut blocked) = oneshot::channel();
     operations.begin_start(&graph, BTreeSet::from([source]), Some(reply), true);
     let (reply, independent) = oneshot::channel();
-    operations.begin_start(&graph, BTreeSet::from([sink]), Some(reply), true);
+    operations.begin_start(&graph, BTreeSet::from([reaction]), Some(reply), true);
     operations.advance_start(&graph).unwrap();
     assert!(matches!(
         blocked.try_recv(),
@@ -1091,16 +1092,16 @@ impl ComponentFactory for StartupBindingSourceFactory {
 fn startup_binding_batch(
     source: Option<Arc<StartupBindingSourceFactory>>,
 ) -> crate::graph::ComponentBatch {
-    let sink = Arc::new(SinkFactory::new());
+    let reaction = Arc::new(ReactionFactory::new());
     let edge = EdgeDefinition::new(
         Endpoint::new(id(1), crate::graph::PortId::try_new("out").unwrap()),
         Endpoint::new(id(2), crate::graph::PortId::try_new("in").unwrap()),
     );
     let mut builder = Graph::builder("startup-binding")
         .component(
-            ComponentName::try_new("sink").unwrap(),
-            sink.specification(),
-            sink,
+            ComponentName::try_new("reaction").unwrap(),
+            reaction.specification(),
+            reaction,
         )
         .lifecycle_policy(id(2), LifecyclePolicy { auto_start: false });
     let missing_source = source.is_none();
@@ -1291,15 +1292,15 @@ async fn start_members_preserves_missing_declaration_waits() {
         report.components[&id(2)],
         StartOutcome::NotCreated
     ));
-    let sink = &publication.observed.components[&id(2)];
-    assert_eq!(sink.realization, RealizationState::Blocked);
-    assert_eq!(sink.lifecycle, ComponentLifecycle::Stopped);
-    assert!(!sink.started);
-    assert!(sink.failure.is_none());
-    assert!(sink
+    let reaction = &publication.observed.components[&id(2)];
+    assert_eq!(reaction.realization, RealizationState::Blocked);
+    assert_eq!(reaction.lifecycle, ComponentLifecycle::Stopped);
+    assert!(!reaction.started);
+    assert!(reaction.failure.is_none());
+    assert!(reaction
         .waiting_for
         .contains(&crate::graph::DependencyWait::Component { id: id(1) }));
-    assert!(sink
+    assert!(reaction
         .waiting_for
         .contains(&crate::graph::DependencyWait::Connection {
             endpoint: Endpoint::new(id(2), crate::graph::PortId::try_new("in").unwrap()),
@@ -1800,7 +1801,7 @@ async fn fixture() -> (
     ReconciliationPreview,
     Prepared,
 ) {
-    let sink_factory = Arc::new(SinkFactory::new());
+    let reaction_factory = Arc::new(ReactionFactory::new());
     let edge = EdgeDefinition::new(
         Endpoint::new(id(1), crate::graph::PortId::try_new("out").unwrap()),
         Endpoint::new(id(2), crate::graph::PortId::try_new("in").unwrap()),
@@ -1811,9 +1812,9 @@ async fn fixture() -> (
             Box::new(Source(descriptor(1, true))),
         )
         .component(
-            ComponentName::try_new("sink").unwrap(),
-            sink_factory.specification(),
-            sink_factory,
+            ComponentName::try_new("reaction").unwrap(),
+            reaction_factory.specification(),
+            reaction_factory,
         )
         .bind_stream(
             edge.from.clone(),
@@ -1878,10 +1879,10 @@ async fn failed_commit_preflight_preserves_slots_bindings_counters_and_publicati
             }
             _ => {}
         }
-        let sink_index = graph.ids[&id(2)];
-        let held = (fault == 4).then(|| graph.components[sink_index].take().unwrap());
-        let old_slot = graph.components[sink_index].clone();
-        let peer = operations.peer_controls[&sink_index].clone();
+        let reaction_index = graph.ids[&id(2)];
+        let held = (fault == 4).then(|| graph.components[reaction_index].take().unwrap());
+        let old_slot = graph.components[reaction_index].clone();
+        let peer = operations.peer_controls[&reaction_index].clone();
         if fault == 5 {
             graph.peers.remove(&id(2), old_slot.generation).unwrap();
         }
@@ -1917,7 +1918,7 @@ async fn failed_commit_preflight_preserves_slots_bindings_counters_and_publicati
         assert!(Arc::ptr_eq(&desired, &graph.desired.borrow()));
         assert!(Arc::ptr_eq(&observed, &graph.observed()));
         assert!(Arc::ptr_eq(&inspection, &graph.inspector.snapshot()));
-        assert!(Arc::ptr_eq(&old_slot, &graph.components[sink_index]));
+        assert!(Arc::ptr_eq(&old_slot, &graph.components[reaction_index]));
         assert_eq!(
             counters,
             (
@@ -1936,7 +1937,14 @@ async fn failed_commit_preflight_preserves_slots_bindings_counters_and_publicati
             assert!(Arc::ptr_eq(&before, &controls.0[&id]));
         }
         drop(held);
-        assert_eq!(graph.components[sink_index].take().unwrap().inputs.len(), 1);
+        assert_eq!(
+            graph.components[reaction_index]
+                .take()
+                .unwrap()
+                .inputs
+                .len(),
+            1
+        );
         if fault != 5 {
             peer.not_ready().unwrap();
         }
@@ -1980,8 +1988,10 @@ async fn commit_publishes_one_coherent_revision_and_fences_replaced_control() {
 async fn draining_stop_keeps_suspended_start_members_in_their_original_report() {
     let (graph, mut operations, controls, _, _) = fixture().await;
     let source = graph.ids[&id(1)];
-    let sink = graph.ids[&id(2)];
-    operations.launch(&graph, sink, Operation::Process).unwrap();
+    let reaction = graph.ids[&id(2)];
+    operations
+        .launch(&graph, reaction, Operation::Process)
+        .unwrap();
     let (reply, mut started) = oneshot::channel();
     operations.begin_start(&graph, BTreeSet::from([source]), Some(reply), true);
     let (_cancel, mut cancel) = watch::channel(false);
@@ -1990,7 +2000,7 @@ async fn draining_stop_keeps_suspended_start_members_in_their_original_report() 
         &mut operations,
         &controls,
         &mut cancel,
-        &BTreeSet::from([source, sink]),
+        &BTreeSet::from([source, reaction]),
     )
     .await
     .unwrap();
@@ -2002,7 +2012,7 @@ async fn draining_stop_keeps_suspended_start_members_in_their_original_report() 
     assert!(!operations.active.contains_key(&source));
     let (reply, _) = oneshot::channel();
     operations
-        .begin_stop(&graph, BTreeSet::from([source, sink]), reply)
+        .begin_stop(&graph, BTreeSet::from([source, reaction]), reply)
         .unwrap();
     operations.advance_start(&graph).unwrap();
     let report = started.await.unwrap().unwrap();
@@ -2104,7 +2114,7 @@ async fn reconciliation_wires_retained_inflight_constructor() {
                 .ensure_committed()?;
             state.initializing.notified().await;
             let source = control.component_handle_by_id(&id(1))?;
-            let sink = control.component_handle_by_id(&id(2))?;
+            let reaction = control.component_handle_by_id(&id(2))?;
             let mut wiring = Box::pin(control.reconcile_components(
                 initial,
                 desired,
@@ -2143,7 +2153,7 @@ async fn reconciliation_wires_retained_inflight_constructor() {
                     .await?;
             }
             let source_before = source.observed()?;
-            let sink_before = sink.observed()?;
+            let reaction_before = reaction.observed()?;
             let held_binding = control.observed().relationships.get(&edge).cloned();
             state.release.notify_one();
             let report = match premature {
@@ -2168,15 +2178,15 @@ async fn reconciliation_wires_retained_inflight_constructor() {
                     .await?;
             }
             let source_after = source.observed()?;
-            let sink_after = sink.observed()?;
+            let reaction_after = reaction.observed()?;
             let binding = control.observed().relationships.get(&edge).cloned();
             let early_disposals = state.disposals.load(std::sync::atomic::Ordering::SeqCst);
             Ok::<_, anyhow::Error>((
                 source_before,
-                sink_before,
+                reaction_before,
                 report,
                 source_after,
-                sink_after,
+                reaction_after,
                 held_binding,
                 binding,
                 early_disposals,
@@ -2189,10 +2199,10 @@ async fn reconciliation_wires_retained_inflight_constructor() {
     });
     let (
         source_before,
-        sink_before,
+        reaction_before,
         report,
         source_after,
-        sink_after,
+        reaction_after,
         held_binding,
         binding,
         early_disposals,
@@ -2208,13 +2218,13 @@ async fn reconciliation_wires_retained_inflight_constructor() {
     assert!(report.creation.is_empty());
     assert_eq!(source_before.realization, RealizationState::Creating);
     assert_eq!(source_before.generation, source_after.generation);
-    assert_eq!(sink_before.generation, sink_after.generation);
+    assert_eq!(reaction_before.generation, reaction_after.generation);
     assert_eq!(source_after.realization, RealizationState::Created);
-    assert_eq!(sink_after.realization, RealizationState::Created);
+    assert_eq!(reaction_after.realization, RealizationState::Created);
     assert!(source_after.failure.is_none());
-    assert!(sink_after.failure.is_none());
+    assert!(reaction_after.failure.is_none());
     assert!(!source_after.started);
-    assert!(!sink_after.started);
+    assert!(!reaction_after.started);
     let held_binding = held_binding.expect("initial wiring waited for retained initialization");
     assert_eq!(held_binding.binding, BindingState::Declared);
     assert!(held_binding.failure.is_none());

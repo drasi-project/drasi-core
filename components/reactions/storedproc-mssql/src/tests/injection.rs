@@ -68,7 +68,7 @@ fn unsafe_templates_are_rejected_at_construction() {
                 !format!("{error:#}").is_empty(),
                 "{template} must explain the rejection"
             );
-            assert!(sink(configuration).is_err(), "{template}");
+            assert!(reaction(configuration).is_err(), "{template}");
         }
     }
 }
@@ -76,8 +76,8 @@ fn unsafe_templates_are_rejected_at_construction() {
 #[test]
 fn parameter_only_templates_are_accepted() -> Result<()> {
     for template in SAFE {
-        sink(with_default(template))?;
-        sink(with_route(template))?;
+        reaction(with_default(template))?;
+        reaction(with_route(template))?;
     }
     Ok(())
 }
@@ -93,7 +93,7 @@ fn a_rejection_names_the_template_location_and_the_rule() {
 
 #[test]
 fn hostile_values_are_bound_never_interpolated() -> Result<()> {
-    let sink = sink(with_default(
+    let reaction = reaction(with_default(
         "EXEC dbo.p {{param after.name}}, {{param (json after)}}",
     ))?;
     let hostile = "O'Brien'); DROP TABLE dbo.Effects; --";
@@ -107,7 +107,7 @@ fn hostile_values_are_bound_never_interpolated() -> Result<()> {
             )],
         )],
     )?;
-    let command = sink.render(&batch.item(0)?)?.expect("rendered command");
+    let command = reaction.render(&batch.item(0)?)?.expect("rendered command");
     assert_eq!(command.sql, "EXEC dbo.p @P1, @P2");
     assert!(!command.sql.contains("DROP"));
     assert_eq!(command.parameters[0], json!(hostile));

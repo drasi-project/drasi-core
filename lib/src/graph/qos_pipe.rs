@@ -2053,7 +2053,7 @@ impl EnvelopeReceiver for Receiver {
 
     async fn receive_batch(
         &mut self,
-        limits: super::SinkBatching,
+        limits: super::ReactionBatching,
         port: &super::PortId,
     ) -> Result<Vec<Delivery>, PipeError> {
         limits.validate().map_err(PipeError::Backend)?;
@@ -2137,7 +2137,7 @@ impl EnvelopeReceiver for Receiver {
                 let execution_context = state.contexts.get(&position).cloned().unwrap_or_default();
                 let bytes = match &self.batch {
                     Some(batch) => batch.buffer.size(&envelope, &execution_context)?,
-                    None => super::SinkBatching::input_size(&super::InputEnvelope {
+                    None => super::ReactionBatching::input_size(&super::InputEnvelope {
                         execution_context: execution_context.clone(),
                         port: port.clone(),
                         envelope: envelope.clone(),

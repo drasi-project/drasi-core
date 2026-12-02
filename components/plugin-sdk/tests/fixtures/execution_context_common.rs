@@ -9,8 +9,8 @@ use drasi_contracts::{
         WorkerCompletion,
     },
     ComponentDescriptor, ComponentRole, GraphChangeCodec, ImplementationIdentity, InputEnvelope,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, SinkBatching,
-    SinkCompletion, StreamId, SystemMetadata,
+    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, ReactionBatching,
+    ReactionCompletion, StreamId, SystemMetadata,
 };
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -21,7 +21,7 @@ use drasi_plugin_sdk::{
         ExecutionContext, ExecutionScope, OpenTelemetryContextAdapter, TraceContextAdapter,
         TraceContextV1,
     },
-    PluginComponent, PluginSink, PluginSource, PluginTransformer,
+    PluginComponent, PluginReaction, PluginSource, PluginTransformer,
 };
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
@@ -100,7 +100,7 @@ pub fn definition() -> anyhow::Result<sdk::PluginDefinition> {
         vec![
             Arc::new(Factory(ComponentRole::Source)),
             Arc::new(Factory(ComponentRole::Transformer)),
-            Arc::new(Factory(ComponentRole::Sink)),
+            Arc::new(Factory(ComponentRole::Reaction)),
         ],
         vec![GraphChangeCodec::schema()],
     )
@@ -134,7 +134,7 @@ impl sdk::Factory for Factory {
         let name = match self.0 {
             ComponentRole::Source => "test/context-source",
             ComponentRole::Transformer => "test/context-transformer",
-            _ => "test/context-sink",
+            _ => "test/context-reaction",
         };
         let directions = match self.0 {
             ComponentRole::Source => vec![PortDirection::Output],
@@ -166,10 +166,10 @@ impl sdk::Factory for Factory {
                     )
                 })
                 .collect(),
-            completion: (self.0 == ComponentRole::Sink).then_some(SinkCompletion::Handled),
+            completion: (self.0 == ComponentRole::Reaction).then_some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 services: sdk::HostServices {
-                    sink_batching: self.0 == ComponentRole::Sink,
+                    reaction_batching: self.0 == ComponentRole::Reaction,
                     ..Default::default()
                 },
                 ..Default::default()
@@ -210,7 +210,7 @@ impl sdk::Factory for Factory {
             component: match self.0 {
                 ComponentRole::Source => sdk::Component::Source(value),
                 ComponentRole::Transformer => sdk::Component::Transformer(value),
-                _ => sdk::Component::Sink(value),
+                _ => sdk::Component::Reaction(value),
             },
             control_handler: None,
         })
@@ -403,12 +403,12 @@ impl PluginTransformer for Probe {
 }
 
 #[async_trait]
-impl PluginSink for Probe {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl PluginReaction for Probe {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
-    fn batching(&self) -> anyhow::Result<Option<SinkBatching>> {
-        Ok(Some(SinkBatching {
+    fn batching(&self) -> anyhow::Result<Option<ReactionBatching>> {
+        Ok(Some(ReactionBatching {
             max_inputs: 8,
             max_operations: 8,
             max_bytes: 64 * 1024,
@@ -419,10 +419,10 @@ impl PluginSink for Probe {
         self.handle_batch(vec![input]).await
     }
     async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> anyhow::Result<()> {
-        anyhow::ensure!(self.running, "sink stopped");
+        anyhow::ensure!(self.running, "reaction stopped");
         let operation = ExecutionContext::current();
         let span = if self.tracing() {
-            tracing::info_span!("fixture.sink")
+            tracing::info_span!("fixture.reaction")
         } else {
             tracing::Span::none()
         };
@@ -432,7 +432,7 @@ impl PluginSink for Probe {
                 .map(|input| input.execution_context.clone())
                 .collect::<Vec<_>>();
             self.worker().await?;
-            record("sink", &operation, &contexts);
+            record("reaction", &operation, &contexts);
             Ok(())
         }
         .instrument(span)

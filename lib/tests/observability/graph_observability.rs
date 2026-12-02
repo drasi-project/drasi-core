@@ -54,9 +54,9 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
             Ok(self.1.take())
         }
     }
-    struct Sink(ComponentDescriptor);
+    struct Reaction(ComponentDescriptor);
     #[async_trait]
-    impl Component for Sink {
+    impl Component for Reaction {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -66,9 +66,9 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl EnvelopeSink for Sink {
-        fn completion(&self) -> SinkCompletion {
-            SinkCompletion::Handled
+    impl EnvelopeReaction for Reaction {
+        fn completion(&self) -> ReactionCompletion {
+            ReactionCompletion::Handled
         }
         async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
             assert_eq!(input.envelope.changes().operations().len(), 1);
@@ -122,11 +122,11 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
                     Some(OutputEnvelope::new(port("out"), input)),
                 )),
             )
-            .sink(
-                name("sink"),
-                Box::new(Sink(
+            .reaction(
+                name("reaction"),
+                Box::new(Reaction(
                     ComponentDescriptor::try_new(
-                        id("sink"),
+                        id("reaction"),
                         vec![PortDescriptor::new(
                             port("in"),
                             PortDirection::Input,
@@ -143,7 +143,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .connect(
-                edge(&id("query"), &id("sink")),
+                edge(&id("query"), &id("reaction")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             );
         let mut graph = query_support::add_query(
@@ -272,11 +272,11 @@ async fn processing_failure_and_cancellation_have_one_local_outcome() {
                         cancel,
                     }),
                 )
-                .sink(
-                    name("sink"),
-                    Box::new(CollectSink::new(
-                        id("sink"),
-                        "sink",
+                .reaction(
+                    name("reaction"),
+                    Box::new(CollectReaction::new(
+                        id("reaction"),
+                        "reaction",
                         &["in"],
                         Arc::default(),
                     )),
@@ -288,7 +288,7 @@ async fn processing_failure_and_cancellation_have_one_local_outcome() {
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 )
                 .connect(
-                    edge(&id("pending"), &id("sink")),
+                    edge(&id("pending"), &id("reaction")),
                     Box::new(BoundedPipeConfig { capacity: 1 }),
                 )
                 .build()
@@ -513,18 +513,18 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
                     vec![output(root(&id("source"), "source", 1, &[1]))],
                 )),
             )
-            .sink(
-                name("sink"),
-                Box::new(CollectSink::new(
-                    id("sink"),
-                    "sink",
+            .reaction(
+                name("reaction"),
+                Box::new(CollectReaction::new(
+                    id("reaction"),
+                    "reaction",
                     &["in"],
                     Arc::default(),
                 )),
             )
             .bind_stream(endpoint(&id("source"), "out"), stream("source"))
             .connect(
-                edge(&id("source"), &id("sink")),
+                edge(&id("source"), &id("reaction")),
                 Box::new(RetainedPipeConfig {
                     resource,
                     capacity,
@@ -655,23 +655,23 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
                     admission: admission.clone(),
                 }),
             )
-            .sink(
-                name("sink"),
-                Box::new(CollectSink::new(
-                    id("sink"),
-                    "sink",
+            .reaction(
+                name("reaction"),
+                Box::new(CollectReaction::new(
+                    id("reaction"),
+                    "reaction",
                     &["in"],
                     received.clone(),
                 )),
             )
             .bind_stream(endpoint(&id("source"), "out"), stream("source"))
             .connect(
-                edge(&id("source"), &id("sink")),
-                Box::new(
-                    channel
-                        .definition()
-                        .pipe(resource, "sink", SubscriptionStart::Earliest),
-                ),
+                edge(&id("source"), &id("reaction")),
+                Box::new(channel.definition().pipe(
+                    resource,
+                    "reaction",
+                    SubscriptionStart::Earliest,
+                )),
             )
             .build()
             .unwrap();
@@ -688,7 +688,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
                 );
                 let input = root(&id("client"), "client", 1, &[1]);
                 let receipt = admission.admit(&session, 1, &input).await.unwrap();
-                while channel.progress().await.unwrap().processed["sink"] < receipt.position {
+                while channel.progress().await.unwrap().processed["reaction"] < receipt.position {
                     tokio::task::yield_now().await;
                 }
                 let duplicate = admission.admit(&session, 1, &input).await.unwrap();
@@ -826,7 +826,7 @@ fn id(label: &str) -> ComponentId {
     component(match label {
         "source" => 1,
         "query" => 2,
-        "sink" => 3,
+        "reaction" => 3,
         "pending" => 4,
         "service" => 5,
         "transform" => 6,
@@ -912,18 +912,18 @@ async fn burst_case(count: usize, continuation: bool, tracing: bool) {
                     sequence: 0,
                 }),
             )
-            .sink(
+            .reaction(
                 name("one"),
-                Box::new(CollectSink::new(
+                Box::new(CollectReaction::new(
                     id("one"),
                     "one",
                     &["in"],
                     collected.clone(),
                 )),
             )
-            .sink(
+            .reaction(
                 name("two"),
-                Box::new(CollectSink::new(
+                Box::new(CollectReaction::new(
                     id("two"),
                     "two",
                     &["in"],
@@ -1017,7 +1017,7 @@ async fn burst_case(count: usize, continuation: bool, tracing: bool) {
         assert_eq!(number("transformer.confirm_outputs"), attempts);
         assert_eq!(number("component.confirm_outputs"), 0);
         assert_eq!(number("pipe.send"), 1 + 2 * produced);
-        assert_eq!(number("sink.handle"), 2 * produced);
+        assert_eq!(number("reaction.handle"), 2 * produced);
         assert!(finished
             .iter()
             .all(|span| span.fields.get("outcome").map(String::as_str) == Some("success")));
@@ -1065,18 +1065,18 @@ async fn off_has_no_production_series_or_operation_spans() {
                     vec![output(root(&id("source"), "source", 1, &[1]))],
                 )),
             )
-            .sink(
-                name("sink"),
-                Box::new(CollectSink::new(
-                    id("sink"),
-                    "sink",
+            .reaction(
+                name("reaction"),
+                Box::new(CollectReaction::new(
+                    id("reaction"),
+                    "reaction",
                     &["in"],
                     Arc::default(),
                 )),
             )
             .bind_stream(endpoint(&id("source"), "out"), stream("source"))
             .connect(
-                edge(&id("source"), &id("sink")),
+                edge(&id("source"), &id("reaction")),
                 Box::new(BoundedPipeConfig { capacity: 1 }),
             )
             .build()
@@ -1121,18 +1121,18 @@ async fn retained_and_multicast_backlog_counts_physical_records_not_subscribers_
                 vec![output(root(&id("source"), "source", 1, &[1]))],
             )),
         )
-        .sink(
+        .reaction(
             name("one"),
-            Box::new(CollectSink::new(
+            Box::new(CollectReaction::new(
                 id("one"),
                 "one",
                 &["in"],
                 received.clone(),
             )),
         )
-        .sink(
+        .reaction(
             name("two"),
-            Box::new(CollectSink::new(
+            Box::new(CollectReaction::new(
                 id("two"),
                 "two",
                 &["in"],
@@ -1204,9 +1204,14 @@ fn named_pipeline(metrics: &RecordingMetrics) -> Graph {
             name("source"),
             Box::new(IdleSource(descriptor(&id("source"), &[], &["out"]))),
         )
-        .sink(
+        .reaction(
             name("one"),
-            Box::new(CollectSink::new(id("one"), "one", &["in"], Arc::default())),
+            Box::new(CollectReaction::new(
+                id("one"),
+                "one",
+                &["in"],
+                Arc::default(),
+            )),
         )
         .bind_stream(endpoint(&id("source"), "out"), stream("source"))
         .connect(
@@ -1345,13 +1350,23 @@ async fn queue_edge_info_names_both_ends_of_each_bound_edge() {
             name("source"),
             Box::new(IdleSource(descriptor(&id("source"), &[], &["out"]))),
         )
-        .sink(
+        .reaction(
             name("one"),
-            Box::new(CollectSink::new(id("one"), "one", &["in"], Arc::default())),
+            Box::new(CollectReaction::new(
+                id("one"),
+                "one",
+                &["in"],
+                Arc::default(),
+            )),
         )
-        .sink(
+        .reaction(
             name("two"),
-            Box::new(CollectSink::new(id("two"), "two", &["in"], Arc::default())),
+            Box::new(CollectReaction::new(
+                id("two"),
+                "two",
+                &["in"],
+                Arc::default(),
+            )),
         )
         .bind_stream(endpoint(&id("source"), "out"), stream("source"))
         .connect(
@@ -1477,9 +1492,14 @@ async fn queue_edge_info_reports_each_producer_of_a_shared_input_queue() {
             name("client"),
             Box::new(IdleSource(descriptor(&id("client"), &[], &["out"]))),
         )
-        .sink(
+        .reaction(
             name("one"),
-            Box::new(CollectSink::new(id("one"), "one", &["in"], Arc::default())),
+            Box::new(CollectReaction::new(
+                id("one"),
+                "one",
+                &["in"],
+                Arc::default(),
+            )),
         )
         .bind_stream(endpoint(&id("source"), "out"), stream("source"))
         .bind_stream(endpoint(&id("client"), "out"), stream("client"))

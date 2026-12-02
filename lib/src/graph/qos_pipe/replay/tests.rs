@@ -252,13 +252,13 @@ impl EnvelopeSource for ReplaySource {
     }
 }
 
-struct ReplaySink {
+struct ReplayReaction {
     descriptor: ComponentDescriptor,
     seen: Arc<StdMutex<Vec<u64>>>,
 }
 
 #[async_trait::async_trait]
-impl Component for ReplaySink {
+impl Component for ReplayReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -269,9 +269,9 @@ impl Component for ReplaySink {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for ReplaySink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ReplayReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.seen
@@ -335,9 +335,9 @@ async fn graph_connected_replay_reuses_one_multicast_acceptance() {
         .bind_stream(source.clone(), definition.stream.clone());
     for (id, seen) in [("first", first.clone()), ("second", second.clone())] {
         builder = builder
-            .sink(
+            .reaction(
                 crate::graph::ComponentName::try_new(id).unwrap(),
-                Box::new(ReplaySink {
+                Box::new(ReplayReaction {
                     descriptor: describe(id, "in", PortDirection::Input),
                     seen,
                 }),

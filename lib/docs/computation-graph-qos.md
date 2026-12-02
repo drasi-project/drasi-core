@@ -175,7 +175,7 @@ Fast configurations do not allocate these reservations, journals or workers.
 
 ## Opt-in operation completion
 
-`DeliveryRunner` supplies one ordered delivery loop for Rust sinks. It uses a
+`DeliveryRunner` supplies one ordered delivery loop for Rust reactions. It uses a
 dedicated atomic `IndexBundle` bundle for progress, not another input
 journal. Keep the incoming envelope in its lossless upstream pipe until the
 runner succeeds.
@@ -199,8 +199,8 @@ let runner = DeliveryRunner::new(
 
 Implement `DeliveryHandler::handle` so success means **the operation completed**,
 not that it entered a queue. Call `runner.deliver(&input, &mut handler)` from the
-sink's handling path and propagate failures. Only a sink actually following this
-contract may declare `Handled`. An acceptance-only sink cannot be upgraded by
+reaction's handling path and propagate failures. Only a reaction actually following this
+contract may declare `Handled`. An acceptance-only reaction cannot be upgraded by
 wrapping its enqueue call.
 
 For a consumer whose business state belongs in the graph's storage, instead use
@@ -248,10 +248,10 @@ operation ordinal, which may be non-contiguous. A destination can retain the las
 batch's digest and completed prefix per stream rather than an ever-growing set of
 operation keys. It must reject older batches after rollover, not treat them as new.
 
-The stored-procedure sinks implement this contract: each commits an effect and
+The stored-procedure reactions implement this contract: each commits an effect and
 its format-4 destination cursor in one database transaction (see the
-[PostgreSQL sink design](../../components/reactions/storedproc-postgres/DESIGN.md)).
-Other sinks are not upgraded by it.
+[PostgreSQL reaction design](../../components/reactions/storedproc-postgres/DESIGN.md)).
+Other reactions are not upgraded by it.
 
 The separate [HTTP completion service](../../components/network-common/NETWORK.md#opt-in-http-completion-service)
 sends a whole batch once and confirms its exact `DeliveryBatchIdentity`, which
@@ -281,8 +281,8 @@ the supplied ID with its effect for a once-only claim; ordinary destinations
 remain at-least-once. Reference HTTP/database adapters are qualified as separate
 Rust services; stronger factory/plugin exposure remains W3 work. The
 [reaction guide](../../components/reactions/REACTION-GUIDE.md#delivery-profile)
-records each sink's delivery profile and failure policy.
-Ordinary sinks do not construct this runner or
+records each reaction's delivery profile and failure policy.
+Ordinary reactions do not construct this runner or
 acquire its hashes, progress writes, retries or workers.
 
 ## One append, multiple subscribers
@@ -492,7 +492,7 @@ This opts into a **bounded finite feedback drain** on whole-graph stop, includin
 `DrasiLib::stop()` and `shutdown()`. It is not a promise to finish future scheduled
 work or an arbitrary nonterminating feedback loop.
 
-External callers keep their `Arc<SourceAdmission>`. A sink, transformer or
+External callers keep their `Arc<SourceAdmission>`. A reaction, transformer or
 scheduled processing callback uses the distinct `FeedbackAdmission` view:
 
 ```rust,ignore
@@ -532,7 +532,7 @@ acknowledgements drain. It quiesces ordinary non-admitted producers/services usi
 their existing lifecycle contracts. Wakeups not yet admitted at the fence are
 not polled again: their pending state belongs to the component/provider and must
 survive cancellation/restart under its declared recovery contract. A partial
-host-collected sink batch remains owned through handling and acknowledgement.
+host-collected reaction batch remains owned through handling and acknowledgement.
 This option does not discover arbitrary worker, network or resource dependencies.
 
 The final boundary is not a one-time empty-queue sample. Graph work is registered
@@ -743,8 +743,8 @@ and recoverable output before upstream retirement. A pipe acknowledgement is a
 separate short transaction, not a database transaction held open during business
 code. Replayed input is deduplicated by the processing transaction.
 
-An acceptance-only reaction queue cannot masquerade as a handled sink.
-`CheckpointedSink` wraps actual handling and persists its logical query progress
+An acceptance-only reaction queue cannot masquerade as a handled reaction.
+`CheckpointedReaction` wraps actual handling and persists its logical query progress
 after the side effect. Arbitrary external effects remain at-least-once unless the
 destination supplies idempotency or an appropriate transaction.
 The wrapper preserves input/control binding, readiness, inspection and batching.

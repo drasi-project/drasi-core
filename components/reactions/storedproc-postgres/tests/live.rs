@@ -81,7 +81,7 @@ impl Connector for PgConnector {
     }
 }
 
-fn sink_owner() -> String {
+fn reaction_owner() -> String {
     owner("conformance", "postgres")
 }
 
@@ -138,7 +138,7 @@ impl Backend for PgBackend<'_> {
     async fn reset(&mut self) -> Result<PgConnector> {
         Ok(PgConnector {
             port: self.database.port,
-            owner: sink_owner(),
+            owner: reaction_owner(),
             table: reset(self.database).await?,
         })
     }
@@ -163,7 +163,7 @@ impl Backend for PgBackend<'_> {
                     "SELECT delivery_id FROM {} WHERE owner = $1 ORDER BY delivery_id",
                     qualified(&table)
                 ),
-                &[&sink_owner()],
+                &[&reaction_owner()],
             )
             .await?;
         Ok(rows.iter().map(|row| row.get(0)).collect())
@@ -178,7 +178,7 @@ impl Backend for PgBackend<'_> {
                     "SELECT count(*) FROM {} WHERE owner = $1",
                     qualified(&table)
                 ),
-                &[&sink_owner()],
+                &[&reaction_owner()],
             )
             .await?
             .get(0);
@@ -194,7 +194,7 @@ impl Backend for PgBackend<'_> {
                     "SELECT completed FROM {} WHERE owner = $1 AND stream_key = $2",
                     qualified(&table)
                 ),
-                &[&sink_owner(), &stream],
+                &[&reaction_owner(), &stream],
             )
             .await?
             .map(|row| row.get(0)))
@@ -256,7 +256,7 @@ async fn a_commit_time_constraint_failure_is_permanent_and_skippable() -> Result
         let mut delivery = Delivery::new(
             PgConnector {
                 port: database.port,
-                owner: sink_owner(),
+                owner: reaction_owner(),
                 table,
             },
             8,
@@ -310,7 +310,7 @@ async fn a_lost_commit_reply_is_resolved_without_duplicate_or_loss() -> Result<(
     let mut delivery = Delivery::new(
         PgConnector {
             port: proxy.port(),
-            owner: sink_owner(),
+            owner: reaction_owner(),
             table,
         },
         8,
@@ -372,7 +372,7 @@ async fn a_backend_killed_during_commit_is_resolved_without_duplicate_or_loss() 
     let mut delivery = Delivery::new(
         PgConnector {
             port: database.port,
-            owner: sink_owner(),
+            owner: reaction_owner(),
             table,
         },
         8,

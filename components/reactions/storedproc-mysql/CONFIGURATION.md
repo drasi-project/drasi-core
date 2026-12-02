@@ -1,11 +1,11 @@
-# MySQL stored-procedure sink: configuration and management
+# MySQL stored-procedure reaction: configuration and management
 
 Implementation `drasi.mysql/storedproc`, version `1`, configuration version
 `1`. The configuration is one flat camelCase object; unknown fields are
 rejected. The factory publishes every field with its default through
 `configuration_details`. See [DESIGN.md](DESIGN.md) for the delivery model.
 
-This is a breaking change from the earlier sink: the nested secret
+This is a breaking change from the earlier reaction: the nested secret
 `settings` object, snake_case keys, `retry_attempts` and the whole-input
 limits are gone. There is no migration path; re-create the component.
 
@@ -18,7 +18,7 @@ limits are gone. There is no migration path; re-create the component.
 | `database` | string | required | letters, digits, `_`; at most 64 | no | Unsupported |
 | `user` | string | empty | required unless activation credentials are bound | no | Restart |
 | `password` | string | empty | ignored with activation credentials | **yes** | Restart |
-| `sslMode` | string | `require` | `require` (TLS with certificate chain and host-name verification), `disable` (plaintext; refused for a non-loopback `host` unless `allowRemotePlaintext`). `prefer`, which the sources accept, is refused: a sink would silently send data unencrypted to a server that does not offer TLS | no | Restart |
+| `sslMode` | string | `require` | `require` (TLS with certificate chain and host-name verification), `disable` (plaintext; refused for a non-loopback `host` unless `allowRemotePlaintext`). `prefer`, which the sources accept, is refused: a reaction would silently send data unencrypted to a server that does not offer TLS | no | Restart |
 | `allowRemotePlaintext` | boolean | `false` | permits `sslMode: disable` to a host other than `localhost` or a loopback address | no | Restart |
 | `tlsCaPem` | string | none | PEM, at most 256 KiB; requires `sslMode: require` | no | Restart |
 | `tlsClientCertificatePem` | string | none | PEM client certificate chain for mutual TLS, at most 256 KiB; requires `tlsClientPrivateKeyPem` and `sslMode: require` | no | Restart |
@@ -51,11 +51,11 @@ At least one command template (in `routes` or `defaultTemplate`) is required.
 
 ## Delivery guarantee
 
-`deliveryGuarantee` selects which producers the sink accepts. The plugin's
-description of the sink declares the selected guarantee on its input, and the
+`deliveryGuarantee` selects which producers the reaction accepts. The plugin's
+description of the reaction declares the selected guarantee on its input, and the
 graph checks it against the producer's declared output when it binds the edge.
 An incompatible pairing never rejects the graph change: both components stay,
-the edge is failed and unbound, and the sink carries a terminal binding
+the edge is failed and unbound, and the reaction carries a terminal binding
 failure until either side's configuration changes or the edge is removed. It
 is never discovered at delivery. Producers whose outputs carry no producer
 identity, or that declare none, are refused under either guarantee.
@@ -150,7 +150,7 @@ GRANT EXECUTE ON application.* TO 'drasi_procedures'@'%';
 -- cursor rows
 GRANT SELECT, INSERT, UPDATE, DELETE ON application.drasi_delivery_progress TO 'drasi_procedures'@'%';
 GRANT SELECT, INSERT, UPDATE, DELETE ON application.drasi_delivery_progress_dead_letter TO 'drasi_procedures'@'%';
--- only if the sink should create the tables at Start
+-- only if the reaction should create the tables at Start
 GRANT CREATE ON application.* TO 'drasi_procedures'@'%';
 ```
 
@@ -206,16 +206,16 @@ it (after its streams have drained) or configure another `progressTable`.
 delivered (the procedure `SIGNAL`s or violates a constraint, the template does
 not render, or the procedure ends the transaction):
 
-- `stall` (default): the sink returns a permanent failure and the graph stalls
+- `stall` (default): the reaction returns a permanent failure and the graph stalls
   the node until an operator acts.
-- `skip`: the sink records the operation (delivery ID, stream, sequence,
+- `skip`: the reaction records the operation (delivery ID, stream, sequence,
   operation, the error and the time) in `<progressTable>_dead_letter` and
   advances the cursor past it in one transaction, then reports it as skipped;
   the graph acknowledges the input, delivers its other operations and counts
   the skip. A replay never repeats it. A cursor rejection (gap, conflict,
   expired receipt, capacity) is never skipped.
 
-Procedures must not `COMMIT`, `ROLLBACK` or cause an implicit commit: the sink
+Procedures must not `COMMIT`, `ROLLBACK` or cause an implicit commit: the reaction
 detects the ended transaction and fails permanently (the cursor is never
 advanced in autocommit). Bind `{{param deliveryId}}` to deduplicate effects
 outside MySQL.

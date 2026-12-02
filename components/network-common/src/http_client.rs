@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The outbound HTTP client of the HTTP sinks and the HTTP bootstrap
+//! The outbound HTTP client of the HTTP reactions and the HTTP bootstrap
 //! provider: reqwest on rustls with the ring provider passed explicitly
 //! (`drasi_http_common::client`), trusting the bundled Mozilla roots plus the
 //! CAs of a [`ClientTls`] and presenting its client certificate (mutual TLS),

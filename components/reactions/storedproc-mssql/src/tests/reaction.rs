@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::{MsSql, MsSqlStoredProcFactory, MsSqlStoredProcSink};
-use drasi_contracts::{ComponentRole, PortDirection, SinkCompletion};
+use crate::{MsSql, MsSqlStoredProcFactory, MsSqlStoredProcReaction};
+use drasi_contracts::{ComponentRole, PortDirection, ReactionCompletion};
 use drasi_core_types::models::ElementValue;
 use drasi_mssql_common::sql::MAX_BOUND_PARAMETERS;
 use drasi_plugin_sdk::{
@@ -17,7 +17,7 @@ use drasi_storedproc_common::StoredProcBackend;
 fn request(configuration: Value, bound: bool) -> drasi_plugin_sdk::CreateRequest {
     let mut request = create_request(
         &MsSqlStoredProcFactory,
-        &ComponentId::try_new(SINK_ID).expect("id"),
+        &ComponentId::try_new(REACTION_ID).expect("id"),
         configuration,
     );
     request.inputs = inputs();
@@ -30,8 +30,8 @@ fn request(configuration: Value, bound: bool) -> drasi_plugin_sdk::CreateRequest
     request
 }
 
-fn bound_sink(configuration: Value) -> Result<MsSqlStoredProcSink> {
-    sink_with(configuration, &inputs(), true)
+fn bound_reaction(configuration: Value) -> Result<MsSqlStoredProcReaction> {
+    reaction_with(configuration, &inputs(), true)
 }
 
 #[test]
@@ -42,8 +42,8 @@ fn factory_is_an_external_consumer_with_management_and_erase() -> Result<()> {
     assert!(!crate::drasi_plugin_metadata().is_null());
     let factory = MsSqlStoredProcFactory;
     let metadata = factory.metadata();
-    assert_eq!(metadata.role, ComponentRole::Sink);
-    assert_eq!(metadata.completion, Some(SinkCompletion::Handled));
+    assert_eq!(metadata.role, ComponentRole::Reaction);
+    assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     assert_eq!(
         factory.metadata().capabilities.services.consumer,
         Some(ConsumerMode::External)
@@ -56,7 +56,7 @@ fn factory_is_an_external_consumer_with_management_and_erase() -> Result<()> {
     assert!(factory.activation_credentials().is_some());
     assert_eq!(
         metadata.ports,
-        vec![drasi_storedproc_common::sink::input_port()]
+        vec![drasi_storedproc_common::reaction::input_port()]
     );
     assert_eq!(metadata.ports[0].id().as_str(), "in");
     assert_eq!(metadata.ports[0].direction(), PortDirection::Input);
@@ -123,7 +123,7 @@ fn empty_literals_require_an_identity_binding() -> Result<()> {
 
 #[test]
 fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> {
-    let literal = sink(config())?;
+    let literal = reaction(config())?;
     assert_eq!(
         MsSql::login(literal.config(), None, false)?,
         crate::Authentication::Sql {
@@ -143,7 +143,7 @@ fn activation_credentials_select_sql_or_entra_id_authentication() -> Result<()> 
         .is_err(),
         "credentials the host did not bind are refused"
     );
-    let bound = bound_sink(config())?;
+    let bound = bound_reaction(config())?;
     let declared = bound.configuration()?;
     assert!(
         MsSql::login(bound.config(), None, true).is_err(),
@@ -205,7 +205,7 @@ fn operations_render_the_truthful_change_context_with_the_delivery_id() -> Resul
         "added": {"template": "EXEC dbo.a {{param operation}}, {{param identity.id}}, {{param after.name}}, {{param output.alias}}, {{param deliveryId}}"},
         "deleted": {"template": "EXEC dbo.d {{param identity.id}}"}
     });
-    let sink = sink(configuration)?;
+    let reaction = reaction(configuration)?;
     let batch = batch(
         1,
         &[
@@ -213,21 +213,21 @@ fn operations_render_the_truthful_change_context_with_the_delivery_id() -> Resul
             delete("room-1"),
         ],
     )?;
-    let add = sink.render(&batch.item(0)?)?.expect("add command");
+    let add = reaction.render(&batch.item(0)?)?.expect("add command");
     assert_eq!(add.sql, "EXEC dbo.a @P1, @P2, @P3, @P4, @P5");
     assert_eq!(
         &add.parameters[..4],
         &[json!("ADD"), json!("room-1"), json!("one"), json!("q")]
     );
     assert_eq!(add.parameters[4], json!(batch.item(0)?.id.to_string()));
-    let delete = sink.render(&batch.item(1)?)?.expect("delete command");
+    let delete = reaction.render(&batch.item(1)?)?.expect("delete command");
     assert_eq!(delete.parameters, [json!("room-1")]);
     Ok(())
 }
 
 #[test]
 fn unconfigured_operations_render_nothing_and_missing_fields_fail() -> Result<()> {
-    let sink = sink(config())?;
+    let reaction = reaction(config())?;
     let batch = batch(
         1,
         &[
@@ -236,11 +236,11 @@ fn unconfigured_operations_render_nothing_and_missing_fields_fail() -> Result<()
         ],
     )?;
     assert!(
-        sink.render(&batch.item(0)?)?.is_none(),
+        reaction.render(&batch.item(0)?)?.is_none(),
         "no deleted template"
     );
     assert!(
-        sink.render(&batch.item(1)?).is_err(),
+        reaction.render(&batch.item(1)?).is_err(),
         "after.id is absent: strict rendering fails"
     );
     Ok(())
@@ -251,7 +251,7 @@ fn large_inputs_are_accepted_and_the_parameter_limit_is_per_command() -> Result<
     let mut configuration = config();
     configuration["defaultTemplate"] = json!({"added": {"template":
         "EXEC dbo.p {{#each after.values}}{{param this}},{{/each}}"}});
-    let sink = sink(configuration)?;
+    let reaction = reaction(configuration)?;
     let values = |count: usize| {
         ElementValue::List(
             (0..count as i64)
@@ -266,7 +266,7 @@ fn large_inputs_are_accepted_and_the_parameter_limit_is_per_command() -> Result<
         .collect();
     let large = batch(1, &changes)?;
     for index in [0, 999, 1_999] {
-        let command = sink.render(&large.item(index)?)?.expect("command");
+        let command = reaction.render(&large.item(index)?)?.expect("command");
         assert_eq!(command.parameters.len(), 60);
     }
     let over = batch(
@@ -276,7 +276,7 @@ fn large_inputs_are_accepted_and_the_parameter_limit_is_per_command() -> Result<
             &[("values", values(MAX_BOUND_PARAMETERS + 1))],
         )],
     )?;
-    let error = sink.render(&over.item(0)?).expect_err("over the limit");
+    let error = reaction.render(&over.item(0)?).expect_err("over the limit");
     assert!(error
         .downcast_ref::<drasi_mssql_common::sql::ParameterLimitExceeded>()
         .is_some());
@@ -285,7 +285,8 @@ fn large_inputs_are_accepted_and_the_parameter_limit_is_per_command() -> Result<
         &[insert("max", &[("values", values(MAX_BOUND_PARAMETERS))])],
     )?;
     assert_eq!(
-        sink.render(&at.item(0)?)?
+        reaction
+            .render(&at.item(0)?)?
             .expect("command")
             .parameters
             .len(),
@@ -297,27 +298,28 @@ fn large_inputs_are_accepted_and_the_parameter_limit_is_per_command() -> Result<
 #[tokio::test]
 async fn lifecycle_hooks_without_a_database() -> Result<()> {
     super::within(async {
-        let mut sink = sink(config())?;
-        sink.initialize(&contexts::initialize()).await?;
-        sink.stop(&contexts::stop(StopMode::Drain)).await?;
-        let error = sink
+        let mut reaction = reaction(config())?;
+        reaction.initialize(&contexts::initialize()).await?;
+        reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+        let error = reaction
             .start(&mut contexts::cancelled_start())
             .await
             .expect_err("cancelled start");
         assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
         assert!(
-            !sink.is_started(),
+            !reaction.is_started(),
             "a cancelled start leaves nothing running"
         );
-        sink.pause(&contexts::pause()).await?;
-        sink.resume(&contexts::resume()).await?;
-        sink.stop(&contexts::stop(StopMode::Abort)).await?;
-        sink.dispose(&contexts::dispose(
-            DisposeReason::Shutdown,
-            StateIntent::Preserve,
-            1,
-        )?)
-        .await?;
+        reaction.pause(&contexts::pause()).await?;
+        reaction.resume(&contexts::resume()).await?;
+        reaction.stop(&contexts::stop(StopMode::Abort)).await?;
+        reaction
+            .dispose(&contexts::dispose(
+                DisposeReason::Shutdown,
+                StateIntent::Preserve,
+                1,
+            )?)
+            .await?;
         Ok(())
     })
     .await
@@ -327,10 +329,13 @@ async fn lifecycle_hooks_without_a_database() -> Result<()> {
 async fn handle_outside_an_activation_fails_without_latching() -> Result<()> {
     super::within(async {
         use drasi_contracts::DeliveryHandler;
-        let mut sink = sink(config())?;
+        let mut reaction = reaction(config())?;
         let batch = batch(1, &[insert("r", &[("id", ElementValue::Integer(1))])])?;
-        sink.handle(batch.item(0)?).await.expect_err("not running");
-        assert!(sink.handle(batch.item(0)?).await.is_err());
+        reaction
+            .handle(batch.item(0)?)
+            .await
+            .expect_err("not running");
+        assert!(reaction.handle(batch.item(0)?).await.is_err());
         Ok(())
     })
     .await
@@ -342,9 +347,9 @@ async fn erase_without_credentials_reports_the_manual_runbook() -> Result<()> {
         let mut empty = config();
         empty["user"] = json!("");
         empty.as_object_mut().expect("object").remove("password");
-        let mut sink = bound_sink(empty)?;
-        let owner = sink.owner().to_owned();
-        let error = sink
+        let mut reaction = bound_reaction(empty)?;
+        let owner = reaction.owner().to_owned();
+        let error = reaction
             .dispose(&contexts::dispose(
                 DisposeReason::Removal,
                 StateIntent::Erase,

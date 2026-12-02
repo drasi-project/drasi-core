@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[path = "shared.rs"]
 mod shared;
 
-const LEFT_SINK_ID: &str = "00000000-0000-0000-0000-000000000411";
-const RIGHT_SINK_ID: &str = "00000000-0000-0000-0000-000000000412";
+const LEFT_REACTION_ID: &str = "00000000-0000-0000-0000-000000000411";
+const RIGHT_REACTION_ID: &str = "00000000-0000-0000-0000-000000000412";
 
 pub(super) fn options() -> ReplayOptions {
     ReplayOptions {
@@ -683,14 +683,14 @@ struct BindingObservations {
     changed: tokio::sync::Notify,
 }
 
-struct BindingSink {
+struct BindingReaction {
     descriptor: ComponentDescriptor,
     destination_url: String,
     seen: Arc<BindingObservations>,
 }
 
 #[async_trait]
-impl Component for BindingSink {
+impl Component for BindingReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -704,9 +704,9 @@ impl Component for BindingSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for BindingSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for BindingReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.seen.rows.lock().expect("observations").push((
@@ -775,8 +775,8 @@ async fn binding_graph(
             Box::new(BoundedPipeConfig { capacity: 1 }),
         );
     for ((side, id), channel) in [
-        ("left", ComponentId::try_new(LEFT_SINK_ID)?),
-        ("right", ComponentId::try_new(RIGHT_SINK_ID)?),
+        ("left", ComponentId::try_new(LEFT_REACTION_ID)?),
+        ("right", ComponentId::try_new(RIGHT_REACTION_ID)?),
     ]
     .into_iter()
     .zip(channels)
@@ -790,9 +790,9 @@ async fn binding_graph(
                 binding: side.into(),
             })?
             .provide_resource(resource.clone(), channel.resource())?
-            .sink(
+            .reaction(
                 drasi_lib::graph::ComponentName::try_new(side).expect("fixture component name"),
-                Box::new(BindingSink {
+                Box::new(BindingReaction {
                     descriptor: describe(
                         id.clone(),
                         "in",
@@ -907,7 +907,7 @@ async fn graph_pending_output_follows_replacement_but_rejects_a_different_journa
     drop((graph, channels, left, right, replacement));
     assert_eq!(
         *seen.rows.lock().unwrap(),
-        [(LEFT_SINK_ID.into(), "old-url".into(), 1)]
+        [(LEFT_REACTION_ID.into(), "old-url".into(), 1)]
     );
 
     let left = bare_output_channel(&directory.path().join("left"), definition.clone()).await?;
@@ -924,8 +924,8 @@ async fn graph_pending_output_follows_replacement_but_rejects_a_different_journa
     assert_eq!(
         *seen.rows.lock().unwrap(),
         [
-            (LEFT_SINK_ID.into(), "old-url".into(), 1),
-            (RIGHT_SINK_ID.into(), "new-url".into(), 1),
+            (LEFT_REACTION_ID.into(), "old-url".into(), 1),
+            (RIGHT_REACTION_ID.into(), "new-url".into(), 1),
         ]
     );
     assert_eq!(left.progress().await?.accepted, 1);

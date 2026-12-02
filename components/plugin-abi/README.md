@@ -124,7 +124,7 @@ its replacement.
 
 A factory declares the Host services its components are constructed with in
 its manifest, `capabilities.services` (`source_progress`,
-`source_admission`, `output_snapshot_reads`, `consumer`, `sink_batching`,
+`source_admission`, `output_snapshot_reads`, `consumer`, `reaction_batching`,
 `bootstrap_coordination`, `activation_credentials`; indexed processing is
 `capabilities.indexed_processing`). Hosts read the declaration from the
 manifest; there are no per-factory capability probes and no per-service create
@@ -217,7 +217,7 @@ request layout. The Host owns progress and commit; the plugin cannot acknowledge
 upstream transport. A full batch uses the existing 64 MiB wire bound, while each
 subsequent generation/index/key request is limited to 4096 bytes. Batch release
 rejects stale generations or active calls. A handler failure crosses as an ordinary
-failure status whose JSON carries the sink's delivery-failure class (`delivery`:
+failure status whose JSON carries the reaction's delivery-failure class (`delivery`:
 transient with an optional retry-after, or permanent), never an empty success
 response.
 

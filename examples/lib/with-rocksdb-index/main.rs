@@ -206,7 +206,7 @@ async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn IndexProvider>> {
         .await
 }
 
-/// The source, query and log sink, with the resources they depend on.
+/// The source, query and log reaction, with the resources they depend on.
 fn components(
     factories: &FactoryRegistry,
     query_factory: Arc<dyn ComponentFactory>,
@@ -248,7 +248,7 @@ fn components(
         }),
     )?;
 
-    // Without templates the log sink prints each change in compact form.
+    // Without templates the log reaction prints each change in compact form.
     let log_factory = factories.get_by_name(STANDARD_LOG, Some("1"))?.clone();
     let logger = log_factory.specification_from_config(
         logger_id.clone(),

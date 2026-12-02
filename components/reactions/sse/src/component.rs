@@ -1,9 +1,9 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! The SSE sink component: factory, lifecycle, management and HTTP routes.
+//! The SSE reaction component: factory, lifecycle, management and HTTP routes.
 
-use crate::config::{self, valid_path, SseSinkConfig};
+use crate::config::{self, valid_path, SseReactionConfig};
 use crate::render::{default_changes_payload, SseRenderer};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -34,7 +34,7 @@ use drasi_plugin_sdk::lifecycle::{
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
     Factory, FactoryMetadata, HostOutputSnapshot, HostOutputSnapshots, PluginComponent,
-    PluginManagement, PluginSink, UpdateRequest,
+    PluginManagement, PluginReaction, UpdateRequest,
 };
 use serde_json::{json, Value};
 use std::{
@@ -68,18 +68,18 @@ impl Factory for SseFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        let config = SseSinkConfig::parse(request.request.configuration.clone())?;
-        Ok(request.unkeyed_sink(config.on_permanent_failure))
+        let config = SseReactionConfig::parse(request.request.configuration.clone())?;
+        Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
     fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        SseSinkConfig::definition().details()
+        SseReactionConfig::definition().details()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::sink(
-            crate::NETWORK_SSE_SINK,
-            SseSinkConfig::definition().schema(),
-            SinkCompletion::Accepted,
+        FactoryMetadata::reaction(
+            crate::NETWORK_SSE_REACTION,
+            SseReactionConfig::definition().schema(),
+            ReactionCompletion::Accepted,
         )
         .with_capabilities(Capabilities {
             binds_inputs: true,
@@ -104,10 +104,10 @@ impl Factory for SseFactory {
         services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
         let snapshots = services.output_snapshots;
-        let config = SseSinkConfig::parse(request.configuration.clone())?;
-        let outputs = SinkOutputs::from_inputs(&request.inputs, &config.outputs)?;
+        let config = SseReactionConfig::parse(request.configuration.clone())?;
+        let outputs = ReactionOutputs::from_inputs(&request.inputs, &config.outputs)?;
         config.validate_outputs(&outputs)?;
-        Ok(Component::Sink(Box::new(SseSink::new(
+        Ok(Component::Reaction(Box::new(SseReaction::new(
             self.metadata().descriptor(request.id.clone())?,
             config,
             outputs,
@@ -196,7 +196,7 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    fn from_config(config: &SseSinkConfig) -> Result<Self> {
+    fn from_config(config: &SseReactionConfig) -> Result<Self> {
         let security = config.listener.security()?;
         Ok(Self {
             authenticator: Authenticator::new(security.auth_tokens),
@@ -282,7 +282,7 @@ pub(crate) struct Activation {
     /// Cancelled by Pause to end in-flight snapshot reads; a child of `cancel`.
     read_cancel: std::sync::Mutex<CancellationToken>,
     subscribers: Arc<AtomicUsize>,
-    outputs: Arc<SinkOutputs>,
+    outputs: Arc<ReactionOutputs>,
     snapshots: Option<HostOutputSnapshots>,
 }
 
@@ -329,21 +329,21 @@ impl Drop for Running {
     }
 }
 
-pub(crate) struct SseSink {
+pub(crate) struct SseReaction {
     descriptor: ComponentDescriptor,
-    pub(crate) config: SseSinkConfig,
-    outputs: SinkOutputs,
+    pub(crate) config: SseReactionConfig,
+    outputs: ReactionOutputs,
     renderer: SseRenderer,
     settings: Arc<Live<Settings>>,
     snapshots: Option<HostOutputSnapshots>,
     pub(crate) running: Option<Running>,
 }
 
-impl SseSink {
+impl SseReaction {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
-        config: SseSinkConfig,
-        outputs: SinkOutputs,
+        config: SseReactionConfig,
+        outputs: ReactionOutputs,
         snapshots: Option<HostOutputSnapshots>,
     ) -> Result<Self> {
         Ok(Self {
@@ -372,7 +372,7 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 #[async_trait]
-impl PluginComponent for SseSink {
+impl PluginComponent for SseReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -391,7 +391,7 @@ impl PluginComponent for SseSink {
     /// deadline while binding; nothing is left running on failure.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if self.running.is_some() {
-            return Err(anyhow::anyhow!("SSE sink is started or still needs cleanup").into());
+            return Err(anyhow::anyhow!("SSE reaction is started or still needs cleanup").into());
         }
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
@@ -467,7 +467,7 @@ impl PluginComponent for SseSink {
         let running = self
             .running
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("SSE sink is not running"))?;
+            .ok_or_else(|| anyhow::anyhow!("SSE reaction is not running"))?;
         let activation = &running.activation;
         let outcome = activation
             .gate
@@ -476,7 +476,7 @@ impl PluginComponent for SseSink {
             })
             .await;
         if outcome.is_err() {
-            // An incomplete Pause leaves the sink serving, as before.
+            // An incomplete Pause leaves the reaction serving, as before.
             activation.reset_read_cancel();
         }
         outcome
@@ -485,7 +485,7 @@ impl PluginComponent for SseSink {
         let running = self
             .running
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("SSE sink is not running"))?;
+            .ok_or_else(|| anyhow::anyhow!("SSE reaction is not running"))?;
         running.activation.open();
         Ok(())
     }
@@ -537,18 +537,18 @@ impl PluginComponent for SseSink {
         self.running = None;
         outcome
     }
-    /// The sink owns no persistent or external state: notifications are
+    /// The reaction owns no persistent or external state: notifications are
     /// volatile. Erasing disposal therefore removes nothing and is idempotent.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         if self.running.is_some() {
-            return Err(anyhow::anyhow!("dispose requires a stopped SSE sink").into());
+            return Err(anyhow::anyhow!("dispose requires a stopped SSE reaction").into());
         }
         Ok(())
     }
 }
 
 #[async_trait]
-impl PluginManagement for SseSink {
+impl PluginManagement for SseReaction {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         config::assess(request)
     }
@@ -558,11 +558,11 @@ impl PluginManagement for SseSink {
         ctx: &ApplyContext,
         update: &ApplyUpdateRequest,
     ) -> Result<(), ApplyError> {
-        let current =
-            SseSinkConfig::parse(update.request.current.configuration.clone()).map_err(refused)?;
+        let current = SseReactionConfig::parse(update.request.current.configuration.clone())
+            .map_err(refused)?;
         if current != self.config {
             return Err(refused(
-                "the sink configuration changed after the update was assessed",
+                "the reaction configuration changed after the update was assessed",
             ));
         }
         let assessment = config::assess(&update.request).map_err(refused)?;
@@ -575,8 +575,8 @@ impl PluginManagement for SseSink {
                 reason: "the update now requires a different boundary".into(),
             });
         }
-        let proposed =
-            SseSinkConfig::parse(update.request.proposed.configuration.clone()).map_err(refused)?;
+        let proposed = SseReactionConfig::parse(update.request.proposed.configuration.clone())
+            .map_err(refused)?;
         let settings = Settings::from_config(&proposed).map_err(refused)?;
         let renderer = proposed.renderer().map_err(refused)?;
         match ctx.boundary() {
@@ -595,7 +595,7 @@ impl PluginManagement for SseSink {
             }
             UpdateBoundary::Stop => {
                 if self.running.is_some() {
-                    return Err(refused("restart updates require a stopped sink"));
+                    return Err(refused("restart updates require a stopped reaction"));
                 }
             }
             UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
@@ -608,12 +608,15 @@ impl PluginManagement for SseSink {
 }
 
 #[async_trait]
-impl PluginSink for SseSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Accepted
+impl PluginReaction for SseReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Accepted
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        let running = self.running.as_ref().context("SSE sink has not started")?;
+        let running = self
+            .running
+            .as_ref()
+            .context("SSE reaction has not started")?;
         let activation = &running.activation;
         anyhow::ensure!(
             !activation.cancel.is_cancelled(),
@@ -621,7 +624,7 @@ impl PluginSink for SseSink {
         );
         anyhow::ensure!(
             !activation.is_paused(),
-            "SSE sink is paused; input is refused until resume"
+            "SSE reaction is paused; input is refused until resume"
         );
         let notifications = notifications(&input, &self.outputs)?;
         let component = self.descriptor.id();
@@ -676,7 +679,7 @@ fn sse_data(payload: String) -> String {
 }
 
 /// The default browser frame an input produces without any route template.
-pub fn sse_payload(input: &InputEnvelope, outputs: &SinkOutputs) -> Result<Value> {
+pub fn sse_payload(input: &InputEnvelope, outputs: &ReactionOutputs) -> Result<Value> {
     let notifications = notifications(input, outputs)?;
     let first = notifications
         .first()
@@ -697,7 +700,10 @@ pub fn sse_payload(input: &InputEnvelope, outputs: &SinkOutputs) -> Result<Value
 /// data and no query annotation is read. Patches and identity-only deletes are
 /// sent as such: the browser's row state owns applying them. An envelope
 /// without changes yields none; a scheduling control or recovery frame fails.
-fn notifications(input: &InputEnvelope, outputs: &SinkOutputs) -> Result<Vec<ChangeNotification>> {
+fn notifications(
+    input: &InputEnvelope,
+    outputs: &ReactionOutputs,
+) -> Result<Vec<ChangeNotification>> {
     drasi_network_common::wire::notifications(input, outputs)
 }
 
@@ -763,7 +769,7 @@ fn admit(
     peer: Option<IpAddr>,
 ) -> Result<(), Box<Response>> {
     if activation.cancel.is_cancelled() {
-        return Err(Box::new(unavailable("The SSE sink is stopping")));
+        return Err(Box::new(unavailable("The SSE reaction is stopping")));
     }
     if let (Some(limiter), Some(peer)) = (&settings.rate_limiter, peer) {
         if !limiter.check(peer) {
@@ -791,7 +797,7 @@ fn admit(
         }
     }
     if activation.is_paused() {
-        return Err(Box::new(unavailable("The SSE sink is paused")));
+        return Err(Box::new(unavailable("The SSE reaction is paused")));
     }
     Ok(())
 }
@@ -1051,19 +1057,19 @@ async fn snapshot_response(activation: &Activation, alias: String) -> Response {
     let Some(snapshots) = activation.snapshots.clone() else {
         return status(
             StatusCode::NOT_IMPLEMENTED,
-            "This sink has no output snapshot capability bound",
+            "This reaction has no output snapshot capability bound",
         );
     };
     // The guard keeps a concurrent Pause waiting until this read ends.
     let Some(guard) = activation.gate.enter().await else {
-        return unavailable("The SSE sink is paused");
+        return unavailable("The SSE reaction is paused");
     };
     let cancel = activation.read_cancel();
     let endpoint = binding.endpoint();
     let schema = GraphChangeCodec::schema();
     let snapshot = tokio::select! {
         biased;
-        _ = cancel.cancelled() => return unavailable("The SSE sink is pausing or stopping"),
+        _ = cancel.cancelled() => return unavailable("The SSE reaction is pausing or stopping"),
         snapshot = snapshots.snapshot(&endpoint, &schema) => match snapshot {
             Ok(snapshot) => snapshot,
             Err(error) => {
@@ -1143,7 +1149,7 @@ pub(crate) mod test_support {
     use super::*;
 
     /// A started-looking activation with no listener, for stream unit tests.
-    pub(crate) fn activation(config: &SseSinkConfig) -> Result<Arc<Activation>> {
+    pub(crate) fn activation(config: &SseReactionConfig) -> Result<Arc<Activation>> {
         let cancel = CancellationToken::new();
         Ok(Arc::new(Activation {
             read_cancel: std::sync::Mutex::new(cancel.child_token()),
@@ -1152,7 +1158,7 @@ pub(crate) mod test_support {
             paths: RwLock::new(Paths::default()),
             gate: RequestGate::new(),
             subscribers: Arc::new(AtomicUsize::new(0)),
-            outputs: Arc::new(SinkOutputs::default()),
+            outputs: Arc::new(ReactionOutputs::default()),
             snapshots: None,
         }))
     }

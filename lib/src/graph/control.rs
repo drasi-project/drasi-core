@@ -956,14 +956,14 @@ mod tests {
     fn id(value: &str) -> ComponentId {
         let value = match value {
             "source" => 1,
-            "sink" => 2,
+            "reaction" => 2,
             "middle" => 3,
             "downstream" => 4,
             "z" => 5,
             "a" => 6,
             "missing" => 7,
             "other-source" => 8,
-            "other-sink" => 9,
+            "other-reaction" => 9,
             "target" => 10,
             "retained" => 11,
             "other" => 12,
@@ -1054,21 +1054,24 @@ mod tests {
     ) {
         let plane = ControlPlane::new(1).unwrap();
         let (source, _queued) = attach(&plane, "source");
-        let (sink, _) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
-        sink.ready().unwrap();
+        let (reaction, _) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
+        reaction.ready().unwrap();
         assert!(plane.downstream_ready(source.id()));
-        sink.publish_not_ready().unwrap();
+        reaction.publish_not_ready().unwrap();
         assert!(!plane.downstream_ready(source.id()));
         assert_eq!(plane.state.lock().unwrap().pending_status.len(), 1);
         plane
-            .sync_connections([(id("source"), id("sink"))], [(id("source"), id("sink"))])
+            .sync_connections(
+                [(id("source"), id("reaction"))],
+                [(id("source"), id("reaction"))],
+            )
             .unwrap();
         assert!(plane
             .take_status(source.id(), source.generation())
             .unwrap()
             .is_none());
-        sink.publish_not_ready().unwrap();
+        reaction.publish_not_ready().unwrap();
         plane.remove(source.id(), source.generation()).unwrap();
         assert!(plane.state.lock().unwrap().pending_status.is_empty());
     }
@@ -1087,18 +1090,18 @@ mod tests {
     fn sender_reuses_current_attachment_without_resetting_readiness_or_inbox() {
         let plane = ControlPlane::new(2).expect("create plane");
         let (source, mut source_rx) = attach(&plane, "source");
-        let (sink, _sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
-        sink.ready().expect("publish readiness");
+        let (reaction, _reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
+        reaction.ready().expect("publish readiness");
         let changes = plane.subscribe();
 
         let sender = plane
             .as_ref()
-            .sender(sink.id(), sink.generation())
+            .sender(reaction.id(), reaction.generation())
             .expect("sender is available before realization");
-        assert_eq!(sender.id(), sink.id());
-        assert_eq!(sender.generation(), sink.generation());
-        assert!(Arc::ptr_eq(&sender.attachment, &sink.attachment));
+        assert_eq!(sender.id(), reaction.id());
+        assert_eq!(sender.generation(), reaction.generation());
+        assert!(Arc::ptr_eq(&sender.attachment, &reaction.attachment));
         assert!(!changes.has_changed().expect("lookup does not mutate state"));
         assert!(plane.downstream_ready(source.id()));
         plane
@@ -1110,7 +1113,7 @@ mod tests {
         assert!(changes
             .has_changed()
             .expect("readiness wakes the controller"));
-        sink.ready().expect("original handle is still valid");
+        reaction.ready().expect("original handle is still valid");
         assert!(plane.downstream_ready(source.id()));
         for expected in [ControlNotification::NotReady, ControlNotification::Ready] {
             let message = source_rx.try_recv().expect("same inbox");
@@ -1245,11 +1248,11 @@ mod tests {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, _) = attach(&plane, "source");
         let (_, _middle_rx) = attach(&plane, "middle");
-        let (_, mut sink_rx) = attach(&plane, "sink");
+        let (_, mut reaction_rx) = attach(&plane, "reaction");
         let (_, mut unrelated_rx) = attach(&plane, "unrelated");
-        connect(&plane, &[("source", "middle"), ("middle", "sink")]);
+        connect(&plane, &[("source", "middle"), ("middle", "reaction")]);
 
-        for destination in ["sink", "unrelated", "missing", "source"] {
+        for destination in ["reaction", "unrelated", "missing", "source"] {
             assert_eq!(
                 source.notify_neighbor(&id(destination), ControlNotification::Available),
                 Err(ControlError::NotNeighbor {
@@ -1258,7 +1261,7 @@ mod tests {
                 })
             );
         }
-        assert!(sink_rx.try_recv().is_err());
+        assert!(reaction_rx.try_recv().is_err());
         assert!(unrelated_rx.try_recv().is_err());
     }
 
@@ -1383,8 +1386,8 @@ mod tests {
         let plane = ControlPlane::new(4).expect("create plane");
         let (old, _) = attach(&plane, "source");
         let old_clone = old.clone();
-        let (_, mut sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (_, mut reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         old.notify_downstream(ControlNotification::Available)
             .expect("old send");
         plane
@@ -1394,7 +1397,7 @@ mod tests {
             old.notify_downstream(ControlNotification::Available),
             Err(ControlError::StaleComponent { .. })
         ));
-        let old_message = sink_rx.try_recv().expect("old queued message");
+        let old_message = reaction_rx.try_recv().expect("old queued message");
         assert!(matches!(
             plane.validate_delivery(&old_message),
             Err(ControlError::StaleComponent { .. })
@@ -1428,7 +1431,7 @@ mod tests {
             .notify_downstream(ControlNotification::Available)
             .expect("late old operations did not remove replacement");
         plane
-            .validate_delivery(&sink_rx.try_recv().expect("replacement message"))
+            .validate_delivery(&reaction_rx.try_recv().expect("replacement message"))
             .expect("replacement binding is current");
     }
 
@@ -1436,21 +1439,21 @@ mod tests {
     fn replacing_recipient_invalidates_old_queue_even_at_same_generation() {
         let plane = ControlPlane::new(2).expect("create plane");
         let (source, _) = attach(&plane, "source");
-        let (old_sink, mut old_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (old_reaction, mut old_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("send to old recipient");
-        let (_, mut new_rx) = attach(&plane, "sink");
+        let (_, mut new_rx) = attach(&plane, "reaction");
         let message = old_rx
             .try_recv()
             .expect("old mailbox retains queued message");
         assert!(matches!(
             plane.validate_delivery(&message),
-            Err(ControlError::StaleComponent { id: stale, .. }) if stale == id("sink")
+            Err(ControlError::StaleComponent { id: stale, .. }) if stale == id("reaction")
         ));
         assert!(matches!(
-            old_sink.ready(),
+            old_reaction.ready(),
             Err(ControlError::StaleComponent { .. })
         ));
         source
@@ -1469,13 +1472,13 @@ mod tests {
     fn every_rebind_invalidates_queued_messages_including_identical_pairs() {
         let plane = ControlPlane::new(2).expect("create plane");
         let (source, _) = attach(&plane, "source");
-        let (_, mut sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (_, mut reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("send before rebind");
-        connect(&plane, &[("source", "sink")]);
-        let old = sink_rx.try_recv().expect("queued old binding");
+        connect(&plane, &[("source", "reaction")]);
+        let old = reaction_rx.try_recv().expect("queued old binding");
         assert!(matches!(
             plane.validate_delivery(&old),
             Err(ControlError::StaleConnection { .. })
@@ -1483,15 +1486,15 @@ mod tests {
         source
             .notify_downstream(ControlNotification::Available)
             .expect("surviving attachment uses current binding");
-        let current = sink_rx.try_recv().expect("current message");
+        let current = reaction_rx.try_recv().expect("current message");
         plane.validate_delivery(&current).expect("current binding");
 
         connect(&plane, &[]);
         assert!(matches!(
-            source.notify_neighbor(&id("sink"), ControlNotification::Available),
+            source.notify_neighbor(&id("reaction"), ControlNotification::Available),
             Err(ControlError::NotNeighbor { .. })
         ));
-        connect(&plane, &[("source", "sink")]);
+        connect(&plane, &[("source", "reaction")]);
         assert!(matches!(
             plane.validate_delivery(&current),
             Err(ControlError::StaleConnection { .. })
@@ -1502,18 +1505,18 @@ mod tests {
     fn connection_sync_preserves_queued_messages_across_unrelated_node_and_link_changes() {
         let plane = ControlPlane::new(2).expect("create plane");
         let (source, mut source_rx) = attach(&plane, "source");
-        let (sink, mut sink_rx) = attach(&plane, "sink");
-        let retained = (id("source"), id("sink"));
-        connect(&plane, &[("source", "sink")]);
+        let (reaction, mut reaction_rx) = attach(&plane, "reaction");
+        let retained = (id("source"), id("reaction"));
+        connect(&plane, &[("source", "reaction")]);
         source.ready().expect("source ready without upstream");
-        sink.ready().expect("queue upstream readiness");
+        reaction.ready().expect("queue upstream readiness");
         source
             .notify_downstream(ControlNotification::Available)
             .expect("queue downstream notification");
 
         let (other_source, _other_source_rx) = attach(&plane, "other-source");
-        let (other_sink, mut other_sink_rx) = attach(&plane, "other-sink");
-        let added = (id("other-source"), id("other-sink"));
+        let (other_reaction, mut other_reaction_rx) = attach(&plane, "other-reaction");
+        let added = (id("other-source"), id("other-reaction"));
         let changes = plane.subscribe();
         plane
             .sync_connections([retained.clone(), added], [])
@@ -1525,10 +1528,10 @@ mod tests {
             .notify_downstream(ControlNotification::Available)
             .expect("new link can route");
         plane
-            .validate_delivery(&other_sink_rx.try_recv().expect("new link message"))
+            .validate_delivery(&other_reaction_rx.try_recv().expect("new link message"))
             .expect("new link has a valid token");
         plane
-            .remove(other_sink.id(), other_sink.generation())
+            .remove(other_reaction.id(), other_reaction.generation())
             .expect("remove unrelated node");
         plane
             .sync_connections([retained.clone()], [])
@@ -1548,7 +1551,7 @@ mod tests {
                 ControlNotification::Ready,
             ),
             (
-                &mut sink_rx,
+                &mut reaction_rx,
                 ControlDirection::Downstream,
                 ControlNotification::Available,
             ),
@@ -1561,7 +1564,7 @@ mod tests {
                 .expect("unrelated changes preserve the queued binding");
         }
         assert!(plane.is_ready(source.id(), source.generation()));
-        assert!(plane.is_ready(sink.id(), sink.generation()));
+        assert!(plane.is_ready(reaction.id(), reaction.generation()));
         assert!(plane.downstream_ready(source.id()));
     }
 
@@ -1623,24 +1626,24 @@ mod tests {
     fn connection_sync_removal_rejects_old_bindings_without_reviving_removed_peers() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, _source_rx) = attach(&plane, "source");
-        let (sink, mut sink_rx) = attach(&plane, "sink");
+        let (reaction, mut reaction_rx) = attach(&plane, "reaction");
         let (_, mut retained_rx) = attach(&plane, "retained");
-        let removed = (id("source"), id("sink"));
+        let removed = (id("source"), id("reaction"));
         let retained = (id("source"), id("retained"));
-        connect(&plane, &[("source", "sink"), ("source", "retained")]);
+        connect(&plane, &[("source", "reaction"), ("source", "retained")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("queue on both bindings");
         plane
             .sync_connections([retained.clone()], [removed.clone()])
             .expect("removed rebound entries do not recreate links");
-        let old = sink_rx.try_recv().expect("old removed binding");
+        let old = reaction_rx.try_recv().expect("old removed binding");
         assert!(matches!(
             plane.validate_delivery(&old),
             Err(ControlError::StaleConnection { .. })
         ));
         assert!(matches!(
-            source.notify_neighbor(sink.id(), ControlNotification::Available),
+            source.notify_neighbor(reaction.id(), ControlNotification::Available),
             Err(ControlError::NotNeighbor { .. })
         ));
         plane
@@ -1655,20 +1658,20 @@ mod tests {
             Err(ControlError::StaleConnection { .. })
         ));
         source
-            .notify_neighbor(sink.id(), ControlNotification::Available)
+            .notify_neighbor(reaction.id(), ControlNotification::Available)
             .expect("new binding routes");
         plane
-            .remove(sink.id(), sink.generation())
+            .remove(reaction.id(), reaction.generation())
             .expect("remove the recipient attachment");
         plane
             .sync_connections([retained, removed], [])
             .expect("synchronizing declared links cannot revive a peer");
         assert!(matches!(
-            plane.validate_delivery(&sink_rx.try_recv().expect("removed peer message")),
-            Err(ControlError::StaleComponent { id: stale, .. }) if stale == id("sink")
+            plane.validate_delivery(&reaction_rx.try_recv().expect("removed peer message")),
+            Err(ControlError::StaleComponent { id: stale, .. }) if stale == id("reaction")
         ));
         assert!(matches!(
-            source.notify_neighbor(sink.id(), ControlNotification::Available),
+            source.notify_neighbor(reaction.id(), ControlNotification::Available),
             Err(ControlError::Closed { .. })
         ));
     }
@@ -1677,15 +1680,19 @@ mod tests {
     fn connection_sync_validates_both_inputs_before_mutation() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, _source_rx) = attach(&plane, "source");
-        let (_, mut sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (_, mut reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("queue a valid binding");
         let changes = plane.subscribe();
         for (pairs, rebound, invalid) in [
             (vec![(id("source"), id("source"))], vec![], id("source")),
-            (vec![], vec![(id("sink"), id("sink"))], id("sink")),
+            (
+                vec![],
+                vec![(id("reaction"), id("reaction"))],
+                id("reaction"),
+            ),
         ] {
             assert_eq!(
                 plane.sync_connections(pairs, rebound),
@@ -1694,7 +1701,7 @@ mod tests {
             assert!(!changes.has_changed().expect("invalid sync is atomic"));
         }
         plane
-            .validate_delivery(&sink_rx.try_recv().expect("original queued message"))
+            .validate_delivery(&reaction_rx.try_recv().expect("original queued message"))
             .expect("invalid input preserved existing membership and binding");
     }
 
@@ -1702,13 +1709,13 @@ mod tests {
     fn public_message_fields_cannot_forge_membership_or_direction() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, _) = attach(&plane, "source");
-        let (_, mut sink_rx) = attach(&plane, "sink");
+        let (_, mut reaction_rx) = attach(&plane, "reaction");
         let (_, _other_rx) = attach(&plane, "other");
-        connect(&plane, &[("source", "sink"), ("other", "sink")]);
+        connect(&plane, &[("source", "reaction"), ("other", "reaction")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("send");
-        let message = sink_rx.try_recv().expect("receive");
+        let message = reaction_rx.try_recv().expect("receive");
         let mut forged = message.clone();
         forged.from = id("other");
         assert!(matches!(
@@ -1811,69 +1818,75 @@ mod tests {
     fn failed_readiness_fanout_is_not_a_hidden_state_change() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, mut source_rx) = attach(&plane, "source");
-        let (sink, _sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
-        sink.notify_upstream(ControlNotification::Available)
+        let (reaction, _reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
+        reaction
+            .notify_upstream(ControlNotification::Available)
             .expect("fill upstream queue");
         let changes = plane.subscribe();
-        assert!(matches!(sink.ready(), Err(ControlError::QueueFull { .. })));
+        assert!(matches!(
+            reaction.ready(),
+            Err(ControlError::QueueFull { .. })
+        ));
         assert!(!plane.downstream_ready(source.id()));
-        assert!(!plane.is_ready(sink.id(), sink.generation()));
+        assert!(!plane.is_ready(reaction.id(), reaction.generation()));
         assert!(!changes.has_changed().expect("live plane"));
         source_rx.try_recv().expect("drain initial notification");
-        sink.ready().expect("readiness accepted");
+        reaction.ready().expect("readiness accepted");
         assert!(plane.downstream_ready(source.id()));
-        assert!(plane.is_ready(sink.id(), sink.generation()));
+        assert!(plane.is_ready(reaction.id(), reaction.generation()));
         assert!(changes.has_changed().expect("state change is observable"));
         assert!(matches!(
-            sink.not_ready(),
+            reaction.not_ready(),
             Err(ControlError::QueueFull { .. })
         ));
         assert!(plane.downstream_ready(source.id()));
-        assert!(plane.is_ready(sink.id(), sink.generation()));
+        assert!(plane.is_ready(reaction.id(), reaction.generation()));
     }
 
     #[test]
     fn host_readiness_reset_ignores_full_inbox_but_rejects_stale_generations() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, mut source_rx) = attach(&plane, "source");
-        let (sink, _sink_rx) = plane
-            .attach(id("sink"), ComponentGeneration(2))
+        let (reaction, _reaction_rx) = plane
+            .attach(id("reaction"), ComponentGeneration(2))
             .expect("attach current generation");
-        connect(&plane, &[("source", "sink")]);
-        sink.ready().expect("set readiness and fill upstream queue");
+        connect(&plane, &[("source", "reaction")]);
+        reaction
+            .ready()
+            .expect("set readiness and fill upstream queue");
         assert!(matches!(
-            sink.not_ready(),
+            reaction.not_ready(),
             Err(ControlError::QueueFull { .. })
         ));
         let mut changes = plane.subscribe();
         for generation in [ComponentGeneration(1), ComponentGeneration(3)] {
             assert_eq!(
-                plane.reset_ready(sink.id(), generation),
+                plane.reset_ready(reaction.id(), generation),
                 Err(ControlError::StaleComponent {
-                    id: sink.id().clone(),
+                    id: reaction.id().clone(),
                     generation,
                 })
             );
-            assert!(plane.is_ready(sink.id(), sink.generation()));
+            assert!(plane.is_ready(reaction.id(), reaction.generation()));
             assert!(!changes
                 .has_changed()
                 .expect("stale reset is not a mutation"));
         }
 
         plane
-            .reset_ready(sink.id(), sink.generation())
+            .reset_ready(reaction.id(), reaction.generation())
             .expect("host reset does not require upstream capacity");
-        assert!(!plane.is_ready(sink.id(), sink.generation()));
+        assert!(!plane.is_ready(reaction.id(), reaction.generation()));
         assert!(!plane.downstream_ready(source.id()));
         assert!(changes.has_changed().expect("reset wakes the controller"));
         assert!(matches!(
-            sink.notify_upstream(ControlNotification::Available),
+            reaction.notify_upstream(ControlNotification::Available),
             Err(ControlError::QueueFull { .. })
         ));
         let revision = *changes.borrow_and_update();
         plane
-            .reset_ready(sink.id(), sink.generation())
+            .reset_ready(reaction.id(), reaction.generation())
             .expect("reset when already not ready");
         assert!(changes.has_changed().expect("every successful reset wakes"));
         assert_ne!(*changes.borrow(), revision);
@@ -1894,8 +1907,8 @@ mod tests {
     async fn readiness_watch_and_peer_delivery_are_independent_of_blocked_data() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, mut source_rx) = attach(&plane, "source");
-        let (sink, _sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (reaction, _reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         let mut changes = plane.subscribe();
         let (data_sender, mut data_receiver) = mpsc::channel(1);
         data_sender.send(1).await.expect("fill data queue");
@@ -1906,7 +1919,7 @@ mod tests {
                 .is_err()
         );
 
-        sink.ready().expect("control does not wait for data");
+        reaction.ready().expect("control does not wait for data");
         tokio::time::timeout(Duration::from_secs(1), changes.changed())
             .await
             .expect("readiness wakes independently")
@@ -1943,22 +1956,22 @@ mod tests {
 
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, mut source_rx) = attach(&plane, "source");
-        let (sink, mut sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (reaction, mut reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("send request");
-        let message = sink_rx.try_recv().expect("request");
+        let message = reaction_rx.try_recv().expect("request");
         plane.validate_delivery(&message).expect("host validation");
         let handler: Arc<dyn ControlHandler> = Arc::new(Reply);
-        let callback = handler.on_message(message, sink);
+        let callback = handler.on_message(message, reaction);
         assert!(matches!(
             source_rx.try_recv(),
             Err(mpsc::error::TryRecvError::Empty)
         ));
         callback.await.expect("host polls callback");
         let reply = source_rx.try_recv().expect("handler replied");
-        assert_eq!(reply.from, id("sink"));
+        assert_eq!(reply.from, id("reaction"));
         assert_eq!(reply.direction, ControlDirection::Upstream);
         plane.validate_delivery(&reply).expect("valid response");
     }
@@ -1995,12 +2008,12 @@ mod tests {
 
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, _source_rx) = attach(&plane, "source");
-        let (sink, mut sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (reaction, mut reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("send request");
-        let message = sink_rx.try_recv().expect("request");
+        let message = reaction_rx.try_recv().expect("request");
         let entered = Arc::new(tokio::sync::Notify::new());
         let dropped = Arc::new(AtomicBool::new(false));
         let handler = WaitingHandler {
@@ -2011,7 +2024,7 @@ mod tests {
             let mut changes = plane.subscribe();
             plane.validate_delivery(&message)?;
             let binding = message.clone();
-            let callback = handler.on_message(message, sink.clone());
+            let callback = handler.on_message(message, reaction.clone());
             tokio::pin!(callback);
             loop {
                 tokio::select! {
@@ -2051,10 +2064,10 @@ mod tests {
     #[tokio::test]
     async fn rebind_watch_allows_host_to_abort_an_already_waiting_handler() {
         let plane = assert_invalidation_aborts_waiting_handler(
-            |plane| connect(plane, &[("source", "sink")]),
+            |plane| connect(plane, &[("source", "reaction")]),
             ControlError::StaleConnection {
                 from: id("source"),
-                to: id("sink"),
+                to: id("reaction"),
             },
         )
         .await;
@@ -2062,7 +2075,7 @@ mod tests {
             .sender(&id("source"), ComponentGeneration(1))
             .expect("sender generation did not change");
         plane
-            .sender(&id("sink"), ComponentGeneration(1))
+            .sender(&id("reaction"), ComponentGeneration(1))
             .expect("recipient generation did not change");
     }
 
@@ -2074,20 +2087,20 @@ mod tests {
         )
         .await;
         assert!(!plane.is_ready(&id("source"), ComponentGeneration(1)));
-        assert!(!plane.is_ready(&id("sink"), ComponentGeneration(1)));
+        assert!(!plane.is_ready(&id("reaction"), ComponentGeneration(1)));
     }
 
     #[test]
     fn readiness_survives_without_a_watch_subscriber_or_notification_recipient() {
         let plane = ControlPlane::new(1).expect("create plane");
-        let (sink, _sink_rx) = attach(&plane, "sink");
-        sink.ready().expect("readiness with no upstream");
+        let (reaction, _reaction_rx) = attach(&plane, "reaction");
+        reaction.ready().expect("readiness with no upstream");
         let (source, _source_rx) = attach(&plane, "source");
-        connect(&plane, &[("source", "sink")]);
+        connect(&plane, &[("source", "reaction")]);
         let mut changes = plane.subscribe();
         assert!(*changes.borrow_and_update() > 0);
         assert!(plane.downstream_ready(source.id()));
-        sink.not_ready().expect("withdraw readiness");
+        reaction.not_ready().expect("withdraw readiness");
         assert!(changes.has_changed().expect("watch retained state"));
         assert!(!plane.downstream_ready(source.id()));
     }
@@ -2096,8 +2109,8 @@ mod tests {
     fn payload_bytes_escaped_json_and_depth_are_bounded_before_enqueue() {
         let plane = ControlPlane::new(2).expect("create plane");
         let (source, _) = attach(&plane, "source");
-        let (_, mut sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink")]);
+        let (_, mut reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction")]);
         for notification in [
             ControlNotification::Unavailable {
                 reason: "x".repeat(MAX_CONTROL_PAYLOAD_BYTES + 1),
@@ -2131,7 +2144,7 @@ mod tests {
             }),
             Err(ControlError::PayloadTooDeep { .. })
         ));
-        assert!(sink_rx.try_recv().is_err());
+        assert!(reaction_rx.try_recv().is_err());
 
         source
             .notify_downstream(ControlNotification::Unavailable {
@@ -2144,20 +2157,20 @@ mod tests {
                 payload: Value::String("x".repeat(MAX_CONTROL_PAYLOAD_BYTES - 2)),
             })
             .expect("encoded JSON exactly at limit");
-        assert!(sink_rx.try_recv().is_ok());
-        assert!(sink_rx.try_recv().is_ok());
+        assert!(reaction_rx.try_recv().is_ok());
+        assert!(reaction_rx.try_recv().is_ok());
     }
 
     #[test]
     fn invalid_topology_is_atomic_and_duplicate_pairs_do_not_duplicate_delivery() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, _) = attach(&plane, "source");
-        let (_, mut sink_rx) = attach(&plane, "sink");
-        connect(&plane, &[("source", "sink"), ("source", "sink")]);
+        let (_, mut reaction_rx) = attach(&plane, "reaction");
+        connect(&plane, &[("source", "reaction"), ("source", "reaction")]);
         source
             .notify_downstream(ControlNotification::Available)
             .expect("one slot suffices for duplicate pair");
-        let queued = sink_rx.try_recv().expect("one message");
+        let queued = reaction_rx.try_recv().expect("one message");
         assert!(matches!(
             plane.set_connections([(id("source"), id("source"))]),
             Err(ControlError::SelfConnection { .. })
@@ -2165,20 +2178,22 @@ mod tests {
         plane
             .validate_delivery(&queued)
             .expect("failed topology change preserved binding");
-        assert!(sink_rx.try_recv().is_err());
+        assert!(reaction_rx.try_recv().is_err());
     }
 
     #[test]
     fn close_revokes_handles_readiness_and_queued_messages_and_drops_senders() {
         let plane = ControlPlane::new(1).expect("create plane");
         let (source, mut source_rx) = attach(&plane, "source");
-        let (sink, mut sink_rx) = attach(&plane, "sink");
+        let (reaction, mut reaction_rx) = attach(&plane, "reaction");
         let retrieved = plane
             .sender(source.id(), source.generation())
             .expect("retrieve sealed sender");
-        connect(&plane, &[("source", "sink")]);
+        connect(&plane, &[("source", "reaction")]);
         source.ready().expect("ready without upstream recipients");
-        sink.ready().expect("sink readiness enqueued upstream");
+        reaction
+            .ready()
+            .expect("reaction readiness enqueued upstream");
         source
             .notify_downstream(ControlNotification::Available)
             .expect("fill downstream queue");
@@ -2187,7 +2202,7 @@ mod tests {
         plane.close().expect("close with both queues full");
         assert!(changes.has_changed().expect("closure wakes the controller"));
         let revision = *changes.borrow_and_update();
-        for control in [&source, &sink, &retrieved, &source.clone()] {
+        for control in [&source, &reaction, &retrieved, &source.clone()] {
             assert!(!plane.is_ready(control.id(), control.generation()));
             assert!(!plane.downstream_ready(control.id()));
             assert_eq!(control.ready(), Err(ControlError::PlaneClosed));
@@ -2201,7 +2216,7 @@ mod tests {
                 Err(ControlError::PlaneClosed)
             );
             assert_eq!(
-                control.notify_neighbor(&id("sink"), ControlNotification::Available),
+                control.notify_neighbor(&id("reaction"), ControlNotification::Available),
                 Err(ControlError::PlaneClosed)
             );
             assert!(matches!(
@@ -2209,7 +2224,7 @@ mod tests {
                 Err(ControlError::PlaneClosed)
             ));
         }
-        for receiver in [&mut source_rx, &mut sink_rx] {
+        for receiver in [&mut source_rx, &mut reaction_rx] {
             let buffered = receiver.try_recv().expect("previously accepted message");
             assert_eq!(
                 plane.validate_delivery(&buffered),
@@ -2221,7 +2236,7 @@ mod tests {
             ));
         }
         assert_eq!(
-            plane.set_connections([(id("source"), id("sink"))]),
+            plane.set_connections([(id("source"), id("reaction"))]),
             Err(ControlError::PlaneClosed)
         );
         assert_eq!(

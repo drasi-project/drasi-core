@@ -1,28 +1,28 @@
 # drasi-storedproc-common
 
-The stored-procedure sinks (`drasi.postgres/storedproc`,
+The stored-procedure reactions (`drasi.postgres/storedproc`,
 `drasi.mysql/storedproc`, `drasi.mssql/storedproc`) and their
 destination-cursor delivery protocol, implemented once. Each database supplies
-only a `sink::StoredProcBackend` (its configuration, activation login,
+only a `reaction::StoredProcBackend` (its configuration, activation login,
 connector, placeholder style and conversion of bound values) and a
 `driver::Session` (its SQL and error classification); the factory, update
 planning, lifecycle, erase, rendering, the cursor decisions, the failure
-rules and the atomic skip are shared, so the three sinks behave the same way.
+rules and the atomic skip are shared, so the three reactions behave the same way.
 
-## The sink
+## The reaction
 
-`sink::StoredProcFactory<B>` and `sink::StoredProcSink<B>` are the factory
+`reaction::StoredProcFactory<B>` and `reaction::StoredProcReaction<B>` are the factory
 and the external consumer of every backend `B`:
 
 | Part | Shared behaviour |
 |---|---|
 | Factory | One `in` port, `ConsumerMode::External`, management, erase and activation credentials; describe declares `deliveryGuarantee` and `onPermanentFailure`; construction needs the graph scope (the cursor owner) and checks routes against the incoming edges |
-| Update planning (`update::assess`, `sink::plan`) | The component identity is kept; a changed graph identity, `host`, `port`, `database` or `progressTable` is unsupported; the edges, `outputs`, `deliveryGuarantee` and `onPermanentFailure` need a Replace; `maxStreams` and the timeouts apply in place; the backend classifies its login, transport and route fields. Each configuration is parsed with its own activation-credential binding |
+| Update planning (`update::assess`, `reaction::plan`) | The component identity is kept; a changed graph identity, `host`, `port`, `database` or `progressTable` is unsupported; the edges, `outputs`, `deliveryGuarantee` and `onPermanentFailure` need a Replace; `maxStreams` and the timeouts apply in place; the backend classifies its login, transport and route fields. Each configuration is parsed with its own activation-credential binding |
 | Commands (`commands::Commands`) | Every nonempty template compiled once with the backend's placeholder; an empty or excluded command calls nothing; a render failure is a permanent `RenderError` |
 | Start | One attempt within cancellation and the deadline; cancelled is cancelled, an expired deadline or a transient failure retryable, anything else terminal; a pending session cleanup (MySQL) is finished first |
 | Stop | `Drain` closes the idle connection within `shutdownTimeoutMs` and the deadline; `Abort` drops it; a session left mid-operation is discarded; a pending cleanup is retryable |
 | Dispose | Releases the connection; `Erase` deletes this owner's rows within cancellation and the deadline with the last activation's login, or reports the backend's manual `DELETE` statements when there is none |
-| Apply | The assessed plan and boundary are re-checked; `Pause` needs a completed pause, `Stop` a stopped sink; `maxStreams` and templates apply to the next operation; the backend decides whether its connection is replaced |
+| Apply | The assessed plan and boundary are re-checked; `Pause` needs a completed pause, `Stop` a stopped reaction; `maxStreams` and templates apply to the next operation; the backend decides whether its connection is replaced |
 
 ## Cursor (format 4)
 
@@ -30,7 +30,7 @@ One row per `(owner, stream_key)` in the progress table:
 
 | Column | Meaning |
 |---|---|
-| `owner` | Lowercase hex SHA-256 of `"drasi.storedproc/owner/v1\0" + graph_id + "\0" + component_id`. Several sinks share a table; each owns, counts (`maxStreams`) and erases only its rows. |
+| `owner` | Lowercase hex SHA-256 of `"drasi.storedproc/owner/v1\0" + graph_id + "\0" + component_id`. Several reactions share a table; each owns, counts (`maxStreams`) and erases only its rows. |
 | `stream_key` | The host's ordered delivery stream (`DeliveryPosition::stream`). A durable query's key excludes its output generation; a volatile producer's key excludes its incarnation. |
 | `version` | `4`. Earlier formats are refused, not migrated. |
 | `sequence`, `digest`, `operations` | The stream's current batch: producer sequence, canonical content digest, operation count. |

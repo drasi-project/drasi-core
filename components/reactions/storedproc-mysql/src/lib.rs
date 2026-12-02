@@ -20,7 +20,7 @@ mod tests;
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
-use drasi_storedproc_common::{StoredProcFactory, StoredProcSink};
+use drasi_storedproc_common::{StoredProcFactory, StoredProcReaction};
 use std::sync::Arc;
 
 pub use backend::{endpoint, MySql};
@@ -37,7 +37,7 @@ pub type MySqlStoredProcFactory = StoredProcFactory<MySql>;
 #[allow(non_upper_case_globals)]
 pub const MySqlStoredProcFactory: MySqlStoredProcFactory = StoredProcFactory::new();
 /// The MySQL stored-procedure consumer (`ConsumerMode::External`).
-pub type MySqlStoredProcSink = StoredProcSink<MySql>;
+pub type MySqlStoredProcReaction = StoredProcReaction<MySql>;
 
 pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(

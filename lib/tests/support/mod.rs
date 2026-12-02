@@ -19,7 +19,7 @@ pub mod runtime;
 use drasi_lib::{
     config::{ComponentId, ComponentName},
     graph::{
-        ComponentBatchBuilder, ComponentFactory, ComponentSpecification, EnvelopeSink,
+        ComponentBatchBuilder, ComponentFactory, ComponentSpecification, EnvelopeReaction,
         EnvelopeSource, GraphBuilder, Service, Transformer,
     },
     DrasiLib,
@@ -62,7 +62,7 @@ pub trait FixtureGraphBuilderExt: Sized {
     ) -> Self;
     fn fixture_source(self, source: Box<dyn EnvelopeSource>) -> Self;
     fn fixture_transformer(self, transformer: Box<dyn Transformer>) -> Self;
-    fn fixture_sink(self, sink: Box<dyn EnvelopeSink>) -> Self;
+    fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self;
     fn fixture_service(self, service: Box<dyn Service>) -> Self;
 }
 
@@ -86,9 +86,9 @@ impl FixtureGraphBuilderExt for GraphBuilder {
         self.transformer(name, transformer)
     }
 
-    fn fixture_sink(self, sink: Box<dyn EnvelopeSink>) -> Self {
+    fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self {
         let name = component_name();
-        self.sink(name, sink)
+        self.reaction(name, reaction)
     }
 
     fn fixture_service(self, service: Box<dyn Service>) -> Self {
@@ -117,9 +117,9 @@ impl FixtureGraphBuilderExt for ComponentBatchBuilder {
         self.transformer(name, transformer)
     }
 
-    fn fixture_sink(self, sink: Box<dyn EnvelopeSink>) -> Self {
+    fn fixture_reaction(self, reaction: Box<dyn EnvelopeReaction>) -> Self {
         let name = component_name();
-        self.sink(name, sink)
+        self.reaction(name, reaction)
     }
 
     fn fixture_service(self, service: Box<dyn Service>) -> Self {
@@ -153,7 +153,7 @@ pub async fn add_application_reaction(
     let input = reaction.input();
     let mut batch = ComponentBatch::builder()
         .lifecycle_policy(input.component.clone(), LifecyclePolicy { auto_start })
-        .sink(ComponentName::try_new(name)?, Box::new(reaction));
+        .reaction(ComponentName::try_new(name)?, Box::new(reaction));
     for query in queries {
         let query = core.component_by_name(&ComponentName::try_new(*query)?)?;
         batch = batch.connect(

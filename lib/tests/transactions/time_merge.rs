@@ -585,10 +585,10 @@ async fn finite_graph() {
             vec![output(event("b", 1, 30)), output(event("b", 2, 20))],
         )))
         .fixture_transformer(Box::new(merger))
-        .fixture_sink(Box::new(CollectSink::new(
+        .fixture_reaction(Box::new(CollectReaction::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
             &["in"],
             received.clone(),
         )))
@@ -762,9 +762,9 @@ async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() 
                     .collect(),
             }),
         )
-        .sink(
+        .reaction(
             ComponentName::try_new("rows").unwrap(),
-            Box::new(ForwardSink {
+            Box::new(ForwardReaction {
                 descriptor: ComponentDescriptor::try_new(
                     component(47),
                     vec![PortDescriptor::new(
@@ -813,13 +813,13 @@ async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() 
 }
 
 /// Forwards each received query output.
-struct ForwardSink {
+struct ForwardReaction {
     descriptor: ComponentDescriptor,
     sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait::async_trait]
-impl Component for ForwardSink {
+impl Component for ForwardReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -830,9 +830,9 @@ impl Component for ForwardSink {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for ForwardSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ForwardReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.sender.send(input.envelope).await?;
@@ -866,13 +866,13 @@ impl EnvelopeSource for QuietSource {
     }
 }
 
-struct BlockedSink {
+struct BlockedReaction {
     descriptor: ComponentDescriptor,
     entered: Arc<tokio::sync::Notify>,
 }
 
 #[async_trait::async_trait]
-impl Component for BlockedSink {
+impl Component for BlockedReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -883,9 +883,9 @@ impl Component for BlockedSink {
 }
 
 #[async_trait::async_trait]
-impl EnvelopeSink for BlockedSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for BlockedReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         self.entered.notify_one();
@@ -921,7 +921,7 @@ async fn quiet_graph_cancellation() {
             outputs: Default::default(),
         }))
         .fixture_transformer(Box::new(merger))
-        .fixture_sink(Box::new(BlockedSink {
+        .fixture_reaction(Box::new(BlockedReaction {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                     .expect("fixture UUID"),

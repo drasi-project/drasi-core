@@ -4,7 +4,7 @@ name = "drasi-reaction-profiler"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ComputationGraph profiling sink"
+description = "ComputationGraph profiling reaction"
 readme = "README.md"
 
 [lib]
@@ -16,7 +16,7 @@ dynamic-plugin = []
 
 [package.metadata.drasi-plugin]
 abi-version = "0.1.0"
-kind = "sink-profiler"
+kind = "reaction-profiler"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }

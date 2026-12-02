@@ -955,7 +955,10 @@ mod tests {
     #[tokio::test]
     async fn list_reactions_after_adding() {
         let core = build_with_source_and_query().await;
-        let (_reaction, _output) = core.add_graph_reaction("r1", &["q1"], false).await.unwrap();
+        let (_reaction, _output) = core
+            .add_application_reaction("r1", &["q1"], false)
+            .await
+            .unwrap();
 
         let reactions = core.list_reactions().await.unwrap();
         assert_eq!(reactions.len(), 1);
@@ -972,7 +975,10 @@ mod tests {
     #[tokio::test]
     async fn get_reaction_status_found() {
         let core = build_with_source_and_query().await;
-        let (_reaction, _output) = core.add_graph_reaction("r1", &["q1"], false).await.unwrap();
+        let (_reaction, _output) = core
+            .add_application_reaction("r1", &["q1"], false)
+            .await
+            .unwrap();
 
         let status = core
             .get_reaction_status_by_name(

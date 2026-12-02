@@ -95,7 +95,7 @@ fn envelope_codec_preserves_records_opaque_ids_metadata_lineage_and_annotations(
         .append_annotation(annotation(
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
                 .expect("fixture UUID"),
-            "sink",
+            "reaction",
         ))
         .expect("branch annotation");
     assert!(Arc::ptr_eq(branch.event(), decoded.event()));

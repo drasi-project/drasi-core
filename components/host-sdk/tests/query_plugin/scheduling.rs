@@ -210,7 +210,7 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
         json!({"query": TEMPORAL, "volatile": !persistent, "stream": "query/out"}),
     )?;
     let source = ComponentId::try_new("7a691d7b-1655-5ab0-9a77-8b816cbc6e13")?;
-    let sink = ComponentId::try_new("0e82e982-d831-5004-b9fe-534f4161c9a6")?;
+    let reaction = ComponentId::try_new("0e82e982-d831-5004-b9fe-534f4161c9a6")?;
     let from = Endpoint::new(source.clone(), PortId::try_new("out")?);
     let output = Endpoint::new(query.clone(), PortId::try_new("out")?);
     let directory = tempfile::tempdir()?;
@@ -255,12 +255,12 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
             specification,
             factory,
         )
-        .sink(
-            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
+        .reaction(
+            drasi_lib::graph::ComponentName::try_new("fixture-reaction-1")
                 .expect("fixture component name"),
-            Box::new(Sink {
+            Box::new(Reaction {
                 descriptor: ComponentDescriptor::try_new(
-                    sink.clone(),
+                    reaction.clone(),
                     vec![port("in", PortDirection::Input)?],
                 )?,
                 received: received.clone(),
@@ -272,7 +272,10 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .connect(
-            EdgeDefinition::new(output.clone(), Endpoint::new(sink, PortId::try_new("in")?)),
+            EdgeDefinition::new(
+                output.clone(),
+                Endpoint::new(reaction, PortId::try_new("in")?),
+            ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )
         .bind_stream(from, StreamId::try_new("source/out")?)

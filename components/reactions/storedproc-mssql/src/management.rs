@@ -18,10 +18,10 @@
 //!   graph identity. They locate the destination cursor (the graph identity
 //!   names its owner), so moving it would restart every stream without its
 //!   completed prefix (duplicate or refused operations) and leave the old rows
-//!   behind. Remove the sink with Erase and create a new one instead.
+//!   behind. Remove the reaction with Erase and create a new one instead.
 //!
 //! The graph identity, the proposed outputs and a reconstruction directive
-//! are checked by the rules every stored-procedure sink shares
+//! are checked by the rules every stored-procedure reaction shares
 //! (`drasi_storedproc_common::update`).
 
 use crate::{backend::MsSql, config::MsSqlStoredProcConfig};
@@ -66,7 +66,7 @@ pub(crate) fn changes_connection_settings(
 }
 
 /// Classifies the SQL Server fields: the login and transport (Stop) and the
-/// routes (Pause). The shared rules (`drasi_storedproc_common::sink::plan`)
+/// routes (Pause). The shared rules (`drasi_storedproc_common::reaction::plan`)
 /// classify the cursor identity, the edges, the guarantees, `maxStreams`
 /// and the timeouts.
 pub(crate) fn fields(
@@ -103,7 +103,7 @@ pub fn plan(
     proposed: &MsSqlStoredProcConfig,
     inputs_changed: bool,
 ) -> Assessment {
-    drasi_storedproc_common::sink::plan::<MsSql>(current, proposed, inputs_changed)
+    drasi_storedproc_common::reaction::plan::<MsSql>(current, proposed, inputs_changed)
 }
 
 /// Pure assessment of a host update request.

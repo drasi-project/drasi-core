@@ -1080,13 +1080,13 @@ impl EnvelopeSource for OneSource {
     }
 }
 
-struct OneSink {
+struct OneReaction {
     descriptor: ComponentDescriptor,
     received: Arc<Notify>,
 }
 
 #[async_trait]
-impl Component for OneSink {
+impl Component for OneReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1097,9 +1097,9 @@ impl Component for OneSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for OneSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for OneReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         self.received.notify_one();
@@ -1121,7 +1121,7 @@ async fn graph_case() -> anyhow::Result<()> {
     let provider = super::consumer_tests::provider(directory.path())?;
     let processor = ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")?;
     let source = ComponentId::try_new("794abcc2-d807-5d24-9408-573e63650685")?;
-    let sink = ComponentId::try_new("54094b72-69c2-5fa5-8b44-b52294adf7b5")?;
+    let reaction = ComponentId::try_new("54094b72-69c2-5fa5-8b44-b52294adf7b5")?;
     let source_stream = StreamId::try_new(format!("{source}/out"))?;
     let processor_stream = StreamId::try_new(format!("{processor}/out"))?;
     let mut specification = factory.specification(processor.clone(), json!({"fail":false}))?;
@@ -1157,11 +1157,11 @@ async fn graph_case() -> anyhow::Result<()> {
             }),
         )
         .component(ComponentName::try_new("processor")?, specification, factory)
-        .sink(
-            ComponentName::try_new("sink")?,
-            Box::new(OneSink {
+        .reaction(
+            ComponentName::try_new("reaction")?,
+            Box::new(OneReaction {
                 descriptor: ComponentDescriptor::try_new(
-                    sink.clone(),
+                    reaction.clone(),
                     vec![port(PortDirection::Input)],
                 )?,
                 received: received.clone(),
@@ -1177,7 +1177,7 @@ async fn graph_case() -> anyhow::Result<()> {
         .connect(
             EdgeDefinition::new(
                 Endpoint::new(processor.clone(), PortId::try_new("out")?),
-                Endpoint::new(sink, PortId::try_new("in")?),
+                Endpoint::new(reaction, PortId::try_new("in")?),
             ),
             Box::new(BoundedPipeConfig { capacity: 1 }),
         )

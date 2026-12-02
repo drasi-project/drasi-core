@@ -410,7 +410,7 @@ async fn run_application(options: &Options) -> Result<Value> {
         core.add_query(options.query_config(index)?).await?;
     }
     let mut reaction_batch =
-        ComponentBatch::builder().sink(ComponentName::try_new("output")?, Box::new(reaction));
+        ComponentBatch::builder().reaction(ComponentName::try_new("output")?, Box::new(reaction));
     for name in &ids {
         let query_id = core.component_by_name(name)?.id().clone();
         reaction_batch = reaction_batch.connect(
@@ -439,7 +439,7 @@ struct PluginSource {
     sequence: u64,
 }
 
-struct PluginSink {
+struct PluginReaction {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<QueryOutput>,
 }
@@ -459,7 +459,7 @@ macro_rules! component {
     };
 }
 component!(PluginSource);
-component!(PluginSink);
+component!(PluginReaction);
 
 #[async_trait]
 impl EnvelopeSource for PluginSource {
@@ -482,9 +482,9 @@ impl EnvelopeSource for PluginSource {
 }
 
 #[async_trait]
-impl EnvelopeSink for PluginSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Accepted
+impl EnvelopeReaction for PluginReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Accepted
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.output
@@ -514,8 +514,8 @@ fn named_component_id(name: &str) -> ComponentId {
     if let Some(index) = name.strip_prefix("query-") {
         return query_component_id(index.parse().expect("query index"));
     }
-    if let Some(index) = name.strip_prefix("sink-") {
-        return component_id(index.parse::<u128>().expect("sink index") + 2_000);
+    if let Some(index) = name.strip_prefix("reaction-") {
+        return component_id(index.parse::<u128>().expect("reaction index") + 2_000);
     }
     panic!("missing explicit workload component ID for {name}");
 }
@@ -584,7 +584,7 @@ async fn run_plugins(options: &Options) -> Result<Value> {
         .bind_stream(endpoint("input", "out")?, StreamId::try_new("input")?);
     for index in 0..options.queries {
         let id = format!("query-{index}");
-        let sink = format!("sink-{index}");
+        let reaction = format!("reaction-{index}");
         let stream = StreamId::try_new(format!("{id}/out"))?;
         // The graph connects the query's input itself, so only the joins are
         // execution settings here.
@@ -618,11 +618,11 @@ async fn run_plugins(options: &Options) -> Result<Value> {
             )?;
         builder = builder
             .component(ComponentName::try_new(id.as_str())?, query, factory.clone())
-            .sink(
-                ComponentName::try_new(sink.as_str())?,
-                Box::new(PluginSink {
+            .reaction(
+                ComponentName::try_new(reaction.as_str())?,
+                Box::new(PluginReaction {
                     descriptor: descriptor(
-                        &sink,
+                        &reaction,
                         "in",
                         PortDirection::Input,
                         QueryChangeCodec::schema().descriptor().clone(),
@@ -638,7 +638,7 @@ async fn run_plugins(options: &Options) -> Result<Value> {
                 }),
             )
             .connect(
-                EdgeDefinition::new(endpoint(&id, "out")?, endpoint(&sink, "in")?),
+                EdgeDefinition::new(endpoint(&id, "out")?, endpoint(&reaction, "in")?),
                 Box::new(BoundedPipeConfig {
                     capacity: options.window,
                 }),

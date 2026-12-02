@@ -5,20 +5,20 @@ use super::*;
 use anyhow::Context;
 use drasi_contracts::{
     ComponentDescriptor, ComponentId, ComponentRole, InputBinding, OutputEndpoint, PortId,
-    SinkCompletion, SinkOutputs, StreamId,
+    ReactionCompletion, ReactionOutputs, StreamId,
 };
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, DisposeReason, StartContext, StateIntent, StopMode, UpdateBoundary},
-    testing::{contexts, SinkConformance},
+    testing::{contexts, ReactionConformance},
     Component, ConsumerMode, ControlSender, CreateRequest, CreatedComponent, Credentials,
     ExportedPlugin, Factory, FactoryMetadata, Scope, UpdateRequest,
 };
 use drasi_reaction_common::OperationType;
-use drasi_storedproc_common::sink::input_port;
+use drasi_storedproc_common::reaction::input_port;
 use serde_json::{json, Value};
 
 const OUTPUT_COMPONENT_ID: &str = "05a0315c-fc56-5d56-ab43-c9391eddf076";
-const SINK_ID: &str = "ada6c229-bc29-54e3-ae61-b603c07a41b2";
+const REACTION_ID: &str = "ada6c229-bc29-54e3-ae61-b603c07a41b2";
 
 fn settings() -> Value {
     json!({
@@ -44,7 +44,7 @@ fn inputs() -> Vec<InputBinding> {
 fn request(configuration: Value) -> CreateRequest {
     CreateRequest {
         inputs: inputs(),
-        id: ComponentId::try_new(SINK_ID).expect("id"),
+        id: ComponentId::try_new(REACTION_ID).expect("id"),
         implementation: MySqlStoredProcFactory.metadata().implementation,
         configuration_version: 1,
         configuration,
@@ -84,8 +84,8 @@ fn factory_is_an_external_consumer_with_flat_published_configuration() -> Result
         Some(ConsumerMode::External)
     );
     ConsumerMode::External.validate_factory(&metadata)?;
-    assert_eq!(metadata.role, ComponentRole::Sink);
-    assert_eq!(metadata.completion, Some(SinkCompletion::Handled));
+    assert_eq!(metadata.role, ComponentRole::Reaction);
+    assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     assert!(metadata.capabilities.erases_owned_state && metadata.capabilities.management);
     assert_eq!(metadata.ports, vec![input_port()]);
     assert_eq!(metadata.ports[0].id().as_str(), "in");
@@ -148,7 +148,7 @@ fn configuration_round_trips_with_published_defaults() -> Result<()> {
 }
 
 /// `prefer` would silently send data unencrypted to a server without TLS,
-/// so the sink refuses it, even to a loopback host with plaintext allowed.
+/// so the reaction refuses it, even to a loopback host with plaintext allowed.
 #[test]
 fn prefer_is_refused() {
     let mut configuration = settings();
@@ -217,24 +217,24 @@ fn construction_rejects_unsafe_templates_and_invalid_settings() {
 
 #[test]
 fn owner_is_derived_from_graph_and_component() -> Result<()> {
-    let expected = owner("graph", SINK_ID);
+    let expected = owner("graph", REACTION_ID);
     assert_eq!(expected.len(), 64);
-    assert_ne!(expected, owner("other-graph", SINK_ID));
+    assert_ne!(expected, owner("other-graph", REACTION_ID));
     let config = MySqlStoredProcConfig::parse(settings())?;
-    let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
-    let sink = MySqlStoredProcSink::new(
-        ComponentDescriptor::try_new(ComponentId::try_new(SINK_ID)?, vec![input_port()])?,
+    let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
+    let reaction = MySqlStoredProcReaction::new(
+        ComponentDescriptor::try_new(ComponentId::try_new(REACTION_ID)?, vec![input_port()])?,
         config,
         outputs,
         expected.clone(),
         false,
     )?;
-    assert_eq!(sink.owner(), expected);
+    assert_eq!(reaction.owner(), expected);
     Ok(())
 }
 
 #[test]
-fn update_rules_are_the_ones_every_stored_procedure_sink_shares() -> Result<()> {
+fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<()> {
     let planner = |request: &UpdateRequest| {
         drasi_plugin_sdk::UpdatePlanner::assess(&MySqlStoredProcFactory, request)
     };
@@ -274,7 +274,7 @@ fn update_rules_are_the_ones_every_stored_procedure_sink_shares() -> Result<()> 
 #[test]
 fn assess_classifies_every_field() -> Result<()> {
     use UpdateBoundary::*;
-    let suite = SinkConformance::new(&MyFactory, SINK_ID, inputs())?;
+    let suite = ReactionConformance::new(&MyFactory, REACTION_ID, inputs())?;
     let current = settings();
     let with = |field: &str, value: Value| {
         let mut proposed = current.clone();
@@ -402,15 +402,15 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
     let context = endpoint.activation_credential_context(&request)?;
     assert_eq!(context.hostname, "no-connection-at-construction");
     assert_eq!(context.port, 3306);
-    let mut sink = consumer(&request)?;
-    let original = sink.configuration()?;
+    let mut reaction = consumer(&request)?;
+    let original = reaction.configuration()?;
     assert_eq!(original["user"], "");
     assert_eq!(original["password"], "");
     assert!(
-        sink.start(&mut contexts::start()).await.is_err(),
+        reaction.start(&mut contexts::start()).await.is_err(),
         "bound startup cannot fall back to literals"
     );
-    assert!(sink
+    assert!(reaction
         .start(&mut StartContext::new(
             contexts::scope("start"),
             Some(Credentials::Token {
@@ -421,17 +421,21 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
         ))
         .await
         .is_err());
-    assert_eq!(sink.configuration()?, original);
-    assert!(!sink.configuration()?.to_string().contains("transient-only"));
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert_eq!(reaction.configuration()?, original);
+    assert!(!reaction
+        .configuration()?
+        .to_string()
+        .contains("transient-only"));
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     assert!(
-        sink.dispose(&contexts::dispose(
-            DisposeReason::Removal,
-            StateIntent::Erase,
-            1
-        )?)
-        .await
-        .is_err(),
+        reaction
+            .dispose(&contexts::dispose(
+                DisposeReason::Removal,
+                StateIntent::Erase,
+                1
+            )?)
+            .await
+            .is_err(),
         "erase without any activation account fails clearly instead of guessing"
     );
     Ok(())
@@ -439,11 +443,11 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
 
 #[tokio::test]
 async fn a_cancelled_start_opens_nothing_and_stays_startable() -> Result<()> {
-    let mut sink = consumer(&request(settings()))?;
+    let mut reaction = consumer(&request(settings()))?;
     let mut ctx = contexts::cancelled_start();
-    let error = sink.start(&mut ctx).await.expect_err("cancelled");
+    let error = reaction.start(&mut ctx).await.expect_err("cancelled");
     assert!(error.is_retryable());
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 

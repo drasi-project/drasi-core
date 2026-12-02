@@ -3,7 +3,7 @@
 
 //! The shared HTTP listener: accepts connections (optionally over TLS),
 //! bounds them, serves an axum router with HTTP/1.1 and HTTP/2, and drains
-//! gracefully. Used by the HTTP source and the SSE sink.
+//! gracefully. Used by the HTTP source and the SSE reaction.
 //!
 //! Every connection task is owned by the serving future. Cancelling the
 //! activation stops accepting and lets in-flight requests finish (Drain);

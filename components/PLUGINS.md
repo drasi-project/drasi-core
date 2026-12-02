@@ -10,8 +10,8 @@ Shared crates contain helpers, not additional registered components.
 The dynamic plugins use the lightweight `drasi-contracts` and
 `drasi-core-types` packages, not `drasi-lib`. Only the query transformer depends
 on the query engine and parsers. The SDK exposes
-only supported plugin operations and borrowed host services. Sinks accept the standard graph-change schema from any source,
-transformer or query ([sink input contract](reactions/REACTION-INPUT.md)); a query-result
+only supported plugin operations and borrowed host services. Reactions accept the standard graph-change schema from any source,
+transformer or query ([reaction input contract](reactions/REACTION-INPUT.md)); a query-result
 message does not require query execution. `make check-plugin-dependencies`
 checks every plugin library independently, including its build dependencies.
 
@@ -39,23 +39,23 @@ checks every plugin library independently, including its build dependencies.
 | Transformer | [drasi-transformer-policy](transformers/policy) | `drasi.standard/policy` | Dynamic or Rust SDK; configured Rego decisions per input record, managed policy/data updates |
 | Transformer | [drasi-transformer-optimization](transformers/optimization) | `drasi.standard/optimization` | Dynamic or Rust SDK; configured mixed-integer/linear model and what-if scenarios, solved in the background |
 | Transformer | [drasi-transformer-geometry](transformers/geometry) | `drasi.standard/geometry` | Dynamic or Rust SDK; configured planar shapes and spatial relations between record sets |
-| Sink | [drasi-reaction-capture](reactions/capture) | `drasi.standard/capture` | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-http](reactions/http) | `drasi.network/http-sink`, `drasi.network/http-delivery` | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-grpc](reactions/grpc) | `drasi.network/grpc-sink` | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-sse](reactions/sse) | `drasi.network/sse-sink` | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-log](reactions/log) | `drasi.standard/log` | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-profiler](reactions/profiler) | `drasi.standard/profiler` | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-storedproc-mysql](reactions/storedproc-mysql) | [MySQL stored-procedure factory](reactions/storedproc-mysql/README.md) | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-storedproc-mssql](reactions/storedproc-mssql) | `drasi.mssql/storedproc` | Dynamic or Rust SDK; qualification deferred |
-| Sink | [drasi-reaction-storedproc-postgres](reactions/storedproc-postgres) | `drasi.postgres/storedproc` | Dynamic or Rust SDK |
-| Sink | [drasi-reaction-bridge](reactions/bridge) | `drasi.bridge/sink` | Static Rust factory |
+| Reaction | [drasi-reaction-capture](reactions/capture) | `drasi.standard/capture` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-http](reactions/http) | `drasi.network/http-reaction`, `drasi.network/http-delivery` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-grpc](reactions/grpc) | `drasi.network/grpc-reaction` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-sse](reactions/sse) | `drasi.network/sse-reaction` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-log](reactions/log) | `drasi.standard/log` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-profiler](reactions/profiler) | `drasi.standard/profiler` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-storedproc-mysql](reactions/storedproc-mysql) | [MySQL stored-procedure factory](reactions/storedproc-mysql/README.md) | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-storedproc-mssql](reactions/storedproc-mssql) | `drasi.mssql/storedproc` | Dynamic or Rust SDK; qualification deferred |
+| Reaction | [drasi-reaction-storedproc-postgres](reactions/storedproc-postgres) | `drasi.postgres/storedproc` | Dynamic or Rust SDK |
+| Reaction | [drasi-reaction-bridge](reactions/bridge) | `drasi.bridge/reaction` | Static Rust factory |
 | Secret store provider | [drasi-secret-store-file](secret_stores/file) | `drasi.file/secret-store` | Dynamic or Rust SDK |
 | Identity provider | [drasi-identity-test-fixture](identity/test-fixture) | `drasi.test/identity` | Dynamic or Rust SDK; tests only |
 | Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`provider::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
 
 Production components follow the
 [source standard](sources/SOURCE-GUIDE.md), the
-[sink standard](reactions/REACTION-GUIDE.md), the
+[reaction standard](reactions/REACTION-GUIDE.md), the
 [bootstrap provider standard](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
 and the [transformer standard](transformers/TRANSFORMER-GUIDE.md).
 
@@ -64,7 +64,7 @@ real-library and Server qualification; SQL Server remains explicitly incomplete
 under the user-approved database-test deferral. See the
 [remaining-work inventory](../lib/docs/computation-graph-remaining-work.md#cw-44)
 and each family guide for the tested scope and operating restrictions.
-SQLite has no legacy reaction to migrate; no new SQLite sink is implied by this
+SQLite has no legacy reaction to migrate; no new SQLite reaction is implied by this
 inventory.
 
 The query plugin is the normal explicitly selected Host/Server query
@@ -84,8 +84,8 @@ cargo build -p drasi-reaction-sse --features dynamic-plugin
 
 Load `target/debug/libdrasi_reaction_sse.dylib` on macOS,
 `libdrasi_reaction_sse.so` on Linux, or `drasi_reaction_sse.dll` on
-Windows. This library exposes **only** `drasi.network/sse-sink`; it does not
-register HTTP/gRPC sources or sinks. Its dependency graph does not require their
+Windows. This library exposes **only** `drasi.network/sse-reaction`; it does not
+register HTTP/gRPC sources or reactions. Its dependency graph does not require their
 component crates, gRPC, protobuf generation, `protoc`, `drasi-lib`, or the query
 engine and query-language parsers.
 
@@ -114,7 +114,7 @@ its own configuration declaration. With the plugins loaded in Drasi Server,
 `detailsAvailable` distinguishes these descriptions from an older binary's
 field/type-only metadata.
 
-For example, gRPC sink `batchSize` is bounded to `1..=65536`, and the network
+For example, gRPC reaction `batchSize` is bounded to `1..=65536`, and the network
 sources mark `authToken` and `tlsPrivateKeyPem` as secret fields. These
 descriptions do not enable missing features. Rebuild the component library to
 publish the new details; host and plugins must use plugin ABI 0.1.0 and the
@@ -127,7 +127,7 @@ minor are rejected.
   validation and wire projection. Protocol dependencies are opt-in; it exports no
   factories.
 - [bridge-common](bridge-common) shares protocol framing, transport, TLS, controls
-  and durable mapping state. Actual source/sink components and registration live
+  and durable mapping state. Actual source/reaction components and registration live
   in their own endpoint crates.
 - [middleware-common](middleware-common) is the one middleware pipeline, declared
   kind list and `stream`/`middleware`/`pipeline` configuration shared by the
@@ -172,7 +172,7 @@ source that re-reads its live stream declares `reread_check`. The
 [source standard](sources/SOURCE-GUIDE.md#declared-services) and the
 [bootstrap provider standard](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md#catch-up)
 give the rules. Standalone transformers and
-handled sinks may opt into host-only volatile `input_progress`; transaction
+handled reactions may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.
 The [Host resource guide](host-sdk/README.md#handled-input-progress-and-position-policy)
 describes the slot and the position policy. Neither is needed for non-replay

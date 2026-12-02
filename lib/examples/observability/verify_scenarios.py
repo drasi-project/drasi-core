@@ -100,7 +100,7 @@ def exercise(url):
         print("PASS paused burst: four inputs / forty result rows; fast handling continues, slow samples stay zero, queue depth grows")
         action(url, "release")
         wait(url, "released")
-        print("PASS release: four latency samples per sink, not forty; slow latency includes actual handling delay")
+        print("PASS release: four latency samples per reaction, not forty; slow latency includes actual handling delay")
     else:
         action(url, "insert")
         action(url, "update")

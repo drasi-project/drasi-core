@@ -77,9 +77,9 @@ impl EnvelopeSource for TestService {
 }
 
 #[async_trait]
-impl EnvelopeSink for TestService {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for TestService {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         anyhow::bail!("the failure fixture must not emit data")
@@ -262,9 +262,9 @@ async fn stop_during_startup() {
 
 async fn stop_during_failure_cleanup() {
     let mut source = service();
-    let mut sink = service();
+    let mut reaction = service();
     let running = source.running.clone();
-    let stops = sink.stops.clone();
+    let stops = reaction.stops.clone();
     let failure = Arc::new(Notify::new());
     let stop_gate = Arc::new(Notify::new());
     let schema = SchemaDescriptor::try_new(
@@ -292,7 +292,7 @@ async fn stop_during_failure_cleanup() {
         )],
     )
     .unwrap();
-    sink.descriptor = ComponentDescriptor::try_new(
+    reaction.descriptor = ComponentDescriptor::try_new(
         to.component.clone(),
         vec![PortDescriptor::new(
             to.port.clone(),
@@ -303,11 +303,14 @@ async fn stop_during_failure_cleanup() {
     )
     .unwrap();
     source.failure = Some(failure.clone());
-    sink.stop_gate = Some(stop_gate.clone());
+    reaction.stop_gate = Some(stop_gate.clone());
     let edge = EdgeDefinition::new(from.clone(), to);
     let batch = ComponentBatch::builder()
         .source(ComponentName::try_new("source").unwrap(), Box::new(source))
-        .sink(ComponentName::try_new("sink").unwrap(), Box::new(sink))
+        .reaction(
+            ComponentName::try_new("reaction").unwrap(),
+            Box::new(reaction),
+        )
         .bind_stream(from, StreamId::try_new("source/out").unwrap())
         .connect(edge.clone(), Box::new(BoundedPipeConfig { capacity: 1 }))
         .relationship_policy(
@@ -327,7 +330,7 @@ async fn stop_during_failure_cleanup() {
         .build()
         .await
         .unwrap();
-    let handle = group(&core, &["source", "sink"]);
+    let handle = group(&core, &["source", "reaction"]);
     handle.start().await.unwrap();
     wait_count(&running, 1).await;
     failure.notify_one();

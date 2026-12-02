@@ -530,8 +530,8 @@ fn query(
         )
         .descriptor()
         .clone(),
-        role: ComponentRole::Sink,
-        completion: Some(SinkCompletion::Handled),
+        role: ComponentRole::Reaction,
+        completion: Some(ReactionCompletion::Handled),
         implementation: outlets.descriptor().implementation.clone(),
         configuration_version: 1,
         configuration: BTreeMap::new(),

@@ -110,7 +110,7 @@ non-atomic reset recovery. Non-atomic providers retain their reset markers and
 never advertise atomic publication. A failed rebuild remains an incomplete,
 visible accepted operation rather than successfully preserved state.
 
-Sinks retain their Strict/AutoSkipGap recovery semantics. Arbitrary
+Reactions retain their Strict/AutoSkipGap recovery semantics. Arbitrary
 graph resets and downstream query resynchronization are not enabled by this path.
 The additive `reset` plan spelling is execution data; older SDKs reject it as an
 unknown variant. Rebuild matching Host and plugin libraries for development.
@@ -128,7 +128,7 @@ output metrics rather than meaningful-looking zero gauges.
 `QueryApi::recovery_reader()` exposes the existing recovery reader contract.
 `QueryReplayTransformer::with_reader` and `QueryResultsResource(reader)` accept
 that reader and reuse the same Strict, AutoReset and AutoSkipGap consumer policy
-and checkpointed sink implementation. Contiguous live delivery reads only
+and checkpointed reaction implementation. Contiguous live delivery reads only
 metadata; it does not transfer a complete result snapshot for each input.
 
 Recovery views remain readable after both plugin stop and actual Host resource

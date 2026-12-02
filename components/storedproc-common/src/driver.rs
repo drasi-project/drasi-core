@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! The delivery driver: one transaction per operation over a database
-//! [`Session`], identical for every stored-procedure sink.
+//! [`Session`], identical for every stored-procedure reaction.
 //!
 //! An operation's transaction locks the stream's cursor row, decides with
 //! [`decide`], writes the cursor, marks the effect pending, runs the rendered
@@ -28,7 +28,7 @@
 //! outside the delivery transaction. If the effect escaped (committed with
 //! the `pending` mark), every later attempt refuses to run it again.
 //!
-//! **Permanent failures** follow the sink's declared
+//! **Permanent failures** follow the reaction's declared
 //! [`PermanentFailurePolicy`]. Under `skip`, a failure caused by the
 //! operation's content (the procedure or its commit rejected it, the template
 //! did not render, the command ended the transaction) is settled: a second
@@ -445,8 +445,8 @@ struct Held<S> {
     reused: bool,
 }
 
-/// The delivery engine of one sink activation: one session, reconnected on
-/// demand, and the sink's declared settings read per operation.
+/// The delivery engine of one reaction activation: one session, reconnected on
+/// demand, and the reaction's declared settings read per operation.
 pub struct Delivery<C: Connector> {
     connector: C,
     held: Option<Held<C::Session>>,

@@ -6,7 +6,7 @@
 //! failure classification by error number or type.
 //!
 //! The native CDC source, its bootstrap providers and the stored-procedure
-//! sink each own their configuration struct and project it into
+//! reaction each own their configuration struct and project it into
 //! [`ConnectionSettings`], so the TLS, trust and authentication rules are
 //! implemented once. Classification never inspects message text.
 

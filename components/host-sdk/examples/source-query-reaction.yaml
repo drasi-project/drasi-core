@@ -7,7 +7,7 @@
 #
 #   numbers  (native volatile counter source) emits Counter nodes 1..10
 #   evens    (DrasiLib continuous query)      keeps the even values
-#   printer  (native log sink)                prints each change to stdout
+#   printer  (native log reaction)                prints each change to stdout
 #
 # topology.components:             the native components, each with its plugin's
 #                                  full descriptor (ports and schemas; schema text
@@ -1271,7 +1271,7 @@ topology:
       plugin_identity:
         id: drasi-reaction-log
         version: 0.11.3
-    role: Sink
+    role: Reaction
     completion: Handled
     streams: {}
     lifecycle:
@@ -1456,7 +1456,7 @@ topology:
         plugin_identity:
           id: drasi-reaction-log
           version: 0.11.3
-      role: Sink
+      role: Reaction
       completion: Handled
       implementation:
         name: drasi.standard/log

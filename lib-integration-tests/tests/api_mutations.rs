@@ -79,7 +79,7 @@ async fn add_application_reaction(
     )?;
     let input = reaction.input();
     let mut batch = ComponentBatch::builder()
-        .sink(name, Box::new(reaction))
+        .reaction(name, Box::new(reaction))
         .build()?;
     batch.definition.relationships.push(DesiredRelationship {
         definition: EdgeDefinition::new(

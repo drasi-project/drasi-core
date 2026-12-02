@@ -321,9 +321,9 @@ impl Component for Capture {
 }
 
 #[async_trait]
-impl EnvelopeSink for Capture {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Capture {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         self.output
@@ -339,7 +339,7 @@ fn the_graph_polls_application_input_without_an_adapter_or_processing_task() {
         let (source, handle) = source(2);
         let output = source.output();
         let (sender, mut receiver) = mpsc::channel(2);
-        let sink = Capture {
+        let reaction = Capture {
             descriptor: ComponentDescriptor::try_new(
                 ComponentId::try_new("0ba93649-a2ad-5f34-8ee9-4b8050945416").unwrap(),
                 vec![PortDescriptor::new(
@@ -358,10 +358,10 @@ fn the_graph_polls_application_input_without_an_adapter_or_processing_task() {
                     .expect("fixture component name"),
                 Box::new(source),
             )
-            .sink(
-                crate::graph::ComponentName::try_new("fixture-sink-1")
+            .reaction(
+                crate::graph::ComponentName::try_new("fixture-reaction-1")
                     .expect("fixture component name"),
-                Box::new(sink),
+                Box::new(reaction),
             )
             .bind_stream(output.clone(), StreamId::try_new("input/out").unwrap())
             .connect(

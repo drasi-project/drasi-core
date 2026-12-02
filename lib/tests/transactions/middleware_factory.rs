@@ -139,13 +139,13 @@ impl EnvelopeSource for Source {
     }
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     received: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -156,9 +156,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.received.lock().expect("results").push(input.envelope);
@@ -237,7 +237,7 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
                 definition.specification(resource).expect("specification"),
                 factory,
             )
-            .fixture_sink(Box::new(Sink {
+            .fixture_reaction(Box::new(Reaction {
                 descriptor: port_descriptor(101, "in", PortDirection::Input),
                 received: received.clone(),
             }))
@@ -467,13 +467,13 @@ impl EnvelopeSource for QueuedSource {
     }
 }
 
-struct ForwardSink {
+struct ForwardReaction {
     descriptor: ComponentDescriptor,
     sender: tokio::sync::mpsc::Sender<ChangeEnvelope>,
 }
 
 #[async_trait]
-impl Component for ForwardSink {
+impl Component for ForwardReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -484,9 +484,9 @@ impl Component for ForwardSink {
 }
 
 #[async_trait]
-impl EnvelopeSink for ForwardSink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for ForwardReaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.sender.send(input.envelope).await?;
@@ -511,9 +511,9 @@ async fn evaluate(
     };
     let (sender, mut received) = tokio::sync::mpsc::channel(outputs.max(1));
     let mut builder = Graph::builder("middleware-progress")
-        .sink(
+        .reaction(
             ComponentName::try_new("results").expect("name"),
-            Box::new(ForwardSink {
+            Box::new(ForwardReaction {
                 descriptor: ComponentDescriptor::try_new(
                     fixture_support::component_id(47),
                     vec![PortDescriptor::new(
@@ -523,7 +523,7 @@ async fn evaluate(
                         PipeRequirements::default(),
                     )],
                 )
-                .expect("sink"),
+                .expect("reaction"),
                 sender,
             }),
         )
@@ -565,7 +565,7 @@ async fn evaluate(
                 tokio::time::timeout(std::time::Duration::from_secs(10), received.recv())
                     .await
                     .expect("query output")
-                    .expect("result sink"),
+                    .expect("result reaction"),
             );
         }
         control.cancel();

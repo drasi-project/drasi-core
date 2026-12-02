@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Log sink configuration: fields, published schema and defaults.
+//! Log reaction configuration: fields, published schema and defaults.
 //!
 //! See `CONFIGURATION.md` in this crate for the operator reference.
 
@@ -113,7 +113,7 @@ pub enum RenderFailurePolicy {
     #[default]
     Fallback,
     /// Nothing from the input is emitted and it fails permanently; the
-    /// sink's `onPermanentFailure` decides whether the sink stalls or skips it.
+    /// reaction's `onPermanentFailure` decides whether the reaction stalls or skips it.
     Strict,
 }
 
@@ -124,7 +124,7 @@ fn default_target() -> String {
 /// Configuration of `drasi.standard/log`. Unknown keys are rejected.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LogSinkConfig {
+pub struct LogReactionConfig {
     /// Aliases for incoming outputs: alias to `{component, port}`.
     #[serde(default)]
     pub outputs: OutputAliases,
@@ -153,7 +153,7 @@ pub struct LogSinkConfig {
     pub on_permanent_failure: PermanentFailurePolicy,
 }
 
-impl Default for LogSinkConfig {
+impl Default for LogReactionConfig {
     fn default() -> Self {
         Self {
             outputs: OutputAliases::default(),
@@ -170,7 +170,7 @@ impl Default for LogSinkConfig {
     }
 }
 
-impl LogSinkConfig {
+impl LogReactionConfig {
     /// Parses and checks everything that does not need the graph's inputs.
     /// Template compilation and route resolution happen in
     /// [`crate::render::Renderer`].
@@ -259,7 +259,7 @@ impl LogSinkConfig {
                 "output",
                 String,
                 false,
-                "Where lines go: 'log' (the host's logger, also when the sink is loaded as a plugin library), 'stdout' or 'stderr' (complete lines, flushed before the input completes).",
+                "Where lines go: 'log' (the host's logger, also when the reaction is loaded as a plugin library), 'stdout' or 'stderr' (complete lines, flushed before the input completes).",
             )
             .allowed([json!("log"), json!("stdout"), json!("stderr")])
             .default("log"),
@@ -273,7 +273,7 @@ impl LogSinkConfig {
             .default("fallback"),
             Field::on_permanent_failure(),
         ])
-        .unwrap_or_else(|error| unreachable!("constant log sink configuration: {error}"))
+        .unwrap_or_else(|error| unreachable!("constant log reaction configuration: {error}"))
     }
 }
 
@@ -300,5 +300,5 @@ fn operation_templates_schema() -> Value {
 
 fn constraint(schema: Value) -> ConfigurationConstraint {
     ConfigurationConstraint::try_new(schema)
-        .unwrap_or_else(|error| unreachable!("constant log sink schema: {error}"))
+        .unwrap_or_else(|error| unreachable!("constant log reaction schema: {error}"))
 }

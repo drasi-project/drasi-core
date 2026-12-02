@@ -8,10 +8,10 @@ use drasi_core::graph::IndexProvider;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::Semaphore;
 
+#[path = "reaction_effects.rs"]
+mod reaction_effects;
 #[path = "recovery.rs"]
 mod recovery;
-#[path = "sink_effects.rs"]
-mod sink_effects;
 #[path = "snapshots.rs"]
 mod snapshots;
 
@@ -48,9 +48,9 @@ impl Component for Drain {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Drain {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Drain {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> Result<()> {
         if let Some(gate) = &self.gate {
@@ -65,7 +65,7 @@ impl EnvelopeSink for Drain {
 
 /// The `items` source and two subscribers, both bootstrapped through the
 /// source's paired provider: query `a` over `Items`, which drains into a
-/// gated sink, and query `b` (`second`), which runs at its own pace.
+/// gated reaction, and query `b` (`second`), which runs at its own pace.
 struct Harness {
     core: Arc<DrasiLib>,
     result: crate::QueryRows,
@@ -110,7 +110,7 @@ impl Harness {
             ],
             |builder| {
                 Ok(builder
-                    .sink(
+                    .reaction(
                         crate::subscribers::component_name("a-drain"),
                         Box::new(drain),
                     )
@@ -181,8 +181,8 @@ async fn suite(dynamic: bool) -> Result<()> {
     snapshots::least_privilege(dynamic).await?;
     snapshots::concurrent_cut_and_cleanup(dynamic).await?;
     snapshots::large_snapshots_and_tiny_cdc_pages(dynamic).await?;
-    sink_effects::parameters_and_failure(dynamic).await?;
-    sink_effects::retained_work(dynamic).await?;
+    reaction_effects::parameters_and_failure(dynamic).await?;
+    reaction_effects::retained_work(dynamic).await?;
     recovery::partial_persistent(dynamic).await?;
     recovery::catalog_changes(dynamic).await?;
     recovery::subscribers(dynamic).await?;

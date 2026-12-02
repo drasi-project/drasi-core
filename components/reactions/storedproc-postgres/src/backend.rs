@@ -1,8 +1,8 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! What PostgreSQL contributes to the shared stored-procedure sink
-//! (`drasi_storedproc_common::sink`): the configuration, the login, the
+//! What PostgreSQL contributes to the shared stored-procedure reaction
+//! (`drasi_storedproc_common::reaction`): the configuration, the login, the
 //! connector and `$n` placeholders bound as JSON values.
 
 use crate::{
@@ -11,15 +11,15 @@ use crate::{
     management, POSTGRES_STOREDPROC,
 };
 use anyhow::Result;
-use drasi_contracts::SinkOutputs;
+use drasi_contracts::ReactionOutputs;
 use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ConfigDefinition, Credentials};
 use drasi_postgres_common::storedproc::session::{qualified, PgSession};
 use drasi_reaction_common::OperationType;
-use drasi_storedproc_common::{sink::Command, Settings, StoredProcBackend};
+use drasi_storedproc_common::{reaction::Command, Settings, StoredProcBackend};
 use drasi_template_common::{BoundCommand, Placeholder};
 use serde_json::Value;
 
-/// The PostgreSQL backend of the stored-procedure sink.
+/// The PostgreSQL backend of the stored-procedure reaction.
 pub struct Postgres;
 
 impl StoredProcBackend for Postgres {
@@ -28,7 +28,7 @@ impl StoredProcBackend for Postgres {
     type Session = PgSession;
     type Connector = PgConnector;
 
-    const NAME: &'static str = "PostgreSQL sink";
+    const NAME: &'static str = "PostgreSQL reaction";
     const IMPLEMENTATION: &'static str = POSTGRES_STOREDPROC;
     const PLACEHOLDER: Placeholder = Placeholder::Dollar;
 
@@ -56,7 +56,10 @@ impl StoredProcBackend for Postgres {
         }
     }
 
-    fn validate_outputs(config: &PostgresStoredProcConfig, outputs: &SinkOutputs) -> Result<()> {
+    fn validate_outputs(
+        config: &PostgresStoredProcConfig,
+        outputs: &ReactionOutputs,
+    ) -> Result<()> {
         config.validate_outputs(outputs)
     }
 

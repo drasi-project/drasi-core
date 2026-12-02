@@ -220,8 +220,8 @@ impl DescribeRequest {
             )
     }
 
-    /// A sink whose inputs do not key delivery on producer identity.
-    pub fn unkeyed_sink(
+    /// A reaction whose inputs do not key delivery on producer identity.
+    pub fn unkeyed_reaction(
         &self,
         on_permanent_failure: drasi_contracts::PermanentFailurePolicy,
     ) -> drasi_contracts::ComponentDescription {
@@ -230,7 +230,7 @@ impl DescribeRequest {
             .with_permanent_failure(on_permanent_failure)
     }
 
-    /// A consumer sink whose inputs deliver keyed on producer identity with
+    /// A consumer reaction whose inputs deliver keyed on producer identity with
     /// `guarantee`, applying `on_permanent_failure` to an operation that can
     /// never be delivered (under `skip` the consumer settles it itself; see
     /// `DeliveryFailure::skipped`).

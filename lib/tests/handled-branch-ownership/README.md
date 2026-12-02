@@ -33,7 +33,7 @@ test uses Tokio's paused clock. The fixture itself still has no dependencies.
 
 ## What is proved
 
-- One host-owned monotonic origin can feed separate output/sink branches.
+- One host-owned monotonic origin can feed separate output/reaction branches.
   Completion is per branch, never per fan-out group.
 - Per-envelope row bits make split processing idempotent. Completing one row
   repeatedly cannot substitute for a missing row. An invalid row set makes no
@@ -63,7 +63,7 @@ No sleep duration is used as a correctness assertion.
 ## Ownership and saturation rules
 
 An origin has one record, each independently acquired lease has one record, and
-each output/sink branch has one record plus its row bitset. Local clones share
+each output/reaction branch has one record plus its row bitset. Local clones share
 one owned lease. Each cross-library acquisition creates a distinct lease,
 released by the acquiring owner. A reply must retain its lease until
 the host's acquisition attempt finishes, including failure.
@@ -85,7 +85,7 @@ qualification before this representation is adopted.
 The protocol is experimental: it is not telemetry V3, an SDK capability, or a
 new public runtime API. Production integration still needs:
 
-- The real query-output identity rather than this proof's numeric output/sink
+- The real query-output identity rather than this proof's numeric output/reaction
   keys, generation-fenced component authorization, and configured series.
 - Default-off policy, transient context propagation, ingress and replay
   integration, actual graph/worker completion, and trace-independent coverage

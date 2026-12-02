@@ -287,9 +287,9 @@ async fn grpc_stream_totals_preserve_the_consumer_contract_and_failed_prefix() -
 async fn grpc_batches_preserve_templates_metadata_boundaries_and_typed_rows() -> Result<()> {
     let receiver = server().await?;
     for linked in [true, false] {
-        let mut sink = family_component(
-            NETWORK_GRPC_SINK,
-            NETWORK_SINK_ID,
+        let mut reaction = family_component(
+            NETWORK_GRPC_REACTION,
+            NETWORK_REACTION_ID,
             json!({
                 "outputs":{"a":{"component":A_QUERY_ID,"port":"out"},"b":{"component":B_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
                 "batchSize":3,"batchFlushTimeoutMs":30,
@@ -300,28 +300,30 @@ async fn grpc_batches_preserve_templates_metadata_boundaries_and_typed_rows() ->
             }),
             linked,
         )?;
-        sink.initialize(&crate::hooks::initialize_ctx()).await?;
-        sink.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
         let before = receiver.state.requests.lock().unwrap().len();
-        sink.handle_batch(vec![
-            input(
+        reaction
+            .handle_batch(vec![
+                input(
+                    "a",
+                    &ComponentId::try_new(A_QUERY_ID)?,
+                    1,
+                    &["same", "same"],
+                )?,
+                input("b", &ComponentId::try_new(B_QUERY_ID)?, 1, &["same"])?,
+            ])
+            .await?;
+        reaction
+            .handle(input(
                 "a",
                 &ComponentId::try_new(A_QUERY_ID)?,
-                1,
-                &["same", "same"],
-            )?,
-            input("b", &ComponentId::try_new(B_QUERY_ID)?, 1, &["same"])?,
-        ])
-        .await?;
-        sink.handle(input(
-            "a",
-            &ComponentId::try_new(A_QUERY_ID)?,
-            2,
-            &["left", "right"],
-        )?)
-        .await?;
-        sink.stop(&crate::hooks::stop_ctx()).await?;
-        sink.dispose(&crate::hooks::dispose_ctx()).await?;
+                2,
+                &["left", "right"],
+            )?)
+            .await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
         let requests = receiver.state.requests.lock().unwrap();
         let calls = &requests[before..];
         assert_eq!(
@@ -385,20 +387,21 @@ async fn grpc_batches_preserve_templates_metadata_boundaries_and_typed_rows() ->
 async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Result<()> {
     let receiver = server().await?;
     for linked in [true, false] {
-        let mut sink = family_component(
-            NETWORK_GRPC_SINK,
-            NETWORK_SINK_ID,
+        let mut reaction = family_component(
+            NETWORK_GRPC_REACTION,
+            NETWORK_REACTION_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
                 "batchSize":3,"batchFlushTimeoutMs":25,"maxRetries":1,
             }),
             linked,
         )?;
-        sink.initialize(&crate::hooks::initialize_ctx()).await?;
-        sink.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
         receiver.state.failures.store(1, Ordering::SeqCst);
         let start = receiver.state.requests.lock().unwrap().len();
-        sink.handle_batch(vec![result_input(1)?, result_input(2)?, result_input(3)?])
+        reaction
+            .handle_batch(vec![result_input(1)?, result_input(2)?, result_input(3)?])
             .await?;
         {
             let requests = receiver.state.requests.lock().unwrap();
@@ -411,7 +414,7 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
             assert_eq!(requests[start].1.changes.as_ref().unwrap().changes.len(), 3);
         }
         receiver.state.partial.store(1, Ordering::SeqCst);
-        let failure = sink
+        let failure = reaction
             .handle_batch(vec![result_input(4)?, result_input(5)?])
             .await
             .unwrap_err();
@@ -420,7 +423,7 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
         receiver.state.gated.store(1, Ordering::SeqCst);
         {
             let starting = receiver.state.requests.lock().unwrap().len();
-            let call = sink.handle_batch(vec![result_input(6)?, result_input(7)?]);
+            let call = reaction.handle_batch(vec![result_input(6)?, result_input(7)?]);
             tokio::pin!(call);
             loop {
                 tokio::select! {
@@ -436,8 +439,8 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
             receiver.state.release.notify_one();
             call.await?;
         }
-        sink.stop(&crate::hooks::stop_ctx()).await?;
-        sink.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
     }
     receiver.stop().await
 }
@@ -453,9 +456,9 @@ fn delivery_class(error: &anyhow::Error) -> Option<DeliveryFailureClass> {
 async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
     let receiver = server().await?;
     for linked in [true, false] {
-        let mut sink = family_component(
-            NETWORK_GRPC_SINK,
-            NETWORK_SINK_ID,
+        let mut reaction = family_component(
+            NETWORK_GRPC_REACTION,
+            NETWORK_REACTION_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},
                 "endpoint":format!("grpc://{}",receiver.address),
@@ -465,11 +468,11 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
             }),
             linked,
         )?;
-        sink.initialize(&crate::hooks::initialize_ctx()).await?;
-        sink.start(&crate::hooks::start_ctx()).await?;
+        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
         receiver.state.failures.store(1, Ordering::SeqCst);
         let start = receiver.state.requests.lock().unwrap().len();
-        let error = sink.handle(result_input(1)?).await.unwrap_err();
+        let error = reaction.handle(result_input(1)?).await.unwrap_err();
         assert!(
             matches!(
                 delivery_class(&error),
@@ -477,7 +480,7 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
             ),
             "linked={linked}: {error:#}"
         );
-        sink.handle(result_input(1)?).await?;
+        reaction.handle(result_input(1)?).await?;
         {
             let requests = receiver.state.requests.lock().unwrap();
             assert_eq!(requests.len() - start, 2);
@@ -489,15 +492,15 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
         }
         // An incomplete acknowledgement is final for the request.
         receiver.state.partial.store(1, Ordering::SeqCst);
-        let error = sink.handle(result_input(2)?).await.unwrap_err();
+        let error = reaction.handle(result_input(2)?).await.unwrap_err();
         receiver.state.partial.store(0, Ordering::SeqCst);
         assert_eq!(
             delivery_class(&error),
             Some(DeliveryFailureClass::Permanent),
             "linked={linked}: {error:#}"
         );
-        sink.stop(&crate::hooks::stop_ctx()).await?;
-        sink.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
     }
     receiver.stop().await
 }
@@ -506,9 +509,9 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
 async fn grpc_adaptive_and_request_byte_limits_split_without_losing_items() -> Result<()> {
     let receiver = server().await?;
     for linked in [true, false] {
-        let mut sink = family_component(
-            NETWORK_GRPC_SINK,
-            NETWORK_SINK_ID,
+        let mut reaction = family_component(
+            NETWORK_GRPC_REACTION,
+            NETWORK_REACTION_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
                 "adaptive":{"minBatchSize":10,"maxBatchSize":10,"minWaitMs":40,"maxWaitMs":40,"windowMs":1000},
@@ -516,19 +519,20 @@ async fn grpc_adaptive_and_request_byte_limits_split_without_losing_items() -> R
             }),
             linked,
         )?;
-        sink.initialize(&crate::hooks::initialize_ctx()).await?;
-        sink.start(&crate::hooks::start_ctx()).await?;
-        assert_eq!(sink.batching()?.unwrap().max_operations, 10);
+        reaction.initialize(&crate::hooks::initialize_ctx()).await?;
+        reaction.start(&crate::hooks::start_ctx()).await?;
+        assert_eq!(reaction.batching()?.unwrap().max_operations, 10);
         let before = receiver.state.requests.lock().unwrap().len();
-        sink.handle(input(
-            "q",
-            &ComponentId::try_new(RESULT_QUERY_ID)?,
-            1,
-            &["route"; 10],
-        )?)
-        .await?;
-        sink.stop(&crate::hooks::stop_ctx()).await?;
-        sink.dispose(&crate::hooks::dispose_ctx()).await?;
+        reaction
+            .handle(input(
+                "q",
+                &ComponentId::try_new(RESULT_QUERY_ID)?,
+                1,
+                &["route"; 10],
+            )?)
+            .await?;
+        reaction.stop(&crate::hooks::stop_ctx()).await?;
+        reaction.dispose(&crate::hooks::dispose_ctx()).await?;
         let requests = receiver.state.requests.lock().unwrap();
         let calls = &requests[before..];
         assert!(
@@ -558,7 +562,7 @@ async fn grpc_adaptive_and_request_byte_limits_split_without_losing_items() -> R
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> Result<()> {
+async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() -> Result<()> {
     for linked in [true, false] {
         let receiver = server().await?;
         let core = drasi_lib::DrasiLib::builder()
@@ -605,8 +609,8 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
                 .and_then(|node| node.output_streams.get(&query_port))
                 .cloned()
                 .context("actual query output stream")?;
-            let sink = http_family::family_plugin(NETWORK_GRPC_SINK, linked)?.factories()[0].create_component_with_inputs(
-                ComponentId::try_new(NETWORK_SINK_ID)?,
+            let reaction = http_family::family_plugin(NETWORK_GRPC_REACTION, linked)?.factories()[0].create_component_with_inputs(
+                ComponentId::try_new(NETWORK_REACTION_ID)?,
                 json!({
                     "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),"batchSize":3,
                     "batchFlushTimeoutMs":50,"maxRetries":0,
@@ -617,14 +621,14 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
                     stream: query_stream,
                 }],
             )?;
-            let sink_id = sink.descriptor().id().clone();
+            let reaction_id = reaction.descriptor().id().clone();
             core.add_components(
                 ComponentBatch::builder()
-                    .sink(drasi_lib::graph::ComponentName::try_new("sink").expect("fixture component name"), Box::new(sink))
+                    .reaction(drasi_lib::graph::ComponentName::try_new("reaction").expect("fixture component name"), Box::new(reaction))
                     .connect(
                         EdgeDefinition::new(
                             Endpoint::new(query_id, PortId::try_new("out")?),
-                            Endpoint::new(sink_id, PortId::try_new("in")?),
+                            Endpoint::new(reaction_id, PortId::try_new("in")?),
                         ),
                         Box::new(BoundedPipeConfig { capacity: 8 }),
                     )
@@ -632,7 +636,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
             )
             .await?;
             core.start().await?;
-            tokio::time::timeout(DEADLINE, core.component_by_name(&drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"))?.wait_started())
+            tokio::time::timeout(DEADLINE, core.component_by_name(&drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"))?.wait_started())
                 .await??;
             let mut client = source::source_service_client::SourceServiceClient::connect(format!(
                 "http://127.0.0.1:{port}"

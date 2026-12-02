@@ -81,14 +81,14 @@ impl Database {
     }
 }
 
-fn sink_owner() -> String {
+fn reaction_owner() -> String {
     owner("conformance", "mysql")
 }
 
 fn connector(port: u16) -> Result<MySqlConnector> {
     MySqlConnector::new(
         endpoint(port)?,
-        sink_owner(),
+        reaction_owner(),
         "test".into(),
         ProgressTable::parse(TABLE)?,
         Timeouts {
@@ -173,7 +173,7 @@ impl Backend for MySqlBackend<'_> {
         self.database
             .rows(&format!(
                 "SELECT delivery_id FROM {table} WHERE owner = '{}' ORDER BY delivery_id",
-                sink_owner()
+                reaction_owner()
             ))
             .await
     }
@@ -183,7 +183,7 @@ impl Backend for MySqlBackend<'_> {
             self.database
                 .count(&format!(
                     "SELECT COUNT(*) FROM {table} WHERE owner = '{}'",
-                    sink_owner()
+                    reaction_owner()
                 ))
                 .await?,
         )?)
@@ -194,7 +194,7 @@ impl Backend for MySqlBackend<'_> {
             .database
             .rows(&format!(
                 "SELECT completed FROM {table} WHERE owner = '{}' AND stream_key = '{stream}'",
-                sink_owner()
+                reaction_owner()
             ))
             .await?;
         rows.first().map(|value| Ok(value.parse()?)).transpose()

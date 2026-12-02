@@ -201,7 +201,7 @@ async fn run(
     done: impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static,
 ) -> Run {
     let query = definition().id;
-    let sink = fixture_support::component_id(101);
+    let reaction = fixture_support::component_id(101);
     let catalog = QueryResultsCatalog::new("source-transactions").unwrap();
     let results = Arc::new(Mutex::new(Vec::new()));
     let (release, gate) = tokio::sync::oneshot::channel();
@@ -233,11 +233,11 @@ async fn run(
         bindings.catalog(catalog.clone()),
     )
     .expect("plugin query")
-    .sink(
-        ComponentName::try_new("sink").unwrap(),
-        Box::new(Sink {
+    .reaction(
+        ComponentName::try_new("reaction").unwrap(),
+        Box::new(Reaction {
             descriptor: ComponentDescriptor::try_new(
-                sink.clone(),
+                reaction.clone(),
                 vec![PortDescriptor::new(
                     PortId::try_new("in").unwrap(),
                     PortDirection::Input,
@@ -254,7 +254,7 @@ async fn run(
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint(query.clone(), "out"), endpoint(sink, "in")),
+        EdgeDefinition::new(endpoint(query.clone(), "out"), endpoint(reaction, "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let published = results.clone();
@@ -299,7 +299,7 @@ async fn run(
             .expect("query neither published nor failed");
             let after = read(Duration::from_millis(500)).await;
             if failure.is_none() {
-                // The sink can record an output before the query durably
+                // The reaction can record an output before the query durably
                 // confirms its handoff; a cancellation in that window replays
                 // the output on the next run. Stop first so later runs see
                 // only confirmed history.
@@ -779,13 +779,13 @@ async fn transaction_replay_advances_transport_without_reapplying_committed_logi
     assert_eq!(reopened.after.as_deref(), Some(&["final".to_owned()][..]));
 }
 
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     results: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -796,9 +796,9 @@ impl Component for Sink {
 }
 
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.results.lock().expect("results").push(input.envelope);

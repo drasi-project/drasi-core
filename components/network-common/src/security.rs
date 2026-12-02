@@ -58,7 +58,7 @@ impl Authenticator {
     }
 
     /// Checks a bare token, presented other than in an `Authorization`
-    /// header (such as the SSE sink's `access_token` query parameter),
+    /// header (such as the SSE reaction's `access_token` query parameter),
     /// against the tokens, in constant time with respect to token contents.
     /// Surrounding whitespace is ignored, as in the header.
     pub fn authorize_token(&self, token: &str) -> bool {

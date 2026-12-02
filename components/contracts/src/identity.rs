@@ -49,7 +49,7 @@ impl ImplementationIdentity {
 pub enum ComponentRole {
     Source,
     Transformer,
-    Sink,
+    Reaction,
     Service,
     /// Serves bootstrap snapshots through bootstrap output ports only. It has
     /// no data ports and answers addressed bootstrap requests per session.
@@ -61,7 +61,7 @@ impl ComponentRole {
         match self {
             Self::Source => "source",
             Self::Transformer => "transformer",
-            Self::Sink => "sink",
+            Self::Reaction => "reaction",
             Self::Service => "service",
             Self::BootstrapProvider => "bootstrap_provider",
         }
@@ -88,7 +88,7 @@ impl From<ComponentRole> for ComponentSemanticKind {
         match role {
             ComponentRole::Source => Self::Source,
             ComponentRole::Transformer => Self::Transformer,
-            ComponentRole::Sink => Self::Reaction,
+            ComponentRole::Reaction => Self::Reaction,
             ComponentRole::Service => Self::Service,
             ComponentRole::BootstrapProvider => Self::BootstrapProvider,
         }

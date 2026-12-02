@@ -9,7 +9,7 @@ The example shows how to:
 - Use the HTTP source plugin to receive price updates
 - Load initial data with the built-in application bootstrap provider
 - Define multiple Cypher queries for continuous monitoring
-- Attach the log sink plugin to print query results directly to the console
+- Attach the log reaction plugin to print query results directly to the console
 - Expose a simple Results API to query current state
 
 The plugins are linked statically and registered with
@@ -38,7 +38,7 @@ The plugins are linked statically and registered with
                                                 │
                                                 ▼
                         ┌──────────────────────────────────────┐
-                        │            Log Sink                  │
+                        │            Log Reaction                  │
                         │    (prints to console)               │
                         └──────────────────────────────────────┘
 ```
@@ -182,7 +182,7 @@ curl http://localhost:8080/queries/gainers/results
 curl http://localhost:8080/queries/high-volume/results
 ```
 
-Changes are also printed to the console by the log sink as they occur.
+Changes are also printed to the console by the log reaction as they occur.
 
 See `results.http` for pre-built REST client requests.
 
@@ -253,5 +253,5 @@ This crate depends on drasi-lib and the plugins via relative paths:
 - `drasi-lib` - Core library, including the application bootstrap provider
 - `drasi-host-sdk` - Registers statically linked plugins
 - `drasi-source-http` - HTTP source plugin
-- `drasi-reaction-log` - Log sink plugin
+- `drasi-reaction-log` - Log reaction plugin
 - `drasi-transformer-query` - Continuous query plugin

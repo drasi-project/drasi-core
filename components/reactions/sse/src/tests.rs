@@ -2,12 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::component::{test_support, Frame, PathEntry, Running, SseSink, SubscriberSlot};
+use crate::component::{test_support, Frame, PathEntry, Running, SseReaction, SubscriberSlot};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
     ComponentDescriptor, ComponentId, InputBinding, InputEnvelope, OutputEndpoint, PortId,
-    SinkCompletion, SinkOutputs, StreamId,
+    ReactionCompletion, ReactionOutputs, StreamId,
 };
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -19,11 +19,11 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::testing::network::{free_port, self_signed};
 use drasi_plugin_sdk::testing::{
-    contexts, create_sink, update_request, SinkConformance, SinkProbe,
+    contexts, create_reaction, update_request, ReactionConformance, ReactionProbe,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    PluginComponent, PluginManagement, PluginSink,
+    PluginComponent, PluginManagement, PluginReaction,
 };
 use futures::StreamExt;
 use serde_json::{json, Value};
@@ -86,11 +86,11 @@ fn component_id() -> ComponentId {
     ComponentId::try_new(ID).expect("id")
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn PluginSink>> {
-    let mut sink = create_sink(&SseFactory, &component_id(), configuration, &inputs())?;
-    sink.initialize(&contexts::initialize()).await?;
-    sink.start(&mut contexts::start()).await?;
-    Ok(sink)
+async fn started(configuration: Value) -> Result<Box<dyn PluginReaction>> {
+    let mut reaction = create_reaction(&SseFactory, &component_id(), configuration, &inputs())?;
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction.start(&mut contexts::start()).await?;
+    Ok(reaction)
 }
 
 fn stop_with_deadline(mode: StopMode, deadline: Instant) -> StopContext {
@@ -211,8 +211,8 @@ impl SseProbe {
         })
     }
 
-    /// Opens one subscription at the sink's configured endpoint; false when
-    /// the sink refuses or is not listening.
+    /// Opens one subscription at the reaction's configured endpoint; false when
+    /// the reaction refuses or is not listening.
     async fn subscribe(&self, configuration: &Value) -> bool {
         let address = format!(
             "http://{}:{}{}",
@@ -255,7 +255,7 @@ impl Drop for SseProbe {
 }
 
 #[async_trait]
-impl SinkProbe for SseProbe {
+impl ReactionProbe for SseProbe {
     fn input(&self, sequence: u64) -> Result<InputEnvelope> {
         input(sequence)
     }
@@ -278,7 +278,7 @@ impl SinkProbe for SseProbe {
     }
 }
 
-/// The real factory, with every created sink wrapped so the probe subscribes
+/// The real factory, with every created reaction wrapped so the probe subscribes
 /// before each `handle`. Everything else is delegated unchanged.
 struct Observed {
     probe: Arc<SseProbe>,
@@ -307,12 +307,12 @@ impl Factory for Observed {
         services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
         match SseFactory.create(request, control, services)?.component {
-            Component::Sink(inner) => Ok(Component::Sink(Box::new(ObservedSink {
+            Component::Reaction(inner) => Ok(Component::Reaction(Box::new(ObservedReaction {
                 inner,
                 probe: self.probe.clone(),
             }))
             .into()),
-            _ => anyhow::bail!("SSE factory did not create a sink"),
+            _ => anyhow::bail!("SSE factory did not create a reaction"),
         }
     }
 }
@@ -326,13 +326,13 @@ impl drasi_plugin_sdk::UpdatePlanner for Observed {
     }
 }
 
-struct ObservedSink {
-    inner: Box<dyn PluginSink>,
+struct ObservedReaction {
+    inner: Box<dyn PluginReaction>,
     probe: Arc<SseProbe>,
 }
 
 #[async_trait]
-impl PluginComponent for ObservedSink {
+impl PluginComponent for ObservedReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()
     }
@@ -363,8 +363,8 @@ impl PluginComponent for ObservedSink {
 }
 
 #[async_trait]
-impl PluginSink for ObservedSink {
-    fn completion(&self) -> SinkCompletion {
+impl PluginReaction for ObservedReaction {
+    fn completion(&self) -> ReactionCompletion {
         self.inner.completion()
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
@@ -375,8 +375,8 @@ impl PluginSink for ObservedSink {
     }
 }
 
-fn conformance(factory: &dyn Factory) -> SinkConformance<'_> {
-    SinkConformance::new(factory, ID, inputs()).expect("conformance")
+fn conformance(factory: &dyn Factory) -> ReactionConformance<'_> {
+    ReactionConformance::new(factory, ID, inputs()).expect("conformance")
 }
 
 // ---------------------------------------------------------- conformance kit
@@ -512,7 +512,7 @@ fn assessment_matrix() -> Result<()> {
             ),
         ],
     )?;
-    // A change to the incoming edges replaces the sink.
+    // A change to the incoming edges replaces the reaction.
     let mut request = update_request(&SseFactory, &component_id(), current.clone(), current);
     request.current.inputs = inputs();
     let mut moved = inputs();
@@ -531,7 +531,7 @@ fn assessment_matrix() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn in_place_and_restart_updates_apply_to_a_running_sink() -> Result<()> {
+async fn in_place_and_restart_updates_apply_to_a_running_reaction() -> Result<()> {
     let factory = Observed {
         probe: SseProbe::new(),
     };
@@ -563,12 +563,12 @@ async fn in_place_and_restart_updates_apply_to_a_running_sink() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
     let port = free_port();
-    let mut sink = started(base(port)).await?;
+    let mut reaction = started(base(port)).await?;
     let proposed = with(base(port), json!({"eventIds": true}));
     let mut request = update_request(&SseFactory, &component_id(), base(port), proposed);
     request.current.inputs = inputs();
     request.proposed.inputs = inputs();
-    let management = sink.management().context("management")?;
+    let management = reaction.management().context("management")?;
     let assessment = management.assess(&request)?;
     let update = drasi_plugin_sdk::ApplyUpdateRequest {
         operation_id: "test".into(),
@@ -584,7 +584,7 @@ async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
         )
         .await
         .is_err());
-    assert_eq!(sink.configuration()?["eventIds"], false);
+    assert_eq!(reaction.configuration()?["eventIds"], false);
     // A forged Stop plan for a Pause change is refused.
     let mut forged = update.clone();
     forged.plan = drasi_plugin_sdk::lifecycle::Assessment::supported(
@@ -593,8 +593,8 @@ async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
     )
     .plan()
     .context("plan")?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    assert!(sink
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert!(reaction
         .management()
         .context("management")?
         .apply(&contexts::apply(UpdateBoundary::Stop), &forged)
@@ -608,14 +608,14 @@ async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn pause_refuses_new_subscribers_and_snapshots_and_resume_reopens() -> Result<()> {
     let port = free_port();
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({"heartbeatIntervalMs": 20, "keepAliveIntervalMs": 20}),
     ))
     .await?;
     let client = client();
     let mut existing = open(client.get(url(port, "/events"))).await?;
-    sink.pause(&contexts::pause()).await?;
+    reaction.pause(&contexts::pause()).await?;
     let paused_at = Instant::now();
     for path in ["/events", "/snapshot/q"] {
         let response = client.get(url(port, path)).send().await?;
@@ -627,8 +627,8 @@ async fn pause_refuses_new_subscribers_and_snapshots_and_resume_reopens() -> Res
         assert_eq!(response.headers()["retry-after"], "1");
     }
     assert!(
-        sink.handle(input(1)?).await.is_err(),
-        "paused sink refuses input"
+        reaction.handle(input(1)?).await.is_err(),
+        "paused reaction refuses input"
     );
     // The existing subscriber stays connected: heartbeats stop, keep-alive
     // comments continue.
@@ -645,26 +645,26 @@ async fn pause_refuses_new_subscribers_and_snapshots_and_resume_reopens() -> Res
     assert!(!late_heartbeat, "heartbeats are suspended while paused");
     assert!(late_comment, "keep-alive comments continue while paused");
 
-    sink.resume(&contexts::resume()).await?;
+    reaction.resume(&contexts::resume()).await?;
     let response = client.get(url(port, "/snapshot/q")).send().await?;
     assert_eq!(response.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
     let mut fresh = open(client.get(url(port, "/events"))).await?;
-    sink.handle(input(2)?).await?;
+    reaction.handle(input(2)?).await?;
     for stream in [&mut existing, &mut fresh] {
         assert_eq!(stream.data().await?.json().context("json")?["sequence"], 2);
     }
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_pause_reopens() -> Result<()> {
     let port = free_port();
-    let mut sink = started(base(port)).await?;
+    let mut reaction = started(base(port)).await?;
     let scope = contexts::scope("pause");
     scope.cancellation().cancel();
     // Pause with no in-flight reads completes; the biased cancellation wins.
-    let error = sink
+    let error = reaction
         .pause(&PauseContext::new(scope))
         .await
         .expect_err("cancelled pause");
@@ -675,7 +675,7 @@ async fn cancelled_pause_reopens() -> Result<()> {
         .await?
         .status()
         .is_success());
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -684,7 +684,7 @@ async fn short_stop_deadline_retains_a_draining_server_and_a_later_stop_succeeds
     use tokio::io::AsyncWriteExt;
     let port = free_port();
     let large = "x".repeat(64 * 1024);
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({"maxSubscribers": 1, "routes": {"q": {"added": {"template": large}}}}),
     ))
@@ -708,11 +708,11 @@ async fn short_stop_deadline_retains_a_draining_server_and_a_later_stop_succeeds
     })
     .await??;
     for sequence in 1..=256 {
-        sink.handle(input(sequence)?).await?;
+        reaction.handle(input(sequence)?).await?;
         tokio::task::yield_now().await;
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let error = sink
+    let error = reaction
         .stop(&stop_with_deadline(
             StopMode::Drain,
             Instant::now() + Duration::from_millis(200),
@@ -721,24 +721,24 @@ async fn short_stop_deadline_retains_a_draining_server_and_a_later_stop_succeeds
         .expect_err("a stalled subscriber keeps the drain from finishing");
     assert!(error.is_retryable(), "{error:#}");
     assert!(
-        sink.start(&mut contexts::start()).await.is_err(),
+        reaction.start(&mut contexts::start()).await.is_err(),
         "a retained listener blocks restart"
     );
     // Closing the stalled client lets the retained drain finish.
     drop(stalled);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    sink.start(&mut contexts::start()).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn abort_closes_connections_promptly() -> Result<()> {
     let port = free_port();
-    let mut sink = started(base(port)).await?;
+    let mut reaction = started(base(port)).await?;
     let mut subscriber = open(client().get(url(port, "/events"))).await?;
     let started_at = Instant::now();
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     tokio::time::timeout(Duration::from_secs(2), async {
         while let Ok(Some(_)) = subscriber.frame().await {}
     })
@@ -752,25 +752,25 @@ async fn abort_closes_connections_promptly() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn pre_cancelled_start_binds_nothing_and_remains_startable() -> Result<()> {
     let port = free_port();
-    let mut sink = create_sink(&SseFactory, &component_id(), base(port), &inputs())?;
-    sink.initialize(&contexts::initialize()).await?;
-    let error = sink
+    let mut reaction = create_reaction(&SseFactory, &component_id(), base(port), &inputs())?;
+    reaction.initialize(&contexts::initialize()).await?;
+    let error = reaction
         .start(&mut contexts::cancelled_start())
         .await
         .expect_err("cancelled start");
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
     let _free = std::net::TcpListener::bind(("127.0.0.1", port))?;
     drop(_free);
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
-    sink.start(&mut contexts::start()).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
-fn direct_sink(config: Value) -> Result<SseSink> {
-    let config = SseSinkConfig::parse(config)?;
-    let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
-    SseSink::new(
+fn direct_reaction(config: Value) -> Result<SseReaction> {
+    let config = SseReactionConfig::parse(config)?;
+    let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
+    SseReaction::new(
         SseFactory.metadata().descriptor(component_id())?,
         config,
         outputs,
@@ -781,27 +781,27 @@ fn direct_sink(config: Value) -> Result<SseSink> {
 #[tokio::test(flavor = "current_thread")]
 async fn cancelled_cleanup_retains_the_server_and_blocks_restart() -> Result<()> {
     use futures::FutureExt;
-    let mut sink = direct_sink(base(0))?;
+    let mut reaction = direct_reaction(base(0))?;
     let (release, wait) = tokio::sync::oneshot::channel::<()>();
-    let activation = test_support::activation(&sink.config)?;
-    sink.running = Some(Running {
+    let activation = test_support::activation(&reaction.config)?;
+    reaction.running = Some(Running {
         activation,
         server: tokio::sync::RwLock::new(None),
         address: "127.0.0.1:0".parse()?,
     });
     drasi_contracts::workers::spawn_owned_component_worker(
-        &sink.running.as_ref().context("owner")?.server,
+        &reaction.running.as_ref().context("owner")?.server,
         async {
             let _ = wait.await;
             Ok(())
         },
     )
     .await?;
-    assert!(sink
+    assert!(reaction
         .stop(&contexts::stop(StopMode::Drain))
         .now_or_never()
         .is_none());
-    assert!(sink
+    assert!(reaction
         .running
         .as_ref()
         .context("retained owner")?
@@ -809,30 +809,30 @@ async fn cancelled_cleanup_retains_the_server_and_blocks_restart() -> Result<()>
         .read()
         .await
         .is_some());
-    assert!(sink.start(&mut contexts::start()).await.is_err());
+    assert!(reaction.start(&mut contexts::start()).await.is_err());
     let _ = release.send(());
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    sink.start(&mut contexts::start()).await?;
-    assert!(sink.local_address().is_some());
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.start(&mut contexts::start()).await?;
+    assert!(reaction.local_address().is_some());
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 /// A panicked listener was reported when it panicked (through the SDK's
-/// owned-worker observation); stopping afterwards succeeds and the sink can
+/// owned-worker observation); stopping afterwards succeeds and the reaction can
 /// start again.
 #[tokio::test(flavor = "current_thread")]
 async fn stop_after_a_listener_panic_succeeds_and_allows_restart() -> Result<()> {
-    let mut sink = direct_sink(base(0))?;
-    let activation = test_support::activation(&sink.config)?;
-    sink.running = Some(Running {
+    let mut reaction = direct_reaction(base(0))?;
+    let activation = test_support::activation(&reaction.config)?;
+    reaction.running = Some(Running {
         activation,
         server: tokio::sync::RwLock::new(None),
         address: "127.0.0.1:0".parse()?,
     });
     let (panicked, observed) = tokio::sync::oneshot::channel::<()>();
     drasi_contracts::workers::spawn_owned_component_worker(
-        &sink.running.as_ref().context("owner")?.server,
+        &reaction.running.as_ref().context("owner")?.server,
         async move {
             let _guard = panicked;
             panic!("injected listener panic");
@@ -841,10 +841,10 @@ async fn stop_after_a_listener_panic_succeeds_and_allows_restart() -> Result<()>
     .await?;
     // The sender drops when the listener unwinds.
     let _ = observed.await;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    assert!(sink.running.is_none());
-    sink.start(&mut contexts::start()).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert!(reaction.running.is_none());
+    reaction.start(&mut contexts::start()).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -852,25 +852,26 @@ async fn stop_after_a_listener_panic_succeeds_and_allows_restart() -> Result<()>
 async fn failed_bind_starts_no_worker_and_remains_retryable() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = listener.local_addr()?.port();
-    let mut sink = direct_sink(base(port))?;
-    assert!(sink.start(&mut contexts::start()).await.is_err());
-    assert!(sink.running.is_none());
+    let mut reaction = direct_reaction(base(port))?;
+    assert!(reaction.start(&mut contexts::start()).await.is_err());
+    assert!(reaction.running.is_none());
     drop(listener);
-    sink.start(&mut contexts::start()).await?;
-    assert!(sink.start(&mut contexts::start()).await.is_err());
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    sink.dispose(&contexts::dispose(
-        drasi_plugin_sdk::lifecycle::DisposeReason::Removal,
-        drasi_plugin_sdk::lifecycle::StateIntent::Erase,
-        1,
-    )?)
-    .await?;
+    reaction.start(&mut contexts::start()).await?;
+    assert!(reaction.start(&mut contexts::start()).await.is_err());
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction
+        .dispose(&contexts::dispose(
+            drasi_plugin_sdk::lifecycle::DisposeReason::Removal,
+            drasi_plugin_sdk::lifecycle::StateIntent::Erase,
+            1,
+        )?)
+        .await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn lag_and_shutdown_close_subscriptions() -> Result<()> {
-    let config = SseSinkConfig::parse(base(0))?;
+    let config = SseReactionConfig::parse(base(0))?;
     let activation = test_support::activation(&config)?;
     let slots = test_support::subscribers(&activation).clone();
     let entry = PathEntry::new(1);
@@ -922,7 +923,7 @@ async fn lag_and_shutdown_close_subscriptions() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 async fn subscriber_cap_rejects_excess_subscribers() -> Result<()> {
     let port = free_port();
-    let mut sink = started(with(base(port), json!({"maxSubscribers": 2}))).await?;
+    let mut reaction = started(with(base(port), json!({"maxSubscribers": 2}))).await?;
     let client = client();
     let first = open(client.get(url(port, "/events"))).await?;
     let _second = open(client.get(url(port, "/events"))).await?;
@@ -941,7 +942,7 @@ async fn subscriber_cap_rejects_excess_subscribers() -> Result<()> {
         }
     })
     .await??;
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
@@ -949,7 +950,7 @@ async fn subscriber_cap_rejects_excess_subscribers() -> Result<()> {
 async fn bearer_token_by_header_or_query_protects_events_and_snapshots() -> Result<()> {
     let port = free_port();
     let secondary = "fedcba9876543210-token";
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({"authToken": TOKEN, "authTokenSecondary": secondary}),
     ))
@@ -997,15 +998,15 @@ async fn bearer_token_by_header_or_query_protects_events_and_snapshots() -> Resu
     // Percent-encoded query tokens are decoded.
     let mut by_query =
         open(client.get(url(port, "/events?access_token=0123456789abcdef%2Dtoken"))).await?;
-    sink.handle(input(5)?).await?;
+    reaction.handle(input(5)?).await?;
     for stream in [&mut by_header, &mut by_secondary, &mut by_query] {
         assert_eq!(stream.data().await?.json().context("json")?["sequence"], 5);
     }
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
 
     // allowQueryToken: false accepts only the header.
     let port = free_port();
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({"authToken": TOKEN, "allowQueryToken": false}),
     ))
@@ -1022,14 +1023,14 @@ async fn bearer_token_by_header_or_query_protects_events_and_snapshots() -> Resu
         .await?
         .status()
         .is_success());
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn rate_limit_rejects_bursts_of_new_connections() -> Result<()> {
     let port = free_port();
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({"rateLimitPerSecond": 1, "rateLimitBurst": 2}),
     ))
@@ -1041,7 +1042,7 @@ async fn rate_limit_rejects_bursts_of_new_connections() -> Result<()> {
     }
     assert_eq!(statuses[..2], [reqwest::StatusCode::NOT_FOUND; 2]);
     assert_eq!(statuses[2], reqwest::StatusCode::TOO_MANY_REQUESTS);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
@@ -1051,7 +1052,7 @@ async fn cors_is_off_by_default_and_follows_configured_origins() -> Result<()> {
     let origin = "https://app.example";
     // Default: no CORS headers on responses or preflights.
     let port = free_port();
-    let mut sink = started(base(port)).await?;
+    let mut reaction = started(base(port)).await?;
     let response = client
         .get(url(port, "/events"))
         .header("origin", origin)
@@ -1072,11 +1073,11 @@ async fn cors_is_off_by_default_and_follows_configured_origins() -> Result<()> {
         .headers()
         .get("access-control-allow-origin")
         .is_none());
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
 
     // Listed origins are echoed; others get nothing.
     let port = free_port();
-    let mut sink = started(with(base(port), json!({"corsAllowedOrigins": [origin]}))).await?;
+    let mut reaction = started(with(base(port), json!({"corsAllowedOrigins": [origin]}))).await?;
     let response = client
         .get(url(port, "/events"))
         .header("origin", origin)
@@ -1112,14 +1113,14 @@ async fn cors_is_off_by_default_and_follows_configured_origins() -> Result<()> {
         snapshot.headers()["access-control-expose-headers"],
         "x-drasi-output-epoch, x-drasi-output-position"
     );
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
 
     // An explicit wildcard.
     let port = free_port();
-    let mut sink = started(with(base(port), json!({"corsAllowedOrigins": ["*"]}))).await?;
+    let mut reaction = started(with(base(port), json!({"corsAllowedOrigins": ["*"]}))).await?;
     let response = client.get(url(port, "/events")).send().await?;
     assert_eq!(response.headers()["access-control-allow-origin"], "*");
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
@@ -1153,17 +1154,17 @@ fn configuration_rejects_invalid_unsafe_and_unsupported_options() {
         json!({"outputs": q_outputs(), "corsAllowedOrigins": ["a.example"]}),
         json!({"outputs": q_outputs(), "corsAllowedOrigins": ["https://a.example", "https://A.example"]}),
     ] {
-        assert!(SseSinkConfig::parse(value.clone()).is_err(), "{value}");
+        assert!(SseReactionConfig::parse(value.clone()).is_err(), "{value}");
     }
     for value in [
         json!({"host": "0.0.0.0", "authToken": TOKEN}),
         json!({"host": "0.0.0.0", "allowUnauthenticated": true}),
         json!({"host": "::1"}),
     ] {
-        assert!(SseSinkConfig::parse(value.clone()).is_ok(), "{value}");
+        assert!(SseReactionConfig::parse(value.clone()).is_ok(), "{value}");
     }
     assert_eq!(
-        SseSinkConfig::parse(json!({}))
+        SseReactionConfig::parse(json!({}))
             .expect("defaults")
             .listener
             .host,
@@ -1173,18 +1174,19 @@ fn configuration_rejects_invalid_unsafe_and_unsupported_options() {
 
 #[test]
 fn routes_must_name_an_incoming_output() -> Result<()> {
-    let config = SseSinkConfig::parse(json!({"outputs": q_outputs(), "routes": {"missing": {}}}))?;
-    let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
+    let config =
+        SseReactionConfig::parse(json!({"outputs": q_outputs(), "routes": {"missing": {}}}))?;
+    let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
     assert!(config.validate_outputs(&outputs).is_err());
-    assert!(create_sink(
+    assert!(create_reaction(
         &SseFactory,
         &component_id(),
         json!({"outputs": q_outputs(), "routes": {"missing": {}}}),
         &inputs()
     )
     .is_err());
-    let config = SseSinkConfig::parse(json!({"outputs": q_outputs(), "routes": {"q": {}}}))?;
-    let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
+    let config = SseReactionConfig::parse(json!({"outputs": q_outputs(), "routes": {"q": {}}}))?;
+    let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
     config.validate_outputs(&outputs)?;
     assert_eq!(outputs.aliases().collect::<Vec<_>>(), ["q"]);
     Ok(())
@@ -1192,12 +1194,12 @@ fn routes_must_name_an_incoming_output() -> Result<()> {
 
 #[test]
 fn routes_fall_back_to_the_default_per_operation_and_validate_with_the_same_rule() -> Result<()> {
-    let config = SseSinkConfig::parse(json!({
+    let config = SseReactionConfig::parse(json!({
         "outputs": q_outputs(),
         "routes": {"q": {"added": {"template": "route add"}}},
         "defaultTemplate": {"deleted": {"template": "default delete"}},
     }))?;
-    let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
+    let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
     let renderer = config.renderer()?;
     let delete = |sequence: u64| -> Result<InputEnvelope> {
         let mut input = input(sequence)?;
@@ -1230,11 +1232,11 @@ fn routes_fall_back_to_the_default_per_operation_and_validate_with_the_same_rule
     // Validation accepts only what routing can reach: the full alias or its
     // last dotted segment, never a deeper suffix.
     for (route, accepted) in [("app.east.q", true), ("q", true), ("east.q", false)] {
-        let config = SseSinkConfig::parse(json!({
+        let config = SseReactionConfig::parse(json!({
             "outputs": {"app.east.q": {"component": OUTPUT_COMPONENT_ID, "port": "out"}},
             "routes": {route: {}},
         }))?;
-        let outputs = SinkOutputs::from_inputs(&inputs(), &config.outputs)?;
+        let outputs = ReactionOutputs::from_inputs(&inputs(), &config.outputs)?;
         assert_eq!(
             config.validate_outputs(&outputs).is_ok(),
             accepted,
@@ -1263,7 +1265,7 @@ fn query_tokens_are_found_and_decoded() {
 async fn tls_listener_serves_event_streams() -> Result<()> {
     let server = self_signed(&["localhost"]);
     let port = free_port();
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({
             "tlsCertificatePem": server.certificate,
@@ -1282,7 +1284,7 @@ async fn tls_listener_serves_event_streams() -> Result<()> {
     .connect_timeout(WAIT)
     .build()?;
     let mut stream = open(tls.get(format!("https://localhost:{port}/events"))).await?;
-    sink.handle(input(9)?).await?;
+    reaction.handle(input(9)?).await?;
     assert_eq!(stream.data().await?.json().context("json")?["sequence"], 9);
     let plain = tokio::time::timeout(WAIT, client().get(url(port, "/events")).send()).await?;
     assert!(
@@ -1291,14 +1293,14 @@ async fn tls_listener_serves_event_streams() -> Result<()> {
             .unwrap_or(true),
         "plaintext must not be served by a TLS listener"
     );
-    sink.stop(&contexts::stop(StopMode::Abort)).await?;
+    reaction.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn keep_alive_comments_and_event_ids_are_sent() -> Result<()> {
     let port = free_port();
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({"keepAliveIntervalMs": 20, "eventIds": true}),
     ))
@@ -1313,33 +1315,33 @@ async fn keep_alive_comments_and_event_ids_are_sent() -> Result<()> {
         }
     })
     .await??;
-    sink.handle(input(1)?).await?;
-    sink.handle(input(2)?).await?;
+    reaction.handle(input(1)?).await?;
+    reaction.handle(input(2)?).await?;
     assert_eq!(stream.data().await?.id.as_deref(), Some("1"));
     assert_eq!(stream.data().await?.id.as_deref(), Some("2"));
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn carriage_returns_in_templates_are_normalised() -> Result<()> {
     let port = free_port();
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({"routes": {"q": {"added": {"template": "a\r\nb\rc"}}}}),
     ))
     .await?;
     let mut stream = open(client().get(url(port, "/events"))).await?;
-    sink.handle(input(1)?).await?;
+    reaction.handle(input(1)?).await?;
     assert_eq!(stream.data().await?.data.as_deref(), Some("a\nb\nc"));
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn idle_dynamic_paths_are_pruned_at_the_path_bound() -> Result<()> {
     let port = free_port();
-    let mut sink = started(with(
+    let mut reaction = started(with(
         base(port),
         json!({
             "maxPaths": 2,
@@ -1348,7 +1350,7 @@ async fn idle_dynamic_paths_are_pruned_at_the_path_bound() -> Result<()> {
     ))
     .await?;
     let client = client();
-    sink.handle(input(1)?).await?;
+    reaction.handle(input(1)?).await?;
     assert!(client
         .get(url(port, "/events/items/e1"))
         .send()
@@ -1357,7 +1359,7 @@ async fn idle_dynamic_paths_are_pruned_at_the_path_bound() -> Result<()> {
         .is_success());
     // e1 is idle again (the probe response above was dropped), so e2 replaces it.
     tokio::time::sleep(Duration::from_millis(50)).await;
-    sink.handle(input(2)?).await?;
+    reaction.handle(input(2)?).await?;
     assert_eq!(
         client
             .get(url(port, "/events/items/e1"))
@@ -1369,7 +1371,7 @@ async fn idle_dynamic_paths_are_pruned_at_the_path_bound() -> Result<()> {
     );
     let mut subscriber = open(client.get(url(port, "/events/items/e2"))).await?;
     // e2 has a subscriber, so a third dynamic path exceeds the bound.
-    assert!(sink.handle(input(3)?).await.is_err());
+    assert!(reaction.handle(input(3)?).await.is_err());
     // The static base path is never pruned.
     assert!(client
         .get(url(port, "/events"))
@@ -1378,19 +1380,19 @@ async fn idle_dynamic_paths_are_pruned_at_the_path_bound() -> Result<()> {
         .status()
         .is_success());
     drop(subscriber.frame().await?);
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn handle_requires_a_started_listener() -> Result<()> {
-    let mut sink = create_sink(&SseFactory, &component_id(), base(free_port()), &inputs())?;
-    assert!(sink.handle(input(1)?).await.is_err());
-    sink.initialize(&contexts::initialize()).await?;
-    sink.start(&mut contexts::start()).await?;
-    sink.handle(input(1)?).await?;
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
-    assert!(sink.handle(input(2)?).await.is_err());
+    let mut reaction = create_reaction(&SseFactory, &component_id(), base(free_port()), &inputs())?;
+    assert!(reaction.handle(input(1)?).await.is_err());
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction.start(&mut contexts::start()).await?;
+    reaction.handle(input(1)?).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
+    assert!(reaction.handle(input(2)?).await.is_err());
     Ok(())
 }
 
@@ -1403,7 +1405,7 @@ fn unknown_helpers_in_any_branch_are_refused_at_construction() {
     ] {
         let config = with(base(free_port()), json!({"routes": {"q": {"added": spec}}}));
         assert!(
-            create_sink(&SseFactory, &component_id(), config, &inputs()).is_err(),
+            create_reaction(&SseFactory, &component_id(), config, &inputs()).is_err(),
             "{spec}"
         );
     }
@@ -1417,9 +1419,10 @@ async fn render_failures_are_permanent_and_never_publish_a_fallback_or_raw_path(
         json!({"template": "", "path": "items/{{before.id}}"}),
     ] {
         let port = free_port();
-        let mut sink = started(with(base(port), json!({"routes": {"q": {"added": spec}}}))).await?;
+        let mut reaction =
+            started(with(base(port), json!({"routes": {"q": {"added": spec}}}))).await?;
         let mut stream = open(client().get(url(port, "/events"))).await?;
-        let error = sink.handle(input(1)?).await.unwrap_err();
+        let error = reaction.handle(input(1)?).await.unwrap_err();
         assert_eq!(
             drasi_contracts::delivery_failure_class(&error),
             Some(drasi_contracts::DeliveryFailureClass::Permanent),
@@ -1435,7 +1438,7 @@ async fn render_failures_are_permanent_and_never_publish_a_fallback_or_raw_path(
             "the unrendered path is never created"
         );
         // Nothing was broadcast before the stream closed.
-        sink.stop(&contexts::stop(StopMode::Drain)).await?;
+        reaction.stop(&contexts::stop(StopMode::Drain)).await?;
         assert!(stream.data().await.is_err(), "{spec}: no frame was sent");
     }
     Ok(())
@@ -1462,9 +1465,9 @@ async fn routes_of_two_outputs_publish_only_on_their_own_paths() -> Result<()> {
         output: OutputEndpoint::new(ComponentId::try_new(OTHER)?, PortId::try_new("out")?),
         stream: StreamId::try_new("r/out")?,
     });
-    let mut sink = create_sink(&SseFactory, &component_id(), configuration, &bindings)?;
-    sink.initialize(&contexts::initialize()).await?;
-    sink.start(&mut contexts::start()).await?;
+    let mut reaction = create_reaction(&SseFactory, &component_id(), configuration, &bindings)?;
+    reaction.initialize(&contexts::initialize()).await?;
+    reaction.start(&mut contexts::start()).await?;
     let client = client();
     let mut persons = open(client.get(url(port, "/events/persons"))).await?;
     let mut companies = open(client.get(url(port, "/events/companies"))).await?;
@@ -1487,9 +1490,9 @@ async fn routes_of_two_outputs_publish_only_on_their_own_paths() -> Result<()> {
         )?;
         Ok(input)
     };
-    sink.handle(input(1)?).await?;
-    sink.handle(company(1)?).await?;
-    sink.handle(input(2)?).await?;
+    reaction.handle(input(1)?).await?;
+    reaction.handle(company(1)?).await?;
+    reaction.handle(input(2)?).await?;
     let person_ids = [
         persons.data().await?.json().context("person")?,
         persons.data().await?.json().context("person")?,
@@ -1501,11 +1504,11 @@ async fn routes_of_two_outputs_publish_only_on_their_own_paths() -> Result<()> {
     );
     assert_eq!(company_id["type"], "company");
     // Cross-route leakage would arrive before this second company event.
-    sink.handle(company(2)?).await?;
+    reaction.handle(company(2)?).await?;
     assert_eq!(
         companies.data().await?.json().context("company")?["type"],
         "company"
     );
-    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    reaction.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }

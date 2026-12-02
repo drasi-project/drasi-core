@@ -1,11 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! In-crate tests: a recording HTTP destination, the sink conformance kit,
+//! In-crate tests: a recording HTTP destination, the reaction conformance kit,
 //! delivery semantics, and the delivery consumer.
 
 mod consumer;
-mod sink;
+mod reaction;
 
 use anyhow::{Context, Result};
 use axum::{
@@ -32,7 +32,7 @@ use std::{
 };
 use tokio::task::JoinHandle;
 
-pub(crate) const SINK_ID: &str = "8b1f0c2e-4d6a-4e8b-9c0d-1e2f3a4b5c6d";
+pub(crate) const REACTION_ID: &str = "8b1f0c2e-4d6a-4e8b-9c0d-1e2f3a4b5c6d";
 pub(crate) const OUTPUT_ID: &str = "63d14bfc-2827-577e-aed6-d4e1f755df25";
 pub(crate) const STREAM: &str = "q/out";
 

@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use drasi_contracts::{
     ComponentDescriptor, ComponentId, ComponentRole, DeliveryHandler, DeliveryItem,
     GraphChangeCodec, ImplementationIdentity, InputEnvelope, OutputEnvelope, OutputReadError,
-    OutputReaders, OutputSnapshot, PortDescriptor, PortId, SinkCompletion, SnapshotProvider,
+    OutputReaders, OutputSnapshot, PortDescriptor, PortId, ReactionCompletion, SnapshotProvider,
     SourceSchemaReader,
 };
 use std::{
@@ -228,7 +228,7 @@ impl Factory for ProbeFactory {
             ComponentRole::Transformer => {
                 vec![("in", PortDirection::Input), ("out", PortDirection::Output)]
             }
-            ComponentRole::Sink => vec![("in", PortDirection::Input)],
+            ComponentRole::Reaction => vec![("in", PortDirection::Input)],
             ComponentRole::Service | ComponentRole::BootstrapProvider => Vec::new(),
         };
         FactoryMetadata {
@@ -251,8 +251,8 @@ impl Factory for ProbeFactory {
                     )
                 })
                 .collect(),
-            completion: (self.options.role == ComponentRole::Sink)
-                .then_some(SinkCompletion::Handled),
+            completion: (self.options.role == ComponentRole::Reaction)
+                .then_some(ReactionCompletion::Handled),
             capabilities: crate::Capabilities {
                 transactional: self.options.transactional,
                 control: self.options.control,
@@ -336,7 +336,7 @@ impl Factory for ProbeFactory {
             match self.options.role {
                 ComponentRole::Source => Component::Source(component),
                 ComponentRole::Transformer => Component::Transformer(component),
-                ComponentRole::Sink => Component::Sink(component),
+                ComponentRole::Reaction => Component::Reaction(component),
                 ComponentRole::Service | ComponentRole::BootstrapProvider => {
                     Component::Service(component)
                 }
@@ -607,9 +607,9 @@ impl crate::TransactionalComponent for Probe {
 }
 
 #[async_trait]
-impl EnvelopeSink for Probe {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Probe {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _: InputEnvelope) -> anyhow::Result<()> {
         self.state.call("handle").await
@@ -1543,7 +1543,7 @@ async fn partial_start_and_cleanup_failures_keep_the_worker_owned_until_retry() 
             let harness = Harness::new(Options {
                 consumer,
                 role: if consumer {
-                    ComponentRole::Sink
+                    ComponentRole::Reaction
                 } else {
                     ComponentRole::Source
                 },
@@ -2157,7 +2157,7 @@ async fn wakeups_remain_independent_and_service_run_is_not_a_lifecycle_alias() -
 
 async fn worker_panic_fails_the_activation() -> anyhow::Result<()> {
     let harness = Harness::new(Options {
-        role: ComponentRole::Sink,
+        role: ComponentRole::Reaction,
         ..Default::default()
     })?;
     let component = harness.create()?;

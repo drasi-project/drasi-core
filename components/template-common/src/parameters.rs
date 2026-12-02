@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Parameter-binding SQL templates for the stored-procedure sinks.
+//! Parameter-binding SQL templates for the stored-procedure reactions.
 //!
 //! A command template is SQL text in which every dynamic value goes through
 //! the `{{param …}}` helper, which renders the dialect's placeholder (`$1`,

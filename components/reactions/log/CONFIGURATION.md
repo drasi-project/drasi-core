@@ -1,7 +1,7 @@
-# Log sink: configuration and management
+# Log reaction: configuration and management
 
 Implementation `drasi.standard/log`, version `1`, configuration version `1`.
-For how the sink works, see [DESIGN.md](DESIGN.md).
+For how the reaction works, see [DESIGN.md](DESIGN.md).
 
 ```sh
 cargo build -p drasi-reaction-log --features dynamic-plugin
@@ -44,7 +44,7 @@ fall through to `defaultTemplate`).
 
 ## Output lines
 
-Every line starts with `[<sink component UUID>]`.
+Every line starts with `[<reaction component UUID>]`.
 
 | Case | Line |
 |---|---|
@@ -68,7 +68,7 @@ before the input completes; a write error fails the input.
 ## Template reference
 
 Templates use [Handlebars](https://handlebarsjs.com/) syntax through the
-[shared template engine](../../template-common/README.md), the same in every sink: rendered without
+[shared template engine](../../template-common/README.md), the same in every reaction: rendered without
 HTML escaping and strictly. Reading a value the change does not carry (for
 example `before` on an insert) is a render failure handled by
 `renderFailurePolicy`; guard optional parts with `{{#if before}}…{{/if}}`.
@@ -101,12 +101,12 @@ For a continuous query, `before` and `after` are the result row values.
 | Built-ins | `if`, `unless`, `each`, `with`, `lookup`, `raw`, `log`, `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `and`, `or`, `not`, `len` |
 
 Any other helper, any partial (`{{> name}}`) and any decorator (`{{*inline}}`)
-is rejected when the sink is constructed or an update is assessed. Syntax errors
+is rejected when the reaction is constructed or an update is assessed. Syntax errors
 are rejected the same way.
 
 ### Routing
 
-Routing is the rule every templating sink shares
+Routing is the rule every templating reaction shares
 ([`template-common`](../../template-common/README.md)), used for both
 validation and lookup. Per operation, the first of these that defines the
 operation applies:
@@ -129,7 +129,7 @@ A template that passed validation can still fail while rendering, for example
 | `renderFailurePolicy` | Effect |
 |---|---|
 | `fallback` (default) | The change is emitted in `format`, and a `warn` record on `target` names the output, sequence, operation and error. The input completes and is not retried. |
-| `strict` | Nothing from the input is emitted and it fails permanently. With `onPermanentFailure: stall` (default) the sink records a terminal failure and emits nothing more until the template is fixed; with `skip` the graph logs and counts the input and continues. |
+| `strict` | Nothing from the input is emitted and it fails permanently. With `onPermanentFailure: stall` (default) the reaction records a terminal failure and emits nothing more until the template is fixed; with `skip` the graph logs and counts the input and continues. |
 
 A failed stdout/stderr write is transient: the graph retries the same input in
 place with backoff until it is written.
@@ -181,7 +181,7 @@ next input.
 
 ## Removal
 
-The sink owns no state. Removal with `Erase` succeeds and is idempotent; lines
+The reaction owns no state. Removal with `Erase` succeeds and is idempotent; lines
 already written stay in the destination.
 
 ## Legacy configuration mapping

@@ -7,10 +7,11 @@ use super::*;
 /// identity to an external consumer: the consumer creation paths take no
 /// identity and the ordinary identity path refuses a consumer factory.
 /// Until the Host forwards activation credentials to consumers, a consumer
-/// sink uses literal credentials.
+/// reaction uses literal credentials.
 pub(super) async fn rotation(factory: &plugins::PluginComponentFactory) -> Result<()> {
     assert!(factory.supports_activation_credentials());
-    let identity = crate::sink_inputs::test_identity(json!({"username": "drasi_identity"})).await?;
+    let identity =
+        crate::reaction_inputs::test_identity(json!({"username": "drasi_identity"})).await?;
     let mut settings = json!({
         "host": "127.0.0.1", "sslMode": "disable", "database": "test",
         "outputs": {"left": {"component": id("left").as_str(), "port": "out"}},
@@ -18,7 +19,7 @@ pub(super) async fn rotation(factory: &plugins::PluginComponentFactory) -> Resul
     });
     settings["port"] = json!(3306);
     assert!(
-        crate::sink_inputs::create_with_identity(
+        crate::reaction_inputs::create_with_identity(
             factory,
             id("identity-procedures"),
             settings,

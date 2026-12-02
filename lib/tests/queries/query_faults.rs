@@ -503,9 +503,9 @@ impl Component for Collect {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Collect {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Collect {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.events.lock().expect("results").push(input.envelope);
@@ -554,7 +554,7 @@ async fn run(
     done: impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static,
 ) -> Run {
     let source = fixture_support::component_id(77);
-    let sink = fixture_support::component_id(101);
+    let reaction = fixture_support::component_id(101);
     let catalog = QueryResultsCatalog::new("faults").unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let builder = plugin_query::add(
@@ -580,11 +580,11 @@ async fn run(
         bindings.catalog(catalog.clone()),
     )
     .expect("plugin query")
-    .sink(
-        ComponentName::try_new("sink").unwrap(),
+    .reaction(
+        ComponentName::try_new("reaction").unwrap(),
         Box::new(Collect {
             descriptor: port(
-                sink.clone(),
+                reaction.clone(),
                 "in",
                 PortDirection::Input,
                 &QueryChangeCodec::schema(),
@@ -597,7 +597,7 @@ async fn run(
         Box::new(BoundedPipeConfig { capacity: 1 }),
     )
     .connect(
-        EdgeDefinition::new(endpoint(query_id(), "out"), endpoint(sink, "in")),
+        EdgeDefinition::new(endpoint(query_id(), "out"), endpoint(reaction, "in")),
         Box::new(BoundedPipeConfig { capacity: 1 }),
     );
     let published = events.clone();
@@ -622,7 +622,7 @@ async fn run(
                 let retained = catalog.replay(&query_id(), 0, timeout).await.ok();
                 let retained_after_first = catalog.replay(&query_id(), 1, timeout).await.ok();
                 if failure.is_none() {
-                    // The sink can record an output before the query durably
+                    // The reaction can record an output before the query durably
                     // confirms its handoff; a cancellation in that window
                     // leaves the output unconfirmed for the next run. Stop
                     // first so later runs see only confirmed history.

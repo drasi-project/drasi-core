@@ -419,15 +419,15 @@ async fn graph_with_options(
             ),
         ]);
         let output = format!("{name}-results");
-        let sink = ComponentSpecification {
+        let reaction = ComponentSpecification {
             descriptor: QueryResultsOutlet::new(
                 id(&output),
                 QueryResultsCatalog::new(ComponentBatch::GRAPH_ID)?,
             )
             .descriptor()
             .clone(),
-            role: ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: outlet_factory.descriptor().implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -442,7 +442,7 @@ async fn graph_with_options(
             .component(
                 drasi_lib::graph::ComponentName::try_new(output.as_str())
                     .expect("fixture component name"),
-                sink,
+                reaction,
                 outlet_factory.clone(),
             )
             .bind_stream(

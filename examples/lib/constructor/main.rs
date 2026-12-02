@@ -19,7 +19,7 @@
 //!
 //! - Configuring plugin components with their typed configuration structs
 //! - Writing a query configuration as a struct
-//! - Dynamically adding the source, query and log sink to a running DrasiLib
+//! - Dynamically adding the source, query and log reaction to a running DrasiLib
 //!   instance with `add_components`
 //!
 //! This approach is useful when you want to:
@@ -66,7 +66,7 @@ use drasi_lib::{
 };
 use drasi_reaction_log::{
     config::{LogOutput, OperationTemplates, TemplateSpec},
-    LogSinkConfig, STANDARD_LOG,
+    LogReactionConfig, STANDARD_LOG,
 };
 use drasi_source_http::{HttpSourceConfig, NETWORK_HTTP_SOURCE};
 use tokio::sync::RwLock;
@@ -210,11 +210,11 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     println!("Added query: all-prices");
 
     // =========================================================================
-    // Step 6: Create Log Sink using Config Struct
+    // Step 6: Create Log Reaction using Config Struct
     // =========================================================================
     // `outputs` names each incoming query output; templates use Handlebars.
 
-    let log_config = LogSinkConfig {
+    let log_config = LogReactionConfig {
         outputs: OutputAliases::new(BTreeMap::from([(
             "all-prices".to_string(),
             OutputAlias {
@@ -232,7 +232,7 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
     };
 
     // =========================================================================
-    // Step 7: Add Log Sink to DrasiLib Dynamically
+    // Step 7: Add Log Reaction to DrasiLib Dynamically
     // =========================================================================
 
     let logger_id = ComponentId::try_new(LOGGER_ID)?;
@@ -256,13 +256,13 @@ async fn run(core: &Arc<DrasiLib>, factories: &FactoryRegistry) -> Result<()> {
             .build()?,
     )
     .await?;
-    println!("Added log sink: console-logger\n");
+    println!("Added log reaction: console-logger\n");
 
     // =========================================================================
     // Step 8: Start Processing
     // =========================================================================
     // Starting the core starts the source, bootstraps the query from the
-    // application provider and then delivers live changes to the log sink.
+    // application provider and then delivers live changes to the log reaction.
 
     core.start().await?;
 

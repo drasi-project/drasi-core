@@ -37,7 +37,7 @@ pub(crate) fn quoted(table: &ProgressTable) -> String {
 /// How a session authenticates; shared with the SQL Server source.
 pub use drasi_mssql_common::client::Authentication;
 
-/// Builds the Tiberius configuration for the sink's settings.
+/// Builds the Tiberius configuration for the reaction's settings.
 pub(crate) fn tiberius_config(
     config: &MsSqlStoredProcConfig,
     authentication: &Authentication,

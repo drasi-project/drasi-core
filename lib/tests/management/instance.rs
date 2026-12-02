@@ -108,12 +108,12 @@ impl EnvelopeSource for Source {
         Ok(self.input.recv().await)
     }
 }
-struct Sink {
+struct Reaction {
     descriptor: ComponentDescriptor,
     output: mpsc::Sender<ChangeEnvelope>,
 }
 #[async_trait]
-impl Component for Sink {
+impl Component for Reaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -123,9 +123,9 @@ impl Component for Sink {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl EnvelopeSink for Sink {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> anyhow::Result<()> {
         self.output.send(input.envelope).await?;
@@ -168,9 +168,9 @@ fn components(
                 calls,
             }),
         )
-        .sink(
-            ComponentName::try_new("plugin-sink").unwrap(),
-            Box::new(Sink {
+        .reaction(
+            ComponentName::try_new("plugin-reaction").unwrap(),
+            Box::new(Reaction {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b2")
                         .expect("fixture UUID"),
@@ -360,9 +360,9 @@ impl Transformer for RoleLogger {
 }
 
 #[async_trait]
-impl EnvelopeSink for RoleLogger {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for RoleLogger {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, _input: InputEnvelope) -> anyhow::Result<()> {
         Ok(())
@@ -411,8 +411,8 @@ async fn role_logs(instance_id: &str) {
                 .with_semantic_kind(ComponentSemanticKind::Query),
             )),
         )
-        .sink(
-            ComponentName::try_new("sink").unwrap(),
+        .reaction(
+            ComponentName::try_new("reaction").unwrap(),
             Box::new(RoleLogger(
                 descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
@@ -497,7 +497,7 @@ async fn role_logs(instance_id: &str) {
         ("source", ComponentSemanticKind::Source),
         ("transformer", ComponentSemanticKind::Transformer),
         ("query", ComponentSemanticKind::Query),
-        ("sink", ComponentSemanticKind::Reaction),
+        ("reaction", ComponentSemanticKind::Reaction),
         ("service", ComponentSemanticKind::Service),
     ];
     let mut receivers = Vec::new();
@@ -512,7 +512,7 @@ async fn role_logs(instance_id: &str) {
     }
     for (id, role) in [
         ("transformer", ComponentRole::Transformer),
-        ("sink", ComponentRole::Sink),
+        ("reaction", ComponentRole::Reaction),
         ("service", ComponentRole::Service),
     ] {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
@@ -533,13 +533,13 @@ async fn role_logs(instance_id: &str) {
         .is_err());
     let (_, reaction_api) = core
         .subscribe_reaction_logs_by_name(
-            &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),
+            &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
         )
         .await
         .unwrap();
     receivers.push((
         core.component_by_name(
-            &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),
+            &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
         )
         .unwrap()
         .id()
@@ -580,14 +580,14 @@ async fn role_logs(instance_id: &str) {
         assert_eq!(history[0].semantic_kind, category);
     }
     core.remove_reaction_by_name(
-        &drasi_core_types::ComponentName::try_new("sink").expect("fixture component name"),
+        &drasi_core_types::ComponentName::try_new("reaction").expect("fixture component name"),
         false,
     )
     .await
     .unwrap();
     let key = ComponentLogKey::new(
         instance_id,
-        ComponentRole::Sink,
+        ComponentRole::Reaction,
         drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
             .expect("fixture UUID"),
     );

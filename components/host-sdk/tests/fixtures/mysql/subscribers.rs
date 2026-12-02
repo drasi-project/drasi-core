@@ -267,9 +267,9 @@ fn op(kind: &str, record: &Record, deleted: bool) -> Result<Op> {
 }
 
 #[async_trait]
-impl EnvelopeSink for Recorder {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
+impl EnvelopeReaction for Recorder {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Handled
     }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
         let envelope = &input.envelope;
@@ -342,7 +342,7 @@ fn delivered(layout: &Layout, label: &str) -> Result<Vec<Vec<Op>>> {
     Ok(ordered)
 }
 
-/// Retries `check` until it passes: a sink receives results after the
+/// Retries `check` until it passes: a reaction receives results after the
 /// query commits them, so the results can converge before the last delivery.
 async fn eventually<T>(mut check: impl FnMut() -> Result<T>) -> Result<T> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -516,7 +516,7 @@ impl Graph {
     }
 
     /// Subscribes `subscriber` to the running source. Its results are
-    /// recorded from a result subscription rather than a sink, so that
+    /// recorded from a result subscription rather than a reaction, so that
     /// removing it later leaves no dependent behind.
     async fn subscribe(
         &mut self,
@@ -654,13 +654,15 @@ fn branch(
             pipe(),
         );
     if recorded {
-        builder = builder.sink(name(&capture), Box::new(recorder)).connect(
-            EdgeDefinition::new(endpoint(label, "out"), endpoint(&capture, "in")),
-            pipe(),
-        );
+        builder = builder
+            .reaction(name(&capture), Box::new(recorder))
+            .connect(
+                EdgeDefinition::new(endpoint(label, "out"), endpoint(&capture, "in")),
+                pipe(),
+            );
     } else {
         // A results outlet serves the result subscription that records this
-        // query; unlike a sink, it does not keep the query from being removed.
+        // query; unlike a reaction, it does not keep the query from being removed.
         let outlet_factory = FactoryRegistry::standard()
             .get(
                 &QueryResultsOutletFactory::default()
@@ -677,8 +679,8 @@ fn branch(
             )
             .descriptor()
             .clone(),
-            role: ComponentRole::Sink,
-            completion: Some(SinkCompletion::Handled),
+            role: ComponentRole::Reaction,
+            completion: Some(ReactionCompletion::Handled),
             implementation: outlet_factory.descriptor().implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -741,7 +743,7 @@ async fn build_at(
             ResourceRole::SecretStore,
             Arc::new(ConfigurationResolverResource(Arc::new(Settings {
                 source: settings.clone(),
-                sink: json!({}),
+                reaction: json!({}),
             }))),
         ),
     )?;

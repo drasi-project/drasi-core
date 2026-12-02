@@ -7,7 +7,8 @@ mod fixtures;
 mod pipeline;
 
 #[tokio::test(start_paused = true)]
-async fn real_retained_input_and_reply_preserve_source_to_sink_duration() -> anyhow::Result<()> {
+async fn real_retained_input_and_reply_preserve_source_to_reaction_duration() -> anyhow::Result<()>
+{
     let path = fixtures::fixture("handled_branch_fixture");
     anyhow::ensure!(
         path.is_file(),

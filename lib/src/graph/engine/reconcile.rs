@@ -1340,10 +1340,10 @@ pub(super) fn preview_with_updates(
         }
         if old.components.iter().any(|node| {
             boundary.contains(node.descriptor.id())
-                && node.completion == Some(crate::graph::SinkCompletion::Accepted)
+                && node.completion == Some(crate::graph::ReactionCompletion::Accepted)
         }) {
             return Err(topology(
-                "cannot promise handled drain through an acceptance-only sink",
+                "cannot promise handled drain through an acceptance-only reaction",
             ));
         }
     }
@@ -2216,7 +2216,7 @@ async fn drive_with_deadline<T>(
             completion = operations.futures.next(), if !operations.futures.is_empty() => {
                 if let Some(completion) = completion { operations.complete(graph, completion, controls)?; }
             }
-            _ = metadata_changes.notified() => super::super::sink_delivery::publish(graph),
+            _ = metadata_changes.notified() => super::super::reaction_delivery::publish(graph),
         }
     }
 }
@@ -2275,7 +2275,7 @@ async fn drive_reconciliation<T>(
                 handle_command(graph, operations, controls, cancel,
                     command.ok_or(GraphError::ControllerClosed)?, commands).await?;
             }
-            _ = metadata_changes.notified() => super::super::sink_delivery::publish(graph),
+            _ = metadata_changes.notified() => super::super::reaction_delivery::publish(graph),
         }
     }
 }
@@ -2511,7 +2511,7 @@ async fn pause(
                 completion = operations.futures.next() => {
                     if let Some(completion) = completion { operations.complete(graph, completion, controls)?; }
                 }
-                _ = metadata_changes.notified() => super::super::sink_delivery::publish(graph),
+                _ = metadata_changes.notified() => super::super::reaction_delivery::publish(graph),
             }
         }
     }
@@ -2685,7 +2685,7 @@ async fn pause_control(
                 handle_command(graph, operations, controls, cancel,
                     command.ok_or(GraphError::ControllerClosed)?, commands).await?;
             }
-            _ = metadata_changes.notified() => super::super::sink_delivery::publish(graph),
+            _ = metadata_changes.notified() => super::super::reaction_delivery::publish(graph),
         }
     }
     Ok(())
@@ -2852,7 +2852,7 @@ async fn execute_reserved(
                         handle_command(graph, operations, controls, cancel,
                             command.ok_or(GraphError::ControllerClosed)?, commands).await?;
                     }
-                    _ = metadata_changes.notified() => super::super::sink_delivery::publish(graph),
+                    _ = metadata_changes.notified() => super::super::reaction_delivery::publish(graph),
                 }
             }
         }
@@ -3389,7 +3389,7 @@ async fn settle(
                 handle_command(graph, operations, controls, cancel,
                     command.ok_or(GraphError::ControllerClosed)?, commands).await?;
             }
-            _ = metadata_changes.notified() => super::super::sink_delivery::publish(graph),
+            _ = metadata_changes.notified() => super::super::reaction_delivery::publish(graph),
         }
     }
     Ok(())
@@ -3755,7 +3755,7 @@ fn commit_desired(
                 let old = leases.get_mut(&index).expect("prepared replacement lease");
                 new.replacement = true;
                 new.inputs = std::mem::take(&mut old.inputs);
-                new.sink_batch = old.sink_batch.take();
+                new.reaction_batch = old.reaction_batch.take();
                 new.outputs = std::mem::take(&mut old.outputs);
                 new.bootstrap = old.bootstrap.clone();
                 new.sequences = std::mem::take(&mut old.sequences)
@@ -4240,7 +4240,7 @@ async fn realize_component(
                 handle_command(graph, operations, controls, cancel,
                     command.ok_or(GraphError::ControllerClosed)?, commands).await?;
             }
-            _ = metadata_changes.notified() => super::super::sink_delivery::publish(graph),
+            _ = metadata_changes.notified() => super::super::reaction_delivery::publish(graph),
         }
     }
     let observed = graph.observed();

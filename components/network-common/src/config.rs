@@ -6,9 +6,9 @@
 use anyhow::{ensure, Result};
 #[cfg(feature = "ingress")]
 use drasi_contracts::StreamId;
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 use serde_json::Value;
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -180,7 +180,7 @@ impl SecuritySettings<'_> {
 }
 
 /// Listener and access-control settings shared by every network listener:
-/// the HTTP, gRPC and OTel sources and the SSE sink. Each component
+/// the HTTP, gRPC and OTel sources and the SSE reaction. Each component
 /// flattens it into its own configuration (`#[serde(flatten)]`), so the keys
 /// stay at the top level; the component's `deny_unknown_fields` still
 /// refuses any key neither declares. The port is the component's own, because
@@ -476,12 +476,12 @@ pub fn ingress_options(
 }
 
 /// Upper bound on one logged field, so logs never carry whole bodies.
-#[cfg(feature = "sink")]
+#[cfg(feature = "reaction")]
 pub const MAX_LOG_FIELD_LEN: usize = 512;
 
 /// A log-safe rendering of untrusted text: control characters escaped and
 /// the length capped at [`MAX_LOG_FIELD_LEN`] bytes.
-#[cfg(feature = "sink")]
+#[cfg(feature = "reaction")]
 pub fn sanitize(text: &str) -> String {
     let mut result = String::with_capacity(text.len().min(MAX_LOG_FIELD_LEN));
     for character in text.chars() {
@@ -505,17 +505,17 @@ pub fn sanitize(text: &str) -> String {
 
 /// Header and gRPC metadata names carrying the real component and output port
 /// that produced each request's data.
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub const COMPONENT_HEADER: &str = "x-drasi-component";
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub const PORT_HEADER: &str = "x-drasi-port";
 /// Header and gRPC metadata name carrying a request's stable delivery
 /// identity; see [`delivery_id`].
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub const DELIVERY_ID_HEADER: &str = "x-drasi-delivery-id";
 
-/// Names a sink sets itself; configuration and templates may not set them.
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+/// Names a reaction sets itself; configuration and templates may not set them.
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub const RESERVED_HEADERS: [&str; 3] = [COMPONENT_HEADER, PORT_HEADER, DELIVERY_ID_HEADER];
 
 /// The stable identity of the changes `first..=last` from one output:
@@ -525,7 +525,7 @@ pub const RESERVED_HEADERS: [&str; 3] = [COMPONENT_HEADER, PORT_HEADER, DELIVERY
 /// replayed unchanged, so a retried or replayed delivery carries the same
 /// identity and a receiver can deduplicate it. It contains no transport,
 /// retry or configuration identity.
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub fn delivery_id(
     first: &drasi_contracts::ChangeNotification,
     last: &drasi_contracts::ChangeNotification,
@@ -546,7 +546,7 @@ pub fn delivery_id(
     }
 }
 
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub fn validate_output_templates(value: &Value, extensions: &[&str]) -> Result<()> {
     let Some(templates) = value.get("outputTemplates") else {
         return Ok(());
@@ -591,7 +591,7 @@ pub fn validate_output_templates(value: &Value, extensions: &[&str]) -> Result<(
     Ok(())
 }
 
-#[cfg(any(feature = "http-sink", feature = "grpc-sink"))]
+#[cfg(any(feature = "http-reaction", feature = "grpc-reaction"))]
 pub fn normalized_headers(headers: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
     for (key, value) in headers {
@@ -742,8 +742,8 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "sink"))]
-mod sink_tests {
+#[cfg(all(test, feature = "reaction"))]
+mod reaction_tests {
     use super::*;
 
     #[test]

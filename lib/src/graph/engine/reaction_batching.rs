@@ -1,11 +1,11 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use super::sink_delivery::{self, FailureAction, SinkDeliveryStatus};
+use super::reaction_delivery::{self, FailureAction, ReactionDeliveryStatus};
 use super::*;
 use crate::graph::{
     Acknowledgement, ComponentOperationError, FailureDisposition, HandlingOutcome,
-    PermanentFailurePolicy, SinkBatching,
+    PermanentFailurePolicy, ReactionBatching,
 };
 use tokio::time::Instant;
 
@@ -24,7 +24,7 @@ struct RetainedInput {
 
 /// Lives on the graph's instance lease, never solely in a cancellable future.
 #[derive(Default)]
-pub(super) struct SinkBatchState {
+pub(super) struct ReactionBatchState {
     inputs: VecDeque<RetainedInput>,
     ready: VecDeque<usize>,
     deadline: Option<Instant>,
@@ -54,7 +54,7 @@ enum Settled {
     Interrupted,
 }
 
-impl SinkBatchState {
+impl ReactionBatchState {
     pub(super) fn is_empty(&self) -> bool {
         self.inputs.is_empty()
     }
@@ -85,9 +85,11 @@ impl SinkBatchState {
                 "pipe delivery acknowledgement differs from its negotiated capability",
             ));
         }
-        if retained.acknowledgement.is_some() && node.completion == Some(SinkCompletion::Accepted) {
+        if retained.acknowledgement.is_some()
+            && node.completion == Some(ReactionCompletion::Accepted)
+        {
             return Err(topology(
-                "acceptance-only sink cannot acknowledge completed handling",
+                "acceptance-only reaction cannot acknowledge completed handling",
             ));
         }
         let port = node
@@ -97,8 +99,8 @@ impl SinkBatchState {
             .find(|port| port.id() == &retained.input.port)
             .ok_or_else(|| topology("delivery targets an undeclared input port"))?;
         validate_schema(port.schema(), retained.input.envelope.changes().schema())?;
-        retained.bytes = SinkBatching::input_size(&retained.input)
-            .map_err(|error| component_error(node, "measure sink input", error))?;
+        retained.bytes = ReactionBatching::input_size(&retained.input)
+            .map_err(|error| component_error(node, "measure reaction input", error))?;
         Ok(())
     }
 
@@ -116,7 +118,7 @@ impl SinkBatchState {
             .fold(5usize, usize::saturating_add)
     }
 
-    fn should_flush(&self, policy: Option<SinkBatching>) -> bool {
+    fn should_flush(&self, policy: Option<ReactionBatching>) -> bool {
         let Some(policy) = policy else {
             return !self.inputs.is_empty();
         };
@@ -128,7 +130,7 @@ impl SinkBatchState {
             || self
                 .inputs
                 .front()
-                .is_some_and(|input| SinkBatching::is_barrier(&input.input))
+                .is_some_and(|input| ReactionBatching::is_barrier(&input.input))
             || self
                 .deadline
                 .is_some_and(|deadline| Instant::now() >= deadline)
@@ -137,14 +139,14 @@ impl SinkBatchState {
     fn crosses_boundary(
         &self,
         candidate: &InputEnvelope,
-        policy: SinkBatching,
+        policy: ReactionBatching,
     ) -> anyhow::Result<bool> {
         let Some(first) = self.inputs.front() else {
             return Ok(false);
         };
-        let bytes = SinkBatching::input_size(candidate)?;
+        let bytes = ReactionBatching::input_size(candidate)?;
         Ok(first.input.port != candidate.port
-            || SinkBatching::is_barrier(candidate)
+            || ReactionBatching::is_barrier(candidate)
             || self.bytes().saturating_add(bytes) > policy.max_bytes
             || self
                 .operations()
@@ -155,7 +157,7 @@ impl SinkBatchState {
     async fn acknowledge(&mut self) -> GraphResult<()> {
         if self.acknowledgement_failed {
             return Err(topology(
-                "failed sink batch acknowledgement requires pipe reconstruction",
+                "failed reaction batch acknowledgement requires pipe reconstruction",
             ));
         }
         while self.completed > 0 {
@@ -217,26 +219,28 @@ impl SinkBatchState {
         node: &NodeSnapshot,
         input_progress: &mut Option<Box<input_progress::InputProgress>>,
         quiesce: &mut watch::Receiver<bool>,
-        delivery: &SinkDeliveryStatus,
+        delivery: &ReactionDeliveryStatus,
     ) -> GraphResult<Flushed> {
         self.flushing = true;
         self.acknowledge().await?;
         while !self.inputs.is_empty() {
-            let NodeObject::Sink(sink) = component else {
-                return Err(topology("retained sink batch belongs to a non-sink"));
+            let NodeObject::Reaction(reaction) = component else {
+                return Err(topology(
+                    "retained reaction batch belongs to a non-reaction",
+                ));
             };
-            let policy = sink
+            let policy = reaction
                 .batching()
-                .map_err(|error| component_error(node, "sink batch policy", error))?;
+                .map_err(|error| component_error(node, "reaction batch policy", error))?;
             if let Some(policy) = policy {
                 policy
                     .validate()
-                    .map_err(|error| component_error(node, "sink batch policy", error))?;
+                    .map_err(|error| component_error(node, "reaction batch policy", error))?;
             }
             let first = self.inputs.front().expect("nonempty batch");
             let use_batch = self.isolate == 0
                 && policy.is_some_and(|policy| {
-                    !SinkBatching::is_barrier(&first.input)
+                    !ReactionBatching::is_barrier(&first.input)
                         && first.bytes.saturating_add(5) <= policy.max_bytes
                 });
             let count = if use_batch {
@@ -246,7 +250,7 @@ impl SinkBatchState {
                 let mut count = 0;
                 for retained in self.inputs.iter().take(policy.max_inputs) {
                     if retained.input.port != first.input.port
-                        || SinkBatching::is_barrier(&retained.input)
+                        || ReactionBatching::is_barrier(&retained.input)
                         || bytes.saturating_add(retained.bytes) > policy.max_bytes
                         || (count > 0
                             && operations.saturating_add(
@@ -294,8 +298,8 @@ impl SinkBatchState {
                 let result = if batch.is_empty() {
                     Ok(())
                 } else {
-                    let handling = if sink.completion() == SinkCompletion::Handled
-                        && sink.observes_handled_branch_latency()
+                    let handling = if reaction.completion() == ReactionCompletion::Handled
+                        && reaction.observes_handled_branch_latency()
                     {
                         batch
                             .iter()
@@ -323,7 +327,7 @@ impl SinkBatchState {
                                             .sum(),
                                     ),
                                     completion: Some(
-                                        if sink.completion() == SinkCompletion::Handled {
+                                        if reaction.completion() == ReactionCompletion::Handled {
                                             "handled"
                                         } else {
                                             "accepted"
@@ -336,7 +340,7 @@ impl SinkBatchState {
                                 component_error(node, "observe batch", error.into())
                             })?;
                     self.completion_context = observation.context().clone();
-                    let result = observation.run(sink.handle_batch(batch)).await;
+                    let result = observation.run(reaction.handle_batch(batch)).await;
                     if result.is_ok() {
                         for branch in handling {
                             branch.finish(None);
@@ -354,8 +358,8 @@ impl SinkBatchState {
                         input_port: Some(first.input.port.as_str()),
                         input_count: Some(1),
                         change_count: Some(first.input.envelope.changes().operations().len()),
-                        handled_latency: sink.observes_handled_branch_latency(),
-                        completion: Some(if sink.completion() == SinkCompletion::Handled {
+                        handled_latency: reaction.observes_handled_branch_latency(),
+                        completion: Some(if reaction.completion() == ReactionCompletion::Handled {
                             "handled"
                         } else {
                             "accepted"
@@ -366,7 +370,7 @@ impl SinkBatchState {
                 self.completion_context = observation.context().clone();
                 (
                     "handle",
-                    observation.run(sink.handle(first.input.clone())).await,
+                    observation.run(reaction.handle(first.input.clone())).await,
                 )
             } else {
                 ("handle", Ok(()))
@@ -413,10 +417,10 @@ impl SinkBatchState {
         error: anyhow::Error,
         count: usize,
         quiesce: &mut watch::Receiver<bool>,
-        delivery: &SinkDeliveryStatus,
+        delivery: &ReactionDeliveryStatus,
     ) -> GraphResult<Settled> {
         let id = node.descriptor.id();
-        match sink_delivery::classify(&error) {
+        match reaction_delivery::classify(&error) {
             FailureAction::Fail => Err(component_error(node, operation, error)),
             FailureAction::Permanent if count > 1 => {
                 // Deliver these inputs one at a time so that only the input
@@ -425,10 +429,10 @@ impl SinkBatchState {
                 Ok(Settled::Retry)
             }
             FailureAction::Permanent => {
-                match sink_delivery::permanent_policy(component.description()) {
+                match reaction_delivery::permanent_policy(component.description()) {
                     PermanentFailurePolicy::Stall => {
                         log::error!(
-                            "Sink {id} stalled on an input that can never be delivered: {error:#}"
+                            "Reaction {id} stalled on an input that can never be delivered: {error:#}"
                         );
                         Err(component_error(
                             node,
@@ -439,7 +443,7 @@ impl SinkBatchState {
                     }
                     PermanentFailurePolicy::Skip => {
                         log::warn!(
-                            "Sink {id} skipped an input that can never be delivered: {error:#}"
+                            "Reaction {id} skipped an input that can never be delivered: {error:#}"
                         );
                         if std::mem::take(&mut self.attempts) > 0 {
                             delivery.recovered();
@@ -451,9 +455,9 @@ impl SinkBatchState {
             }
             FailureAction::Retry(retry_after) => {
                 self.attempts = self.attempts.saturating_add(1);
-                let delay = sink_delivery::backoff(self.attempts, retry_after);
+                let delay = reaction_delivery::backoff(self.attempts, retry_after);
                 log::warn!(
-                    "Sink {id} delivery attempt {} failed; retrying the same input in {delay:?}: {error:#}",
+                    "Reaction {id} delivery attempt {} failed; retrying the same input in {delay:?}: {error:#}",
                     self.attempts
                 );
                 delivery.retrying(component_error(node, operation, error));
@@ -547,28 +551,28 @@ pub(super) async fn run(
     inputs: &mut [Incoming],
     quiesce: &mut watch::Receiver<bool>,
     budget: &NodeWorkBudget,
-    retained: &mut Option<Box<SinkBatchState>>,
+    retained: &mut Option<Box<ReactionBatchState>>,
     input_progress: &mut Option<Box<input_progress::InputProgress>>,
-    delivery: &SinkDeliveryStatus,
+    delivery: &ReactionDeliveryStatus,
 ) -> GraphResult<()> {
     if inputs.is_empty() && retained.as_ref().is_none_or(|state| state.is_empty()) {
         cancelled(quiesce).await;
         return Ok(());
     }
-    let state = retained.get_or_insert_with(|| Box::new(SinkBatchState::default()));
+    let state = retained.get_or_insert_with(|| Box::new(ReactionBatchState::default()));
     let activity = super::super::feedback::Activity::current();
     loop {
         check_descriptor(component, node)?;
-        let NodeObject::Sink(sink) = component else {
-            return Err(topology("batch processing requires a sink"));
+        let NodeObject::Reaction(reaction) = component else {
+            return Err(topology("batch processing requires a reaction"));
         };
-        let policy = sink
+        let policy = reaction
             .batching()
-            .map_err(|error| component_error(node, "sink batch policy", error))?;
+            .map_err(|error| component_error(node, "reaction batch policy", error))?;
         if let Some(policy) = policy {
             policy
                 .validate()
-                .map_err(|error| component_error(node, "sink batch policy", error))?;
+                .map_err(|error| component_error(node, "reaction batch policy", error))?;
         }
         if *quiesce.borrow() {
             if !state.is_empty() {
@@ -692,7 +696,7 @@ pub(super) async fn run(
         if let Some(policy) = policy {
             if state
                 .crosses_boundary(&candidate, policy)
-                .map_err(|error| component_error(node, "measure sink input", error))?
+                .map_err(|error| component_error(node, "measure reaction input", error))?
             {
                 if state
                     .flush(component, node, input_progress, quiesce, delivery)

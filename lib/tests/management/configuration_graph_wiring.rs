@@ -112,7 +112,7 @@ impl ComponentFactory for ApplicationFactory {
                 ComponentSemanticKind::Reaction
             }),
             role: self.descriptor.role,
-            completion: (!source).then_some(SinkCompletion::Accepted),
+            completion: (!source).then_some(ReactionCompletion::Accepted),
             implementation: self.descriptor.implementation.clone(),
             configuration_version: 1,
             configuration: BTreeMap::new(),
@@ -157,7 +157,7 @@ impl ComponentFactory for ApplicationFactory {
                     .expect("configuration wiring fixture")
                     .replace(receiver)
                     .is_none());
-                Ok(ConstructedComponent::sink(Box::new(reaction)))
+                Ok(ConstructedComponent::reaction(Box::new(reaction)))
             }
         };
         construct().map_err(ComponentCreationError::terminal)
@@ -263,7 +263,7 @@ fn assert_connected(core: &DrasiLib, expected: &[EdgeDefinition]) -> anyhow::Res
 
 async fn managed_wiring() -> anyhow::Result<()> {
     let source_factory = ApplicationFactory::new(ComponentRole::Source);
-    let reaction_factory = ApplicationFactory::new(ComponentRole::Sink);
+    let reaction_factory = ApplicationFactory::new(ComponentRole::Reaction);
     let mut factories = FactoryRegistry::standard();
     factories.register(source_factory.clone())?;
     factories.register(reaction_factory.clone())?;
