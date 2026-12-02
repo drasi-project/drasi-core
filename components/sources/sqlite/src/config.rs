@@ -75,25 +75,25 @@ impl Mode {
 }
 
 fn default_max_transaction_changes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_CHANGES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_CHANGES).expect("nonzero constant") }
 }
 fn default_max_transaction_bytes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_BYTES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_TRANSACTION_BYTES).expect("nonzero constant") }
 }
 fn default_max_transaction_duration_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_MAX_TRANSACTION_DURATION_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_MAX_TRANSACTION_DURATION_MS).expect("nonzero constant") }
 }
 fn default_max_sql_bytes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_SQL_BYTES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_SQL_BYTES).expect("nonzero constant") }
 }
 fn default_command_capacity() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_COMMAND_CAPACITY).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_COMMAND_CAPACITY).expect("nonzero constant") }
 }
 fn default_output_capacity() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_OUTPUT_CAPACITY).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_OUTPUT_CAPACITY).expect("nonzero constant") }
 }
 fn default_shutdown_timeout_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant") }
 }
 fn default_rest_host() -> String {
     DEFAULT_REST_HOST.into()
@@ -105,19 +105,19 @@ fn default_max_request_bytes() -> usize {
     DEFAULT_MAX_REQUEST_BYTES
 }
 fn default_request_timeout_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_REQUEST_TIMEOUT_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_REQUEST_TIMEOUT_MS).expect("nonzero constant") }
 }
 fn default_max_connections() -> usize {
     DEFAULT_MAX_CONNECTIONS
 }
 fn default_page_size() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_PAGE_SIZE).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_PAGE_SIZE).expect("nonzero constant") }
 }
 fn default_max_journal_transactions() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_JOURNAL_TRANSACTIONS).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_JOURNAL_TRANSACTIONS).expect("nonzero constant") }
 }
 fn default_max_journal_bytes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_JOURNAL_BYTES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_JOURNAL_BYTES).expect("nonzero constant") }
 }
 
 /// The fields every factory shares, as they appear in the configuration.

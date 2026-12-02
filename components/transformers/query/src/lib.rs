@@ -279,7 +279,7 @@ fn query_configuration(
         .map(|value| serde_json::from_value::<NonZeroUsize>(value.clone()))
         .transpose()
         .context("invalid query output retention capacity")?
-        .unwrap_or_else(|| NonZeroUsize::new(1).expect("positive default retention"));
+        .unwrap_or(NonZeroUsize::MIN);
     let definition = ContinuousQueryDefinition {
         graph_id: request
             .scope

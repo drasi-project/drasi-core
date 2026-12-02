@@ -631,12 +631,10 @@ impl<B: StoredProcBackend> PluginComponent for StoredProcReaction<B> {
 
     /// `Erase` deletes only this consumer's cursor and dead-letter rows,
     /// idempotently (absent tables have nothing to erase); `Preserve` keeps
-    /// them.
+    /// them. The SDK disposes only a stopped reaction, whose Stop already
+    /// released its connection.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        self.started = false;
-        self.paused = false;
         let budget = bounded(self.settings().shutdown_timeout(), ctx.deadline());
-        self.release(true, budget).await.map_err(lifecycle::<B>)?;
         if ctx.erases_owned_state() {
             let erased = ctx
                 .scope()

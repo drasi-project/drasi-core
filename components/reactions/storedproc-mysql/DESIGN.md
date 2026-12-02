@@ -224,7 +224,7 @@ absent, never dropped).
 | `start` | Requires completed cleanup. Opens the session (one attempt) and creates/verifies the cursor and dead-letter tables, within `ctx.deadline()` and `ctx.cancellation()`. A failed or cancelled start leaves nothing open and the object startable. Activation credentials, when bound, are used instead of literals. |
 | `pause` / `resume` | Host-driven (D-6): the runner calls no `handle` while paused and settles the in-flight one first. Marks the in-place update boundary. |
 | `stop` | `Drain`: the host awaited the in-flight operation; the idle session closes. `Abort`: the host dropped the in-flight `handle`; the session left mid-command is KILLed (rolling its transaction back). Bounded by `ctx.deadline()` (or `shutdownTimeoutMs`); on expiry Stop returns a retryable error and keeps the session owned. An earlier delivery failure is never a Stop failure. |
-| `dispose` | `Preserve`: retire/close sessions. `Erase`: delete only this owner's cursor and dead-letter rows (idempotent; absent tables are fine), then close. |
+| `dispose` | The SDK disposes only a stopped reaction, whose Stop retired its sessions. `Preserve` does nothing. `Erase`: delete only this owner's cursor and dead-letter rows (idempotent; absent tables are fine). |
 | `handle` | One operation per call, as above. |
 
 ## Management

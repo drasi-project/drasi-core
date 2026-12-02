@@ -148,7 +148,7 @@ outside the capability `404`, producer not ready `503`, reader exhaustion
 | `pause` | See below. Honours cancellation and the deadline; an incomplete pause reopens the reaction and returns `Cancelled` or a retryable error. |
 | `resume` | Reopens new subscriptions, snapshot reads and heartbeats. |
 | `stop` | See below. Stop before start, or after a completed stop, succeeds. |
-| `dispose` | Requires a stopped reaction. The reaction owns no persistent or external state, so `Erase` removes nothing and is idempotent; `erases_owned_state` is declared so removal with Erase succeeds. |
+| `dispose` | The SDK disposes only a stopped reaction. The reaction owns no persistent or external state, so `Erase` removes nothing and is idempotent; `erases_owned_state` is declared so removal with Erase succeeds. |
 | `handle` | Refused before start, after stop, after the listener failed, and while paused. |
 
 ### Pause

@@ -540,9 +540,6 @@ impl PluginComponent for SseReaction {
     /// The reaction owns no persistent or external state: notifications are
     /// volatile. Erasing disposal therefore removes nothing and is idempotent.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        if self.running.is_some() {
-            return Err(anyhow::anyhow!("dispose requires a stopped SSE reaction").into());
-        }
         Ok(())
     }
 }

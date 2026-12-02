@@ -84,16 +84,16 @@ fn default_port() -> u16 {
     DEFAULT_PORT
 }
 fn default_max_tables() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_TABLES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_TABLES).expect("nonzero constant") }
 }
 fn default_max_protocol_bytes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_PROTOCOL_BYTES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_PROTOCOL_BYTES).expect("nonzero constant") }
 }
 fn default_io_timeout_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_IO_TIMEOUT_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_IO_TIMEOUT_MS).expect("nonzero constant") }
 }
 fn default_max_duration_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_MAX_DURATION_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_MAX_DURATION_MS).expect("nonzero constant") }
 }
 
 /// The published configuration: the source's own connection and key options

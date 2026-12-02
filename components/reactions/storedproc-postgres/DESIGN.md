@@ -262,7 +262,7 @@ input.
 | `pause` | Host-driven (D-6): the runner calls no `handle` while paused and awaits or drops the in-flight one. The connection driver only answers the reaction's own commands and produces no work, so nothing needs gating. In-place updates require a completed pause. |
 | `resume` | Clears the pause flag. |
 | `stop` | `Drain`: closes the idle connection gracefully within `min(ctx.deadline(), shutdownTimeoutMs)`. `Abort` or an expired close drops the socket (PostgreSQL rolls back anything open). Nothing outlives Stop. An earlier connection failure is never reported as a Stop failure. |
-| `dispose` | `Erase` first deletes `WHERE owner = <this owner>` from the progress and dead-letter tables over a fresh connection (idempotent: missing tables or no rows succeed), using the last activation's login if one was supplied, within cancellation and the lifecycle deadline; connection failures and an expired deadline are retryable (the host retries with the same intent), other failures terminal. Then (both intents) the connection is released. |
+| `dispose` | `Erase` first deletes `WHERE owner = <this owner>` from the progress and dead-letter tables over a fresh connection (idempotent: missing tables or no rows succeed), using the last activation's login if one was supplied, within cancellation and the lifecycle deadline; connection failures and an expired deadline are retryable (the host retries with the same intent), other failures terminal. The SDK disposes only a stopped reaction, whose Stop already released the connection. |
 
 The connection driver task belongs to the session: it is created by start or
 by a reconnect inside `handle` and aborted when the session is discarded or

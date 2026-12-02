@@ -56,19 +56,19 @@ pub const DEFAULT_OUTPUT_CAPACITY: usize = 16;
 pub const DEFAULT_SHUTDOWN_TIMEOUT_MS: u64 = 10_000;
 
 fn default_max_tables() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_TABLES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_TABLES).expect("nonzero constant") }
 }
 fn default_max_bytes() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_MAX_BYTES).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_MAX_BYTES).expect("nonzero constant") }
 }
 fn default_max_duration_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_MAX_DURATION_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_MAX_DURATION_MS).expect("nonzero constant") }
 }
 fn default_output_capacity() -> NonZeroUsize {
-    NonZeroUsize::new(DEFAULT_OUTPUT_CAPACITY).expect("nonzero constant")
+    const { NonZeroUsize::new(DEFAULT_OUTPUT_CAPACITY).expect("nonzero constant") }
 }
 fn default_shutdown_timeout_ms() -> NonZeroU64 {
-    NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant")
+    const { NonZeroU64::new(DEFAULT_SHUTDOWN_TIMEOUT_MS).expect("nonzero constant") }
 }
 
 /// The flat file-bootstrap configuration.

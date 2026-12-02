@@ -21,7 +21,7 @@ and the external delivery reaction of every backend `B`:
 | Commands (`commands::Commands`) | Every nonempty template compiled once with the backend's placeholder; an empty or excluded command calls nothing; a render failure is a permanent `RenderError` |
 | Start | One attempt within cancellation and the deadline; cancelled is cancelled, an expired deadline or a transient failure retryable, anything else terminal; a pending session cleanup (MySQL) is finished first |
 | Stop | `Drain` closes the idle connection within `shutdownTimeoutMs` and the deadline; `Abort` drops it; a session left mid-operation is discarded; a pending cleanup is retryable |
-| Dispose | Releases the connection; `Erase` deletes this owner's rows within cancellation and the deadline with the last activation's login, or reports the backend's manual `DELETE` statements when there is none |
+| Dispose | Runs only after Stop released the connection (the SDK refuses it otherwise); `Erase` deletes this owner's rows within cancellation and the deadline with the last activation's login, or reports the backend's manual `DELETE` statements when there is none |
 | Apply | The assessed plan and boundary are re-checked; `Pause` needs a completed pause, `Stop` a stopped reaction; `maxStreams` and templates apply to the next operation; the backend decides whether its connection is replaced |
 
 ## Cursor (format 4)

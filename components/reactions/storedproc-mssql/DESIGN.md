@@ -222,7 +222,7 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 | `pause` / `resume` | Host-driven (D-6): the runner calls no `handle` while paused and settles the in-flight one. The idle connection stays open. |
 | `handle` | One operation, as described above. |
 | `stop` | `Drain` closes the idle connection gracefully within the deadline (at most `shutdownTimeoutMs`); `Abort` drops it. The host never runs `handle` during Stop, so there is no in-flight statement and nothing is retained. An earlier delivery failure is never reported here. |
-| `dispose` | Closes any connection within `shutdownTimeoutMs` and the deadline. `Erase` deletes this owner's rows on a short-lived connection, using the last activation's credentials (kept in memory only) or the literal credentials. |
+| `dispose` | The SDK disposes only a stopped reaction, whose Stop closed the connection. `Erase` deletes this owner's rows on a short-lived connection, using the last activation's credentials (kept in memory only) or the literal credentials. |
 
 ## Authentication
 

@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 use std::{io::SeekFrom, num::NonZeroUsize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
+/// The largest envelope the capture reaction decodes.
+const CAPTURE_ENVELOPE_LIMIT: NonZeroUsize =
+    const { NonZeroUsize::new(64 * 1024 * 1024).expect("nonzero constant") };
+
 pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     Schema::new([
@@ -144,7 +148,7 @@ impl Capture {
         configuration: serde_json::Value,
     ) -> anyhow::Result<Self> {
         let configuration = Configuration::parse(configuration)?;
-        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(64 * 1024 * 1024).expect("constant"));
+        let mut codec = EnvelopeCodec::new(CAPTURE_ENVELOPE_LIMIT);
         codec.register_schema(GraphChangeCodec::schema())?;
         Ok(Self {
             descriptor,
