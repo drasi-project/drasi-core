@@ -137,20 +137,20 @@ struct BlockedProcessor {
 
 impl BlockedProcessor {
     fn release(&self) {
-        *self.gate.0.lock().unwrap() = true;
+        *self.gate.0.lock().expect("gate lock") = true;
         self.gate.1.notify_all();
     }
 }
 impl CompletedSpanProcessor for BlockedProcessor {
     fn process(&self, record: CollectedSpan) -> drasi_lib::observability::Result<()> {
-        if let Some(started) = self.started.lock().unwrap().take() {
-            started.send(()).unwrap();
+        if let Some(started) = self.started.lock().expect("start signal lock").take() {
+            started.send(()).expect("test receives the start signal");
         }
-        let mut gate = self.gate.0.lock().unwrap();
+        let mut gate = self.gate.0.lock().expect("gate lock");
         while !*gate {
-            gate = self.gate.1.wait(gate).unwrap();
+            gate = self.gate.1.wait(gate).expect("gate lock");
         }
-        self.records.lock().unwrap().push(record);
+        self.records.lock().expect("records lock").push(record);
         Ok(())
     }
     fn sample_root(

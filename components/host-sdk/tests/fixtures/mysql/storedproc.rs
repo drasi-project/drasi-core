@@ -531,20 +531,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         input("left", 60, &[item(9601, "retry")])?,
         &codec,
     )?;
-    use drasi_plugin_sdk::lifecycle::{
-        CancellationToken, OperationScope, StartContext, StopContext as SdkStop,
-        StopMode as SdkMode,
-    };
-    let scope = || {
-        OperationScope::new(
-            "test",
-            "retry-procedures",
-            1,
-            None,
-            CancellationToken::new(),
-        )
-    };
-    sink.start(&mut StartContext::new(scope(), None)).await?;
+    sink.start(&mut crate::hooks::sdk::start_ctx()).await?;
     let first = sink.handle(batch.item(0)?).await;
     assert!(first.is_err());
     assert_eq!(
@@ -555,7 +542,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
     database.sql("UPDATE retry_gate SET enabled=false").await?;
     sink.handle(batch.item(0)?).await?;
     sink.handle(batch.item(0)?).await?;
-    sink.stop(&SdkStop::new(scope(), SdkMode::Drain)).await?;
+    sink.stop(&crate::hooks::sdk::stop_ctx()).await?;
     assert_eq!(
         database
             .sql("SELECT COUNT(*) FROM effects WHERE id=9601")

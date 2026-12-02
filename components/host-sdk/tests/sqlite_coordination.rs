@@ -39,46 +39,12 @@ const QUERY_ID: &str = "00000000-0000-0000-0000-00000000002e";
 const TOKEN: &str = "sqlite-coordination-rest-token";
 const DEADLINE: Duration = Duration::from_secs(10);
 
-pub(crate) mod lifecycle_ctx {
-    use drasi_lib::computation::v1::{
-        CancellationToken, DisposeContext, DisposeReason, OperationScope, StartContext,
-        StateIntent, StopContext, StopMode,
-    };
+#[path = "common/hooks.rs"]
+mod hooks;
 
-    /// Keeps a context alive for futures that outlive the calling statement.
-    pub(crate) fn held<T>(value: T) -> &'static T {
-        Box::leak(Box::new(value))
-    }
-    /// Each call gets a fresh operation id, as the graph would issue.
-    fn scope(operation: &str) -> OperationScope {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        OperationScope::new(
-            format!("{operation}-{id}"),
-            "component",
-            1,
-            None,
-            CancellationToken::new(),
-        )
-    }
-    pub(crate) fn initialize() -> drasi_lib::computation::v1::InitializeContext {
-        drasi_lib::computation::v1::InitializeContext::new(scope("test-initialize"))
-    }
-    pub(crate) fn start() -> StartContext {
-        StartContext::new(scope("test-start"))
-    }
-    pub(crate) fn stop() -> StopContext {
-        StopContext::new(scope("test-stop"), StopMode::Drain)
-    }
-    pub(crate) fn erase() -> DisposeContext {
-        DisposeContext::new(
-            scope("test-erase"),
-            DisposeReason::Removal,
-            StateIntent::Erase,
-            1,
-        )
-        .expect("valid dispose context")
-    }
+/// Keeps a context alive for futures that outlive the calling statement.
+fn held<T>(value: T) -> &'static T {
+    Box::leak(Box::new(value))
 }
 
 fn size(value: usize) -> NonZeroUsize {
@@ -185,7 +151,7 @@ async fn replay_source(
                 ..Default::default()
             },
         )?;
-    source.initialize(&lifecycle_ctx::initialize()).await?;
+    source.initialize(&hooks::initialize_ctx()).await?;
     Ok(source)
 }
 
@@ -279,7 +245,7 @@ impl Query {
         }
         if !self.initialized {
             self.proxy_mut()
-                .initialize(&lifecycle_ctx::initialize())
+                .initialize(&hooks::initialize_ctx())
                 .await?;
             self.initialized = true;
         }
