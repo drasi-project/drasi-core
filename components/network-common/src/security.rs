@@ -57,6 +57,14 @@ impl Authenticator {
         self.bearer(authorization).is_ok()
     }
 
+    /// Checks a bare token, presented other than in an `Authorization`
+    /// header (such as the SSE sink's `access_token` query parameter),
+    /// against the tokens, in constant time with respect to token contents.
+    /// Surrounding whitespace is ignored, as in the header.
+    pub fn authorize_token(&self, token: &str) -> bool {
+        self.tokens.is_empty() || self.matches(token.trim())
+    }
+
     /// Checks a request: its body's signature and its bearer token, each
     /// when configured. The error names the failed check, for diagnostics
     /// only; never return it to the caller.
@@ -87,16 +95,19 @@ impl Authenticator {
             .split_once(' ')
             .and_then(|(scheme, token)| scheme.eq_ignore_ascii_case("bearer").then(|| token.trim()))
             .ok_or("Authorization header is not a Bearer token")?;
-        // Compare against every token so the number of comparisons does not
-        // reveal which token matched.
-        let matched = self.tokens.iter().fold(false, |matched, token| {
-            matched | bool::from(token.expose().as_bytes().ct_eq(presented.as_bytes()))
-        });
-        if matched {
+        if self.matches(presented) {
             Ok(())
         } else {
             Err("Bearer token mismatch")
         }
+    }
+
+    fn matches(&self, presented: &str) -> bool {
+        // Compare against every token so the number of comparisons does not
+        // reveal which token matched.
+        self.tokens.iter().fold(false, |matched, token| {
+            matched | bool::from(token.expose().as_bytes().ct_eq(presented.as_bytes()))
+        })
     }
 }
 

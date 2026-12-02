@@ -18,6 +18,8 @@ pub mod client_tls;
 pub mod config;
 #[cfg(feature = "ingress")]
 pub mod durable;
+#[cfg(feature = "listener")]
+pub mod gate;
 #[cfg(feature = "grpc-listener")]
 pub mod grpc_incoming;
 #[cfg(feature = "http-client")]

@@ -22,6 +22,7 @@ use drasi_contracts::{
     *,
 };
 use drasi_network_common::{
+    gate::RequestGate,
     security::{Authenticator, RateLimiter},
     server::{self, PeerAddress, ServerOptions},
 };
@@ -41,7 +42,7 @@ use std::{
     convert::Infallible,
     net::{IpAddr, SocketAddr},
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
         Arc,
     },
     time::Duration,
@@ -275,10 +276,9 @@ pub(crate) struct Activation {
     cancel: CancellationToken,
     settings: Arc<Live<Settings>>,
     pub(crate) paths: RwLock<Paths>,
-    paused: AtomicBool,
-    /// Snapshot reads hold a read guard; Pause takes the write guard so it
-    /// returns only once in-flight reads have ended.
-    reads: Arc<RwLock<()>>,
+    /// Snapshot reads hold a guard; Pause returns only once in-flight reads
+    /// have ended.
+    gate: RequestGate,
     /// Cancelled by Pause to end in-flight snapshot reads; a child of `cancel`.
     read_cancel: std::sync::Mutex<CancellationToken>,
     subscribers: Arc<AtomicUsize>,
@@ -288,7 +288,7 @@ pub(crate) struct Activation {
 
 impl Activation {
     fn is_paused(&self) -> bool {
-        self.paused.load(Ordering::Acquire)
+        self.gate.is_paused()
     }
 
     fn read_cancel(&self) -> CancellationToken {
@@ -307,7 +307,7 @@ impl Activation {
     }
 
     fn open(&self) {
-        self.paused.store(false, Ordering::Release);
+        self.gate.resume();
         self.reset_read_cancel();
     }
 }
@@ -423,8 +423,7 @@ impl PluginComponent for SseSink {
                 self.renderer.static_paths(),
                 self.config.broadcast_capacity,
             )),
-            paused: AtomicBool::new(false),
-            reads: Arc::new(RwLock::new(())),
+            gate: RequestGate::new(),
             subscribers: Arc::new(AtomicUsize::new(0)),
             outputs: Arc::new(self.outputs.clone()),
             snapshots: self.snapshots.clone(),
@@ -470,21 +469,15 @@ impl PluginComponent for SseSink {
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("SSE sink is not running"))?;
         let activation = &running.activation;
-        activation.paused.store(true, Ordering::Release);
-        activation.read_cancel().cancel();
-        let settled = async {
-            drop(activation.reads.write().await);
-        };
-        let outcome = ctx
-            .scope()
-            .run(async {
-                settled.await;
-                Ok::<_, LifecycleError>(())
+        let outcome = activation
+            .gate
+            .pause(ctx.cancellation(), ctx.deadline(), || {
+                activation.read_cancel().cancel()
             })
             .await;
         if outcome.is_err() {
             // An incomplete Pause leaves the sink serving, as before.
-            activation.open();
+            activation.reset_read_cancel();
         }
         outcome
     }
@@ -787,11 +780,8 @@ fn admit(
             .and_then(|value| value.to_str().ok());
         let authorized = settings.authenticator.authorize(header)
             || (settings.allow_query_token
-                && query_token(query).is_some_and(|token| {
-                    settings
-                        .authenticator
-                        .authorize(Some(&format!("Bearer {token}")))
-                }));
+                && query_token(query)
+                    .is_some_and(|token| settings.authenticator.authorize_token(&token)));
         if !authorized {
             let mut response = status(StatusCode::UNAUTHORIZED, "Missing or invalid bearer token");
             response
@@ -1065,12 +1055,9 @@ async fn snapshot_response(activation: &Activation, alias: String) -> Response {
         );
     };
     // The guard keeps a concurrent Pause waiting until this read ends.
-    // Tokio's RwLock is write-preferring: a read that arrives after Pause
-    // queued its write guard waits, then observes the flag below.
-    let guard = activation.reads.clone().read_owned().await;
-    if activation.is_paused() {
+    let Some(guard) = activation.gate.enter().await else {
         return unavailable("The SSE sink is paused");
-    }
+    };
     let cancel = activation.read_cancel();
     let endpoint = binding.endpoint();
     let schema = GraphChangeCodec::schema();
@@ -1163,8 +1150,7 @@ pub(crate) mod test_support {
             cancel,
             settings: Arc::new(Live::new(Settings::from_config(config)?)),
             paths: RwLock::new(Paths::default()),
-            paused: AtomicBool::new(false),
-            reads: Arc::new(RwLock::new(())),
+            gate: RequestGate::new(),
             subscribers: Arc::new(AtomicUsize::new(0)),
             outputs: Arc::new(SinkOutputs::default()),
             snapshots: None,

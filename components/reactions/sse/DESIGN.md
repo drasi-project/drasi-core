@@ -41,8 +41,9 @@ host ───────────────────► render ─► 
   loop owns every connection task, so cancelling the activation drains them
   and aborting the worker drops them.
 - **Activation state** (`Activation`) is created by each Start and shared by
-  the routes: the path registry, the pause flag, the snapshot-read gate, the
-  subscriber count and a cancellation token. A new activation starts with
+  the routes: the path registry, the pause gate (`network-common`'s
+  `RequestGate`, also used by the network sources), the subscriber count and
+  a cancellation token. A new activation starts with
   empty dynamic paths and event counters at 1.
 - **Live settings** (`Settings`) hold everything that is read per request or
   per frame: tokens, CORS, rate limiter, subscriber cap, heartbeat and

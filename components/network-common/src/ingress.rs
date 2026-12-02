@@ -15,6 +15,7 @@
 
 use crate::batching::{AdaptiveBatchSettings, BatchLimit};
 use crate::config::IngressConfig;
+use crate::gate::RequestGate;
 use crate::security::{Authenticator, RateLimiter};
 use anyhow::{Context, Result};
 use drasi_contracts::workers::{
@@ -44,7 +45,7 @@ use std::{
 };
 use tokio::{
     net::TcpListener,
-    sync::{mpsc, watch, Mutex, OwnedSemaphorePermit, RwLock, RwLockReadGuard, Semaphore},
+    sync::{mpsc, Mutex, OwnedRwLockReadGuard, OwnedSemaphorePermit, RwLock, Semaphore},
     task::JoinHandle,
     time::Instant,
 };
@@ -176,13 +177,6 @@ impl<T> Live<T> {
     }
 }
 
-/// Pause gating: admissions hold a read guard, Pause takes the write guard
-/// after setting the flag so it returns only once in-flight admissions settle.
-struct PauseState {
-    paused: watch::Sender<bool>,
-    admission: RwLock<()>,
-}
-
 pub struct Ingress {
     pub config: IngressConfig,
     pub source_id: ComponentId,
@@ -201,7 +195,8 @@ pub struct Ingress {
     sender: Option<mpsc::Sender<OutputEnvelope>>,
     mode: AdmissionMode,
     requests: Arc<Semaphore>,
-    pause: PauseState,
+    /// Admissions hold a guard; Pause returns once they have settled.
+    pause: RequestGate,
     pub(crate) implicit: Mutex<Option<crate::durable::ImplicitSession>>,
 }
 
@@ -233,7 +228,7 @@ impl Ingress {
     }
 
     pub fn is_paused(&self) -> bool {
-        *self.pause.paused.borrow()
+        self.pause.is_paused()
     }
 
     /// Per-client rate limit followed by the bearer-token check (when
@@ -294,55 +289,16 @@ impl Ingress {
 
     /// Enters the admission section. Rejects immediately while paused; the
     /// guard keeps a concurrent Pause waiting until this admission settles.
-    pub(crate) async fn enter_admission(&self) -> Result<RwLockReadGuard<'_, ()>, IngressError> {
+    pub(crate) async fn enter_admission(&self) -> Result<OwnedRwLockReadGuard<()>, IngressError> {
         if self.shutdown.is_cancelled() {
             return Err(IngressError::stopped());
         }
-        if self.is_paused() {
-            return Err(IngressError::paused());
-        }
-        // Tokio's RwLock is write-preferring: a reader that arrives after
-        // Pause queued its write guard waits, then observes the flag below.
-        let guard = self.pause.admission.read().await;
-        if self.is_paused() {
-            return Err(IngressError::paused());
-        }
-        Ok(guard)
+        self.pause.enter().await.ok_or_else(IngressError::paused)
     }
 
     /// Resolves once Pause has been requested.
     pub(crate) fn pause_requested(&self) -> impl Future<Output = ()> + Send + 'static {
-        let mut paused = self.pause.paused.subscribe();
-        async move {
-            if paused.wait_for(|paused| *paused).await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        }
-    }
-
-    async fn pause_admission(
-        &self,
-        cancellation: &LifecycleCancellation,
-        deadline: Option<Instant>,
-    ) -> LifecycleResult {
-        self.pause.paused.send_replace(true);
-        let settled = async {
-            drop(self.pause.admission.write().await);
-        };
-        let outcome = run_within(Some(cancellation), deadline, async {
-            settled.await;
-            Ok::<_, LifecycleError>(())
-        })
-        .await;
-        if outcome.is_err() {
-            // An incomplete Pause leaves the source admitting, as before.
-            self.pause.paused.send_replace(false);
-        }
-        outcome
-    }
-
-    fn resume_admission(&self) {
-        self.pause.paused.send_replace(false);
+        self.pause.pause_requested()
     }
 
     /// Admits changes from a standard route: queued for `next` in volatile
@@ -807,10 +763,7 @@ impl SourceRuntime {
             live: self.live.clone(),
             mode: self.mode.clone(),
             requests: Arc::new(Semaphore::new(self.config.ingress_capacity)),
-            pause: PauseState {
-                paused: watch::channel(false).0,
-                admission: RwLock::new(()),
-            },
+            pause: RequestGate::new(),
             implicit: Mutex::new(None),
         });
         let stopped = shutdown.clone();
@@ -880,9 +833,11 @@ impl SourceRuntime {
             .running
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("source is not running"))?;
+        // An incomplete Pause leaves the source admitting, as before.
         running
             .ingress
-            .pause_admission(cancellation, deadline)
+            .pause
+            .pause(cancellation, deadline, || {})
             .await
     }
 
@@ -891,7 +846,7 @@ impl SourceRuntime {
             .running
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("source is not running"))?;
-        running.ingress.resume_admission();
+        running.ingress.pause.resume();
         Ok(())
     }
 
@@ -938,7 +893,7 @@ impl SourceRuntime {
             return Ok(());
         };
         running.shutdown.cancel();
-        running.ingress.resume_admission();
+        running.ingress.pause.resume();
         if let Some(receiver) = &mut running.receiver {
             receiver.close();
         }
