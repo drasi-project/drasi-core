@@ -36,8 +36,8 @@ struct GatedSource {
 
 #[async_trait]
 impl ComputationComponent for GatedSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -82,7 +82,7 @@ fn totals(received: &Mutex<Vec<ChangeEnvelope>>) -> Result<Vec<(Option<i64>, Opt
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -122,8 +122,8 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
                 resource,
                 ResourceHandle::new(
                     ResourceRole::StateStore,
-                    Arc::new(computation::PluginProcessingResource::new(Arc::new(
-                        drasi_core::computation::InMemoryComputationProvider,
+                    Arc::new(plugins::PluginProcessingResource::new(Arc::new(
+                        drasi_core::graph::InMemoryComputationProvider,
                     ))),
                 ),
             )?;

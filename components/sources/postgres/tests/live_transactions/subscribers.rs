@@ -14,12 +14,12 @@
 
 use super::*;
 use drasi_core::{
-    computation::{
+    graph::{
         ComputationIndexes, ComputationResource, InMemoryComputationProvider, TransactionDomain,
     },
     interface::{IndexError, IndexSet, SessionControl},
 };
-use drasi_host_sdk::computation::PluginBootstrapNodeFactory;
+use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 use drasi_lib::DrasiLib;
 use drasi_postgres_common::replication::rows::RowPosition;
 use serde_json::json;
@@ -535,7 +535,7 @@ pub(super) struct Graph {
 type Tune = fn(&mut PostgresTransactionConfig);
 
 fn source_specification(
-    factory: &drasi_host_sdk::computation::PluginComponentFactory,
+    factory: &drasi_host_sdk::plugins::PluginComponentFactory,
     output: Output,
     database: &Database,
     tune: Tune,

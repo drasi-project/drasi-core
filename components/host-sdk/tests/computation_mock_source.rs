@@ -12,8 +12,8 @@
 use anyhow::{Context, Result};
 use drasi_contracts::lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode};
 use drasi_core::models::{Element, ElementValue, SourceChange};
-use drasi_host_sdk::computation::{self, conformance::LoadedTarget, PluginLibrary};
-use drasi_lib::computation::v1::*;
+use drasi_host_sdk::plugins::{self, conformance::LoadedTarget, PluginLibrary};
+use drasi_lib::graph::*;
 use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::{contexts::scope, SourceConformance};
 use drasi_plugin_sdk::{BootstrapSession, Scope, ServedSource};
@@ -58,7 +58,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         "missing plugin at {}; run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
         path.display()
     );
-    computation::load(&path).with_context(|| format!("load {}", path.display()))
+    plugins::load(&path).with_context(|| format!("load {}", path.display()))
 }
 
 fn id(value: &str) -> Result<ComponentId> {
@@ -78,7 +78,7 @@ fn element(change: &SourceChange) -> Result<&Element> {
     }
 }
 
-async fn next(source: &mut computation::PluginComponentProxy) -> Result<OutputEnvelope> {
+async fn next(source: &mut plugins::PluginComponentProxy) -> Result<OutputEnvelope> {
     tokio::time::timeout(Duration::from_secs(10), EnvelopeSource::next(source))
         .await
         .context("next timed out")??

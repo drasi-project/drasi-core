@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
-use drasi_lib::computation::v1::*;
+use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_lib::graph::*;
 
 pub struct Bindings {
     pub provider: Arc<dyn ComputationIndexProvider>,

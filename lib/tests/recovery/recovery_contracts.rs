@@ -19,7 +19,7 @@ use std::{
 use async_trait::async_trait;
 use computation_support::{component, descriptor, endpoint, stream};
 use drasi_core::interface::{FailureMode, StorageDurability};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn named_component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {
@@ -49,8 +49,8 @@ struct Calls {
 
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -58,29 +58,20 @@ impl ComputationComponent for Source {
     fn recovery_contract(&self) -> ComponentRecovery {
         self.contract.clone()
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.calls.starts.fetch_add(1, Ordering::SeqCst);
         if let Some(contract) = self.activate_as.take() {
             self.contract = contract;
         }
         Ok(())
     }
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         Ok(())
     }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -103,8 +94,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -885,8 +876,8 @@ struct WakefulTransformer(ComponentDescriptor);
 
 #[async_trait]
 impl ComputationComponent for WakefulTransformer {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -1095,9 +1086,9 @@ async fn assertions_survive_instance_batches_multi_thread() {
 impl ComponentFactory for SourceFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

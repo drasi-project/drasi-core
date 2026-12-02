@@ -35,7 +35,7 @@ pub use unsupported::SupervisorFactory;
 
 /// Register the normal portless supervisor implementation. Embedding hosts
 /// supply its declared `owner` resource; no process-global owner is created.
-pub fn factories() -> Vec<std::sync::Arc<dyn drasi_lib::computation::v1::ComponentFactory>> {
+pub fn factories() -> Vec<std::sync::Arc<dyn drasi_lib::graph::ComponentFactory>> {
     vec![std::sync::Arc::new(SupervisorFactory::default())]
 }
 

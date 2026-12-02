@@ -26,7 +26,7 @@
 
 use async_trait::async_trait;
 use drasi_lib::{
-    computation::v1::*, management::ComponentDefinition, ComponentEvent, ComponentStatus, DrasiLib,
+    graph::*, management::ComponentDefinition, ComponentEvent, ComponentStatus, DrasiLib,
 };
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};

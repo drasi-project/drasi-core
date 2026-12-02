@@ -11,11 +11,11 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
-use drasi_lib::{computation::v1::*, DrasiLib, Query};
+use drasi_lib::{graph::*, DrasiLib, Query};
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
@@ -118,7 +118,7 @@ async fn finish(core: &DrasiLib, work: anyhow::Result<()>) -> anyhow::Result<()>
 
 /// The `QueryConfig` authoring factory of the continuous query plugin.
 fn query_factory() -> anyhow::Result<Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .query_factory()
 }
 
@@ -297,8 +297,8 @@ struct Inventory {
 
 #[async_trait]
 impl ComputationComponent for Inventory {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -333,8 +333,8 @@ struct Audit {
 
 #[async_trait]
 impl ComputationComponent for Audit {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -373,8 +373,8 @@ struct Alerts {
 
 #[async_trait]
 impl ComputationComponent for Alerts {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

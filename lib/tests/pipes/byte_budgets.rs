@@ -15,7 +15,7 @@ use std::{
 
 use computation_support::*;
 use drasi_core::models::{Element, ElementValue, SourceChange};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use futures::poll;
 
 fn size(envelope: &ChangeEnvelope) -> usize {

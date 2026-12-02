@@ -24,11 +24,11 @@ use drasi_core::models::{
 };
 use drasi_lib::{
     application::{ApplicationReaction, ApplicationSource},
-    computation::v1::{
+    config::ComponentId,
+    graph::{
         BoundedPipeConfig, ChangeOperation, ComponentBatch, ComponentFactory, ComponentName,
         EdgeDefinition, Endpoint, PortId, QueryChangeCodec, StreamId,
     },
-    config::ComponentId,
     DrasiLib, Query,
 };
 
@@ -107,7 +107,7 @@ fn change(value: u64) -> SourceChange {
 
 /// The `QueryConfig` authoring factory of the continuous query plugin.
 fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .query_factory()
 }
 

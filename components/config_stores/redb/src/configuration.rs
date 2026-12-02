@@ -334,7 +334,7 @@ impl ConfigurationStore for RedbConfigurationStore {
     }
 
     async fn open(&self, instance_id: &str) -> Result<Arc<dyn ConfigurationSession>> {
-        drasi_lib::computation::v1::validate_identifier("instance", instance_id)?;
+        drasi_lib::graph::validate_identifier("instance", instance_id)?;
         let session = {
             let mut leases = self
                 .owner
@@ -648,7 +648,7 @@ impl ConfigurationSession for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_lib::computation::v1::{
+    use drasi_lib::graph::{
         ComponentAddition, ComponentDescriptor, ComponentId, ComponentName, ComponentRole,
         ComponentSpecification, ImplementationIdentity,
     };
@@ -903,8 +903,8 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("configuration.redb");
         let mut changed = DesiredInstance::default();
-        changed.topology.requirements = drasi_lib::computation::v1::PipeRequirements::new([
-            drasi_lib::computation::v1::PipeCapability::Backpressure,
+        changed.topology.requirements = drasi_lib::graph::PipeRequirements::new([
+            drasi_lib::graph::PipeCapability::Backpressure,
         ]);
         {
             let store = RedbConfigurationStore::new(&path, [17; 32])?;

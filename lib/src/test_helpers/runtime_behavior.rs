@@ -36,8 +36,8 @@ fn assigned_id(core: &DrasiLib, name: &str) -> crate::ComponentId {
 
 /// Graph sources deliver to queries through their bound output stream.
 fn input_origin(source_id: &crate::ComponentId) -> serde_json::Value {
-    json!(crate::computation::v1::QueryInputOrigin::Stream(
-        crate::computation::v1::StreamId::try_new(format!("{source_id}/out")).unwrap()
+    json!(crate::graph::QueryInputOrigin::Stream(
+        crate::graph::StreamId::try_new(format!("{source_id}/out")).unwrap()
     ))
 }
 
@@ -46,7 +46,7 @@ async fn pipeline(
     capacity: usize,
 ) -> (Arc<DrasiLib>, Arc<dyn Query>, ApplicationSourceHandle) {
     let (builder, source) = DrasiLib::builder()
-        .with_query_factory(crate::computation::v1::test_query_factory())
+        .with_query_factory(crate::graph::test_query_factory())
         .with_id("runtime-parity")
         .with_application_source("source");
     let core = Arc::new(
@@ -88,7 +88,7 @@ async fn pipeline(
         .unwrap();
 
     {
-        use crate::computation::{runtime::GraphQuery, v1::*};
+        use crate::graph::{runtime::GraphQuery, *};
         let graph_query = query.as_any().downcast_ref::<GraphQuery>().unwrap();
         let snapshot = graph_query.inspector().snapshot();
         let id = assigned_id(&core, "query");
@@ -100,7 +100,7 @@ async fn pipeline(
         );
         assert_eq!(
             specification.implementation.name.as_ref(),
-            crate::computation::v1::TEST_QUERY
+            crate::graph::TEST_QUERY
         );
         assert_eq!(
             snapshot.observed.components[&id].realization,
@@ -433,7 +433,7 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
         HashMap::from([
             (
                 "input_origin".into(),
-                json!(crate::computation::v1::QueryInputOrigin::Scheduled(
+                json!(crate::graph::QueryInputOrigin::Scheduled(
                     ElementReference::new("source", "1")
                 )),
             ),
@@ -468,7 +468,7 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
 
 #[tokio::test]
 async fn partially_started_instance_can_stop_its_successful_components() {
-    use crate::computation::v1::{
+    use crate::graph::{
         ComponentBatch, ComponentDescriptor, ComputationComponent, EnvelopeSource,
         GraphChangeCodec, LifecyclePolicy, OutputEnvelope, PipeRequirements, PortDescriptor,
         PortDirection, PortId, StreamId,
@@ -476,16 +476,13 @@ async fn partially_started_instance_can_stop_its_successful_components() {
     struct FailingSource(ComponentDescriptor);
     #[async_trait::async_trait]
     impl ComputationComponent for FailingSource {
-        fn description(&self) -> crate::computation::v1::ComponentDescription {
-            crate::computation::v1::ComponentDescription::undeclared()
+        fn description(&self) -> crate::graph::ComponentDescription {
+            crate::graph::ComponentDescription::undeclared()
         }
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.0
         }
-        async fn start(
-            &mut self,
-            _context: &crate::computation::v1::StartContext,
-        ) -> anyhow::Result<()> {
+        async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
             anyhow::bail!("injected failure")
         }
         crate::passive_component_lifecycle!(@hook initialize, InitializeContext);
@@ -512,7 +509,7 @@ async fn partially_started_instance_can_stop_its_successful_components() {
         )],
     )
     .expect("source descriptor")
-    .with_semantic_kind(crate::computation::v1::ComponentSemanticKind::Source);
+    .with_semantic_kind(crate::graph::ComponentSemanticKind::Source);
     let bad = ComponentBatch::builder()
         .lifecycle_policy(id.clone(), LifecyclePolicy { auto_start: true })
         .source(
@@ -520,13 +517,13 @@ async fn partially_started_instance_can_stop_its_successful_components() {
             Box::new(FailingSource(descriptor)),
         )
         .bind_stream(
-            crate::computation::v1::Endpoint::new(id.clone(), port),
+            crate::graph::Endpoint::new(id.clone(), port),
             StreamId::try_new(format!("{id}/out")).expect("source stream"),
         )
         .build()
         .expect("failing source batch");
     let (builder, _good) = DrasiLib::builder()
-        .with_query_factory(crate::computation::v1::test_query_factory())
+        .with_query_factory(crate::graph::test_query_factory())
         .with_components(bad)
         .with_application_source("good");
     let core = builder

@@ -6,7 +6,7 @@
 
 Use this page when implementing a component, connection provider or management
 tool. It contains the exact API names and rules that the shorter guides leave
-out. The APIs are under `drasi_lib::computation::v1` and are available without a
+out. The APIs are under `drasi_lib::graph` and are available without a
 feature opt-in.
 
 For an architectural explanation rather than an API reference, use the
@@ -700,7 +700,7 @@ The [plugin ABI](../../components/plugin-abi/src/lib.rs) (0.1) and the
 [plugin SDK](../../components/plugin-sdk/README.md) load sources, transformers,
 sinks and services directly into graph proxies.
 
-Use `drasi_host_sdk::computation::load` to load one library, or `PluginLoader`
+Use `drasi_host_sdk::plugins::load` to load one library, or `PluginLoader`
 for a directory. A library of any other ABI fails as an "unsupported plugin
 ABI"; a partial or invalid declaration is an error, never an instruction to
 interpret its memory as another ABI. Metadata, wire version, table size,
@@ -838,14 +838,14 @@ different surfaces and must not be assumed safe for public disclosure.
 
 | Area | Main implementation |
 |---|---|
-| Ownership, execution and cleanup | [`graph.rs`](../src/computation/v1/graph.rs), [`controller.rs`](../src/computation/v1/graph/controller.rs) |
-| Addition and safe changes | [`addition.rs`](../src/computation/v1/graph/addition.rs), [`reconcile.rs`](../src/computation/v1/graph/reconcile.rs) |
-| Factories and export/import | [`specification.rs`](../src/computation/v1/graph/specification.rs), [`topology.rs`](../src/computation/v1/graph/topology.rs) |
-| Query execution and ordering | [`query.rs`](../src/computation/v1/query.rs), [`ranked_pipe.rs`](../src/computation/v1/ranked_pipe.rs), [`query_scheduling.rs`](../src/computation/v1/query_scheduling.rs) |
-| Standalone graph middleware | [`middleware.rs`](../src/computation/v1/middleware.rs) |
-| Instance and query task ownership | [`instance.rs`](../src/computation/instance.rs), [`execution.rs`](../src/computation/v1/graph/execution.rs), [`query_assembly.rs`](../src/computation/runtime/query_assembly.rs) |
-| DrasiLib APIs and query assembly | [`runtime`](../src/computation/runtime), [`pipeline.rs`](../src/computation/v1/pipeline.rs) |
-| Inspection and inventory | [`entities.rs`](../src/computation/v1/entities.rs), [`inventory.rs`](../src/computation/v1/inventory.rs) |
+| Ownership, execution and cleanup | [`graph.rs`](../src/graph/engine.rs), [`controller.rs`](../src/graph/engine/controller.rs) |
+| Addition and safe changes | [`addition.rs`](../src/graph/engine/addition.rs), [`reconcile.rs`](../src/graph/engine/reconcile.rs) |
+| Factories and export/import | [`specification.rs`](../src/graph/engine/specification.rs), [`topology.rs`](../src/graph/engine/topology.rs) |
+| Query execution and ordering | [`query.rs`](../src/graph/query.rs), [`ranked_pipe.rs`](../src/graph/ranked_pipe.rs), [`query_scheduling.rs`](../src/graph/query_scheduling.rs) |
+| Standalone graph middleware | [`middleware.rs`](../src/graph/middleware.rs) |
+| Instance and query task ownership | [`instance.rs`](../src/graph/instance.rs), [`execution.rs`](../src/graph/engine/execution.rs), [`query_assembly.rs`](../src/graph/runtime/query_assembly.rs) |
+| DrasiLib APIs and query assembly | [`runtime`](../src/graph/runtime), [`pipeline.rs`](../src/graph/pipeline.rs) |
+| Inspection and inventory | [`entities.rs`](../src/graph/entities.rs), [`inventory.rs`](../src/graph/inventory.rs) |
 
 The general graph modules do not decode the plugin adapter's private configuration
 or construct the old managers. Provider translation and plugin factory assembly

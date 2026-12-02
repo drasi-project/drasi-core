@@ -3,13 +3,11 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use std::{
     path::Path,

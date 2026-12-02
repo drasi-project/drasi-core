@@ -23,10 +23,10 @@ fn actual_metrics_and_logs_without_otel() -> anyhow::Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn required_metrics_fail_before_a_context_only_constructor() -> anyhow::Result<()> {
-    use drasi_host_sdk::computation;
-    use drasi_lib::{computation::v1::*, observability::*};
+    use drasi_host_sdk::plugins;
+    use drasi_lib::{graph::*, observability::*};
     use telemetry_support::*;
-    let plugin = computation::load(fixture("execution_context_fixture"))?;
+    let plugin = plugins::load(fixture("execution_context_fixture"))?;
     let metrics = RecordingMetrics::default();
     let logging = ComponentLogRuntime::new(LogPolicy::new("off")?)?;
     let graph = graph("required", &metrics, logging.clone(), None, false)?;

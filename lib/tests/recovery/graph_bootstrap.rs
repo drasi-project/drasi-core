@@ -32,10 +32,10 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use tokio::sync::mpsc;
 
 /// Wait until `condition` (which may await) holds.
@@ -207,8 +207,8 @@ fn named_relay_source(name: &str) -> (RelaySource, SourceHandle) {
 
 #[async_trait]
 impl ComputationComponent for RelaySource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -342,8 +342,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1336,8 +1336,8 @@ fn probe(name: &str) -> Probe {
 
 #[async_trait]
 impl ComputationComponent for Probe {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1574,8 +1574,8 @@ struct DurableProbe {
 
 #[async_trait]
 impl ComputationComponent for DurableProbe {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1845,8 +1845,8 @@ struct DelayedProvider {
 
 #[async_trait]
 impl ComputationComponent for DelayedProvider {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()

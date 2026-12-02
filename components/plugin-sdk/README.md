@@ -1136,7 +1136,7 @@ exports `drasi_plugin_logging_v1`; the Host calls it right after
 loading the library, and the SDK's `diagnostics` module installs a logger that
 forwards each record to the Host's logger at the Host's level at load. The
 install returns the library's `PluginLoggerV1` table, whose `set_max_level`
-changes that level later; `drasi_host_sdk::computation::set_max_log_level`
+changes that level later; `drasi_host_sdk::plugins::set_max_log_level`
 sets the Host's own `log` level and every loaded library's. Statically linked
 plugins share the Host's facade directly and follow its `log::set_max_level`.
 

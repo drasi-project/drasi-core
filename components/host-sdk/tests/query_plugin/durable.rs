@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::{PluginComponentFactory, PluginComponentProxy};
+use drasi_host_sdk::plugins::{PluginComponentFactory, PluginComponentProxy};
 use drasi_plugin_sdk::Scope;
 use std::path::Path;
 
@@ -62,7 +62,7 @@ fn metadata_checkpoint(name: &str) -> drasi_core::interface::CheckpointKey {
 }
 
 fn factory() -> Result<Arc<PluginComponentFactory>> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     plugin
         .factories()
         .iter()
@@ -443,7 +443,7 @@ async fn indexed_persistence_rejects_unqualified_storage() -> Result<()> {
         component_id()?,
         json!({"query":QUERY}),
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     assert!(query.start(&crate::hooks::start_ctx()).await.is_err());
@@ -525,13 +525,13 @@ async fn process_exit_and_graph_replay() -> Result<()> {
             resource,
             ResourceHandle::new(
                 ResourceRole::StateStore,
-                Arc::new(computation::PluginProcessingResource::new(provider(
+                Arc::new(plugins::PluginProcessingResource::new(provider(
                     directory.path(),
                 )?)),
             ),
         )?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(Source {
                 descriptor: ComponentDescriptor::try_new(
@@ -542,13 +542,13 @@ async fn process_exit_and_graph_replay() -> Result<()> {
             }),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                 .expect("fixture component name"),
             specification,
             factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(Sink {
                 descriptor: ComponentDescriptor::try_new(

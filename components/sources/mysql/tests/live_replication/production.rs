@@ -14,7 +14,7 @@ fn source_failure(error: &anyhow::Error) -> Option<&SourceFailure> {
         .chain()
         .find_map(|cause| cause.downcast_ref::<SourceFailure>())
 }
-use drasi_lib::computation::v1::{OutputEnvelope, SourceTransactionCodec};
+use drasi_lib::graph::{OutputEnvelope, SourceTransactionCodec};
 
 fn untracked(port: u16, output: MySqlOutput) -> MySqlConfig {
     let mut settings = config(port, output);
@@ -377,12 +377,12 @@ async fn database_wide_selection_skips_unsupported_tables_and_decodes_extended_t
         )
         .await?;
     let envelope = next(&mut source).await?;
-    let [drasi_lib::computation::v1::ChangeOperation::Added { after, .. }] =
+    let [drasi_lib::graph::ChangeOperation::Added { after, .. }] =
         envelope.envelope.changes().operations()
     else {
         anyhow::bail!("expected one insert");
     };
-    let element = drasi_lib::computation::v1::GraphChangeCodec::decode_element(after)?;
+    let element = drasi_lib::graph::GraphChangeCodec::decode_element(after)?;
     let properties = element.properties();
     assert_eq!(
         format!("{:?}", properties.get("shape")),

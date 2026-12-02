@@ -23,7 +23,7 @@
 //! | Task | Start here |
 //! |---|---|
 //! | Embed Drasi and configure queries | [`DrasiLib`], [`DrasiLibBuilder`], [`Query`], [`config`] |
-//! | Assemble in-process components | [`computation::v1`]: component traits, factories, ports, resources and graph control |
+//! | Assemble in-process components | [`graph`]: component traits, factories, ports, resources and graph control |
 //! | Exchange data with application code in process | [`application`]: built-in source, reaction and bootstrap provider |
 //! | Read component state, logs or events | [`component_graph::ComponentGraphView`], [`observability`], [`metrics`] |
 //! | Supply host-owned storage or configuration services | [`indexes`], [`management`] |
@@ -40,7 +40,7 @@
 //!
 //! ```
 //! use drasi_contracts::ComponentId;
-//! use drasi_lib::computation::v1::ComponentId as GraphComponentId;
+//! use drasi_lib::graph::ComponentId as GraphComponentId;
 //!
 //! let id: GraphComponentId = ComponentId::generate();
 //! assert_eq!(ComponentId::try_new(id.as_str())?, id);
@@ -72,7 +72,7 @@
 //! ```
 //!
 //! Use [`QueryConfigurationSnapshot`] for saved settings and
-//! [`computation::v1::QueryResultSnapshot`] for result rows. Logging and event
+//! [`graph::QueryResultSnapshot`] for result rows. Logging and event
 //! history use [`observability`]. Retired query helpers and old import aliases
 //! are not part of this breaking release.
 //!
@@ -88,7 +88,7 @@
 //! does not grant permission to commit unrelated state or retain it after
 //! replacement. Components must retain and join their own background work;
 //! cancelling a wait is not completed cleanup. See [`workers`],
-//! [`management::ConfigurationSession`] and [`computation::v1::GraphRun`].
+//! [`management::ConfigurationSession`] and [`graph::GraphRun`].
 //! Query readers observe an existing component; they do not own another evaluator.
 //!
 //! ## Error Handling
@@ -96,7 +96,7 @@
 //! [`DrasiLib`] operations use [`error::Result`], which carries
 //! [`DrasiError`]. Use [`DrasiError::classification`] for the public category and
 //! [`DrasiError::downcast_ref`] for retained typed causes. Graph APIs expose
-//! [`computation::v1::GraphError`] and plugin/provider traits use their documented
+//! [`graph::GraphError`] and plugin/provider traits use their documented
 //! result types.
 //!
 //! Internal modules and plugin trait implementations use `anyhow::Result` for flexibility.
@@ -129,8 +129,8 @@ pub mod error;
 
 /// Built-in application source, reaction and bootstrap provider.
 pub mod application;
-/// Computation contracts and the authoritative DAG runtime.
-pub mod computation;
+/// The graph runtime and its component, pipe and query contracts.
+pub mod graph;
 /// Optional desired-configuration management and host-supplied storage contracts.
 pub mod management;
 

@@ -16,7 +16,7 @@ use fixture_support::FixtureGraphBuilderExt as _;
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn id(value: u128) -> ComponentId {
     fixture_support::component_id(value)

@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 /// Wait until `condition` holds, polling the running graph's observations.
 pub async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {

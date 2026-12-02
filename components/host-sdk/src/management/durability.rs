@@ -12,7 +12,7 @@ use std::num::NonZeroUsize;
 
 use anyhow::{Context, Result};
 use drasi_core::interface::FailureMode;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde::{Deserialize, Serialize};
 
 fn default_capacity() -> NonZeroUsize {
@@ -288,7 +288,7 @@ mod tests {
         .with_index_provider(
             "disk",
             Arc::new(
-                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
                     directory.path(),
                     drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
                 ),

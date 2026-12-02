@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
 
 use anyhow::{ensure, Result};
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_plugin_sdk as sdk;
 use serde::Deserialize;
 

@@ -10,9 +10,9 @@ pub mod plugin_query;
 
 use std::sync::{Arc, OnceLock};
 
-use drasi_core::computation::ComputationIndexProvider;
-use drasi_host_sdk::computation::PluginLibrary;
-use drasi_lib::computation::v1::{
+use drasi_core::graph::ComputationIndexProvider;
+use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_lib::graph::{
     ComponentFactory, ComponentName, ComponentSpecification, ComputationGraphBuilder,
     ContinuousQueryDefinition, FactoryRegistry, GraphResult, ImplementationIdentity,
     QueryIndexProviderResource, QueryPublicationMode, ResourceId, ResourceOwnership, ResourceRole,
@@ -69,8 +69,8 @@ pub fn query_specification(
                 "query": definition.query,
                 "stream": definition.output_stream.as_str(),
                 "language": match definition.language {
-                    drasi_lib::computation::v1::ComputationQueryLanguage::Cypher => "cypher",
-                    drasi_lib::computation::v1::ComputationQueryLanguage::Gql => "gql",
+                    drasi_lib::graph::ComputationQueryLanguage::Cypher => "cypher",
+                    drasi_lib::graph::ComputationQueryLanguage::Gql => "gql",
                 },
                 "outbox_capacity": definition.outbox_capacity.get(),
                 "publication": match publication {
@@ -79,7 +79,7 @@ pub fn query_specification(
                 },
             }),
         )
-        .map_err(|source| drasi_lib::computation::v1::GraphError::Topology {
+        .map_err(|source| drasi_lib::graph::GraphError::Topology {
             reason: format!("{source:#}"),
         })
 }
@@ -99,9 +99,9 @@ pub fn add_query(
     specification
         .dependencies
         .insert(Arc::from("indexes"), vec![indexes.clone()]);
-    let output = drasi_lib::computation::v1::Endpoint::new(
+    let output = drasi_lib::graph::Endpoint::new(
         definition.id.clone(),
-        drasi_lib::computation::v1::PortId::try_new("out")?,
+        drasi_lib::graph::PortId::try_new("out")?,
     );
     Ok(builder
         .declare_resource(ResourceSpecification {

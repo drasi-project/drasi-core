@@ -13,7 +13,7 @@ use crate::support::pipe_profiles as profiles;
 use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use profiles::{timed_event, Profile};
 
 const CAPABILITIES: [PipeCapability; 9] = [

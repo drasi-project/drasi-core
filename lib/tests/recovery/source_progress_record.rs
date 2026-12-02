@@ -23,7 +23,7 @@ use bytes::Bytes;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn stream() -> StreamId {
     StreamId::try_new("source/out").unwrap()

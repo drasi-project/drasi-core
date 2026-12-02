@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::computation::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryComputationProvider;
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::Scope;
 use tokio::sync::mpsc;
@@ -111,7 +111,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         graph_id: catalogue.graph_id().to_string(),
         generation: 1,
     };
-    let query_library = computation::load(library())?;
+    let query_library = plugins::load(library())?;
     let factory = query_library
         .factories()
         .iter()
@@ -149,7 +149,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
             true,
         )?)
         .await?;
-    let mapper_library = computation::load(library().with_file_name(format!(
+    let mapper_library = plugins::load(library().with_file_name(format!(
         "{}drasi_transformer_middleware{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX

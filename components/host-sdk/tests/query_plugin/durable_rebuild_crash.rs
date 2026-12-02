@@ -4,7 +4,7 @@
 use super::*;
 use crate::durable::destinations::{codec, held_indexes, CommitGate};
 use drasi_core::{
-    computation::{ComputationIndexes, ComputationTransaction},
+    graph::{ComputationIndexes, ComputationTransaction},
     interface::{FailureMode, IndexError, OutboxPageLimits, StorageDurability},
 };
 use std::sync::atomic::Ordering;

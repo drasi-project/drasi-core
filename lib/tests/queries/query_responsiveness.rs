@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{
     collections::{BTreeMap, VecDeque},
     num::NonZeroUsize,
@@ -109,8 +109,8 @@ struct ReadySource {
 }
 #[async_trait]
 impl ComputationComponent for ReadySource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -136,8 +136,8 @@ struct Counter {
 }
 #[async_trait]
 impl ComputationComponent for Counter {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -177,8 +177,8 @@ struct BurstSource {
 }
 #[async_trait]
 impl ComputationComponent for BurstSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

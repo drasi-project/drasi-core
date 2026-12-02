@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    computation::{ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{FailureMode, IndexSet, SessionControl},
 };
 
@@ -107,16 +107,16 @@ struct ReleasedSource {
 
 #[async_trait]
 impl ComputationComponent for ReleasedSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
         self.inner.start(&crate::hooks::start_ctx()).await
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
         self.inner.stop(&crate::hooks::stop_ctx()).await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
@@ -201,7 +201,7 @@ fn graph_with_sinks(
             ),
         )?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(ReleasedSource {
                 inner: source,
@@ -262,7 +262,7 @@ pub(super) fn consumer_plugin() -> Result<Arc<PluginLibrary>> {
                 std::env::consts::DLL_SUFFIX,
             ))
         });
-    computation::load(path)
+    plugins::load(path)
 }
 
 async fn separately_loaded_transformer_removes_only_its_owned_state_case() -> Result<()> {
@@ -355,10 +355,7 @@ async fn delivery_channels(
         channels.push(channel);
     }
     Ok((
-        drasi_lib::computation::v1::QueryIndexProviderResource::handle(
-            ResourceRole::IndexBackend,
-            provider,
-        ),
+        drasi_lib::graph::QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
         channels
             .try_into()
             .map_err(|_| anyhow::anyhow!("expected two journals"))?,
@@ -389,7 +386,7 @@ async fn consumer_state(
     root: &Path,
     consumer: &drasi_core_types::ComponentId,
 ) -> Result<Option<ElementValue>> {
-    let transaction = drasi_core::computation::ComputationTransaction::try_new(
+    let transaction = drasi_core::graph::ComputationTransaction::try_new(
         storage(root)
             .create_indexes("plugin-transactions", consumer)
             .await?,

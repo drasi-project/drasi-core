@@ -34,7 +34,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde_json::json;
 
 fn default_schema() -> SchemaDescriptor {
@@ -61,8 +61,8 @@ macro_rules! component_impl {
     ($type:ty) => {
         #[async_trait]
         impl ComputationComponent for $type {
-            fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-                drasi_lib::computation::v1::ComponentDescription::undeclared()
+            fn description(&self) -> drasi_lib::graph::ComponentDescription {
+                drasi_lib::graph::ComponentDescription::undeclared()
             }
             fn descriptor(&self) -> &ComponentDescriptor {
                 &self.descriptor
@@ -183,9 +183,9 @@ impl FormatFactory {
 impl ComponentFactory for FormatFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

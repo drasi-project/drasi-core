@@ -31,7 +31,7 @@ use drasi_core::interface::{CheckpointKey, CheckpointStore, SourceCheckpoint};
 use drasi_core::models::ElementReference;
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::{ComponentStatus, ResultDiff};
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     GraphChangeCodec, QueryChangeCodec, Record, RecordImage, ResultNodeProjector,
 };
 use drasi_lib::{DrasiLib, Query, RecoveryPolicy, StorageBackendRef};
@@ -211,33 +211,33 @@ async fn inspect_durable(rocks: &Path) -> Result<DurableObservation> {
 }
 
 struct Feed {
-    descriptor: drasi_lib::computation::v1::ComponentDescriptor,
-    stream: drasi_lib::computation::v1::StreamId,
+    descriptor: drasi_lib::graph::ComponentDescriptor,
+    stream: drasi_lib::graph::StreamId,
     receiver: tokio::sync::mpsc::Receiver<drasi_core::models::SourceChange>,
     sequence: u64,
 }
 
 #[async_trait]
-impl drasi_lib::computation::v1::ComputationComponent for Feed {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+impl drasi_lib::graph::ComputationComponent for Feed {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
-    fn descriptor(&self) -> &drasi_lib::computation::v1::ComponentDescriptor {
+    fn descriptor(&self) -> &drasi_lib::graph::ComponentDescriptor {
         &self.descriptor
     }
     drasi_lib::passive_component_lifecycle!();
 }
 
 #[async_trait]
-impl drasi_lib::computation::v1::EnvelopeSource for Feed {
-    async fn next(&mut self) -> Result<Option<drasi_lib::computation::v1::OutputEnvelope>> {
+impl drasi_lib::graph::EnvelopeSource for Feed {
+    async fn next(&mut self) -> Result<Option<drasi_lib::graph::OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);
         };
         self.sequence += 1;
-        Ok(Some(drasi_lib::computation::v1::OutputEnvelope {
+        Ok(Some(drasi_lib::graph::OutputEnvelope {
             execution_context: Default::default(),
-            port: drasi_lib::computation::v1::PortId::try_new("out")?,
+            port: drasi_lib::graph::PortId::try_new("out")?,
             envelope: GraphChangeCodec::encode_changes(
                 std::slice::from_ref(&change),
                 self.stream.clone(),
@@ -255,7 +255,7 @@ async fn build_feed_core(
     DrasiLib,
     tokio::sync::mpsc::Sender<drasi_core::models::SourceChange>,
 )> {
-    use drasi_lib::computation::v1::{
+    use drasi_lib::graph::{
         ComponentBatch, ComponentDescriptor, ComponentSemanticKind, Endpoint, PipeRequirements,
         PortDescriptor, PortDirection, PortId, StreamId,
     };

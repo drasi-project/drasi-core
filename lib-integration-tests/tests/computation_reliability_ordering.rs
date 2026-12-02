@@ -5,10 +5,10 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 /// Emits fixed envelopes on its `out` port, then stays idle.
 struct Burst {

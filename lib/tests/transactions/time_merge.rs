@@ -12,7 +12,7 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 mod recovery;
 
@@ -683,7 +683,7 @@ async fn finite_sources_drain_timer_on_multi_thread() {
 #[tokio::test(start_paused = true)]
 async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() {
     use drasi_core::{
-        computation::InMemoryComputationProvider,
+        graph::InMemoryComputationProvider,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     use drasi_lib::channels::{SourceEvent, SourceEventWrapper};
@@ -820,8 +820,8 @@ struct ForwardSink {
 
 #[async_trait::async_trait]
 impl ComputationComponent for ForwardSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -847,8 +847,8 @@ struct QuietSource {
 
 #[async_trait::async_trait]
 impl ComputationComponent for QuietSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -873,8 +873,8 @@ struct BlockedSink {
 
 #[async_trait::async_trait]
 impl ComputationComponent for BlockedSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

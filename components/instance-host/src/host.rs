@@ -19,11 +19,9 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use drasi_bridge_common::{BridgeConfig, BridgeEndpointControl, IngressCut};
-use drasi_host_sdk::{
-    computation::PluginLibrary, management::HostManagementResources, PluginRegistry,
-};
+use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
 use drasi_lib::{
-    computation::v1::{
+    graph::{
         ComponentHealth, ComponentLifecycle, ComponentRole, GraphSelection, GraphState,
         RealizationState,
     },
@@ -266,8 +264,7 @@ impl Shared {
         }
         for resource in actual.resources.values() {
             healthy &= resource.failure.is_none();
-            ready &=
-                resource.realization == drasi_lib::computation::v1::ResourceRealization::Created;
+            ready &= resource.realization == drasi_lib::graph::ResourceRealization::Created;
         }
         healthy &= actual
             .relationships
@@ -707,13 +704,13 @@ pub(crate) async fn provider_resources(
     if config
         .providers
         .values()
-        .any(|selector| selector.kind == drasi_index_rocksdb::computation::ROCKSDB_INDEXES)
+        .any(|selector| selector.kind == drasi_index_rocksdb::provider::ROCKSDB_INDEXES)
     {
         let budget = drasi_index_rocksdb::RocksDbMemoryBudget::from_total_budget_bytes(
             config.runtime.index_memory_bytes,
         )?;
         plugins.register_plugin(PluginLibrary::from_definition(
-            drasi_index_rocksdb::computation::plugin_with(budget)?,
+            drasi_index_rocksdb::provider::plugin_with(budget)?,
         )?)?;
     }
     let mut resources = HostManagementResources::new(plugins, Arc::new(middleware))?
@@ -728,7 +725,7 @@ pub(crate) async fn provider_resources(
             .metadata()
             .category;
         providers.push((
-            category != drasi_host_sdk::computation::ProviderCategory::SecretStore,
+            category != drasi_host_sdk::plugins::ProviderCategory::SecretStore,
             name,
             selector,
         ));
@@ -761,7 +758,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<()> {
                 "allowlisted plugin content changed"
             );
         }
-        let loaded = drasi_host_sdk::computation::load(&plugin.path)?;
+        let loaded = drasi_host_sdk::plugins::load(&plugin.path)?;
         shared
             .state
             .lock()
@@ -914,10 +911,7 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
 /// Whether a durable bridge journal holds only the sealed cut and every
 /// subscriber that is not retired has processed it. Subscribers come from the
 /// journal's current read positions, including ones subscribed after the seal.
-async fn journal_drained(
-    journal: &drasi_lib::computation::v1::QosChannel,
-    cut: u64,
-) -> Result<bool> {
+async fn journal_drained(journal: &drasi_lib::graph::QosChannel, cut: u64) -> Result<bool> {
     let progress = journal.progress().await?;
     ensure!(
         progress.accepted == cut,
@@ -932,7 +926,7 @@ async fn journal_drained(
 
 struct Ingress {
     config: BridgeConfig,
-    journal: Option<Arc<drasi_lib::computation::v1::QosChannel>>,
+    journal: Option<Arc<drasi_lib::graph::QosChannel>>,
 }
 
 impl Ingress {
@@ -982,9 +976,7 @@ impl Ingress {
 }
 
 /// A bridge endpoint's literal configuration.
-fn bridge_config(
-    spec: &drasi_lib::computation::v1::ComponentSpecification,
-) -> Result<BridgeConfig> {
+fn bridge_config(spec: &drasi_lib::graph::ComponentSpecification) -> Result<BridgeConfig> {
     let mut object = serde_json::Map::new();
     for (name, value) in &spec.configuration {
         match value.literal() {
@@ -1025,8 +1017,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             .context("instance resource resolver is unavailable")?;
         revision = Some(core.computation_control()?.desired_snapshot().revision);
         for component in &desired.topology.components {
-            let drasi_lib::computation::v1::ComponentConstruction::Factory(spec) =
-                &component.construction
+            let drasi_lib::graph::ComponentConstruction::Factory(spec) = &component.construction
             else {
                 continue;
             };

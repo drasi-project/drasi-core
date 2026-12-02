@@ -12,10 +12,10 @@ use drasi_core::models::{
 };
 use drasi_lib::{
     channels::ResultDiff,
-    computation::v1::*,
     config::{
         AssignedQueryConfig, QueryConfig, QueryJoinConfig, QueryJoinKeyConfig, QueryLanguage,
     },
+    graph::*,
     Query,
 };
 use serde_json::{json, Value};
@@ -446,7 +446,7 @@ pub fn ordered_batch() -> Result<Case> {
 
 #[allow(dead_code)]
 mod lifecycle_contexts {
-    use drasi_lib::computation::v1::{
+    use drasi_lib::graph::{
         CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
         PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
     };

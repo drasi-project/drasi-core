@@ -9,15 +9,15 @@
 //! and writes through the source's authenticated REST API.
 
 use anyhow::{Context, Result};
-use drasi_core::computation::ComputationIndexProvider;
-use drasi_host_sdk::computation::{
+use drasi_core::graph::ComputationIndexProvider;
+use drasi_host_sdk::plugins::{
     PluginBootstrapFactory, PluginComponentFactory, PluginComponentProxy, PluginLibrary,
     PluginServices,
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
 use serde_json::{json, Value};
 use std::{
@@ -214,7 +214,7 @@ impl Query {
             self.owner.component_id().clone(),
             self.configuration.clone(),
             scope(),
-            &drasi_host_sdk::computation::PluginProcessingResource::new(provider),
+            &drasi_host_sdk::plugins::PluginProcessingResource::new(provider),
             Some(self.owner.clone()),
         )
     }
@@ -229,9 +229,9 @@ impl Query {
         self.configuration["bootstrap"] = json!(true);
         let mut proxy = self.create().expect("bootstrapped query construction");
         proxy
-            .bind_bootstrap_provider(Arc::new(
-                drasi_host_sdk::computation::PluginBootstrapResource(provider),
-            ))
+            .bind_bootstrap_provider(Arc::new(drasi_host_sdk::plugins::PluginBootstrapResource(
+                provider,
+            )))
             .expect("query bootstrap provider binding");
         self.proxy = Some(proxy);
         self

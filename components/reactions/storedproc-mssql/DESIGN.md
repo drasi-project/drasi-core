@@ -237,7 +237,7 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 
 > **Host gap.** The Host SDK does not yet bind identity resources to
 > external-consumer factories (`"identity"` requires a non-consumer factory
-> in `host-sdk/src/computation/factory.rs`). Until it does, only literal SQL
+> in `host-sdk/src/plugins/factory.rs`). Until it does, only literal SQL
 > authentication works at runtime; the sink side of activation credentials and
 > Entra ID tokens is implemented and unit tested.
 

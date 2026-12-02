@@ -12,7 +12,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_lib::application::{ApplicationReaction, ApplicationReactionError};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use tokio::sync::oneshot;
 
 fn schema() -> SchemaDescriptor {
@@ -64,22 +64,16 @@ impl OneEvent {
 
 #[async_trait]
 impl ComputationComponent for OneEvent {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         Ok(())
     }
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         Ok(())
     }
 
@@ -87,10 +81,7 @@ impl ComputationComponent for OneEvent {
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
 
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             !context.erases_owned_state(),
             "this component does not support permanent state removal"
@@ -118,12 +109,12 @@ fn graph(reaction: ApplicationReaction, source: OneEvent) -> ComputationGraphBui
     );
     ComputationGraph::builder("plugin-application-lifecycle")
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(source),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(reaction),
         )

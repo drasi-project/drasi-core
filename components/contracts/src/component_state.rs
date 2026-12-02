@@ -3,7 +3,7 @@
 
 //! Messages and bounds of a component's durable key-value state service,
 //! shared by the Host and plugins. The Host stores the state; see
-//! `drasi_lib::computation::v1::ComponentState`.
+//! `drasi_lib::graph::ComponentState`.
 
 use serde::{Deserialize, Serialize};
 

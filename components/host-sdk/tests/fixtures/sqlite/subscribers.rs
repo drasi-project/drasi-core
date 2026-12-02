@@ -18,7 +18,7 @@
 
 use super::*;
 use drasi_contracts::exchange::ResultDiff;
-use drasi_host_sdk::computation::PluginBootstrapNodeFactory;
+use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 
@@ -53,8 +53,8 @@ fn label_id(label: &str) -> ComponentId {
     ComponentId::try_new(uuid).expect("fixture UUID")
 }
 
-fn name(label: &str) -> drasi_lib::computation::v1::ComponentName {
-    drasi_lib::computation::v1::ComponentName::try_new(label).expect("fixture component name")
+fn name(label: &str) -> drasi_lib::graph::ComponentName {
+    drasi_lib::graph::ComponentName::try_new(label).expect("fixture component name")
 }
 
 fn at(component: &str, port: &str) -> Endpoint {
@@ -240,8 +240,8 @@ struct Recorder {
 
 #[async_trait::async_trait]
 impl ComputationComponent for Recorder {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

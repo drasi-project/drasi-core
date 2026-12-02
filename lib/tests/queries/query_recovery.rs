@@ -21,10 +21,10 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{
     collections::VecDeque,
     num::NonZeroUsize,
@@ -180,8 +180,8 @@ impl RecoverySink {
 
 #[async_trait]
 impl ComputationComponent for RecoverySink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -434,12 +434,12 @@ async fn invalid_bootstrap_watermarks_fail_before_reading_or_publishing_snapshot
 /// its committed source checkpoint and only the later input is evaluated.
 #[tokio::test]
 async fn rocksdb_index_plugin_recovers_rows_and_checkpoints_on_reopen() {
-    use drasi_host_sdk::computation::{
+    use drasi_host_sdk::plugins::{
         IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
     };
     let directory = tempfile::tempdir().expect("temp");
     let plugin = PluginLibrary::from_definition(
-        drasi_index_rocksdb::computation::plugin().expect("RocksDB plugin definition"),
+        drasi_index_rocksdb::provider::plugin().expect("RocksDB plugin definition"),
     )
     .expect("RocksDB plugin");
     let entry = plugin
@@ -588,8 +588,8 @@ struct LateBindingSource {
 
 #[async_trait]
 impl ComputationComponent for LateBindingSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -615,8 +615,8 @@ struct LateBindingSink {
 
 #[async_trait]
 impl ComputationComponent for LateBindingSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -669,7 +669,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                 specification.dependencies.insert(Arc::from("bootstrap"), vec![bootstrap.clone()]);
                 first = first.declare_resource(ResourceSpecification {
                     id: indexes.clone(), role: ResourceRole::IndexBackend, ownership: ResourceOwnership::Borrowed, binding: Arc::from(indexes.as_str()),
-                })?.provide_resource(indexes, drasi_lib::computation::v1::QueryIndexProviderResource::handle(ResourceRole::IndexBackend, Arc::new(InMemoryComputationProvider)))?
+                })?.provide_resource(indexes, drasi_lib::graph::QueryIndexProviderResource::handle(ResourceRole::IndexBackend, Arc::new(InMemoryComputationProvider)))?
                     .declare_resource(ResourceSpecification {
                         id: bootstrap.clone(), role: ResourceRole::Bootstrap, ownership: ResourceOwnership::Borrowed, binding: Arc::from(bootstrap.as_str()),
                     })?.provide_resource(bootstrap, ResourceHandle::new(ResourceRole::Bootstrap,

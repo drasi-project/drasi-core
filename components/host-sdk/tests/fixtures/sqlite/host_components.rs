@@ -4,12 +4,12 @@
 //! Static and dynamically loaded SQLite source/bootstrap qualification.
 
 use anyhow::{Context, Result};
-use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
-use drasi_host_sdk::computation::{self, PluginLibrary};
+use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_source_sqlite::{SqliteConfig, SqliteOutput, SqliteReplayConfig, TableKey};
 use serde_json::{json, Value};
@@ -34,8 +34,8 @@ struct Capture {
 }
 #[async_trait::async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -172,7 +172,7 @@ fn load(package: &str) -> Result<Arc<PluginLibrary>> {
         library.is_file(),
         "build {package} --features dynamic-plugin before running this test"
     );
-    computation::load(library)
+    plugins::load(library)
 }
 
 struct Plugins {
@@ -224,7 +224,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
 }
 
 /// The query plugin's indexed query factory.
-fn indexed_query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
+fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
     query_plugin()?
         .factories()
         .iter()
@@ -233,7 +233,7 @@ fn indexed_query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
         .context("indexed query factory")
 }
 
-fn result_reader(query: &computation::PluginComponentProxy) -> Result<Results> {
+fn result_reader(query: &plugins::PluginComponentProxy) -> Result<Results> {
     query
         .output_readers()
         .ports()
@@ -299,8 +299,7 @@ async fn plain_graph(
     let source = factory.create_component(id("source"), flat(&config, Some(port), false))?;
     let mut builder = ComponentBatch::builder()
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("source")
-                .expect("fixture component name"),
+            drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"),
             Box::new(source),
         )
         .bind_stream(endpoint("source", "out"), StreamId::try_new("sqlite/out")?);
@@ -343,7 +342,7 @@ async fn plain_graph(
             },
             Arc::new(InMemoryComputationProvider),
         )?;
-        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
+        query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(bootstrap)))?;
         results.push(result_reader(&query)?);
         let sink = format!("{name}-sink");
         let events: Events = Arc::default();
@@ -362,12 +361,11 @@ async fn plain_graph(
         handled.push(events);
         builder = builder
             .transformer(
-                drasi_lib::computation::v1::ComponentName::try_new(name)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 Box::new(query),
             )
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new(sink.as_str())
+                drasi_lib::graph::ComponentName::try_new(sink.as_str())
                     .expect("fixture component name"),
                 Box::new(capture),
             )
@@ -459,7 +457,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .find(|f| f.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
             .context("SQLite file snapshot factory")?
             .clone();
-        let provider = Arc::new(computation::PluginBootstrapNodeFactory::new(factory));
+        let provider = Arc::new(plugins::PluginBootstrapNodeFactory::new(factory));
         let seed_edge = EdgeDefinition::new(
             endpoint("provider", "snapshot"),
             endpoint("source", "bootstrap"),
@@ -889,8 +887,7 @@ async fn transaction_graph(
     let mut builder = ComponentBatch::builder();
     builder = builder
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("source")
-                .expect("fixture component name"),
+            drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"),
             specification,
             factory,
         )
@@ -924,7 +921,7 @@ async fn transaction_graph(
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
             },
-            &drasi_host_sdk::computation::PluginProcessingResource::new(provider),
+            &drasi_host_sdk::plugins::PluginProcessingResource::new(provider),
             Some(owner.clone()),
         )?;
         results.push(result_reader(&query)?);
@@ -933,12 +930,11 @@ async fn transaction_graph(
         handled.push(events.clone());
         builder = builder
             .transformer(
-                drasi_lib::computation::v1::ComponentName::try_new(*name)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(*name).expect("fixture component name"),
                 Box::new(query),
             )
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new(sink.as_str())
+                drasi_lib::graph::ComponentName::try_new(sink.as_str())
                     .expect("fixture component name"),
                 Box::new(Capture {
                     descriptor: ComponentDescriptor::try_new(
@@ -1153,8 +1149,8 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         max_bytes: size(8 << 20),
         stopped_history_limit_bytes: None,
     });
-    let progress = || -> Result<computation::PluginServices> {
-        Ok(computation::PluginServices {
+    let progress = || -> Result<plugins::PluginServices> {
+        Ok(plugins::PluginServices {
             source_progress: Some(Arc::new(QuerySourceProgress::new(
                 ComponentBatch::GRAPH_ID,
                 id("first"),

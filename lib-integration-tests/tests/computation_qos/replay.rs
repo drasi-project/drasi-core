@@ -258,7 +258,7 @@ async fn output_replay_survives_real_process_exit_at_commit() -> Result<()> {
     Ok(())
 }
 
-type Query = drasi_host_sdk::computation::PluginComponentProxy;
+type Query = drasi_host_sdk::plugins::PluginComponentProxy;
 
 async fn query(path: &Path) -> Result<Query> {
     let mut query = unstarted_query(path, QueryOptions::default()).await?;
@@ -270,7 +270,7 @@ async fn query(path: &Path) -> Result<Query> {
 /// A persistent query from the continuous query plugin.
 async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
     let provider = lib_integration_tests::rocksdb_indexes(path);
-    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
@@ -565,7 +565,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
             "automatic-reset" => {}
             _ => unreachable!(),
         }
-        let owner = drasi_core::computation::ComputationTransaction::try_new(indexes)?;
+        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
         owner
             .run(async {
                 checkpoint.clear_checkpoints().await?;
@@ -590,7 +590,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
         )
         .await?;
         producer.bind_bootstrap_provider(Arc::new(
-            drasi_host_sdk::computation::PluginBootstrapResource(Arc::new(BindingBootstrap(
+            drasi_host_sdk::plugins::PluginBootstrapResource(Arc::new(BindingBootstrap(
                 calls.clone(),
             ))),
         ))?;
@@ -644,7 +644,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
                 "{corruption}: {key:?}"
             );
         }
-        let owner = drasi_core::computation::ComputationTransaction::try_new(indexes)?;
+        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
         owner.shutdown().await?;
     }
     Ok(())
@@ -657,8 +657,8 @@ struct BindingSource {
 
 #[async_trait]
 impl ComputationComponent for BindingSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -691,8 +691,8 @@ struct BindingSink {
 
 #[async_trait]
 impl ComputationComponent for BindingSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -747,7 +747,7 @@ async fn binding_graph(
     let source_id = ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?;
     let mut builder = ComputationGraph::builder("query-graph")
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(BindingSource {
                 descriptor: describe(
@@ -764,7 +764,7 @@ async fn binding_graph(
             }),
         )
         .transformer(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
             Box::new(producer),
         )
@@ -791,8 +791,7 @@ async fn binding_graph(
             })?
             .provide_resource(resource.clone(), channel.resource())?
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new(side)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(side).expect("fixture component name"),
                 Box::new(BindingSink {
                     descriptor: describe(
                         id.clone(),

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::computation::v1::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan};
+use crate::graph::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan};
 use crate::management::{AcceptedComponentUpdate, ComponentUpdateDefinition};
 use sha2::{Digest, Sha256};
 
@@ -118,7 +118,7 @@ impl Driver {
         &mut self,
         desired: &DesiredInstance,
         compiled: &DesiredTopology,
-    ) -> Result<BTreeMap<ComponentId, crate::computation::v1::ComponentUpdateExecution>> {
+    ) -> Result<BTreeMap<ComponentId, crate::graph::ComponentUpdateExecution>> {
         let mut old_queries = desired.queries.clone();
         let recipes = self
             .current
@@ -200,7 +200,7 @@ impl Driver {
             factory.validate_update_plan(&current, proposed, update.plan)?;
             bindings.insert(
                 update.component_id.clone(),
-                crate::computation::v1::ComponentUpdateExecution {
+                crate::graph::ComponentUpdateExecution {
                     operation_id: update.operation_id.clone().into(),
                     plan: update.plan,
                     current: Arc::new(current),
@@ -233,7 +233,7 @@ impl Driver {
                     .prepare_query_update(update.component_id.clone())
                     .await?;
                 if report.summary != OperationSummary::Completed {
-                    return Err(crate::computation::v1::LifecycleReportError::Start(report).into());
+                    return Err(crate::graph::LifecycleReportError::Start(report).into());
                 }
             }
         }
@@ -301,7 +301,7 @@ impl Driver {
         }
         let actual = publication
             .desired
-            .select(crate::computation::v1::GraphSelection::All)?;
+            .select(crate::graph::GraphSelection::All)?;
         let mut resource_users = BTreeSet::new();
         for resource in &changed_resources {
             let current = previous
@@ -328,7 +328,7 @@ impl Driver {
             actual.include_resource_dependents(&mut affected);
             desired.topology.include_resource_dependents(&mut affected);
             anyhow::ensure!(!affected.iter().any(|id| publication.observed.resources.get(id)
-                .is_some_and(|resource| resource.realization == crate::computation::v1::ResourceRealization::CleanupRequired)),
+                .is_some_and(|resource| resource.realization == crate::graph::ResourceRealization::CleanupRequired)),
                 "resource recipe change overlaps unfinished provider cleanup; retry the accepted target first");
             let users: BTreeSet<_> = affected
                 .iter()
@@ -356,8 +356,7 @@ impl Driver {
                         topology.resources.iter().find(|spec| &spec.id == id)
                     {
                         anyhow::ensure!(
-                            specification.ownership
-                                == crate::computation::v1::ResourceOwnership::Graph,
+                            specification.ownership == crate::graph::ResourceOwnership::Graph,
                             "live recipe updates cannot take authority over borrowed resource {id}"
                         );
                     }
@@ -477,7 +476,7 @@ impl Driver {
             let factory = self
                 .runtime
                 .query_factory()
-                .ok_or(crate::computation::v1::QueryFactoryNotRegistered)?;
+                .ok_or(crate::graph::QueryFactoryNotRegistered)?;
             let proposed_batch = self
                 .runtime
                 .managed_components(
@@ -678,9 +677,9 @@ mod tests {
 
     #[test]
     fn resource_owner_requires_explicit_live_update_support() -> Result<()> {
-        let topology = crate::computation::v1::ComputationGraph::empty("owner-assessment")?
+        let topology = crate::graph::ComputationGraph::empty("owner-assessment")?
             .snapshot()
-            .select(crate::computation::v1::GraphSelection::All)?;
+            .select(crate::graph::GraphSelection::All)?;
         let error = NoManagementResources
             .plan_update(&ResourceId::try_new("provider")?, &topology, &topology)
             .err()

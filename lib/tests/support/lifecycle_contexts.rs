@@ -3,7 +3,7 @@
 
 //! Lifecycle hook contexts for tests that drive components directly.
 
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
     PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
 };

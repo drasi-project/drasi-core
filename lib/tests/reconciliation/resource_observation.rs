@@ -28,7 +28,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {
@@ -60,8 +60,8 @@ struct Idle(ComponentDescriptor);
 
 #[async_trait]
 impl ComputationComponent for Idle {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -347,9 +347,9 @@ struct BindingProbe<T> {
 impl<T: Any + Send + Sync> ComponentFactory for BindingProbe<T> {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

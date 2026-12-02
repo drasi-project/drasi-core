@@ -69,9 +69,9 @@ pub(crate) async fn eventually(what: &str, mut condition: impl FnMut() -> bool) 
 /// A RocksDB computation index provider at `path` with a bounded memory budget.
 pub(crate) fn rocks_provider(
     path: impl Into<std::path::PathBuf>,
-) -> std::sync::Arc<drasi_index_rocksdb::computation::RocksDbComputationProvider> {
+) -> std::sync::Arc<drasi_index_rocksdb::provider::RocksDbComputationProvider> {
     std::sync::Arc::new(
-        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
             path,
             drasi_index_rocksdb::RocksIndexOptions::new(
                 false,
@@ -89,8 +89,8 @@ pub(crate) fn component_id(value: u128) -> crate::config::ComponentId {
 }
 
 /// Stable fixture identity derived from a component name.
-pub(crate) fn named_component_id(name: &str) -> crate::computation::v1::ComponentId {
-    use crate::computation::v1::ComponentId;
+pub(crate) fn named_component_id(name: &str) -> crate::graph::ComponentId {
+    use crate::graph::ComponentId;
     let namespace = ComponentId::from_uuid(uuid::Uuid::from_u128(
         0x53b06f53_7ab5_4b95_a64d_6deec593e69d,
     ));
@@ -100,7 +100,7 @@ pub(crate) fn named_component_id(name: &str) -> crate::computation::v1::Componen
 pub(crate) fn query_result_value(
     value: &drasi_core::evaluation::variable_value::VariableValue,
 ) -> serde_json::Value {
-    use crate::computation::v1::*;
+    use crate::graph::*;
     use drasi_core::evaluation::context::QueryPartEvaluationContext;
     let query = component_id(765);
     let envelope = QueryChangeCodec::encode_evaluation(

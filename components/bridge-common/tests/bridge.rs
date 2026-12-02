@@ -20,19 +20,19 @@ use std::{
 use anyhow::Result;
 use bytes::Bytes;
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 use drasi_bridge_common::*;
-use drasi_host_sdk::computation::{PluginComponentFactory, PluginLibrary};
+use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_plugin_sdk::testing::contexts;
 
 /// The bridge failure inside a sink or lifecycle error, which also carries the
@@ -101,7 +101,7 @@ impl Link {
                     "missing {}; first run make build-test-plugins",
                     path.display()
                 );
-                let plugin = drasi_host_sdk::computation::load(&path)?;
+                let plugin = drasi_host_sdk::plugins::load(&path)?;
                 loaded.insert(package, plugin.clone());
                 Ok(plugin)
             }

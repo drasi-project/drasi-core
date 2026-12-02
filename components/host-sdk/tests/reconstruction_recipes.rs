@@ -14,7 +14,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
     interface::IndexError,
     models::{ElementMetadata, ElementReference, SourceChange},
 };
@@ -23,10 +23,10 @@ use drasi_host_sdk::{
     PluginRegistry,
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     management::{DesiredInstance, ManagementResourceResolver},
     DrasiLib,
 };
@@ -90,7 +90,7 @@ impl drasi_plugin_sdk::SecretStore for MemorySecretsFactory {
 /// Host resources with the `secrets` secret-store instance over `secrets`.
 async fn host_resources(secrets: MemorySecrets) -> Result<HostManagementResources> {
     let mut registry = PluginRegistry::new();
-    registry.register_plugin(drasi_host_sdk::computation::PluginLibrary::from_definition(
+    registry.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_plugin_sdk::PluginDefinition::new_with_providers(
             "reconstruction-secrets",
             "1",
@@ -247,8 +247,8 @@ struct Component {
 
 #[async_trait]
 impl ComputationComponent for Component {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -294,9 +294,9 @@ impl EnvelopeSink for Component {
 impl ComponentFactory for Factory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -408,7 +408,7 @@ fn storage_identity() -> ImplementationIdentity {
 async fn unversioned_provider_bindings_remain_supported_but_do_not_invent_an_identity() -> Result<()>
 {
     let provider: Arc<dyn ComputationIndexProvider> =
-        Arc::new(drasi_core::computation::InMemoryComputationProvider);
+        Arc::new(drasi_core::graph::InMemoryComputationProvider);
     let resolver = HostManagementResources::new(
         &PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
@@ -1231,7 +1231,7 @@ impl ComputationIndexProvider for InvalidPersistentProvider {
         graph: &str,
         component: &drasi_core_types::ComponentId,
     ) -> std::result::Result<ComputationIndexes, IndexError> {
-        let indexes = drasi_core::computation::InMemoryComputationProvider
+        let indexes = drasi_core::graph::InMemoryComputationProvider
             .create_indexes(graph, component)
             .await?;
         self.0.fetch_add(1, Ordering::SeqCst);

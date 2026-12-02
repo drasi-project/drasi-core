@@ -32,8 +32,8 @@ impl IdenticalRecipeFactory {
 impl ComponentFactory for IdenticalRecipeFactory {
     fn describe(
         &self,
-        context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
+        context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
         self.inner.describe(context)
     }
     fn descriptor(&self) -> &FactoryDescriptor {
@@ -92,8 +92,8 @@ struct Source {
 }
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -216,7 +216,7 @@ async fn draining_replacement() -> TestResult<()> {
             })?
             .provide_resource(
                 indexes,
-                drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+                drasi_lib::graph::QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
                     provider,
                 ),

@@ -15,16 +15,16 @@ struct ReleasedSource {
 
 #[async_trait]
 impl ComputationComponent for ReleasedSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.source.descriptor()
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
         self.source.start(&crate::hooks::start_ctx()).await
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
         self.source.stop(&crate::hooks::stop_ctx()).await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
@@ -65,16 +65,16 @@ struct HeldSink {
 
 #[async_trait]
 impl ComputationComponent for HeldSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.sink.descriptor()
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
         self.sink.start(&crate::hooks::start_ctx()).await
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
         self.sink.stop(&crate::hooks::stop_ctx()).await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
@@ -164,7 +164,7 @@ impl SharedFixture {
             })?
             .provide_resource(storage.clone(), group.resource())?
             .source(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),
                 Box::new(ReleasedSource {
                     source: Source {
@@ -199,7 +199,7 @@ impl SharedFixture {
                 }),
             )
             .transformer(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                     .expect("fixture component name"),
                 Box::new(query),
             )

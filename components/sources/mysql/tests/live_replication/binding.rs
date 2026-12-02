@@ -7,11 +7,11 @@ use crate::lifecycle_ctx;
 
 use super::*;
 use anyhow::Result;
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{path::Path, sync::Arc};
 
 fn id(value: u128) -> ComponentId {
@@ -72,9 +72,9 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
         drop(owner);
         let handle = ResourceHandle::new(
             ResourceRole::IndexBackend,
-            Arc::new(drasi_lib::computation::v1::QueryIndexProviderResource(
-                Arc::new(drasi_core::computation::InMemoryComputationProvider),
-            )),
+            Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
+                drasi_core::graph::InMemoryComputationProvider,
+            ))),
         );
         let handle = match capabilities {
             Some(capabilities) => handle.with_capabilities(capabilities),

@@ -12,7 +12,7 @@ use crate::support::query as query_support;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde_json::json;
 
 fn component(value: u128) -> ComponentId {
@@ -732,7 +732,7 @@ async fn queries_declare_through_their_index_provider() {
                 memory,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(drasi_core::computation::InMemoryComputationProvider),
+                    Arc::new(drasi_core::graph::InMemoryComputationProvider),
                 ),
             )
             .expect("provide")

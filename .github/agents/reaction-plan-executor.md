@@ -100,7 +100,7 @@ Implement the plugin **exactly as specified** in the plan:
 ```bash
 cargo test -p drasi-reaction-[name]
 ```
-Run the SDK conformance kit (`drasi_plugin_sdk::testing::SinkConformance`, feature `test-support`) on both Tokio flavours: lifecycle, retry after failure, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `SinkConformance::with_target` and `drasi_host_sdk::computation::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
+Run the SDK conformance kit (`drasi_plugin_sdk::testing::SinkConformance`, feature `test-support`) on both Tokio flavours: lifecycle, retry after failure, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `SinkConformance::with_target` and `drasi_host_sdk::plugins::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
 
 **Required**: All tests PASS, no panics
 

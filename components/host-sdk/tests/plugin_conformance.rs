@@ -12,8 +12,8 @@ use drasi_contracts::{InputEnvelope, PortId};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::conformance::LoadedTarget;
-use drasi_lib::computation::v1::{GraphChangeCodec, StreamId};
+use drasi_host_sdk::plugins::conformance::LoadedTarget;
+use drasi_lib::graph::{GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::testing::{

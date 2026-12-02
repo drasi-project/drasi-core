@@ -10,7 +10,7 @@ use crate::support::metrics as recording_metrics;
 use async_trait::async_trait;
 use computation_support::*;
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     observability::{
         MetricRegistrationContext, TelemetryOptions, TelemetryProfile, TelemetrySettings,
         TELEMETRY_TARGET,
@@ -34,7 +34,7 @@ use tracing_subscriber::{layer::Context, prelude::*, registry::LookupSpan, Layer
 #[tokio::test]
 async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() {
     use drasi_core::{
-        computation::InMemoryComputationProvider,
+        graph::InMemoryComputationProvider,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     struct Source(ComponentDescriptor, Option<OutputEnvelope>);
@@ -561,9 +561,9 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
 
 #[tokio::test]
 async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_output() {
-    use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
+    use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::num::NonZeroUsize;
     struct Admitted {

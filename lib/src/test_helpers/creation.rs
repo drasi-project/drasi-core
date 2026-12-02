@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use crate::{
-    computation::v1::ComponentHandle,
     config::{ComponentId, ComponentName, ComponentReference},
+    graph::ComponentHandle,
     DrasiLib, DrasiLibBuilder,
 };
 use std::collections::HashMap;
@@ -11,20 +11,20 @@ use std::collections::HashMap;
 /// A test-built graph component with a caller-chosen ID, added by name.
 pub(crate) trait ComponentFixture: Send + 'static {
     /// The component as a one-member batch, for builder declaration.
-    fn batch(self) -> crate::computation::v1::ComponentBatch;
+    fn batch(self) -> crate::graph::ComponentBatch;
     /// The component as a run-time addition.
-    fn addition(self) -> crate::computation::v1::ComponentAddition;
+    fn addition(self) -> crate::graph::ComponentAddition;
 }
 
 /// Graph-application input that a query can read through its graph output port.
 pub(crate) fn application_source(
     name: &str,
 ) -> (
-    crate::computation::v1::ComponentBatch,
+    crate::graph::ComponentBatch,
     ComponentId,
     crate::application::ApplicationSourceHandle,
 ) {
-    use crate::computation::v1::{ComponentBatch, StreamId};
+    use crate::graph::{ComponentBatch, StreamId};
     let id = ComponentId::generate();
     let stream = StreamId::try_new(format!("{id}/out")).expect("application source stream");
     let (source, handle) = crate::application::ApplicationSource::channel(
@@ -130,7 +130,7 @@ pub(crate) trait CoreFixtures {
         auto_start: bool,
     ) -> crate::Result<(
         ComponentHandle,
-        tokio::sync::mpsc::Receiver<crate::computation::v1::InputEnvelope>,
+        tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>,
     )>;
     /// Add `sink`, whose input port is `input`, reading the outputs of `queries`.
     async fn add_graph_sink(
@@ -138,8 +138,8 @@ pub(crate) trait CoreFixtures {
         name: &str,
         queries: &[&str],
         auto_start: bool,
-        sink: Box<dyn crate::computation::v1::EnvelopeSink>,
-        input: crate::computation::v1::Endpoint,
+        sink: Box<dyn crate::graph::EnvelopeSink>,
+        input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle>;
     /// Remove the referenced source and add `fixture` in its place.
     async fn replace_component_fixture(
@@ -178,11 +178,11 @@ impl CoreFixtures for DrasiLib {
         auto_start: bool,
     ) -> crate::Result<(
         ComponentHandle,
-        tokio::sync::mpsc::Receiver<crate::computation::v1::InputEnvelope>,
+        tokio::sync::mpsc::Receiver<crate::graph::InputEnvelope>,
     )> {
         let (reaction, receiver) = crate::application::ApplicationReaction::channel(
             ComponentId::generate(),
-            crate::computation::v1::QueryChangeCodec::schema()
+            crate::graph::QueryChangeCodec::schema()
                 .descriptor()
                 .clone(),
             std::num::NonZeroUsize::new(64).expect("reaction capacity"),
@@ -201,10 +201,10 @@ impl CoreFixtures for DrasiLib {
         name: &str,
         queries: &[&str],
         auto_start: bool,
-        sink: Box<dyn crate::computation::v1::EnvelopeSink>,
-        input: crate::computation::v1::Endpoint,
+        sink: Box<dyn crate::graph::EnvelopeSink>,
+        input: crate::graph::Endpoint,
     ) -> crate::Result<ComponentHandle> {
-        use crate::computation::v1::{
+        use crate::graph::{
             BoundedPipeConfig, ComponentBatch, EdgeDefinition, Endpoint, LifecyclePolicy, PortId,
         };
         let mut batch = ComponentBatch::builder()

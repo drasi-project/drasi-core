@@ -17,11 +17,11 @@ pub mod query;
 pub mod runtime;
 
 use drasi_lib::{
-    computation::v1::{
+    config::{ComponentId, ComponentName},
+    graph::{
         ComponentBatchBuilder, ComponentFactory, ComponentSpecification, ComputationGraphBuilder,
         ComputationService, EnvelopeSink, EnvelopeSource, Transformer,
     },
-    config::{ComponentId, ComponentName},
     DrasiLib,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -137,10 +137,10 @@ pub async fn add_application_reaction(
     queries: &[&str],
     auto_start: bool,
 ) -> anyhow::Result<(
-    drasi_lib::computation::v1::ComponentHandle,
-    tokio::sync::mpsc::Receiver<drasi_lib::computation::v1::InputEnvelope>,
+    drasi_lib::graph::ComponentHandle,
+    tokio::sync::mpsc::Receiver<drasi_lib::graph::InputEnvelope>,
 )> {
-    use drasi_lib::computation::v1::{
+    use drasi_lib::graph::{
         BoundedPipeConfig, ComponentBatch, EdgeDefinition, Endpoint, LifecyclePolicy, PortId,
         QueryChangeCodec,
     };
@@ -179,10 +179,10 @@ pub async fn add_application_source(
     name: &str,
     auto_start: bool,
 ) -> anyhow::Result<(
-    drasi_lib::computation::v1::ComponentHandle,
+    drasi_lib::graph::ComponentHandle,
     drasi_lib::application::ApplicationSourceHandle,
 )> {
-    use drasi_lib::computation::v1::{
+    use drasi_lib::graph::{
         ComponentAddition, ComponentBatch, ConstructedComponent, PortId, StreamId,
     };
     let id = ComponentId::generate();

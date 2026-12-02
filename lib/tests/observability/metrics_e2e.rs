@@ -31,10 +31,10 @@ fn application_source(
     name: &str,
     id: &str,
 ) -> (
-    drasi_lib::computation::v1::ComponentBatch,
+    drasi_lib::graph::ComponentBatch,
     drasi_lib::application::ApplicationSourceHandle,
 ) {
-    use drasi_lib::computation::v1::{ComponentBatch, ComponentId, StreamId};
+    use drasi_lib::graph::{ComponentBatch, ComponentId, StreamId};
     let id = ComponentId::try_new(id).expect("fixture UUID");
     let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
     let (source, handle) = drasi_lib::application::ApplicationSource::channel(
@@ -79,7 +79,7 @@ async fn insert_person(
 // ============================================================================
 
 async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
-    use drasi_lib::computation::v1::SourceProgressKey;
+    use drasi_lib::graph::SourceProgressKey;
 
     let (source, handle) =
         application_source("progress-source", "00000000-0000-0000-0000-000000000401");
@@ -121,7 +121,7 @@ async fn query_progress_tracks_commits_not_output_counts() -> Result<()> {
         .component_by_name(&drasi_lib::ComponentName::try_new("progress-query")?)?
         .id()
         .clone();
-    let key = SourceProgressKey::Stream(drasi_lib::computation::v1::StreamId::try_new(format!(
+    let key = SourceProgressKey::Stream(drasi_lib::graph::StreamId::try_new(format!(
         "{source_id}/out"
     ))?);
     let initial = core.get_query_progress_metrics()?;

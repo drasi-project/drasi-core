@@ -68,7 +68,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, RwLock};
 
 use crate::component_events::ComponentType;
-use crate::computation::v1::{ComponentRole, ComponentSemanticKind};
+use crate::graph::{ComponentRole, ComponentSemanticKind};
 use crate::ComponentId;
 
 /// Component categories in logs, including processing roles.

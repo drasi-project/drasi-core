@@ -29,7 +29,7 @@ use std::{
 
 use async_trait::async_trait;
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 struct SourceFactory {
     descriptor: FactoryDescriptor,
@@ -71,9 +71,9 @@ fn factory(fail: bool, creates: Arc<AtomicUsize>) -> Arc<SourceFactory> {
 impl ComponentFactory for SourceFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -603,9 +603,9 @@ impl Drop for ActiveConstruction {
 impl ComponentFactory for PendingFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

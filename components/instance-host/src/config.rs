@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use drasi_lib::{
-    computation::v1::{ComponentConstruction, ComponentId, ConfigurationValue},
+    graph::{ComponentConstruction, ComponentId, ConfigurationValue},
     management::DesiredInstance,
 };
 use serde::{Deserialize, Serialize};

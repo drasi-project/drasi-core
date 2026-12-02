@@ -4,8 +4,8 @@
 use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::computation::InMemoryComputationProvider;
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_core::graph::InMemoryComputationProvider;
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -38,8 +38,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -107,7 +107,7 @@ async fn myisam_rows() -> Result<()> {
     let source = MySqlSource::new(numeric_id(77), stream("changes"), settings, None)?;
     let mut builder = ComponentBatch::builder()
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-2")
                 .expect("fixture component name"),
             Box::new(source),
         )
@@ -136,13 +136,11 @@ async fn myisam_rows() -> Result<()> {
         outputs.push(receiver);
         builder = builder
             .transformer(
-                drasi_lib::computation::v1::ComponentName::try_new(name)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 Box::new(query.into_component()),
             )
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new(sink)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(sink).expect("fixture component name"),
                 Box::new(Sink {
                     descriptor: ComponentDescriptor::try_new(
                         id(sink),

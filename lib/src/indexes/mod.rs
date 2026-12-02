@@ -24,7 +24,7 @@
 //!   [`crate::builder::DrasiLibBuilder::with_default_index_provider`].
 //!
 //! Index providers are static-only plugins: a provider plugin (for example
-//! `drasi_index_rocksdb::computation::plugin()`) publishes a factory that
+//! `drasi_index_rocksdb::provider::plugin()`) publishes a factory that
 //! the host links in process and uses to construct the
 //! [`ComputationIndexProvider`](crate::indexes::ComputationIndexProvider). The Host SDK constructs providers from
 //! registered plugins (`HostManagementResources::with_provider_instance` and
@@ -50,7 +50,7 @@
 //!
 //! ```no_run
 //! use drasi_index_rocksdb::{
-//!     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+//!     provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 //! };
 //! use drasi_lib::{DrasiLib, Query, StorageBackendRef};
 //! use std::sync::Arc;
@@ -80,7 +80,7 @@ pub mod config;
 mod providers;
 
 pub use config::{StorageBackendRef, StorageBackendSpec};
-pub use drasi_core::computation::ComputationIndexProvider;
+pub use drasi_core::graph::ComputationIndexProvider;
 pub use providers::{IndexProviders, UnknownIndexProvider};
 
 #[cfg(test)]

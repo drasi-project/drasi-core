@@ -51,7 +51,7 @@ use std::sync::Arc;
 ///
 /// ```no_run
 /// use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-/// use drasi_lib::computation::v1::{ComponentId, StreamId};
+/// use drasi_lib::graph::{ComponentId, StreamId};
 /// use std::num::NonZeroUsize;
 ///
 /// # async fn example() -> anyhow::Result<()> {

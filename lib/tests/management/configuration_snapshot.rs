@@ -19,7 +19,7 @@ use fixture_support::lifecycle_contexts;
 
 use async_trait::async_trait;
 use computation_support::component as id;
-use drasi_lib::{computation::v1::*, DrasiLib, Query};
+use drasi_lib::{graph::*, DrasiLib, Query};
 use serde_json::json;
 use std::{
     collections::BTreeMap,
@@ -51,8 +51,8 @@ impl Configured {
 
 #[async_trait]
 impl ComputationComponent for Configured {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -61,24 +61,22 @@ impl ComputationComponent for Configured {
         self.reads.fetch_add(1, Ordering::SeqCst);
         Ok(json!({"setting": self.setting}))
     }
-    fn management(&self) -> Option<&dyn drasi_lib::computation::v1::ComponentManagement> {
+    fn management(&self) -> Option<&dyn drasi_lib::graph::ComponentManagement> {
         Some(self)
     }
-    fn management_mut(
-        &mut self,
-    ) -> Option<&mut dyn drasi_lib::computation::v1::ComponentManagement> {
+    fn management_mut(&mut self) -> Option<&mut dyn drasi_lib::graph::ComponentManagement> {
         Some(self)
     }
     drasi_lib::passive_component_lifecycle!();
 }
 
 #[async_trait]
-impl drasi_lib::computation::v1::ComponentManagement for Configured {
+impl drasi_lib::graph::ComponentManagement for Configured {
     async fn apply(
         &mut self,
-        _apply: &drasi_lib::computation::v1::ApplyContext,
+        _apply: &drasi_lib::graph::ApplyContext,
         context: ComponentUpdateContext,
-    ) -> std::result::Result<(), drasi_lib::computation::v1::ApplyError> {
+    ) -> std::result::Result<(), drasi_lib::graph::ApplyError> {
         assert_eq!(
             context.plan,
             ComponentUpdatePlan {
@@ -309,9 +307,9 @@ impl Factory {
 impl ComponentFactory for Factory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -559,8 +557,8 @@ fn opaque_components_export_an_explicit_configuration_error_not_an_empty_configu
     struct Opaque(ComponentDescriptor);
     #[async_trait]
     impl ComputationComponent for Opaque {
-        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-            drasi_lib::computation::v1::ComponentDescription::undeclared()
+        fn description(&self) -> drasi_lib::graph::ComponentDescription {
+            drasi_lib::graph::ComponentDescription::undeclared()
         }
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.0

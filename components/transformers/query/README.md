@@ -49,11 +49,11 @@ The host explicitly chooses the implementation. For a separately built stock
 query library:
 
 ```rust
-use drasi_host_sdk::computation;
+use drasi_host_sdk::plugins;
 use drasi_lib::DrasiLib;
 
 async fn build(path: &std::path::Path) -> anyhow::Result<DrasiLib> {
-    let plugin = computation::load(path)?;
+    let plugin = plugins::load(path)?;
     Ok(DrasiLib::builder()
         .with_query_factory(plugin.query_factory()?)
         .build()

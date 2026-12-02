@@ -3,7 +3,7 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
+use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
 use drasi_lib::observability::ExecutionContext;
 use drasi_source_grpc::proto::admission as proto;
 use std::{future::Future, num::NonZeroUsize};
@@ -51,11 +51,11 @@ impl drasi_core::interface::SessionControl for GatedSession {
     }
 }
 fn gated_indexes(
-    original: drasi_core::computation::ComputationIndexes,
+    original: drasi_core::graph::ComputationIndexes,
     gate: Arc<CommitGate>,
-) -> Result<drasi_core::computation::ComputationIndexes> {
+) -> Result<drasi_core::graph::ComputationIndexes> {
     use drasi_core::{
-        computation::{ComputationIndexes, ComputationResource, TransactionDomain},
+        graph::{ComputationIndexes, ComputationResource, TransactionDomain},
         interface::IndexSet,
     };
     let control: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(GatedSession {
@@ -1050,7 +1050,7 @@ async fn late_network_subscribers_read_the_journal_and_replay_what_they_missed()
                     let before = untouched(&control);
                     let handle = control
                         .add_component(ComponentAddition::new(
-                            drasi_lib::computation::v1::ComponentName::try_new("late-sink")?,
+                            drasi_lib::graph::ComponentName::try_new("late-sink")?,
                             ConstructedComponent::sink(Box::new(Capture {
                                 descriptor: ComponentDescriptor::try_new(
                                     late_id.clone(),
@@ -1122,8 +1122,8 @@ struct Capture {
 }
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1184,7 +1184,7 @@ impl Harness {
         let timeout_ms = gate.as_ref().map_or(2000, |(_, timeout)| *timeout);
         let gate = gate.map(|(gate, _)| gate);
         let indexes = Arc::new(
-            drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+            drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
                 path,
                 drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
             ),
@@ -1270,13 +1270,13 @@ impl Harness {
             })?
             .provide_resource(resource.clone(), channel.resource())?
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                     .expect("fixture component name"),
                 specification,
                 factory,
             )
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                     .expect("fixture component name"),
                 Box::new(Capture {
                     descriptor: ComponentDescriptor::try_new(

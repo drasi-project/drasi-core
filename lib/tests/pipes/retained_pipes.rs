@@ -22,7 +22,7 @@ use crate::support::computation as computation_support;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn memory(capacity: usize, policy: RetentionPolicy) -> Arc<MemoryEnvelopeStore> {
     Arc::new(MemoryEnvelopeStore::new(
@@ -435,8 +435,8 @@ struct AcceptanceOnlySink(ComponentDescriptor);
 
 #[async_trait::async_trait]
 impl ComputationComponent for AcceptanceOnlySink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -710,13 +710,13 @@ async fn cancellation_revokes_admitted_sends_and_acks_before_the_store_mutation(
 mod durable {
     use super::*;
     use drasi_core::{
-        computation::{
+        graph::{
             ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
         },
         interface::{CheckpointKey, IndexError, IndexSet, OutputPartition, SessionControl},
     };
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::result::Result;
 

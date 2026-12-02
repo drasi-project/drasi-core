@@ -8,14 +8,14 @@ use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::Arc, time:
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use tokio::sync::{mpsc, Semaphore};
 
 const SOURCE: &str = "90f602e4-6310-47d2-b9d9-e774629624c1";
@@ -123,8 +123,8 @@ struct Source {
 
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -199,8 +199,8 @@ struct ScheduledRelay {
 
 #[async_trait]
 impl ComputationComponent for ScheduledRelay {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -235,8 +235,8 @@ impl Transformer for ScheduledRelay {
 
 #[async_trait]
 impl ComputationComponent for AcknowledgingSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -275,8 +275,8 @@ impl EnvelopeSink for AcknowledgingSink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

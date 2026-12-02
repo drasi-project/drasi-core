@@ -1,7 +1,7 @@
 # Merge sources by source-change time
 
 `SourceTimeMergeTransformer` is an opt-in transformer under
-`drasi_lib::computation::v1`. It combines declared source streams into one
+`drasi_lib::graph`. It combines declared source streams into one
 nondecreasing source-time stream, including reordering events from the same
 source. It is available without a feature flag.
 
@@ -51,7 +51,7 @@ can be supplied directly.
 
 ```rust,ignore
 use std::num::NonZeroUsize;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 let definition = SourceTimeMergeDefinition {
     graph_id: "orders-processing".into(),

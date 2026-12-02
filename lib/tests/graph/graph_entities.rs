@@ -32,7 +32,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use computation_support::*;
 use drasi_core::models::{Element, ElementValue, SourceChange};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn plugin(id: &str, version: &str) -> PluginIdentity {
     PluginIdentity {
@@ -101,35 +101,26 @@ fn service(
 
 #[async_trait]
 impl ComputationComponent for IdleService {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
 
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.running = true;
         Ok(())
     }
 
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         self.running = false;
         Ok(())
     }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -252,9 +243,9 @@ fn factory(spec: &ComponentSpecification, fail: bool) -> Arc<ServiceFactory> {
 impl ComponentFactory for ServiceFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -1943,9 +1934,9 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
         .expect("declare indexes")
         .provide_resource(
             resource("source"),
-            drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryComputationProvider),
             ),
         )
         .expect("provide indexes")

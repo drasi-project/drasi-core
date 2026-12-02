@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use anyhow::Result;
 use drasi_host_sdk::management::{ConfigurationReferences, HostConfigurationResolver};
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     ConfigurationResolverResource, ConfigurationSchema, ConfigurationValue, ResourceHandle,
     ResourceId, ResourceRole,
 };
@@ -42,7 +42,7 @@ fn schema() -> ConfigurationSchema {
         ),
     ])
     .expect("definition");
-    drasi_host_sdk::computation::runtime_configuration_schema(&definition.schema())
+    drasi_host_sdk::plugins::runtime_configuration_schema(&definition.schema())
 }
 
 fn resources() -> (ResourceId, BTreeMap<ResourceId, ResourceHandle>) {
@@ -178,10 +178,10 @@ async fn http_webhook_and_bootstrap_secrets_resolve_from_secret_references() -> 
                 "template": {"id": "{{item.id}}", "labels": ["Item"]}}]},
         }]}})
     };
-    let source = drasi_host_sdk::computation::runtime_configuration_schema(
+    let source = drasi_host_sdk::plugins::runtime_configuration_schema(
         &drasi_source_http::HttpSourceConfig::definition().schema(),
     );
-    let provider = drasi_host_sdk::computation::runtime_configuration_schema(
+    let provider = drasi_host_sdk::plugins::runtime_configuration_schema(
         &drasi_bootstrap_http::definition().schema(),
     );
     let secret = json!({"kind": "Secret", "name": "token"});

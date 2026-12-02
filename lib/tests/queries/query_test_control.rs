@@ -12,7 +12,7 @@ use drasi_core::models::{
 };
 use drasi_lib::{
     channels::QuerySubscriptionResponse,
-    computation::v1::{
+    graph::{
         ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId, ComponentLifecycle,
         ComponentSemanticKind, ComputationComponent, Endpoint, EnvelopeSource, GraphChangeCodec,
         OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
@@ -262,7 +262,7 @@ async fn production_default_scheduler_uses_wall_clock_without_test_controls() ->
 mod controlled {
     use super::*;
     use drasi_core::{
-        computation::{
+        graph::{
             ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
         },
         interface::{
@@ -270,10 +270,10 @@ mod controlled {
         },
     };
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use drasi_lib::{
-        computation::v1::QueryPublicationMode, test_support::QueryTestControl, StorageBackendRef,
+        graph::QueryPublicationMode, test_support::QueryTestControl, StorageBackendRef,
     };
     use std::sync::atomic::{AtomicU8, Ordering};
     use tokio::sync::Notify;

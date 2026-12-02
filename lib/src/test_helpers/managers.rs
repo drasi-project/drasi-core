@@ -35,7 +35,7 @@ pub(crate) async fn empty_core() -> Arc<DrasiLib> {
         Arc::new(config),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
     );
-    core.register_query_factory(crate::computation::v1::test_query_factory())
+    core.register_query_factory(crate::graph::test_query_factory())
         .expect("explicit reference factory");
     core.initialize().await.expect("computation fixture");
     Arc::new(core)
@@ -101,9 +101,7 @@ impl QueryManager {
 
 pub(crate) fn assert_query_implementation(_core: &DrasiLib, query: &dyn crate::queries::Query) {
     assert!(
-        query
-            .as_any()
-            .is::<crate::computation::runtime::GraphQuery>(),
+        query.as_any().is::<crate::graph::runtime::GraphQuery>(),
         "queries must execute through the computation runtime"
     );
 }

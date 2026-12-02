@@ -8,7 +8,7 @@ use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
     models::{Element, ElementValue, SourceChange},
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_network_common::{proto::source, wire};
 use drasi_reaction_grpc::GrpcSinkConfig;
 use drasi_reaction_http::HttpSinkConfig;

@@ -17,7 +17,7 @@ use crate::support::computation as computation_support;
 use anyhow::Result;
 use async_trait::async_trait;
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,

@@ -73,23 +73,21 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, ElementIndex, ElementStream, IndexError, IndexSet,
         OutputPartition, SessionControl, SourceCheckpoint,
     },
     models::{Element, ElementReference},
 };
-use drasi_host_sdk::computation::{
+use drasi_host_sdk::plugins::{
     self, PluginBootstrapFactory, PluginBootstrapNodeFactory, PluginLibrary,
     PluginSourceBootstrapResource,
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1018,7 +1016,7 @@ fn load(name: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-test-plugins",
         library.display()
     );
-    computation::load(library)
+    plugins::load(library)
 }
 
 struct Settings(Value);
@@ -1341,7 +1339,7 @@ fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
     if let Some(factory) = FACTORY.get() {
         return Ok(factory.clone());
     }
-    let factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?
     .query_factory()?;

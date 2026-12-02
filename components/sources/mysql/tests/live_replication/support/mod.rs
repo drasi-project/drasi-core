@@ -15,7 +15,7 @@ pub use source::MySqlSource;
 
 #[allow(dead_code)]
 pub mod lifecycle_ctx {
-    use drasi_lib::computation::v1::{CancellationToken, OperationScope};
+    use drasi_lib::graph::{CancellationToken, OperationScope};
     pub use drasi_lib::test_support::lifecycle_contexts::*;
 
     /// Keeps a context alive for futures that outlive the calling statement.

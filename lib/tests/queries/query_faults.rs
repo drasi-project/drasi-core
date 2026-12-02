@@ -22,9 +22,7 @@ use query_support::plugin_query;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, FutureElementRef, FutureQueue, IndexError, IndexSet,
         LiveResultsWriter, OutboxPageLimits, OutputPartition, PushType, RowMutation,
@@ -33,9 +31,9 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{
     collections::{HashMap, VecDeque},
     num::NonZeroUsize,
@@ -375,7 +373,7 @@ impl ComputationIndexProvider for Provider {
     fn is_volatile(&self) -> bool {
         false
     }
-    fn durability(&self) -> drasi_core::computation::StorageDurability {
+    fn durability(&self) -> drasi_core::graph::StorageDurability {
         self.inner.durability()
     }
 }

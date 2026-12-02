@@ -50,7 +50,7 @@ pub(crate) fn declare_delivery(
             resource("delivery"),
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(drasi_lib::computation::v1::ConsumerDeliveryResource {
+                Arc::new(drasi_lib::graph::ConsumerDeliveryResource {
                     provider: rocks(path)?,
                     options: delivery_options(),
                 }),
@@ -61,7 +61,7 @@ pub(crate) fn declare_delivery(
 /// The flat sink specification: literal fields, the password as a secret
 /// reference to `sink-password`, and the delivery dependency.
 pub(crate) fn sink_specification(
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
     settings: &Value,
 ) -> Result<ComponentSpecification> {
     let mut literal = settings.clone();
@@ -84,11 +84,11 @@ pub(crate) fn sink_specification(
 }
 
 pub(crate) async fn consumer(
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
     component: &str,
     configuration: Value,
     path: &Path,
-) -> Result<computation::PluginConsumerProxy> {
+) -> Result<plugins::PluginConsumerProxy> {
     let inputs = sink_inputs::inputs_for(&configuration);
     let mut consumer = factory
         .create_consumer(
@@ -148,7 +148,7 @@ fn settings(database: &Database, template: &str) -> Value {
     settings
 }
 
-fn factory(plugin: &[Arc<PluginLibrary>]) -> Result<Arc<computation::PluginComponentFactory>> {
+fn factory(plugin: &[Arc<PluginLibrary>]) -> Result<Arc<plugins::PluginComponentFactory>> {
     plugin[2]
         .factories()
         .iter()
@@ -178,7 +178,7 @@ async fn rows_of(database: &Database, component: &str) -> Result<String> {
 /// failing procedure rolls back with its operation.
 pub(crate) async fn procedure_lifecycle(
     database: &Database,
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let wait = input("left", 1, &[item(900, "held")])?;
@@ -268,10 +268,7 @@ pub(crate) async fn procedure_lifecycle(
 
 /// More than 4 096 changes in one input, delivered one transaction per
 /// operation with the cursor tracking the completed prefix.
-async fn large_input(
-    database: &Database,
-    factory: &computation::PluginComponentFactory,
-) -> Result<()> {
+async fn large_input(database: &Database, factory: &plugins::PluginComponentFactory) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let changes: Vec<_> = (1..=5000).map(|id| item(id, "bulk")).collect();
     let large = input("left", 10, &changes)?;
@@ -308,7 +305,7 @@ async fn large_input(
 /// resumes there; a lost local ledger replays without duplicate effects.
 async fn partial_failure_replay(
     database: &Database,
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
 ) -> Result<()> {
     database
         .sql(
@@ -377,7 +374,7 @@ async fn partial_failure_replay(
 /// reconnects inside the same activation.
 async fn reconnect_after_kill(
     database: &Database,
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut sink = consumer(
@@ -413,10 +410,7 @@ async fn reconnect_after_kill(
 }
 
 /// Erase removes only this owner's rows and is idempotent.
-async fn erase_twice(
-    database: &Database,
-    factory: &computation::PluginComponentFactory,
-) -> Result<()> {
+async fn erase_twice(database: &Database, factory: &plugins::PluginComponentFactory) -> Result<()> {
     let directory = tempfile::tempdir()?;
     for (component, sequence) in [("erased-procedures", 40), ("kept-procedures", 41)] {
         let mut sink = consumer(
@@ -458,7 +452,7 @@ async fn erase_twice(
 /// `maxStreams` bounds the streams one owner may hold.
 async fn stream_capacity(
     database: &Database,
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let mut configuration = settings(database, CALL);
@@ -599,7 +593,7 @@ fn volatile_input(incarnation: &str, sequence: u64, id: i64, value: &str) -> Res
 /// atLeastOnce`; a new run starts a fresh cursor on the same stream row.
 async fn volatile_queries(
     database: &Database,
-    factory: &Arc<computation::PluginComponentFactory>,
+    factory: &Arc<plugins::PluginComponentFactory>,
 ) -> Result<()> {
     const FIRST: &str = "6d1c2f0e-0d8b-4f43-9a5e-2a3b8c1d0e01";
     const SECOND: &str = "6d1c2f0e-0d8b-4f43-9a5e-2a3b8c1d0e02";
@@ -676,14 +670,11 @@ async fn volatile_queries(
 struct IdleFeed(ComponentDescriptor);
 #[async_trait]
 impl ComputationComponent for IdleFeed {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::new(
-            drasi_lib::computation::v1::ProgressPersistence::Stateless,
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::new(
+            drasi_lib::graph::ProgressPersistence::Stateless,
         )
-        .with_outputs(
-            &self.0,
-            drasi_lib::computation::v1::OutputDescription::UNTRACKED,
-        )
+        .with_outputs(&self.0, drasi_lib::graph::OutputDescription::UNTRACKED)
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -703,7 +694,7 @@ impl EnvelopeSource for IdleFeed {
 /// stay in the graph. With `deliveryGuarantee: atLeastOnce` the edge binds.
 async fn graph_refuses_volatile_queries(
     database: &Database,
-    factory: &Arc<computation::PluginComponentFactory>,
+    factory: &Arc<plugins::PluginComponentFactory>,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let build = |mut configuration: Value| -> Result<ComputationGraph> {
@@ -732,7 +723,7 @@ async fn graph_refuses_volatile_queries(
             })?
             .provide_resource(
                 resource("memory"),
-                drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+                drasi_lib::graph::QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
                     Arc::new(InMemoryComputationProvider),
                 ),
@@ -763,7 +754,7 @@ async fn graph_refuses_volatile_queries(
                 resource("delivery"),
                 ResourceHandle::new(
                     ResourceRole::IndexBackend,
-                    Arc::new(drasi_lib::computation::v1::ConsumerDeliveryResource {
+                    Arc::new(drasi_lib::graph::ConsumerDeliveryResource {
                         provider: rocks(&directory.path().join("delivery"))?,
                         options: delivery_options(),
                     }),

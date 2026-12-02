@@ -16,13 +16,13 @@ use std::{
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{ComputationIndexProvider, InMemoryComputationProvider},
+    graph::{ComputationIndexProvider, InMemoryComputationProvider},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, ApplicationSourceHandle};
 use drasi_lib::{
-    computation::v1::*,
     config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
+    graph::*,
     DrasiLib, Query,
 };
 use serde_json::{json, Value};
@@ -362,8 +362,8 @@ async fn exercise(
 }
 
 /// The continuous query plugin, loaded statically.
-fn query_plugin() -> Result<Arc<drasi_host_sdk::computation::PluginLibrary>> {
-    drasi_host_sdk::computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
+fn query_plugin() -> Result<Arc<drasi_host_sdk::plugins::PluginLibrary>> {
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
 }
 
 async fn run_application(options: &Options) -> Result<Value> {
@@ -448,8 +448,8 @@ macro_rules! component {
     ($type:ty) => {
         #[async_trait]
         impl ComputationComponent for $type {
-            fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-                drasi_lib::computation::v1::ComponentDescription::undeclared()
+            fn description(&self) -> drasi_lib::graph::ComponentDescription {
+                drasi_lib::graph::ComponentDescription::undeclared()
             }
             fn descriptor(&self) -> &ComponentDescriptor {
                 &self.descriptor
@@ -552,7 +552,7 @@ async fn run_plugins(options: &Options) -> Result<Value> {
     };
     let provider: Arc<dyn ComputationIndexProvider> = if let Some(directory) = &directory {
         Arc::new(
-            drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+            drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
                 directory.path(),
                 drasi_index_rocksdb::RocksIndexOptions::new(
                     false,

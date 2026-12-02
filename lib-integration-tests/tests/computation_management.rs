@@ -13,15 +13,15 @@ use std::{
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_config_store_redb::{ConfigurationStoreOptions, RedbConfigurationStore};
-use drasi_lib::{computation::v1::*, management::*, DrasiLib};
+use drasi_lib::{graph::*, management::*, DrasiLib};
 use serde_json::{json, Value};
 
 struct IdleQueryInput(ComponentDescriptor);
 
 #[async_trait]
 impl ComputationComponent for IdleQueryInput {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -42,9 +42,9 @@ struct IdleQueryInputFactory(FactoryDescriptor);
 impl ComponentFactory for IdleQueryInputFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
@@ -229,8 +229,8 @@ struct StartGate {
 
 #[async_trait]
 impl ComputationComponent for Service {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -238,7 +238,7 @@ impl ComputationComponent for Service {
     fn configuration(&self) -> Result<Value> {
         Ok(self.config.clone())
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
         if let Some(gate) = &self.start_gate {
             gate.starts.fetch_add(1, Ordering::SeqCst);
             gate.entered.notify_one();
@@ -246,16 +246,13 @@ impl ComputationComponent for Service {
         }
         Ok(())
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
         Ok(())
     }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -301,9 +298,9 @@ impl Factory {
 impl ComponentFactory for Factory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -556,7 +553,7 @@ async fn persistence_is_optional_and_object_injection_remains_lightweight() -> R
     )?;
     let injected = core
         .add_computation_component(ComponentAddition::new(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-addition-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-addition-1")
                 .expect("fixture component name"),
             ConstructedComponent::service(Box::new(Service {
                 descriptor,
@@ -2075,8 +2072,8 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
     impl ComponentFactory for BlockingFactory {
         fn describe(
             &self,
-            context: &drasi_lib::computation::v1::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
+            context: &drasi_lib::graph::ConstructionContext,
+        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
             self.inner.describe(context)
         }
         fn descriptor(&self) -> &FactoryDescriptor {
@@ -2314,7 +2311,7 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
     )?;
     let batch = ComponentBatch::builder()
         .service(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-service-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-service-1")
                 .expect("fixture component name"),
             Box::new(Service {
                 descriptor: descriptor.clone(),
@@ -2399,8 +2396,8 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
     impl ComponentFactory for GatedFactory {
         fn describe(
             &self,
-            context: &drasi_lib::computation::v1::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
+            context: &drasi_lib::graph::ConstructionContext,
+        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
             self.inner.describe(context)
         }
         fn descriptor(&self) -> &FactoryDescriptor {
@@ -2438,7 +2435,7 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
     let unrelated = tokio::time::timeout(
         Duration::from_secs(2),
         core.add_computation_component(ComponentAddition::new(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-addition-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-addition-2")
                 .expect("fixture component name"),
             ConstructedComponent::service(Box::new(Service {
                 descriptor: ComponentDescriptor::try_new(

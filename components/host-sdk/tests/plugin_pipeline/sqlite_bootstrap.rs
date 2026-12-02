@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::PluginBootstrapProxy;
+use drasi_host_sdk::plugins::PluginBootstrapProxy;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::Scope;
 use futures::{StreamExt, TryStreamExt};
@@ -19,7 +19,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         "missing {}; run make build-plugin-sqlite-plugins",
         path.display()
     );
-    computation::load(path)
+    plugins::load(path)
 }
 
 fn configuration(path: &Path) -> Value {
@@ -60,7 +60,7 @@ fn provider(plugin: &PluginLibrary, path: &Path) -> Result<Arc<PluginBootstrapPr
     )
 }
 
-fn file_factory(plugin: &PluginLibrary) -> Result<&Arc<computation::PluginBootstrapFactory>> {
+fn file_factory(plugin: &PluginLibrary) -> Result<&Arc<plugins::PluginBootstrapFactory>> {
     plugin
         .bootstrap_factories()
         .iter()
@@ -83,7 +83,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
             (true, true),
         ),
     ]);
-    let inventory = |factory: &Arc<computation::PluginBootstrapFactory>| {
+    let inventory = |factory: &Arc<plugins::PluginBootstrapFactory>| {
         let metadata = factory.metadata();
         assert_eq!(metadata.implementation.version.as_ref(), "1");
         assert_eq!(metadata.configuration_version, 1);
@@ -323,7 +323,7 @@ async fn hosted_file_snapshot() -> Result<()> {
         )?;
         let output = Endpoint::new(id("source"), PortId::try_new("out")?);
         // One local provider node serves both queries over separate bootstrap edges.
-        let node = Arc::new(computation::PluginBootstrapNodeFactory::new(
+        let node = Arc::new(plugins::PluginBootstrapNodeFactory::new(
             file_factory(&sqlite_library)?.clone(),
         ));
         let provider = id("provider");

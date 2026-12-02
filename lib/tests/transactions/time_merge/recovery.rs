@@ -5,7 +5,7 @@ use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    computation::{ComputationTransaction, InMemoryComputationProvider},
+    graph::{ComputationTransaction, InMemoryComputationProvider},
     interface::{CheckpointKey, FailureMode},
 };
 use drasi_lib::ComponentName;

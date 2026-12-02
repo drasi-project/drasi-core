@@ -11,7 +11,7 @@ use drasi_contracts::{
     SourceTransactionCodec, SourceTransactionLimits, StreamId, SystemMetadata,
 };
 use drasi_core::{
-    computation::ComputationFutureResult, evaluation::context::QueryPartEvaluationContext,
+    evaluation::context::QueryPartEvaluationContext, graph::ComputationFutureResult,
     interface::IndexError, models::SourceChange,
 };
 

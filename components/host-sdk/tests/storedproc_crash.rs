@@ -50,19 +50,17 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
 };
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginConsumerProxy};
+use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginConsumerProxy};
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -235,7 +233,7 @@ fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
         "missing {}; first run make build-test-plugins",
         library.display()
     );
-    computation::load(library)?
+    plugins::load(library)?
         .factories()
         .iter()
         .find(|factory| factory.consumer_mode().is_some())

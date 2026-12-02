@@ -3,7 +3,7 @@
 
 use super::non_atomic_store::SplitOutputProvider;
 use super::*;
-use drasi_host_sdk::computation::PluginBootstrapResource;
+use drasi_host_sdk::plugins::PluginBootstrapResource;
 
 pub(super) const CRASH_PHASE: &str = "DRASI_QUERY_NON_ATOMIC_CRASH_PHASE";
 
@@ -22,7 +22,7 @@ fn split_query(
             "recovery": recovery,
         }),
         scope(generation),
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider)
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider)
             .with_publication(QueryPublicationMode::NonAtomic),
         None,
     )?;
@@ -53,7 +53,7 @@ fn query(path: &Path, generation: u64) -> Result<PluginComponentProxy> {
         component_id()?,
         json!({"query": QUERY, "publication": "non_atomic"}),
         scope(generation),
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(path)?)
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(path)?)
             .with_publication(QueryPublicationMode::NonAtomic),
         None,
     )

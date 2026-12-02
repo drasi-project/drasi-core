@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    computation::v1::{ComponentConflict, ComponentId, ComponentName, ComponentSemanticKind},
     config::{AssignedQueryConfig, ComponentReference, QueryConfig, QuerySettings},
+    graph::{ComponentConflict, ComponentId, ComponentName, ComponentSemanticKind},
 };
 
 /// Query authoring input. Omitted IDs are assigned by the configuration owner.

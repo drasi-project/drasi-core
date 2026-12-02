@@ -427,8 +427,8 @@ impl GraphTelemetry {
 
     pub(crate) fn publish_components(
         &self,
-        observed: &crate::computation::v1::ObservedGraph,
-        readiness: Option<&crate::computation::v1::ControlPlane>,
+        observed: &crate::graph::ObservedGraph,
+        readiness: Option<&crate::graph::ControlPlane>,
     ) {
         let mut owners = self.owners.lock().unwrap_or_else(|error| {
             log::error!("Publishing poisoned telemetry bindings: {error}");
@@ -441,7 +441,7 @@ impl GraphTelemetry {
                 .filter(|component| component.generation.0 == owner.generation);
             if let Some(component) = current {
                 owner.update_up(
-                    component.lifecycle == crate::computation::v1::ComponentLifecycle::Running
+                    component.lifecycle == crate::graph::ComponentLifecycle::Running
                         && component.started
                         && !component.exhausted
                         && component.failure.is_none()

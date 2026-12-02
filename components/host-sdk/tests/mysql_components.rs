@@ -7,12 +7,12 @@
 mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
-use drasi_host_sdk::computation::{self, PluginLibrary};
+use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     num::NonZeroUsize,
@@ -64,8 +64,8 @@ struct Capture {
 }
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -129,7 +129,7 @@ fn source_configuration(settings: &Value, mode: Value) -> Value {
 /// The managed source definition: literal fields, the password as a secret
 /// reference to `source-password`.
 fn source_specification(
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
     settings: &Value,
     mode: Value,
 ) -> Result<ComponentSpecification> {
@@ -163,11 +163,11 @@ fn bootstrap_configuration(settings: &Value) -> Value {
 /// stream from the session. Paired providers are opened by the source's
 /// coordinator through the graph's bootstrap lane (see [`tracked_graph`]).
 fn bootstrap_provider(
-    bootstrap: &computation::PluginBootstrapFactory,
+    bootstrap: &plugins::PluginBootstrapFactory,
     query: ComponentId,
     configuration: Value,
     owner: Option<Arc<QuerySourceProgress>>,
-) -> Result<Arc<computation::PluginBootstrapProxy>> {
+) -> Result<Arc<plugins::PluginBootstrapProxy>> {
     anyhow::ensure!(
         !bootstrap.requires_source_bootstrap(),
         "a paired MySQL provider serves its source's subscribers through the graph"
@@ -195,8 +195,8 @@ fn source_limits(settings: &Value) -> Result<SourceTransactionLimits> {
     }))?)
 }
 
-fn name(value: &str) -> drasi_lib::computation::v1::ComponentName {
-    drasi_lib::computation::v1::ComponentName::try_new(value).expect("fixture component name")
+fn name(value: &str) -> drasi_lib::graph::ComponentName {
+    drasi_lib::graph::ComponentName::try_new(value).expect("fixture component name")
 }
 
 fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
@@ -227,7 +227,7 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     ]
     .into_iter()
     .map(|name| {
-        computation::load(directory.join(format!(
+        plugins::load(directory.join(format!(
             "{}drasi_{name}{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
@@ -317,7 +317,7 @@ fn plugin_query(
     owner: Option<Arc<QuerySourceProgress>>,
     transactions: Option<SourceTransactionLimits>,
     bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
-) -> Result<(computation::PluginComponentProxy, QueryRows)> {
+) -> Result<(plugins::PluginComponentProxy, QueryRows)> {
     plugin_query_bootstrapped(definition, indexes, owner, transactions, bootstrap, false)
 }
 
@@ -331,7 +331,7 @@ fn plugin_query_bootstrapped(
     transactions: Option<SourceTransactionLimits>,
     bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
     graph_bootstrap: bool,
-) -> Result<(computation::PluginComponentProxy, QueryRows)> {
+) -> Result<(plugins::PluginComponentProxy, QueryRows)> {
     let mut configuration = json!({
         "query": definition.query,
         "stream": definition.output_stream,
@@ -354,11 +354,11 @@ fn plugin_query_bootstrapped(
             definition.id.clone(),
             configuration,
             scope(),
-            &drasi_host_sdk::computation::PluginProcessingResource::new(indexes),
+            &drasi_host_sdk::plugins::PluginProcessingResource::new(indexes),
             owner,
         )?;
     if let Some(provider) = bootstrap {
-        query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(provider)))?;
+        query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(provider)))?;
     }
     let reader = query
         .output_readers()
@@ -392,7 +392,7 @@ fn output_stream(label: &str) -> StreamId {
 fn query_branch(
     builder: ComponentBatchBuilder,
     label: &str,
-    query: computation::PluginComponentProxy,
+    query: plugins::PluginComponentProxy,
     sender: mpsc::Sender<ChangeEnvelope>,
     input: Box<dyn PipeProvider>,
 ) -> Result<ComponentBatchBuilder> {
@@ -537,9 +537,7 @@ async fn tracked_graph(
         .bind_stream(endpoint("source", "out"), stream("changes"));
     // The paired provider on the source's bootstrap input serves each query's
     // snapshot and catch-up through the graph.
-    let provider = Arc::new(computation::PluginBootstrapNodeFactory::new(
-        bootstrap.clone(),
-    ));
+    let provider = Arc::new(plugins::PluginBootstrapNodeFactory::new(bootstrap.clone()));
     builder = builder
         .component(
             name("provider"),

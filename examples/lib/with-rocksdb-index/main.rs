@@ -57,16 +57,16 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 use drasi_core::interface::FailureMode;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{
+use drasi_host_sdk::plugins::{
     IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
 };
 use drasi_lib::application::ApplicationBootstrapProvider;
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use drasi_reaction_log::STANDARD_LOG;
 use drasi_source_http::NETWORK_HTTP_SOURCE;
 use serde_json::json;
@@ -183,7 +183,7 @@ async fn main() -> Result<()> {
 }
 
 async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    let rocksdb = PluginLibrary::from_definition(drasi_index_rocksdb::computation::plugin()?)?;
+    let rocksdb = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
     let entry = rocksdb
         .index_providers()
         .first()

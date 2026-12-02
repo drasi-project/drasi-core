@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_lib::{computation::v1::*, management::*, DrasiLib};
+use drasi_lib::{graph::*, management::*, DrasiLib};
 use tokio::sync::Notify;
 
 fn id(value: &str) -> ResourceId {
@@ -669,9 +669,9 @@ struct UserFactory(FactoryDescriptor);
 impl ComponentFactory for UserFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0

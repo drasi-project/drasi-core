@@ -5,7 +5,7 @@
 //! output numbering on its port, even when the restart opens a new epoch.
 
 use super::*;
-use drasi_host_sdk::computation::PluginBootstrapResource;
+use drasi_host_sdk::plugins::PluginBootstrapResource;
 use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource, PropertyMapBuilder,
 };
@@ -264,7 +264,7 @@ impl ComputationBootstrapProvider for ResettingSnapshot {
 }
 
 async fn transform_one(
-    query: &mut drasi_host_sdk::computation::PluginComponentProxy,
+    query: &mut drasi_host_sdk::plugins::PluginComponentProxy,
     value: i64,
     sequence: u64,
 ) -> Result<OutputEnvelope> {
@@ -300,7 +300,7 @@ async fn reset_epochs_continue_above_the_floor() -> Result<()> {
         component_id()?,
         json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(snapshot.clone())))?;

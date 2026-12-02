@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use futures::poll;
 
 fn nonzero(value: usize) -> NonZeroUsize {
@@ -369,10 +369,10 @@ async fn retirement_releases_bytes_but_cancelled_publication_does_not_consume_th
 
 mod durable {
     use super::*;
-    use drasi_core::computation::{ComputationIndexProvider, ComputationIndexes};
+    use drasi_core::graph::{ComputationIndexProvider, ComputationIndexes};
     use drasi_core::interface::{OutboxPageLimits, OutputPartition};
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::path::Path;
 
@@ -827,7 +827,7 @@ mod durable {
 
     #[tokio::test]
     async fn paged_shared_startup_rejects_corruption_beyond_the_first_page() -> Result<()> {
-        use drasi_core::computation::ComputationTransaction;
+        use drasi_core::graph::ComputationTransaction;
         let directory = tempfile::tempdir()?;
         let inputs = admitted_outputs(&directory.path().join("inputs")).await?;
         let group = SharedStorageGroup::new(

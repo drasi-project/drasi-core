@@ -190,7 +190,7 @@ pub(crate) fn discarded_pending(oldest: Option<u64>, retain_from: u64, progress:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::computation::v1::*;
+    use crate::graph::*;
     use std::{
         collections::BTreeMap,
         num::NonZeroUsize,
@@ -398,9 +398,9 @@ mod tests {
 
     #[tokio::test]
     async fn paged_retained_reconstruction_restores_current_depth_not_historical_counters() {
-        use drasi_core::{computation::ComputationIndexProvider, interface::OutboxPageLimits};
+        use drasi_core::{graph::ComputationIndexProvider, interface::OutboxPageLimits};
         use drasi_index_rocksdb::{
-            computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+            provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
         };
         let directory = tempfile::TempDir::new().unwrap();
         let open = || async {

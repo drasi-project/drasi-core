@@ -14,8 +14,8 @@ use futures::future::BoxFuture;
 use tokio::sync::{mpsc, oneshot, watch, RwLock};
 
 use super::*;
-use crate::computation::{instance::InstanceGraph, v1::*};
 use crate::error::{OperationFailures, RetainedError};
+use crate::graph::{instance::InstanceGraph, *};
 
 #[cfg(test)]
 #[path = "close_tests.rs"]
@@ -38,8 +38,8 @@ pub(crate) enum AuthoringOperation {
     },
     Initial {
         queries: Vec<crate::config::QueryConfig>,
-        graph_batches: Vec<Arc<crate::computation::instance::PendingComponents>>,
-        graph_factories: Vec<crate::computation::components::ComponentBatchDeclaration>,
+        graph_batches: Vec<Arc<crate::graph::instance::PendingComponents>>,
+        graph_factories: Vec<crate::graph::components::ComponentBatchDeclaration>,
     },
     Edit {
         generations: BTreeMap<ComponentId, ComponentGeneration>,
@@ -57,14 +57,14 @@ enum Command {
         expected: u64,
         request: String,
         operation: AuthoringOperation,
-        activation: crate::computation::instance::StartupCancellation,
+        activation: crate::graph::instance::StartupCancellation,
         reply: oneshot::Sender<Result<AcceptanceReceipt>>,
     },
     AcceptAuto {
         expected: Option<u64>,
         request: Option<String>,
         operation: AuthoringOperation,
-        activation: crate::computation::instance::StartupCancellation,
+        activation: crate::graph::instance::StartupCancellation,
         reply: oneshot::Sender<Result<AcceptanceReceipt>>,
     },
     RestoreSnapshot {
@@ -74,7 +74,7 @@ enum Command {
         reply: oneshot::Sender<Result<AcceptanceReceipt>>,
     },
     Reconcile(
-        crate::computation::instance::StartupCancellation,
+        crate::graph::instance::StartupCancellation,
         oneshot::Sender<Result<ManagementStatus>>,
     ),
     Register(Arc<dyn ComponentFactory>, oneshot::Sender<Result<()>>),
@@ -195,16 +195,16 @@ struct Driver {
     shutdown: Arc<AtomicBool>,
     factories: FactoryRegistry,
     resolver: Arc<dyn ManagementResourceResolver>,
-    runtime: Arc<crate::computation::runtime::Runtime>,
+    runtime: Arc<crate::graph::runtime::Runtime>,
     store: Arc<dyn ConfigurationSession>,
     guarantees: ConfigurationStoreGuarantees,
     current: CommittedConfiguration,
     applied: DesiredTopology,
     pending_realization: Option<PendingRealization>,
-    pending_bindings: Vec<Arc<crate::computation::instance::PendingComponents>>,
+    pending_bindings: Vec<Arc<crate::graph::instance::PendingComponents>>,
     pending_deprovision: BTreeSet<ComponentId>,
     pending_cleanup_target: Option<DesiredInstance>,
-    pending_activation_guard: Option<crate::computation::instance::StartupCancellation>,
+    pending_activation_guard: Option<crate::graph::instance::StartupCancellation>,
     desired: watch::Sender<CommittedConfiguration>,
     status: watch::Sender<ManagementStatus>,
     confirmed: Arc<AtomicBool>,
@@ -218,7 +218,7 @@ struct PendingRealization {
     /// after a failed attempt still erases.
     deprovision: BTreeSet<ComponentId>,
     request: BoxFuture<'static, GraphResult<ReconciliationReport>>,
-    bindings: Vec<Arc<crate::computation::instance::PendingComponents>>,
+    bindings: Vec<Arc<crate::graph::instance::PendingComponents>>,
 }
 
 pub(super) struct ManagedResource {
@@ -274,7 +274,7 @@ impl Management {
         graph: Arc<InstanceGraph>,
         running: Arc<RwLock<bool>>,
         shutdown: Arc<AtomicBool>,
-        runtime: Arc<crate::computation::runtime::Runtime>,
+        runtime: Arc<crate::graph::runtime::Runtime>,
         mut options: ManagementOptions,
     ) -> Result<Self> {
         if let Some(factory) = runtime.query_factory() {
@@ -634,7 +634,7 @@ impl Management {
     }
     pub(crate) async fn reconcile_for_startup(
         &self,
-        mut cancellation: crate::computation::instance::StartupCancellation,
+        mut cancellation: crate::graph::instance::StartupCancellation,
     ) -> Result<ManagementStatus> {
         let control = self.graph.get().await?.control();
         let initial = control.registry_snapshot();
@@ -682,7 +682,7 @@ impl Management {
             return self.status().await;
         }
         let report = cancellation.run(control.start_members(members)).await??;
-        crate::computation::runtime::accept_waiting_start(report, &control.observed())?;
+        crate::graph::runtime::accept_waiting_start(report, &control.observed())?;
         self.status().await
     }
     pub(crate) async fn register(&self, factory: Arc<dyn ComponentFactory>) -> Result<()> {
@@ -1140,7 +1140,7 @@ impl Driver {
     async fn realize(
         &mut self,
         configuration: &DesiredInstance,
-        lifecycle: tokio::sync::OwnedMutexGuard<crate::computation::instance::InstanceLifecycle>,
+        lifecycle: tokio::sync::OwnedMutexGuard<crate::graph::instance::InstanceLifecycle>,
     ) -> ManagementStatus {
         let mut status = ManagementStatus {
             revision: self.current.revision,
@@ -1184,7 +1184,7 @@ impl Driver {
                     &self.current.pending_updates,
                 )
                 .await?;
-            crate::computation::runtime::managed::merge(&mut compiled, queries)?;
+            crate::graph::runtime::managed::merge(&mut compiled, queries)?;
             compiled.definition.resolve_required_relationships();
             let owners = std::mem::take(&mut self.pending_bindings);
             for pending in &owners {
@@ -1349,7 +1349,7 @@ impl Driver {
 
     async fn reconcile_cancellable(
         &mut self,
-        mut cancellation: crate::computation::instance::StartupCancellation,
+        mut cancellation: crate::graph::instance::StartupCancellation,
     ) -> Result<ManagementStatus> {
         let result = cancellation
             .run(self.reconcile_active())
@@ -1700,8 +1700,7 @@ fn observed_definition(
     }
     for record in &desired.queries {
         ids.extend(
-            crate::computation::runtime::graph_query::query_members(&publication, &record.id)
-                .into_keys(),
+            crate::graph::runtime::graph_query::query_members(&publication, &record.id).into_keys(),
         );
     }
     let mut definition = publication
@@ -1796,7 +1795,7 @@ pub(super) fn normalize_for_store(
     {
         let topology = &mut desired.topology;
         anyhow::ensure!(
-            topology.graph_id == crate::computation::components::INSTANCE_GRAPH_ID,
+            topology.graph_id == crate::graph::components::INSTANCE_GRAPH_ID,
             "definition does not belong to the instance ComputationGraph"
         );
         topology.validate_structure()?;
@@ -2076,8 +2075,8 @@ mod recovery_tests {
 
     #[async_trait]
     impl ComputationComponent for Service {
-        fn description(&self) -> crate::computation::v1::ComponentDescription {
-            crate::computation::v1::ComponentDescription::undeclared()
+        fn description(&self) -> crate::graph::ComponentDescription {
+            crate::graph::ComponentDescription::undeclared()
         }
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.0

@@ -7,13 +7,13 @@ use drasi_query_cypher::CypherParser;
 use serde_json::json;
 
 use crate::{
-    computation::{ComputationIndexes, ComputationQuery, ComputationQueryError},
     evaluation::{
         context::{QueryPartEvaluationContext, QueryVariables},
         functions::{aggregation::ValueAccumulator, Count, Function, FunctionRegistry, Sum},
         variable_value::VariableValue,
         EvaluationError,
     },
+    graph::{ComputationIndexes, ComputationQuery, ComputationQueryError},
     in_memory_index::{
         in_memory_element_index::InMemoryElementIndex, in_memory_future_queue::InMemoryFutureQueue,
         in_memory_result_index::InMemoryResultIndex,
@@ -413,7 +413,7 @@ async fn incompatible_insert_and_update_fail_before_changing_the_existing_elemen
                 .unwrap_err();
             assert!(matches!(
                 error,
-                crate::computation::ComputationQueryError::Evaluation(
+                crate::graph::ComputationQueryError::Evaluation(
                     EvaluationError::ElementKindConflict { reference, .. }
                 ) if reference == ElementReference::new("a", "one")
             ));
@@ -731,7 +731,7 @@ async fn stamped_row(
 ) -> (Subject, Vec<QueryPartEvaluationContext>) {
     let store = Store::new();
     let query = store.query_with_pipeline(pipeline_key).await;
-    let mut batch = crate::computation::QueryInputBatch::from(vec![change]);
+    let mut batch = crate::graph::QueryInputBatch::from(vec![change]);
     if let Some(scope) = scope {
         batch = batch.with_input_scope(scope);
     }
@@ -831,8 +831,7 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
         ))
         .await;
     let run = |changes: Vec<SourceChange>, ordering| {
-        crate::computation::QueryInputBatch::new(changes, ordering)
-            .with_input_scope(input_component())
+        crate::graph::QueryInputBatch::new(changes, ordering).with_input_scope(input_component())
     };
     let element = |time: u64, properties: serde_json::Value| Element::Node {
         metadata: metadata(OUTPUT, "one", time),

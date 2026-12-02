@@ -49,7 +49,7 @@ pub struct QueryProgressMetricsSnapshot {
     pub output_generation: u64,
     pub config_hash: u64,
     pub persistent: bool,
-    pub input_sequences: std::collections::BTreeMap<crate::computation::v1::SourceProgressKey, u64>,
+    pub input_sequences: std::collections::BTreeMap<crate::graph::SourceProgressKey, u64>,
     pub output_sequence: u64,
 }
 

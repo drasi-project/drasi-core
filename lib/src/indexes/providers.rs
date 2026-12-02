@@ -14,7 +14,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 
 use super::{StorageBackendRef, StorageBackendSpec};
 

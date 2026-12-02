@@ -115,8 +115,7 @@ async fn partial_fanout() -> Result<()> {
         scope(2),
         provider(&root.join("query"))?,
     )?;
-    rebuild
-        .bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(seed.clone())))?;
+    rebuild.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(seed.clone())))?;
     rebuild.initialize(&crate::hooks::initialize_ctx()).await?;
     let refusal = rebuild
         .start(&crate::hooks::start_ctx())

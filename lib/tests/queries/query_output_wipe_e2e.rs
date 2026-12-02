@@ -17,9 +17,9 @@
 use crate::support::query as query_support;
 
 use anyhow::Result;
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ComponentStatus;
@@ -39,34 +39,34 @@ const QUERY_REJECTED: &str = "MATCH (p:Person RETURN p.name";
 /// persistent queries accept it (the built-in application channel declares a
 /// volatile producer, which persistent query storage refuses).
 struct Feed {
-    descriptor: drasi_lib::computation::v1::ComponentDescriptor,
-    stream: drasi_lib::computation::v1::StreamId,
+    descriptor: drasi_lib::graph::ComponentDescriptor,
+    stream: drasi_lib::graph::StreamId,
     receiver: tokio::sync::mpsc::Receiver<drasi_core::models::SourceChange>,
     sequence: u64,
 }
 
 #[async_trait::async_trait]
-impl drasi_lib::computation::v1::ComputationComponent for Feed {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+impl drasi_lib::graph::ComputationComponent for Feed {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
-    fn descriptor(&self) -> &drasi_lib::computation::v1::ComponentDescriptor {
+    fn descriptor(&self) -> &drasi_lib::graph::ComponentDescriptor {
         &self.descriptor
     }
     drasi_lib::passive_component_lifecycle!();
 }
 
 #[async_trait::async_trait]
-impl drasi_lib::computation::v1::EnvelopeSource for Feed {
-    async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::computation::v1::OutputEnvelope>> {
+impl drasi_lib::graph::EnvelopeSource for Feed {
+    async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::graph::OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);
         };
         self.sequence += 1;
-        Ok(Some(drasi_lib::computation::v1::OutputEnvelope {
+        Ok(Some(drasi_lib::graph::OutputEnvelope {
             execution_context: Default::default(),
-            port: drasi_lib::computation::v1::PortId::try_new("out")?,
-            envelope: drasi_lib::computation::v1::GraphChangeCodec::encode_changes(
+            port: drasi_lib::graph::PortId::try_new("out")?,
+            envelope: drasi_lib::graph::GraphChangeCodec::encode_changes(
                 std::slice::from_ref(&change),
                 self.stream.clone(),
                 self.sequence,
@@ -105,8 +105,8 @@ impl FeedHandle {
 }
 
 /// A [`Feed`] named `name`, ready to add to an instance.
-fn feed_source(name: &str, id: &str) -> (drasi_lib::computation::v1::ComponentBatch, FeedHandle) {
-    use drasi_lib::computation::v1::{
+fn feed_source(name: &str, id: &str) -> (drasi_lib::graph::ComponentBatch, FeedHandle) {
+    use drasi_lib::graph::{
         ComponentBatch, ComponentDescriptor, ComponentId, ComponentSemanticKind, Endpoint,
         GraphChangeCodec, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     };

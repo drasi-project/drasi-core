@@ -177,10 +177,8 @@ fn index_providers_are_static_only() -> anyhow::Result<()> {
         async fn create(
             &self,
             _: &crate::IndexProviderRequest,
-        ) -> anyhow::Result<Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
-            Ok(Arc::new(
-                drasi_core::computation::InMemoryComputationProvider,
-            ))
+        ) -> anyhow::Result<Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
+            Ok(Arc::new(drasi_core::graph::InMemoryComputationProvider))
         }
     }
     let mut declaration = metadata("test/indexes", ProviderCategory::Indexes);

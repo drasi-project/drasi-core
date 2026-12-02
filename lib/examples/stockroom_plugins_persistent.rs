@@ -11,16 +11,16 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, Mutex};
 
@@ -95,8 +95,8 @@ struct Inventory {
 
 #[async_trait]
 impl ComputationComponent for Inventory {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -179,8 +179,8 @@ struct Alerts {
 
 #[async_trait]
 impl ComputationComponent for Alerts {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -189,10 +189,7 @@ impl ComputationComponent for Alerts {
         self.contract.clone()
     }
     drasi_lib::passive_component_lifecycle!(start);
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         self.runner.lock().await.shutdown().await
     }
     drasi_lib::passive_component_lifecycle!(initialize, pause, resume, dispose);
@@ -270,7 +267,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     // guide:end
     let admission = SourceAdmission::new(incoming.clone(), PortId::try_new("out")?).await?;
     // The continuous query plugin, loaded statically.
-    let query_factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let query_factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?
     .query_factory()?;

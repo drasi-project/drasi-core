@@ -25,7 +25,7 @@
 //! settings to reconstruct them. Properties alone do not prove an arbitrary
 //! application object is reconstructible. Factory-backed definitions retain
 //! their explicit recipes in
-//! [`crate::computation::v1::GraphConfigurationSnapshot`]; its
+//! [`crate::graph::GraphConfigurationSnapshot`]; its
 //! `reconstructible_topology` method never invents settings for opaque objects.
 
 use std::collections::HashMap;
@@ -110,7 +110,7 @@ pub struct SourceSnapshot {
 /// A query's configuration and lifecycle status, not its result rows.
 ///
 /// Result rows are represented by
-/// [`QueryResultSnapshot`](crate::computation::v1::QueryResultSnapshot).
+/// [`QueryResultSnapshot`](crate::graph::QueryResultSnapshot).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryConfigurationSnapshot {
     /// Query component identifier

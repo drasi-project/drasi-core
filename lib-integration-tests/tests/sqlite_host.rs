@@ -6,8 +6,8 @@
 //! authenticated REST API.
 
 use anyhow::{Context, Result};
-use drasi_host_sdk::computation::PluginLibrary;
-use drasi_lib::{computation::v1::*, Query};
+use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_lib::{graph::*, Query};
 use drasi_plugin_sdk::{BootstrapSession, Scope, ServedSource};
 use futures::StreamExt;
 use serde_json::{json, Value};
@@ -111,7 +111,7 @@ async fn snapshot_then_live(
         core.add_components(
             bind_rest_token(ComponentBatch::builder(), &mut source)?
                 .component(
-                    drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+                    drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                         .expect("fixture component name"),
                     source,
                     source_factory,

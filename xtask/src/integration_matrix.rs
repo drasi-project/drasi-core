@@ -237,7 +237,7 @@ fn uses_containers(src: &str) -> bool {
 }
 
 fn needs_cdylib_plugins(src: &str) -> bool {
-    src.contains("load_plugin_from_path") || src.contains("computation::load(")
+    src.contains("load_plugin_from_path") || src.contains("plugins::load(")
 }
 
 #[cfg(test)]
@@ -382,7 +382,7 @@ async fn plugins() {
 #[ignore = "requires Podman"]
 async fn database() {
     Command::new("podman");
-    computation::load("plugin");
+    plugins::load("plugin");
 }
 "#,
             ),

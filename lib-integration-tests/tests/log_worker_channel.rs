@@ -24,7 +24,7 @@
 //! attributes those records, and the tasks it spawns, to the component.
 
 use async_trait::async_trait;
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     ComponentBatch, ComponentDescriptor, ComputationComponent, EnvelopeSource, GraphChangeCodec,
     OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StartContext,
     StreamId,
@@ -85,7 +85,7 @@ impl LogSource {
 
     /// A batch adding this source under `name`.
     fn batch(self, name: &str) -> ComponentBatch {
-        let output = drasi_lib::computation::v1::Endpoint::new(
+        let output = drasi_lib::graph::Endpoint::new(
             self.descriptor.id().clone(),
             PortId::try_new("out").expect("port"),
         );
@@ -103,8 +103,8 @@ impl LogSource {
 
 #[async_trait]
 impl ComputationComponent for LogSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -144,10 +144,7 @@ impl ComputationComponent for LogSource {
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
     drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
 
-    async fn dispose(
-        &mut self,
-        _context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, _context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         Ok(())
     }
 }

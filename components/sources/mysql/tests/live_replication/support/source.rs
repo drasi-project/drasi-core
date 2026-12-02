@@ -4,7 +4,7 @@
 use super::MySqlSnapshot;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_mysql_common::replication::{
     description,
     source::{Activation, MySqlSource as Source},
@@ -128,7 +128,7 @@ impl MySqlSource {
 
 #[async_trait]
 impl ComputationComponent for MySqlSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
         description(self.declared, self.inner.descriptor())
     }
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -154,7 +154,7 @@ impl ComputationComponent for MySqlSource {
     }
     /// Waits for progress readiness within the host deadline and
     /// cancellation, then opens replication.
-    async fn start(&mut self, context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> Result<()> {
         let scope = context.scope();
         self.inner
             .start_with(Activation {
@@ -165,37 +165,31 @@ impl ComputationComponent for MySqlSource {
             .await
     }
     /// `Drain` closes replication gracefully; `Abort` cancels the worker.
-    async fn stop(&mut self, context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, context: &drasi_lib::graph::StopContext) -> Result<()> {
         self.inner
             .stop_with(context.mode(), context.scope().deadline())
             .await
     }
     /// The engine validates its configuration at construction and opens no
     /// connection before start.
-    async fn initialize(
-        &mut self,
-        _context: &drasi_lib::computation::v1::InitializeContext,
-    ) -> Result<()> {
+    async fn initialize(&mut self, _context: &drasi_lib::graph::InitializeContext) -> Result<()> {
         Ok(())
     }
     /// The source pauses at a transaction boundary while the
     /// replication connection stays open.
-    async fn pause(&mut self, context: &drasi_lib::computation::v1::PauseContext) -> Result<()> {
+    async fn pause(&mut self, context: &drasi_lib::graph::PauseContext) -> Result<()> {
         let scope = context.scope();
         self.inner
             .pause(scope.deadline(), Some(scope.cancellation()))
             .await
     }
-    async fn resume(&mut self, _context: &drasi_lib::computation::v1::ResumeContext) -> Result<()> {
+    async fn resume(&mut self, _context: &drasi_lib::graph::ResumeContext) -> Result<()> {
         self.inner.resume();
         Ok(())
     }
     /// The source owns no server-side state, so erasing disposal has
     /// nothing to remove; dispose retires the schema reader.
-    async fn dispose(
-        &mut self,
-        _context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, _context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         self.inner.dispose()
     }
 }

@@ -8,8 +8,8 @@
 use super::retained_recovery::replay;
 use super::*;
 use drasi_contracts::QueryRecoveryReader;
-use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::PluginBootstrapResource;
+use drasi_core::graph::InMemoryComputationProvider;
+use drasi_host_sdk::plugins::PluginBootstrapResource;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 const TEXT: &str = "MATCH (p:Person) RETURN p.name AS name";
@@ -159,8 +159,8 @@ struct Destination {
 
 #[async_trait]
 impl ComputationComponent for Destination {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -684,8 +684,8 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
     let codec = drasi_plugin_sdk::wire::codec(&[QueryChangeCodec::schema()])?;
     let storage = provider(directory.path())?;
     let unidentified = {
-        let owner = drasi_core::computation::ComputationTransaction::try_new(
-            drasi_core::computation::ComputationIndexProvider::create_indexes(
+        let owner = drasi_core::graph::ComputationTransaction::try_new(
+            drasi_core::graph::ComputationIndexProvider::create_indexes(
                 storage.as_ref(),
                 GRAPH,
                 &component_id()?,
@@ -714,8 +714,8 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
         );
         rejected.stop(&crate::hooks::stop_ctx()).await?;
     }
-    let owner = drasi_core::computation::ComputationTransaction::try_new(
-        drasi_core::computation::ComputationIndexProvider::create_indexes(
+    let owner = drasi_core::graph::ComputationTransaction::try_new(
+        drasi_core::graph::ComputationIndexProvider::create_indexes(
             storage.as_ref(),
             GRAPH,
             &component_id()?,
@@ -920,8 +920,8 @@ struct LiveSource {
 
 #[async_trait]
 impl ComputationComponent for LiveSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

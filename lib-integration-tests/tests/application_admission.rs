@@ -4,12 +4,12 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{future::Future, num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 
@@ -78,8 +78,8 @@ struct Capture {
 
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -123,12 +123,12 @@ fn graph(
         })?
         .provide_resource(journal.clone(), admission.channel().resource())?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(source),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(Capture {
                 descriptor: ComponentDescriptor::try_new(
@@ -615,18 +615,18 @@ async fn query_contract() -> Result<()> {
             ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         )?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-2")
                 .expect("fixture component name"),
             Box::new(source),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
             query,
             query_factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-2")
                 .expect("fixture component name"),
             Box::new(reaction),
         )
@@ -773,7 +773,7 @@ async fn erasing_removal_contract() -> Result<()> {
         )?;
         let output = source.output();
         let journal = ResourceId::try_new("journal")?;
-        let name = drasi_lib::computation::v1::ComponentName::try_new("input")?;
+        let name = drasi_lib::graph::ComponentName::try_new("input")?;
         let batch = ComponentBatch::builder()
             .source(name.clone(), Box::new(source))
             .bind_stream(output, StreamId::try_new("input/out")?)
@@ -958,16 +958,16 @@ fn reaction_graph(
             QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider),
         )?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("input")?,
+            drasi_lib::graph::ComponentName::try_new("input")?,
             Box::new(source),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("query")?,
+            drasi_lib::graph::ComponentName::try_new("query")?,
             query,
             query_factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("reaction")?,
+            drasi_lib::graph::ComponentName::try_new("reaction")?,
             Box::new(reaction),
         )
         .bind_stream(output.clone(), StreamId::try_new("input/out")?)

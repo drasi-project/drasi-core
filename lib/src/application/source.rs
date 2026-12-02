@@ -5,7 +5,7 @@
 
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
-use crate::computation::v1::{
+use crate::graph::{
     ComponentDescriptor, ComponentId, ComponentRecovery, ComponentSemanticKind,
     ComputationComponent, DisposeContext, Endpoint, EnvelopeSource, GraphChangeCodec,
     GraphProducerIdentity, GraphProducerProgress, OutputEnvelope, PipeRequirements, PortDescriptor,
@@ -148,10 +148,8 @@ impl ComputationComponent for ApplicationSource {
     /// Admitted input publishes under the admission channel's restart-stable
     /// producer identity; channel input publishes under a new volatile
     /// identity on every construction.
-    fn description(&self) -> crate::computation::v1::ComponentDescription {
-        use crate::computation::v1::{
-            ComponentDescription, OutputDescription, ProgressPersistence,
-        };
+    fn description(&self) -> crate::graph::ComponentDescription {
+        use crate::graph::{ComponentDescription, OutputDescription, ProgressPersistence};
         match &self.input {
             Input::Admission(_) => ComponentDescription::new(ProgressPersistence::Durable)
                 .with_outputs(&self.descriptor, OutputDescription::DURABLE),

@@ -22,7 +22,7 @@ use drasi_core::models::{
 };
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
-    computation::v1::*,
+    graph::*,
 };
 
 fn change(id: &str, label: &str, value: i64) -> SourceChange {

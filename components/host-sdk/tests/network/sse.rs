@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_contracts::GraphChangeBatch;
-use drasi_host_sdk::computation::{OutputSelector, PluginOutputSnapshotsResource};
+use drasi_host_sdk::plugins::{OutputSelector, PluginOutputSnapshotsResource};
 use drasi_reaction_sse::NETWORK_SSE_SINK;
 use std::collections::BTreeMap;
 
@@ -374,7 +374,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                     (
                         indexes_id,
                         ResourceRole::IndexBackend,
-                        drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+                        drasi_lib::graph::QueryIndexProviderResource::handle(
                             ResourceRole::IndexBackend,
                             Arc::new(InMemoryComputationProvider),
                         ),
@@ -401,7 +401,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                 }
                 builder
                     .component(
-                        drasi_lib::computation::v1::ComponentName::try_new("facilities-db")?,
+                        drasi_lib::graph::ComponentName::try_new("facilities-db")?,
                         source.specification(
                             source_id.clone(),
                             json!({
@@ -412,13 +412,13 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                         source,
                     )
                     .component(
-                        drasi_lib::computation::v1::ComponentName::try_new(QUERY)
+                        drasi_lib::graph::ComponentName::try_new(QUERY)
                             .expect("fixture component name"),
                         query_spec,
                         query_factory,
                     )
                     .component(
-                        drasi_lib::computation::v1::ComponentName::try_new("ui")
+                        drasi_lib::graph::ComponentName::try_new("ui")
                             .expect("fixture component name"),
                         sink_spec,
                         sink,
@@ -725,18 +725,18 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
                 };
                 ComputationGraph::builder(graph_id.as_str())
                     .component(
-                        drasi_lib::computation::v1::ComponentName::try_new("facilities-db")?,
+                        drasi_lib::graph::ComponentName::try_new("facilities-db")?,
                         source_spec(&facilities_id, "facilities-db", facilities_port)?,
                         source.clone(),
                     )
                     .component(
-                        drasi_lib::computation::v1::ComponentName::try_new("ui")
+                        drasi_lib::graph::ComponentName::try_new("ui")
                             .expect("fixture component name"),
                         sink_spec(&ui_id, ui_port)?,
                         sink.clone(),
                     )
                     .component(
-                        drasi_lib::computation::v1::ComponentName::try_new("mirror")
+                        drasi_lib::graph::ComponentName::try_new("mirror")
                             .expect("fixture component name"),
                         sink_spec(&mirror_id, mirror_port)?,
                         sink.clone(),

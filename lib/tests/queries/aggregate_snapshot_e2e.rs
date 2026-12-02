@@ -38,10 +38,10 @@ fn application_source(
     name: &str,
     id: &str,
 ) -> (
-    drasi_lib::computation::v1::ComponentBatch,
+    drasi_lib::graph::ComponentBatch,
     drasi_lib::application::ApplicationSourceHandle,
 ) {
-    use drasi_lib::computation::v1::{ComponentBatch, ComponentId, StreamId};
+    use drasi_lib::graph::{ComponentBatch, ComponentId, StreamId};
     let id = ComponentId::try_new(id).expect("fixture UUID");
     let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
     let (source, handle) = drasi_lib::application::ApplicationSource::channel(
@@ -95,7 +95,7 @@ async fn add_bootstrapped_query(
     config: QueryConfig,
     rows: Arc<RwLock<Vec<SourceChange>>>,
 ) -> Result<()> {
-    use drasi_lib::computation::v1::{ComponentId, Endpoint, PortId};
+    use drasi_lib::graph::{ComponentId, Endpoint, PortId};
     let id = ComponentId::generate();
     let mut pipeline = core.computation_pipeline()?;
     for source in sources {

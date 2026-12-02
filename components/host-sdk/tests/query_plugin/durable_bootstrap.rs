@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bootstrap::provider as sqlite;
-use drasi_host_sdk::computation::PluginBootstrapResource;
+use drasi_host_sdk::plugins::PluginBootstrapResource;
 
 pub(super) const TEXT: &str = "MATCH (n:items) RETURN sum(n.amount) AS total";
 
@@ -39,8 +39,8 @@ pub(super) fn total(snapshot: &OutputSnapshot) -> Result<f64> {
 pub(super) fn file_provider(
     database: &Path,
     generation: u64,
-) -> Result<Arc<drasi_host_sdk::computation::PluginBootstrapProxy>> {
-    let bootstrap = computation::load(sqlite::bootstrap_library())?;
+) -> Result<Arc<drasi_host_sdk::plugins::PluginBootstrapProxy>> {
+    let bootstrap = plugins::load(sqlite::bootstrap_library())?;
     let bootstrap = bootstrap
         .bootstrap_factories()
         .iter()
@@ -136,7 +136,7 @@ async fn volatile_file_bootstrap() -> Result<()> {
         component_id()?,
         json!({"query": TEXT, "bootstrap": true, "volatile": true}),
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_provider(
@@ -212,7 +212,7 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
         component_id()?,
         json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
@@ -250,14 +250,14 @@ async fn memory_file_query(
     query: &str,
 ) -> Result<(
     PluginComponentProxy,
-    Arc<drasi_host_sdk::computation::PluginBootstrapProxy>,
+    Arc<drasi_host_sdk::plugins::PluginBootstrapProxy>,
 )> {
     let provider = file_provider(database, 1)?;
     let mut component = factory()?.create_component_with_processing(
         component_id()?,
         json!({"query": query, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     component
         .initialize(&crate::hooks::initialize_ctx())

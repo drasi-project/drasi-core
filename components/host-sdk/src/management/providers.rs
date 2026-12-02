@@ -7,7 +7,7 @@
 //! "configurationVersion", "configuration"}`).
 
 use super::*;
-use crate::computation::{
+use crate::plugins::{
     category_role, role_category, IdentityResource, ProviderCategory, ProviderCreateRequest,
     ProviderEntry, ProviderProxy, ProviderRegistry, ProviderScope, SecretStoreResolver,
 };
@@ -111,8 +111,7 @@ impl ProviderSelector {
         if category == ProviderCategory::SecretStore {
             environment_only(&self.configuration)?;
         }
-        let schema =
-            crate::computation::runtime_configuration_schema(&entry.metadata().configuration);
+        let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
         schema.validate_values(&self.configuration, declarations, &BTreeMap::new())?;
         if let Some(configuration) = literal_configuration(&self.configuration) {
             entry.validate(&self.request(
@@ -157,8 +156,7 @@ impl ProviderSelector {
         if category == ProviderCategory::SecretStore {
             environment_only(&self.configuration)?;
         }
-        let schema =
-            crate::computation::runtime_configuration_schema(&entry.metadata().configuration);
+        let schema = crate::plugins::runtime_configuration_schema(&entry.metadata().configuration);
         let declarations = resources
             .iter()
             .map(|(id, handle)| (id.clone(), handle.role()))
@@ -170,9 +168,9 @@ impl ProviderSelector {
             .map_err(|error| {
                 let retryable = matches!(
                     error.disposition,
-                    drasi_lib::computation::v1::FailureDisposition::Retryable
+                    drasi_lib::graph::FailureDisposition::Retryable
                 );
-                crate::computation::classify_provider_error(error.source, retryable)
+                crate::plugins::classify_provider_error(error.source, retryable)
             })?;
         let configuration = serde_json::Value::Object(
             configuration
@@ -269,7 +267,7 @@ pub(super) enum InstanceResource {
     SecretStore(Arc<SecretStoreResolver>),
     Identity(Arc<ProviderProxy>),
     Indexes {
-        provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
         volatile: bool,
     },
 }
@@ -283,9 +281,7 @@ impl ProviderInstance {
         }
     }
 
-    pub(super) fn indexes(
-        &self,
-    ) -> Option<&Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
+    pub(super) fn indexes(&self) -> Option<&Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
         match &self.resource {
             InstanceResource::Indexes { provider, .. } => Some(provider),
             _ => None,

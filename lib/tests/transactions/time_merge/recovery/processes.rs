@@ -3,7 +3,7 @@
 
 use super::persistent_faults::process::{write_boundary, OwnedChild, WATCHDOG};
 use super::*;
-use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
+use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
 use drasi_lib::{ComponentName, DrasiLib};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -60,8 +60,8 @@ struct Ingress(Arc<SourceAdmission>, ComponentDescriptor);
 
 #[async_trait]
 impl ComputationComponent for Ingress {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.1
@@ -87,8 +87,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

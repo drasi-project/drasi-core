@@ -34,7 +34,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    computation::{
+    graph::{
         ComputationIndexProvider, ComputationIndexes, ComputationResource,
         InMemoryComputationProvider, TransactionDomain,
     },
@@ -50,11 +50,11 @@ use drasi_core::{
     },
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
-    computation::v1::*,
+    graph::*,
     profiling::ProfilingMetadata,
 };
 use serde_json::json;
@@ -1254,7 +1254,7 @@ fn declarative_durability_requires_persistent_dependencies_and_lossless_transpor
         ),
         (
             indexes_id,
-            drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
                 Arc::new(InMemoryComputationProvider),
             ),
@@ -1847,8 +1847,8 @@ struct ProgressSource {
 }
 #[async_trait]
 impl ComputationComponent for ProgressSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1867,8 +1867,8 @@ impl EnvelopeSource for ProgressSource {
 struct ProgressSink(ComponentDescriptor);
 #[async_trait]
 impl ComputationComponent for ProgressSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -1948,9 +1948,9 @@ enum ResourceShape {
     NoCleanup,
     NoQuiescence,
 }
-struct ShutdownOnly(Arc<dyn drasi_core::computation::ComputationResourceCleanup>);
+struct ShutdownOnly(Arc<dyn drasi_core::graph::ComputationResourceCleanup>);
 #[async_trait]
-impl drasi_core::computation::ComputationResourceCleanup for ShutdownOnly {
+impl drasi_core::graph::ComputationResourceCleanup for ShutdownOnly {
     fn cancel(&self) {
         self.0.cancel();
     }
@@ -2267,8 +2267,8 @@ struct GatedSource {
 impl ComputationComponent for GatedSource {
     /// Declares that it re-reads, so the bind-time catch-up check accepts its
     /// durable subscriber; it emits one change and is never asked to.
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared().with_rereads()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared().with_rereads()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -2294,8 +2294,8 @@ struct SignalSink {
 }
 #[async_trait]
 impl ComputationComponent for SignalSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -2402,7 +2402,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
         (
             provider_id,
             ResourceRole::IndexBackend,
-            drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
                 provider.clone(),
             ),

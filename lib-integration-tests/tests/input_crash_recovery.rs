@@ -18,14 +18,12 @@ mod persistent_faults;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, OutboxPageLimits, OutboxWriter},
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use persistent_faults::{
     process::{write_boundary, OwnedChild},
     provider, Fault, FaultProvider,
@@ -303,8 +301,8 @@ fn output_evidence(envelope: &ChangeEnvelope) -> Result<Value> {
 
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -585,18 +583,18 @@ async fn fixture(
             ResourceHandle::new(ResourceRole::QueryCatalog, Arc::new(catalog.clone())),
         )?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(source),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
             query,
             query_factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(Capture {
                 descriptor: ComponentDescriptor::try_new(
@@ -659,7 +657,7 @@ async fn fixture(
         };
         let storage_resource = match &group {
             Some(group) => group.resource(),
-            None => drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+            None => drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
                 processor_provider,
             ),

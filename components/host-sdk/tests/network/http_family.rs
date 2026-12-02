@@ -36,7 +36,7 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrar
     let directory = std::env::var_os("DRASI_PLUGIN_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| target.join("debug/plugins"));
-    computation::load(directory.join(format!(
+    plugins::load(directory.join(format!(
         "{}drasi_bootstrap_http{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
@@ -405,8 +405,7 @@ fn served() -> drasi_plugin_sdk::BootstrapSession {
     drasi_plugin_sdk::BootstrapSession::new(
         Some(drasi_plugin_sdk::ServedSource {
             source: ComponentId::try_new(NETWORK_SOURCE_ID).expect("fixture source"),
-            stream: drasi_lib::computation::v1::StreamId::try_new("source/out")
-                .expect("fixture stream"),
+            stream: drasi_lib::graph::StreamId::try_new("source/out").expect("fixture stream"),
         }),
         None,
     )
@@ -533,7 +532,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             let output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
             core.add_components(
                 ComponentBatch::builder()
-                    .source(drasi_lib::computation::v1::ComponentName::try_new("source").expect("fixture component name"), Box::new(source))
+                    .source(drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"), Box::new(source))
                     .bind_stream(output.clone(), stream("source/out"))
                     .build()?,
             )
@@ -586,7 +585,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
             let sink_id = sink.descriptor().id().clone();
             core.add_components(
                 ComponentBatch::builder()
-                    .sink(drasi_lib::computation::v1::ComponentName::try_new("sink").expect("fixture component name"), Box::new(sink))
+                    .sink(drasi_lib::graph::ComponentName::try_new("sink").expect("fixture component name"), Box::new(sink))
                     .connect(
                         EdgeDefinition::new(
                             Endpoint::new(query_id, PortId::try_new("out")?),

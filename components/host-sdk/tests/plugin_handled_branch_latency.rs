@@ -13,7 +13,7 @@ async fn real_retained_input_and_reply_preserve_source_to_sink_duration() -> any
         path.is_file(),
         "Build SDK handled_branch_fixture before running this test"
     );
-    let plugin = drasi_host_sdk::computation::load(path)?;
+    let plugin = drasi_host_sdk::plugins::load(path)?;
     let transformer = plugin.factories()[0]
         .create_component(pipeline::component("plugin"), serde_json::json!({}))?;
     pipeline::transformer_pipeline(Box::new(transformer), true).await;
@@ -28,7 +28,7 @@ async fn v2_only_transformer_delivers_data_without_fabricated_metrics_only_conti
         path.is_file(),
         "Build SDK handled_branch_v2_fixture before running this test"
     );
-    let plugin = drasi_host_sdk::computation::load(path)?;
+    let plugin = drasi_host_sdk::plugins::load(path)?;
     let transformer = plugin.factories()[0]
         .create_component(pipeline::component("plugin"), serde_json::json!({}))?;
     pipeline::transformer_pipeline(Box::new(transformer), false).await;

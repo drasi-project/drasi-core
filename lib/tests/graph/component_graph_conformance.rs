@@ -20,7 +20,7 @@ use crate::support::query as query_support;
 
 use drasi_lib::{
     component_graph::{ComponentKind, RelationshipKind},
-    computation::v1::GraphEntityId,
+    graph::GraphEntityId,
     ComponentGraphView, ComponentStatus, DrasiLib, Query,
 };
 use std::time::Duration;
@@ -30,10 +30,10 @@ fn application_source(
     name: &str,
     id: &str,
 ) -> (
-    drasi_lib::computation::v1::ComponentBatch,
+    drasi_lib::graph::ComponentBatch,
     drasi_lib::application::ApplicationSourceHandle,
 ) {
-    use drasi_lib::computation::v1::{ComponentBatch, ComponentId, StreamId};
+    use drasi_lib::graph::{ComponentBatch, ComponentId, StreamId};
     let id = ComponentId::try_new(id).expect("fixture UUID");
     let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
     let (source, handle) = drasi_lib::application::ApplicationSource::channel(

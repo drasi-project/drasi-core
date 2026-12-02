@@ -35,7 +35,7 @@ mod tests {
     /// Build a minimal DrasiLib instance for testing.
     async fn create_test_core() -> DrasiLib {
         DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("lifecycle-event-test")
             .with_allow_external_component_ids(true)
             .build()
@@ -248,7 +248,7 @@ mod tests {
     async fn test_query_full_lifecycle_events() {
         // Queries depend on sources, so add a source first.
         let (builder, _source) = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("query-lifecycle-test")
             .with_application_source("q-src");
         let core = builder.build().await.unwrap();
@@ -372,7 +372,7 @@ mod tests {
     async fn test_reaction_full_lifecycle_events() {
         // Reactions depend on queries, which depend on sources.
         let (builder, _source) = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("reaction-lifecycle-test")
             .with_application_source("r-src");
         let core = builder
@@ -761,7 +761,7 @@ mod tests {
     #[tokio::test]
     async fn test_add_duplicate_query_fails() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("dup-query-test")
             .with_graph_source("dup-q-src")
             .build()
@@ -858,7 +858,7 @@ mod tests {
     #[tokio::test]
     async fn test_remove_source_with_dependent_query_fails() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("dep-test")
             .with_graph_source("dep-src")
             .build()
@@ -894,7 +894,7 @@ mod tests {
     #[tokio::test]
     async fn test_remove_query_with_dependent_reaction_fails() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("dep2-test")
             .with_graph_source("dep2-src")
             .with_query(

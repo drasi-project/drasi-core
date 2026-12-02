@@ -19,8 +19,8 @@ use anyhow::Result;
 
 use crate::{
     channels::{ComponentEvent, ComponentStatus, ComponentType},
-    computation::runtime::Runtime,
     config::{QueryConfig, QueryRuntime},
+    graph::runtime::Runtime,
     observability::LogMessage,
 };
 

@@ -91,9 +91,9 @@ pub struct AcceptedComponentCreation {
 #[serde(deny_unknown_fields)]
 pub struct AcceptedComponentIdentity {
     /// UUID assigned or explicitly accepted for this new component.
-    pub id: crate::computation::v1::ComponentId,
+    pub id: crate::graph::ComponentId,
     /// The name at acceptance. A later rename does not rewrite old receipts.
-    pub name: crate::computation::v1::ComponentName,
+    pub name: crate::graph::ComponentName,
 }
 
 /// One allocation step. These stored values are data, not reusable admission permits.
@@ -101,9 +101,9 @@ pub struct AcceptedComponentIdentity {
 #[serde(deny_unknown_fields)]
 pub struct ComponentIdAllocation {
     /// The caller's optional ID, checked against the immutable instance policy.
-    pub requested: Option<crate::computation::v1::ComponentId>,
+    pub requested: Option<crate::graph::ComponentId>,
     /// The generated UUID, or the exact opted-in requested UUID.
-    pub assigned: crate::computation::v1::ComponentId,
+    pub assigned: crate::graph::ComponentId,
 }
 
 /// Name and immutable revision of a saved configuration snapshot.

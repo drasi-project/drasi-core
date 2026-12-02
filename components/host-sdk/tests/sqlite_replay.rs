@@ -7,14 +7,14 @@
 //! directly with `next()` into a real continuous query plugin instance.
 
 use anyhow::{Context, Result};
-use drasi_core::computation::ComputationIndexProvider;
-use drasi_host_sdk::computation::{
+use drasi_core::graph::ComputationIndexProvider;
+use drasi_host_sdk::plugins::{
     PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginServices,
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::Scope;
 use serde_json::{json, Value};
@@ -123,7 +123,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
             },
         }),
         scope(),
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider),
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider),
         Some(progress),
     )?;
     query.initialize(&hooks::initialize_ctx()).await?;

@@ -17,9 +17,9 @@ use std::sync::Arc;
 use futures::stream::{self, Stream};
 
 use crate::component_events::ComponentEvent;
-use crate::computation::runtime::Runtime;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::error::{DrasiError, OperationSubject};
+use crate::graph::runtime::Runtime;
 use crate::state_guard::StateGuard;
 use crate::ComponentId;
 
@@ -784,7 +784,7 @@ mod tests {
 
     async fn build_and_start() -> DrasiLib {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test")
             .with_allow_external_component_ids(true)
             .build()
@@ -796,7 +796,7 @@ mod tests {
 
     async fn build_with_source_and_query() -> DrasiLib {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test")
             .with_graph_source("test-source")
             .with_query(
@@ -854,7 +854,7 @@ mod tests {
     #[tokio::test]
     async fn get_source_status_found() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test")
             .with_graph_source("status-src")
             .build()

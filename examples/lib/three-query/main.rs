@@ -52,9 +52,9 @@ use axum::{
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::PluginLibrary;
+use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::application::ApplicationBootstrapProvider;
-use drasi_lib::{computation::v1::*, DrasiLib, Query};
+use drasi_lib::{graph::*, DrasiLib, Query};
 use drasi_reaction_log::STANDARD_LOG;
 use drasi_source_http::NETWORK_HTTP_SOURCE;
 use serde_json::json;

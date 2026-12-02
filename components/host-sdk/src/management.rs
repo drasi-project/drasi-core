@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_lib::{computation::v1::*, management::ManagementResourceResolver};
+use drasi_lib::{graph::*, management::ManagementResourceResolver};
 use serde::{Deserialize, Serialize};
 
 mod durability;
@@ -223,7 +223,7 @@ pub struct HostManagementResources {
     middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
     transactional: Arc<TransactionalTransformerRegistry>,
     factories: FactoryRegistry,
-    providers: crate::computation::ProviderRegistry,
+    providers: crate::plugins::ProviderRegistry,
     instances: BTreeMap<String, ProviderInstance>,
     storage_root: Option<std::path::PathBuf>,
 }
@@ -277,7 +277,7 @@ impl ConsumerDeliveryConfig {
         );
         Ok(ResourceHandle::new(
             ResourceRole::IndexBackend,
-            Arc::new(drasi_lib::computation::v1::ConsumerDeliveryResource {
+            Arc::new(drasi_lib::graph::ConsumerDeliveryResource {
                 provider: plugin_services::consumer_provider(instance, graph, provider),
                 options: self.options(),
             }),
@@ -347,7 +347,7 @@ impl HostManagementResources {
             ResourceId::try_new(ENVIRONMENT_RESOLVER)?,
             providers::environment_handle(),
         )]);
-        if category != crate::computation::ProviderCategory::SecretStore {
+        if category != crate::plugins::ProviderCategory::SecretStore {
             for (other, instance) in &self.instances {
                 if let InstanceResource::SecretStore(_) = &instance.resource {
                     resources.insert(
@@ -376,7 +376,7 @@ impl HostManagementResources {
     pub fn with_index_provider(
         self,
         name: impl Into<String>,
-        provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
     ) -> Result<Self> {
         self.register_indexes(name.into(), provider, None)
     }
@@ -391,7 +391,7 @@ impl HostManagementResources {
         name: impl Into<String>,
         implementation: ImplementationIdentity,
         configuration_version: u32,
-        provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
     ) -> Result<Self> {
         implementation.validate()?;
         anyhow::ensure!(
@@ -408,7 +408,7 @@ impl HostManagementResources {
     fn register_indexes(
         mut self,
         name: String,
-        provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
         identity: Option<(ImplementationIdentity, u32)>,
     ) -> Result<Self> {
         ResourceId::try_new(name.clone())?;
@@ -437,7 +437,7 @@ impl HostManagementResources {
     pub fn index_provider(
         &self,
         name: &str,
-    ) -> Option<&Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
+    ) -> Option<&Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
         self.instances.get(name).and_then(ProviderInstance::indexes)
     }
 
@@ -445,7 +445,7 @@ impl HostManagementResources {
     fn validate_provider(
         &self,
         specification: &ResourceSpecification,
-        category: crate::computation::ProviderCategory,
+        category: crate::plugins::ProviderCategory,
         provider: &ProviderReference,
         dependencies: &BTreeMap<ResourceId, ResourceRole>,
     ) -> Result<()> {
@@ -483,7 +483,7 @@ impl HostManagementResources {
         &self,
         (instance, graph): (&str, &str),
         specification: &ResourceSpecification,
-        category: crate::computation::ProviderCategory,
+        category: crate::plugins::ProviderCategory,
         provider: &ProviderReference,
         context: &BTreeMap<String, String>,
         dependencies: &BTreeMap<ResourceId, ResourceHandle>,
@@ -667,14 +667,14 @@ impl ManagementResourceResolver for HostManagementResources {
                 }
                 Recipe::SecretStore { provider } => self.validate_provider(
                     resource,
-                    crate::computation::ProviderCategory::SecretStore,
+                    crate::plugins::ProviderCategory::SecretStore,
                     &provider,
                     &dependencies,
                 )?,
                 Recipe::Identity { provider, context } => {
                     self.validate_provider(
                         resource,
-                        crate::computation::ProviderCategory::Identity,
+                        crate::plugins::ProviderCategory::Identity,
                         &provider,
                         &dependencies,
                     )?;
@@ -694,7 +694,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     );
                     self.validate_provider(
                         resource,
-                        crate::computation::ProviderCategory::Indexes,
+                        crate::plugins::ProviderCategory::Indexes,
                         &provider,
                         &dependencies,
                     )?
@@ -811,7 +811,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .resolve_provider(
                         (instance, graph),
                         specification,
-                        crate::computation::ProviderCategory::SecretStore,
+                        crate::plugins::ProviderCategory::SecretStore,
                         provider,
                         &BTreeMap::new(),
                         dependencies,
@@ -823,7 +823,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .resolve_provider(
                         (instance, graph),
                         specification,
-                        crate::computation::ProviderCategory::Identity,
+                        crate::plugins::ProviderCategory::Identity,
                         provider,
                         context,
                         dependencies,
@@ -843,7 +843,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .resolve_provider(
                         (instance, graph),
                         specification,
-                        crate::computation::ProviderCategory::Indexes,
+                        crate::plugins::ProviderCategory::Indexes,
                         provider,
                         &BTreeMap::new(),
                         dependencies,
@@ -857,12 +857,10 @@ impl ManagementResourceResolver for HostManagementResources {
             "this host recipe does not accept resource dependencies"
         );
         let resource = match recipe {
-            Recipe::MemoryIndexes => {
-                drasi_lib::computation::v1::QueryIndexProviderResource::handle(
-                    ResourceRole::IndexBackend,
-                    Arc::new(drasi_core::computation::InMemoryComputationProvider),
-                )
-            }
+            Recipe::MemoryIndexes => drasi_lib::graph::QueryIndexProviderResource::handle(
+                ResourceRole::IndexBackend,
+                Arc::new(drasi_core::graph::InMemoryComputationProvider),
+            ),
             Recipe::QueryCatalog {} => ResourceHandle::new(
                 ResourceRole::QueryCatalog,
                 Arc::new(QueryResultsCatalog::new(graph)?),
@@ -1088,7 +1086,7 @@ mod tests {
         .with_index_provider(
             "disk",
             Arc::new(
-                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
                     directory.path(),
                     drasi_index_rocksdb::RocksIndexOptions::new(
                         false,
@@ -1259,7 +1257,7 @@ mod tests {
         .with_index_provider(
             "disk",
             Arc::new(
-                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
                     directory.path(),
                     drasi_index_rocksdb::RocksIndexOptions::new(
                         false,
@@ -1371,9 +1369,9 @@ mod tests {
         let indexes = |capabilities| {
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(drasi_lib::computation::v1::QueryIndexProviderResource(
-                    Arc::new(drasi_core::computation::InMemoryComputationProvider),
-                )),
+                Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
+                    drasi_core::graph::InMemoryComputationProvider,
+                ))),
             )
             .with_capabilities(capabilities)
         };

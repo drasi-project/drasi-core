@@ -3,7 +3,7 @@
 
 use crate::support::metrics;
 
-use drasi_lib::{computation::v1::*, observability::*};
+use drasi_lib::{graph::*, observability::*};
 use metrics::RecordingMetrics;
 use std::{sync::Arc, time::Duration};
 

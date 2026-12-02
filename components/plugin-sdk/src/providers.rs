@@ -237,7 +237,7 @@ pub trait IndexProviderFactory: Send + Sync + 'static {
     async fn create(
         &self,
         request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn drasi_core::computation::ComputationIndexProvider>>;
+    ) -> anyhow::Result<Arc<dyn drasi_core::graph::ComputationIndexProvider>>;
 }
 
 /// One provider factory of a plugin definition.

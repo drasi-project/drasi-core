@@ -25,7 +25,7 @@ use drasi_instance_host::{
     ChildPhase, ControlClient, ControlCommand, ControlReply, Credentials, HostConfig,
     HostObservation, HostPhase, StopStage, SupervisorFactory,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -936,7 +936,7 @@ fn bridge(
             value.sender_endpoint.clone(),
         )
     };
-    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(definition)?;
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(definition)?;
     let specification = plugin.factories()[0].specification(id, serde_json::to_value(value)?)?;
     add(config, name, specification);
     if role == ComponentRole::Source {

@@ -84,9 +84,9 @@ async fn join_setup_failure_preserves_the_provider_error() {
     let indexes: Vec<Arc<dyn ElementIndex>> = vec![
         failing.clone(),
         Arc::new(CachedElementIndex::new(failing.clone(), 32)),
-        Arc::new(crate::computation::ScopedIndex::from_arc(
+        Arc::new(crate::graph::ScopedIndex::from_arc(
             failing,
-            Arc::new(crate::computation::ComputationIoScope::default()),
+            Arc::new(crate::graph::ComputationIoScope::default()),
         )),
     ];
 

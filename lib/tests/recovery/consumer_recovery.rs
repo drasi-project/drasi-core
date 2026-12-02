@@ -22,10 +22,10 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{
     num::NonZeroUsize,
     sync::{
@@ -118,8 +118,8 @@ struct Feed {
 }
 #[async_trait]
 impl ComputationComponent for Feed {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -146,8 +146,8 @@ struct Capture {
 }
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -331,8 +331,8 @@ impl Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -601,10 +601,10 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
 
 mod construction_scopes {
     use super::*;
-    use drasi_core::computation::{ComputationIndexProvider, ComputationIndexes};
+    use drasi_core::graph::{ComputationIndexProvider, ComputationIndexes};
     use drasi_core::interface::IndexError;
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use drasi_lib::application::PropertyMapBuilder;
     use drasi_lib::{ComponentName, ComponentStatus, DrasiLib, Query, StorageBackendRef};
@@ -830,8 +830,8 @@ struct PlainSink {
 
 #[async_trait]
 impl ComputationComponent for PlainSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -868,11 +868,11 @@ async fn snapshot_support_is_absent_by_default_and_a_wrapped_unsupported_snapsho
 mod index_progress {
     use super::*;
     use drasi_core::{
-        computation::{ComputationIndexProvider, ComputationIndexes},
+        graph::{ComputationIndexProvider, ComputationIndexes},
         interface::{FailureMode, StorageDurability},
         models::ElementValue,
     };
-    use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+    use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
     use std::path::Path;
 
     fn consumer() -> ComponentId {

@@ -3,7 +3,7 @@
 
 use super::{load, name, FileStore, OwnedFile, Provider};
 use async_trait::async_trait;
-use drasi_lib::{computation::v1::*, management::*, DrasiLib};
+use drasi_lib::{graph::*, management::*, DrasiLib};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -179,9 +179,9 @@ struct RegisteredFactory(Arc<Factory>);
 impl ComponentFactory for RegisteredFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0.descriptor
@@ -281,8 +281,8 @@ impl Counter {
 
 #[async_trait]
 impl ComputationComponent for Counter {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -292,66 +292,49 @@ impl ComputationComponent for Counter {
     }
     async fn initialize(
         &mut self,
-        _context: &drasi_lib::computation::v1::InitializeContext,
+        _context: &drasi_lib::graph::InitializeContext,
     ) -> anyhow::Result<()> {
         self.record("initialize");
         Ok(())
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.record("start");
         Ok(())
     }
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         self.record("stop");
         Ok(())
     }
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
         self.record("dispose");
         Ok(())
     }
-    async fn pause(
-        &mut self,
-        _context: &drasi_lib::computation::v1::PauseContext,
-    ) -> anyhow::Result<()> {
+    async fn pause(&mut self, _context: &drasi_lib::graph::PauseContext) -> anyhow::Result<()> {
         self.record("pause");
         Ok(())
     }
-    async fn resume(
-        &mut self,
-        _context: &drasi_lib::computation::v1::ResumeContext,
-    ) -> anyhow::Result<()> {
+    async fn resume(&mut self, _context: &drasi_lib::graph::ResumeContext) -> anyhow::Result<()> {
         self.record("resume");
         Ok(())
     }
-    fn management(&self) -> Option<&dyn drasi_lib::computation::v1::ComponentManagement> {
+    fn management(&self) -> Option<&dyn drasi_lib::graph::ComponentManagement> {
         Some(self)
     }
-    fn management_mut(
-        &mut self,
-    ) -> Option<&mut dyn drasi_lib::computation::v1::ComponentManagement> {
+    fn management_mut(&mut self) -> Option<&mut dyn drasi_lib::graph::ComponentManagement> {
         Some(self)
     }
 }
 
 #[async_trait]
-impl drasi_lib::computation::v1::ComponentManagement for Counter {
+impl drasi_lib::graph::ComponentManagement for Counter {
     async fn apply(
         &mut self,
-        _apply: &drasi_lib::computation::v1::ApplyContext,
+        _apply: &drasi_lib::graph::ApplyContext,
         context: ComponentUpdateContext,
-    ) -> std::result::Result<(), drasi_lib::computation::v1::ApplyError> {
+    ) -> std::result::Result<(), drasi_lib::graph::ApplyError> {
         self.factory
             .assert_accepted(self.descriptor.id(), &context.operation_id);
         self.factory.record(

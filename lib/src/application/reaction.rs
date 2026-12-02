@@ -12,7 +12,7 @@ use std::{
     any::Any, collections::HashMap, future::Future, num::NonZeroUsize, panic::AssertUnwindSafe,
 };
 
-use crate::computation::v1::{
+use crate::graph::{
     ComponentDescriptor, ComponentId, ComponentPanic, ComponentSemanticKind, ComputationComponent,
     Endpoint, EnvelopeSink, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
     SchemaDescriptor, SinkCompletion, StartContext, StopContext,
@@ -82,7 +82,7 @@ enum Delivery {
 ///
 /// ```no_run
 /// use std::num::NonZeroUsize;
-/// use drasi_lib::{ComponentName, DrasiLib, computation::v1::*};
+/// use drasi_lib::{ComponentName, DrasiLib, graph::*};
 /// use drasi_lib::application::ApplicationReaction;
 ///
 /// async fn connect(
@@ -244,8 +244,8 @@ async fn finish_callback(callback: &mut Callback) -> Result<()> {
 
 #[async_trait]
 impl ComputationComponent for ApplicationReaction {
-    fn description(&self) -> crate::computation::v1::ComponentDescription {
-        crate::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> crate::graph::ComponentDescription {
+        crate::graph::ComponentDescription::undeclared()
     }
     fn configuration(&self) -> Result<serde_json::Value> {
         let properties = self

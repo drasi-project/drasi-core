@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::computation::v1::*;
+use crate::graph::*;
 use crate::test_helpers::lifecycle_contexts;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},

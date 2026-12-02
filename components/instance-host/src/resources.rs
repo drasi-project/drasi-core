@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_lib::{computation::v1::*, management::ManagementResourceResolver};
+use drasi_lib::{graph::*, management::ManagementResourceResolver};
 
 /// The instance's resource resolver. It delegates every recipe and keeps
 /// weak access to resolved QoS journals, so composition shutdown can read a

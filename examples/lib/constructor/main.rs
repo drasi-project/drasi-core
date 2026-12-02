@@ -59,10 +59,10 @@ use drasi_contracts::{OutputAlias, OutputAliases};
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::PluginLibrary;
+use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{
-    computation::v1::*, AssignedQueryConfig, DrasiLib, QueryInputConfig, QueryLanguage,
+    graph::*, AssignedQueryConfig, DrasiLib, QueryInputConfig, QueryLanguage,
 };
 use drasi_reaction_log::{
     config::{LogOutput, OperationTemplates, TemplateSpec},

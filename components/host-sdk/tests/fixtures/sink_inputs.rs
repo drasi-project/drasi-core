@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 use drasi_contracts::{ComponentId, InputBinding, OutputEndpoint, PortId, StreamId};
-use drasi_host_sdk::computation::{PluginComponentFactory, PluginComponentProxy};
+use drasi_host_sdk::plugins::{PluginComponentFactory, PluginComponentProxy};
 use serde_json::Value;
 
 #[allow(dead_code)]
@@ -53,14 +53,14 @@ pub fn create_with_identity(
     factory: &PluginComponentFactory,
     id: ComponentId,
     configuration: Value,
-    identity: std::sync::Arc<drasi_host_sdk::computation::IdentityResource>,
+    identity: std::sync::Arc<drasi_host_sdk::plugins::IdentityResource>,
 ) -> Result<PluginComponentProxy> {
     let inputs = inputs_for(&configuration);
     factory.create_component_with_services(
         id,
         configuration,
         None,
-        drasi_host_sdk::computation::PluginServices {
+        drasi_host_sdk::plugins::PluginServices {
             identity: Some(identity),
             ..Default::default()
         },
@@ -73,8 +73,8 @@ pub fn create_with_identity(
 #[allow(dead_code)]
 pub async fn test_identity(
     configuration: Value,
-) -> Result<std::sync::Arc<drasi_host_sdk::computation::IdentityResource>> {
-    use drasi_host_sdk::computation::{IdentityResource, PluginLibrary};
+) -> Result<std::sync::Arc<drasi_host_sdk::plugins::IdentityResource>> {
+    use drasi_host_sdk::plugins::{IdentityResource, PluginLibrary};
     let plugin = PluginLibrary::from_definition(drasi_identity_test_fixture::plugin()?)?;
     let factory = &plugin.provider_factories()[0];
     let provider = factory

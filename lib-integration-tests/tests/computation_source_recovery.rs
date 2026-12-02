@@ -15,12 +15,12 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationBootstrapProvider, ApplicationSource};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 
 const GRAPH: &str = "source-recovery";

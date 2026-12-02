@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use drasi_lib::{
-    computation::v1::{ComponentId, ComputationGraph, GraphSelection},
+    graph::{ComponentId, ComputationGraph, GraphSelection},
     observability::{
         ComponentLogKey, ComponentLogRuntime, ComponentLogType, LogPolicy, LoggingError,
         TelemetryOptions, TelemetryProfile, TelemetrySettings, TELEMETRY_TARGET,

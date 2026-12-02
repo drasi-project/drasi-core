@@ -5,7 +5,7 @@ use crate::test_helpers::lifecycle_contexts;
 
 use super::super::PropertyMapBuilder;
 use super::*;
-use crate::computation::v1::*;
+use crate::graph::*;
 use anyhow::Result;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use std::{future::Future, time::Duration};
@@ -311,8 +311,8 @@ struct Capture {
 
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> crate::computation::v1::ComponentDescription {
-        crate::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> crate::graph::ComponentDescription {
+        crate::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -354,12 +354,12 @@ fn the_graph_polls_application_input_without_an_adapter_or_processing_task() {
         };
         let mut graph = ComputationGraph::builder("application-input")
             .source(
-                crate::computation::v1::ComponentName::try_new("fixture-source-1")
+                crate::graph::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),
                 Box::new(source),
             )
             .sink(
-                crate::computation::v1::ComponentName::try_new("fixture-sink-1")
+                crate::graph::ComponentName::try_new("fixture-sink-1")
                     .expect("fixture component name"),
                 Box::new(sink),
             )

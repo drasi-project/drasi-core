@@ -5,9 +5,9 @@ use anyhow::{Context, Result};
 use drasi_lib::{
     application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder},
     channels::{QueryResult, ResultDiff},
-    computation::v1::{ComponentBatch, GraphError, StreamId},
     config::QueryConfig,
     error::{DrasiError, OperationSubject},
+    graph::{ComponentBatch, GraphError, StreamId},
     queries::FetchError,
     DispatchMode, DrasiLib, Query,
 };

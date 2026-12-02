@@ -51,7 +51,7 @@ checks every plugin library independently, including its build dependencies.
 | Sink | [drasi-reaction-bridge](reactions/bridge) | `drasi.bridge/sink` | Static Rust factory |
 | Secret store provider | [drasi-secret-store-file](secret_stores/file) | `drasi.file/secret-store` | Dynamic or Rust SDK |
 | Identity provider | [drasi-identity-test-fixture](identity/test-fixture) | `drasi.test/identity` | Dynamic or Rust SDK; tests only |
-| Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`computation::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
+| Index provider | `drasi-index-rocksdb`, `drasi-index-garnet` (`provider::plugin()`) | `drasi.rocksdb/indexes`, `drasi.garnet/indexes` | Static only |
 
 Production components follow the
 [source standard](sources/SOURCE-GUIDE.md), the
@@ -92,7 +92,7 @@ engine and query-language parsers.
 Use the same command with another dynamic component's package name. Without
 `dynamic-plugin`, its Rust `plugin()` definition is available without exporting
 the C entrypoint. Pass that definition to
-`drasi_host_sdk::computation::PluginLibrary::from_definition(...)` to register the
+`drasi_host_sdk::plugins::PluginLibrary::from_definition(...)` to register the
 same validated processing/bootstrap factories without loading a library file.
 The two bridge endpoint crates retain their existing static
 hosting contract: register the chosen crate's `factory()` in a normal

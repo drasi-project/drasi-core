@@ -35,7 +35,7 @@ async fn shared_source_progress() -> Result<()> {
         component_id()?,
         json!({"query": QUERY}),
         scope(1),
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(directory.path())?),
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(directory.path())?),
         Some(owner.clone()),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
@@ -49,7 +49,7 @@ async fn shared_source_progress() -> Result<()> {
                 component_id()?,
                 json!({"query": QUERY}),
                 scope(1),
-                &drasi_host_sdk::computation::PluginProcessingResource::new(provider(
+                &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(
                     directory.path()
                 )?),
                 Some(owner.clone())
@@ -98,7 +98,7 @@ async fn shared_source_progress() -> Result<()> {
         component_id()?,
         json!({"query": QUERY}),
         scope(2),
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(directory.path())?),
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(directory.path())?),
         Some(owner.clone()),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;

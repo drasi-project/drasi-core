@@ -18,7 +18,7 @@
 //!
 //! Both suites run against a [`ConformanceTarget`]. [`SourceConformance::new`]
 //! and [`SinkConformance::new`] wrap a linked [`Factory`]; the Host SDK's
-//! loaded-library driver (`drasi_host_sdk::computation::conformance`, feature
+//! loaded-library driver (`drasi_host_sdk::plugins::conformance`, feature
 //! `test-support`) supplies a target that drives a built dynamic library
 //! through the exported C ABI. The same scenarios and probes then cover both
 //! the linked and the loaded path. Live update application (`apply`) needs

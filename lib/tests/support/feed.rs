@@ -13,7 +13,7 @@ use std::sync::Arc;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId, ComponentSemanticKind,
     ComputationComponent, Endpoint, EnvelopeSource, GraphChangeCodec, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,

@@ -39,7 +39,7 @@ use drasi_core::{
 };
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
-    computation::v1::*,
+    graph::*,
     profiling::ProfilingMetadata,
     schema::SourceSchema,
 };
@@ -957,26 +957,26 @@ macro_rules! lifecycle {
     ($type:ty) => {
         #[async_trait]
         impl ComputationComponent for $type {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
             fn descriptor(&self) -> &ComponentDescriptor {
                 &self.descriptor
             }
 
-            async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> anyhow::Result<()> {
+            async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
                 self.started = true;
                 Ok(())
             }
 
-            async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> anyhow::Result<()> {
+            async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
                 self.started = false;
                 Ok(())
             }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, context: &drasi_lib::computation::v1::DisposeContext) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }

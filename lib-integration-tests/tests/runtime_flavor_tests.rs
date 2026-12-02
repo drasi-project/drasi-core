@@ -14,7 +14,7 @@
 
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder};
 use drasi_lib::channels::ResultDiff;
-use drasi_lib::computation::v1::{ComponentBatch, ComponentLifecycle, StreamId};
+use drasi_lib::graph::{ComponentBatch, ComponentLifecycle, StreamId};
 use drasi_lib::{ComponentStatus, Query};
 use futures::StreamExt;
 use std::collections::BTreeSet;

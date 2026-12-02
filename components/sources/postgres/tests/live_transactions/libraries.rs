@@ -6,7 +6,7 @@
 
 use super::*;
 use drasi_core::interface::FailureMode;
-use drasi_host_sdk::computation::{self, PluginConsumerProxy, PluginLibrary};
+use drasi_host_sdk::plugins::{self, PluginConsumerProxy, PluginLibrary};
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::{ConsumerMode, Scope};
 use futures::StreamExt;
@@ -43,7 +43,7 @@ fn load(package: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; build {package} --features dynamic-plugin first",
         path.display()
     );
-    computation::load(path)
+    plugins::load(path)
 }
 
 pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
@@ -279,26 +279,22 @@ async fn open(
             ),
         )?
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("source")
-                .expect("source component name"),
+            drasi_lib::graph::ComponentName::try_new("source").expect("source component name"),
             specification,
             factory,
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("provider")
-                .expect("provider component name"),
+            drasi_lib::graph::ComponentName::try_new("provider").expect("provider component name"),
             provider,
             node,
         )
         .connect(pairing, Box::new(BoundedPipeConfig { capacity: 8 }))
         .transformer(
-            drasi_lib::computation::v1::ComponentName::try_new("query")
-                .expect("query component name"),
+            drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
             Box::new(query.into_component()),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("sink")
-                .expect("sink component name"),
+            drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
             Box::new(sink),
         )
         .bind_stream(
@@ -712,8 +708,8 @@ async fn storedproc_retries_only_rolled_back_retryable_sql_outcomes() -> Result<
         let error = consumer.handle(input()).await.unwrap_err();
         assert!(
             matches!(
-                drasi_lib::computation::v1::delivery_failure_class(&error),
-                Some(drasi_lib::computation::v1::DeliveryFailureClass::Transient { .. })
+                drasi_lib::graph::delivery_failure_class(&error),
+                Some(drasi_lib::graph::DeliveryFailureClass::Transient { .. })
             ),
             "{error:#}"
         );

@@ -17,12 +17,12 @@
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::OutputPartition,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_garnet::computation::GarnetComputationProvider;
-use drasi_lib::computation::v1::*;
+use drasi_index_garnet::provider::GarnetComputationProvider;
+use drasi_lib::graph::*;
 use drasi_lib::test_support::lifecycle_contexts;
 use std::sync::Arc;
 
@@ -72,7 +72,7 @@ impl ComputationBootstrapProvider for Bootstrap {
     }
 }
 
-type Query = drasi_host_sdk::computation::PluginComponentProxy;
+type Query = drasi_host_sdk::plugins::PluginComponentProxy;
 
 /// A started persistent query from the continuous query plugin, bootstrapped
 /// from [`Bootstrap`], with its activation continuation completed.
@@ -82,7 +82,7 @@ async fn query(
     changed: bool,
     recovery: QueryRecoveryPolicy,
 ) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
@@ -113,9 +113,9 @@ async fn query(
         },
         provider,
     )?;
-    query.bind_bootstrap_provider(Arc::new(
-        drasi_host_sdk::computation::PluginBootstrapResource(Arc::new(Bootstrap)),
-    ))?;
+    query.bind_bootstrap_provider(Arc::new(drasi_host_sdk::plugins::PluginBootstrapResource(
+        Arc::new(Bootstrap),
+    )))?;
     query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;
     while query.has_pending_emissions() {
@@ -213,7 +213,7 @@ async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<(
     let redis = shared_tests::redis_helpers::setup_redis().await;
     let result = async {
         let provider = Arc::new(GarnetComputationProvider::new(redis.url(), false));
-        let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+        let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
             drasi_transformer_query::plugin()?,
         )?;
         let factory = plugin

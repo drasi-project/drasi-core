@@ -6,29 +6,27 @@
 //! CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo test --offline -p drasi-host-sdk --test plugin_pipeline
 //!
 //! There is deliberately no Rust dependency on these component crates here.
-//! All component calls use computation::load and the exported C tables.
+//! All component calls use plugins::load and the exported C tables.
 
 #[path = "common/hooks.rs"]
 mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet},
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginLibrary};
+use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginLibrary};
 use drasi_host_sdk::{
     loader::{load_plugin_from_path, scan_plugin_metadata, LoadedPlugin},
     plugin_registry::plugin_id,
     PluginCategory, PluginLoader, PluginLoaderConfig, PluginRegistry,
 };
-use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
-use drasi_lib::computation::v1::*;
+use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_lib::graph::*;
 use serde_json::{json, Value};
 use std::{
     num::NonZeroUsize,
@@ -103,7 +101,7 @@ fn plugin() -> Result<Vec<Arc<PluginLibrary>>> {
                             path.display()
                         ));
                     }
-                    let plugin = computation::load(path)
+                    let plugin = plugins::load(path)
                         .map_err(|error| format!("{error:#}"))?;
                     if !plugin
                         .factories()
@@ -424,8 +422,8 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     }
     #[async_trait]
     impl ComputationComponent for Sink {
-        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-            drasi_lib::computation::v1::ComponentDescription::undeclared()
+        fn description(&self) -> drasi_lib::graph::ComponentDescription {
+            drasi_lib::graph::ComponentDescription::undeclared()
         }
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.descriptor
@@ -464,9 +462,9 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
     impl ComponentFactory for SinkFactory {
         fn describe(
             &self,
-            _context: &drasi_lib::computation::v1::ConstructionContext,
-        ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-            Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+            _context: &drasi_lib::graph::ConstructionContext,
+        ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+            Ok(drasi_lib::graph::ComponentDescription::undeclared())
         }
         fn descriptor(&self) -> &FactoryDescriptor {
             &self.descriptor
@@ -543,13 +541,13 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
             source,
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                 .expect("fixture component name"),
             query_spec,
             query,
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-2")
                 .expect("fixture component name"),
             sink_spec,
             sink.clone(),
@@ -810,8 +808,8 @@ impl HostCapture {
 }
 #[async_trait]
 impl ComputationComponent for HostCapture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -819,11 +817,11 @@ impl ComputationComponent for HostCapture {
     fn configuration(&self) -> Result<Value> {
         Ok(json!({"kind":"host-capture"}))
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
         self.stopped.store(false, Ordering::Release);
         Ok(())
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
         self.stopped.store(true, Ordering::Release);
         Ok(())
     }
@@ -884,7 +882,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
             sink,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(HostCapture::new(host_outputs.clone(), stopped.clone())),
         )
@@ -1439,7 +1437,7 @@ impl ComputationIndexProvider for FaultProvider {
     fn is_volatile(&self) -> bool {
         self.inner.is_volatile()
     }
-    fn durability(&self) -> drasi_core::computation::StorageDurability {
+    fn durability(&self) -> drasi_core::graph::StorageDurability {
         self.inner.durability()
     }
 }
@@ -1647,8 +1645,8 @@ impl StableSource {
 }
 #[async_trait]
 impl ComputationComponent for StableSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1776,7 +1774,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
         .resource_configuration(retained.clone(), journal_recipe.clone())?
         .provide_resource(retained.clone(), restore_retained(&journal_recipe).await?)?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(StableSource::new()?),
         )

@@ -15,14 +15,14 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_host_sdk::{
-    computation::{self, PluginLibrary, ProviderCategory},
     management::{HostConfigurationResolver, HostManagementResources, ProviderSelector},
+    plugins::{self, PluginLibrary, ProviderCategory},
     PluginCategory, PluginRegistry,
 };
 use drasi_identity_test_fixture::TEST_IDENTITY;
-use drasi_index_rocksdb::computation::ROCKSDB_INDEXES;
+use drasi_index_rocksdb::provider::ROCKSDB_INDEXES;
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     management::{DesiredInstance, ManagementResourceResolver},
 };
 use drasi_plugin_sdk as sdk;
@@ -58,7 +58,7 @@ fn load(package: &str) -> Result<Arc<PluginLibrary>> {
         "missing plugin at {}; run make build-test-plugins",
         path.display()
     );
-    computation::load(&path).with_context(|| format!("load {}", path.display()))
+    plugins::load(&path).with_context(|| format!("load {}", path.display()))
 }
 
 /// The file secret store and test identity provider, linked or loaded.
@@ -82,7 +82,7 @@ fn registry(dynamic: bool) -> Result<PluginRegistry> {
         registry.register_plugin(plugin)?;
     }
     registry.register_plugin(PluginLibrary::from_definition(
-        drasi_index_rocksdb::computation::plugin()?,
+        drasi_index_rocksdb::provider::plugin()?,
     )?)?;
     Ok(registry)
 }
@@ -163,7 +163,7 @@ async fn provider_listing_and_uniqueness(dynamic: bool) -> Result<()> {
         kinds.extend(registry.register_plugin(plugin)?);
     }
     kinds.extend(registry.register_plugin(PluginLibrary::from_definition(
-        drasi_index_rocksdb::computation::plugin()?,
+        drasi_index_rocksdb::provider::plugin()?,
     )?)?);
     let categories: BTreeMap<_, _> = kinds
         .iter()
@@ -529,7 +529,7 @@ async fn unavailable_secrets_retry_panics_damage_and_retirement_closes() -> Resu
             },
         })
         .await?;
-    let resolver = computation::SecretStoreResolver::new(provider.clone(), "store")?;
+    let resolver = plugins::SecretStoreResolver::new(provider.clone(), "store")?;
     assert_eq!(resolver.resolve("secret:ok").await?, "value");
     ResourceCleanup::shutdown(provider.as_ref()).await?;
     let error = resolver.resolve("secret:ok").await.unwrap_err();
@@ -597,7 +597,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
     let directory = tempfile::tempdir()?;
     let mut registry = PluginRegistry::new();
     registry.register_plugin(PluginLibrary::from_definition(
-        drasi_index_rocksdb::computation::plugin()?,
+        drasi_index_rocksdb::provider::plugin()?,
     )?)?;
     let resolver = HostManagementResources::new(&registry, middleware())?
         .with_storage_root(directory.path())

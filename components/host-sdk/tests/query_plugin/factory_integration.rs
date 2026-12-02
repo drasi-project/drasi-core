@@ -13,8 +13,8 @@ struct LiveSource {
 
 #[async_trait]
 impl ComputationComponent for LiveSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -38,9 +38,9 @@ struct LiveSourceFactory {
 impl ComponentFactory for LiveSourceFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor
@@ -139,8 +139,8 @@ async fn builder(
         return Ok(builder);
     }
     let mut registry = drasi_host_sdk::PluginRegistry::new();
-    registry.register_plugin(drasi_host_sdk::computation::PluginLibrary::from_definition(
-        drasi_index_rocksdb::computation::plugin()?,
+    registry.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_index_rocksdb::provider::plugin()?,
     )?)?;
     let resources = drasi_host_sdk::management::HostManagementResources::new(
         &registry,
@@ -150,7 +150,7 @@ async fn builder(
     .with_provider_instance(
         "persistent",
         drasi_host_sdk::management::ProviderSelector::new(
-            drasi_index_rocksdb::computation::ROCKSDB_INDEXES,
+            drasi_index_rocksdb::provider::ROCKSDB_INDEXES,
             1,
         ),
     )

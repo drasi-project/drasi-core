@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationIndexes},
+    graph::{ComputationIndexProvider, ComputationIndexes},
     interface::{
         CheckpointKey, IndexBackendPlugin, OutboxWriter, OutputPartition, RowMutation,
         SessionGuard, StorageScope,
@@ -25,7 +25,7 @@ use drasi_core::{
     ComponentId,
 };
 use drasi_index_garnet::{
-    computation::GarnetComputationProvider, GarnetIndexProvider, GarnetOutboxWriter,
+    provider::GarnetComputationProvider, GarnetIndexProvider, GarnetOutboxWriter,
 };
 use shared_tests::redis_helpers::setup_redis;
 

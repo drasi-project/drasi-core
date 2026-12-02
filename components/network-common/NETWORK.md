@@ -549,7 +549,7 @@ cargo clippy --offline -p drasi-network-common -p drasi-reaction-sse --all-targe
 ```
 
 Do not enable `dynamic-plugin` when compiling the test host. Loopback tests use
-public `computation::load` to load the separately built plugin libraries. Each
+public `plugins::load` to load the separately built plugin libraries. Each
 must export exactly the selected component. Missing binaries fail explicitly.
 By default tests use the platform libraries in `target/debug`; set
 `CARGO_TARGET_DIR` to select another build directory or `DRASI_PLUGIN_DIR`

@@ -9,9 +9,9 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
-use drasi_host_sdk::computation::PluginLibrary;
-use drasi_lib::computation::v1::*;
+use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
+use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_lib::graph::*;
 use drasi_plugin_sdk::{self as sdk};
 
 fn captured() -> &'static Mutex<Option<sdk::HostAdmission>> {
@@ -124,8 +124,8 @@ struct Sink {
 }
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -180,7 +180,7 @@ fn only_declared_admission_grants_its_resource() -> Result<()> {
 async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(
-        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
             directory.path(),
             drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
@@ -232,13 +232,13 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
         })?
         .provide_resource(resource.clone(), channel.resource())?
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                 .expect("fixture component name"),
             spec,
             factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(Sink {
                 descriptor: ComponentDescriptor::try_new(

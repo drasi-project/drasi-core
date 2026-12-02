@@ -14,8 +14,8 @@ mod hooks;
 use anyhow::{Context, Result};
 use drasi_contracts::{InputBinding, OutputEndpoint};
 use drasi_core::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
-use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
-use drasi_lib::computation::v1::*;
+use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
+use drasi_lib::graph::*;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
@@ -94,7 +94,7 @@ fn library(package: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-test-plugins",
         path.display()
     );
-    computation::load(path)
+    plugins::load(path)
 }
 
 fn create(plugin: &PluginLibrary, configuration: Value) -> Result<PluginComponentProxy> {

@@ -28,7 +28,7 @@ use async_trait::async_trait;
 pub(crate) use runtime::{compose_definition, equivalent};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::computation::v1::{
+use crate::graph::{
     ComponentId, ComponentName, DesiredTopology, FactoryRegistry, ImplementationIdentity,
     LifecyclePolicy, PortId, ResourceHandle, ResourceId, ResourceSpecification, StreamId,
 };
@@ -162,12 +162,12 @@ impl Default for DesiredInstance {
             version: DESIRED_INSTANCE_VERSION,
             retirement: None,
             queries: Vec::new(),
-            topology: crate::computation::v1::ComputationGraph::empty(
-                crate::computation::components::INSTANCE_GRAPH_ID,
+            topology: crate::graph::ComputationGraph::empty(
+                crate::graph::components::INSTANCE_GRAPH_ID,
             )
             .expect("instance graph identity")
             .snapshot()
-            .select(crate::computation::v1::GraphSelection::All)
+            .select(crate::graph::GraphSelection::All)
             .expect("empty component definition"),
         }
         .normalized()
@@ -177,7 +177,7 @@ impl Default for DesiredInstance {
 
 impl From<DesiredTopology> for DesiredInstance {
     fn from(mut topology: DesiredTopology) -> Self {
-        topology.graph_id = crate::computation::components::INSTANCE_GRAPH_ID.into();
+        topology.graph_id = crate::graph::components::INSTANCE_GRAPH_ID.into();
         Self {
             version: DESIRED_INSTANCE_VERSION,
             topology,
@@ -218,7 +218,7 @@ pub trait ManagementResourceResolver: Send + Sync {
         resource: &ResourceId,
         _previous: &DesiredTopology,
         _desired: &DesiredTopology,
-    ) -> anyhow::Result<crate::computation::v1::ComponentUpdatePlan> {
+    ) -> anyhow::Result<crate::graph::ComponentUpdatePlan> {
         anyhow::bail!("resource {resource} owner does not support live recipe updates")
     }
 
@@ -267,7 +267,7 @@ pub fn resource_constructor(
     graph_id: impl Into<String>,
     specification: ResourceSpecification,
     configuration: serde_json::Value,
-) -> Arc<dyn crate::computation::v1::ResourceConstructor> {
+) -> Arc<dyn crate::graph::ResourceConstructor> {
     Arc::new(runtime::ManagedResource {
         resolver,
         instance_id: instance_id.into(),
@@ -387,9 +387,7 @@ impl crate::DrasiLib {
         &self,
         expected_revision: u64,
         request_id: impl Into<String>,
-        construct: impl FnOnce(
-                &mut crate::computation::v1::ComponentIds,
-            ) -> crate::computation::v1::GraphResult<DesiredTopology>
+        construct: impl FnOnce(&mut crate::graph::ComponentIds) -> crate::graph::GraphResult<DesiredTopology>
             + Send
             + 'static,
     ) -> crate::Result<AcceptanceReceipt> {
@@ -481,7 +479,7 @@ impl crate::DrasiLib {
     /// Supply a factory to existing declarations and retain it for reconciliation.
     pub async fn register_component_factory(
         &self,
-        factory: Arc<dyn crate::computation::v1::ComponentFactory>,
+        factory: Arc<dyn crate::graph::ComponentFactory>,
     ) -> crate::Result<()> {
         self.state_guard.require_initialized()?;
         if let Some(management) = self.management.get() {

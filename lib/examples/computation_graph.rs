@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 // Application-defined encoding: [record ID: u8, value: big-endian u16].
 struct ReadingValidator;
@@ -179,17 +179,14 @@ impl FiniteReadings {
 
 #[async_trait]
 impl ComputationComponent for FiniteReadings {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
 
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.cursor = 0;
         // A clean restart replays inputs, but must retain the stream's sequence.
         Ok(())
@@ -250,8 +247,8 @@ impl Arithmetic {
 
 #[async_trait]
 impl ComputationComponent for Arithmetic {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -298,8 +295,8 @@ struct CollectReadings {
 
 #[async_trait]
 impl ComputationComponent for CollectReadings {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

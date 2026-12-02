@@ -3,8 +3,8 @@
 
 use super::*;
 use drasi_contracts::{QueryJoinConfig, QueryJoinKeyConfig};
-use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::PluginComponentFactory;
+use drasi_core::graph::InMemoryComputationProvider;
+use drasi_host_sdk::plugins::PluginComponentFactory;
 
 const JOIN_QUERY: &str = "MATCH (o:orders)-[:PLACED_BY]->(c:customers) RETURN o.id AS order_id, o.amount AS amount, c.name AS customer";
 
@@ -31,7 +31,7 @@ fn join_settings() -> Vec<QueryJoinConfig> {
 }
 
 fn plugin_factory(implementation: &str) -> Result<Arc<PluginComponentFactory>> {
-    computation::load(library())?
+    plugins::load(library())?
         .factories()
         .iter()
         .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
@@ -410,7 +410,7 @@ async fn synthetic_join_auto_reset_takes_a_new_coordinated_snapshot() -> Result<
 }
 
 fn file_bootstrap(database: &Path, generation: u64) -> Result<Arc<PluginBootstrapProxy>> {
-    let plugin = computation::load(sqlite::bootstrap_library())?;
+    let plugin = plugins::load(sqlite::bootstrap_library())?;
     let factory = plugin
         .bootstrap_factories()
         .iter()

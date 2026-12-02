@@ -47,8 +47,8 @@ impl Capture {
 
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -99,8 +99,7 @@ async fn receiver_core_gated(
     capture.gate = gate;
     let (mut specification, factory) = link.component(config, ComponentRole::Source)?;
     let mut builder = ComponentBatch::builder().sink(
-        drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
-            .expect("fixture component name"),
+        drasi_lib::graph::ComponentName::try_new("fixture-sink-1").expect("fixture component name"),
         Box::new(capture),
     );
     let channel = if config.profile == Profile::Durable {
@@ -130,7 +129,7 @@ async fn receiver_core_gated(
     };
     let batch = builder
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                 .expect("fixture component name"),
             specification,
             factory,
@@ -157,8 +156,8 @@ struct InputSource {
 
 #[async_trait]
 impl ComputationComponent for InputSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -189,7 +188,7 @@ struct AdmissionOnly {
 
 #[async_trait]
 impl ComputationComponent for AdmissionOnly {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
         let progress = if self.output.identity == OutputIdentity::Durable {
             ProgressPersistence::Durable
         } else {
@@ -267,7 +266,7 @@ async fn exchange_each_portable_schema(link: Link) -> Result<()> {
             link.component(&sink_config, ComponentRole::Sink)?;
         let batch = ComponentBatch::builder()
             .source(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),
                 Box::new(InputSource {
                     descriptor: source_descriptor(schema)?,
@@ -275,7 +274,7 @@ async fn exchange_each_portable_schema(link: Link) -> Result<()> {
                 }),
             )
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("bridge-out")
+                drasi_lib::graph::ComponentName::try_new("bridge-out")
                     .expect("fixture component name"),
                 sink_specification,
                 sink_factory,
@@ -352,7 +351,7 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
     let (specification, sink_factory) = link.component(&sink_config, ComponentRole::Sink)?;
     let batch = ComponentBatch::builder()
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-2")
                 .expect("fixture component name"),
             Box::new(AdmissionOnly {
                 descriptor: source_descriptor(schema)?,
@@ -361,7 +360,7 @@ async fn durable_link_preserves_complete_transactions(link: Link) -> Result<()> 
             }),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-2")
                 .expect("fixture component name"),
             specification,
             sink_factory,

@@ -112,7 +112,7 @@ Implement the plugins **exactly as specified** in the plan:
 ```bash
 cargo test -p drasi-source-[name] -p drasi-bootstrap-[name]
 ```
-Run the SDK conformance kit (`drasi_plugin_sdk::testing::SourceConformance`, feature `test-support`) on both Tokio flavours: lifecycle with a probe, cancelled start, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `drasi_host_sdk::computation::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
+Run the SDK conformance kit (`drasi_plugin_sdk::testing::SourceConformance`, feature `test-support`) on both Tokio flavours: lifecycle with a probe, cancelled start, erase twice, the dispose matrix, dispose after a failed initialize, configuration round trip, the assess matrix and apply. Run the same scenarios through the built library with `drasi_host_sdk::plugins::conformance::LoadedTarget` (`make build-test-plugins` builds the libraries).
 
 **Required**: All tests PASS, no panics
 

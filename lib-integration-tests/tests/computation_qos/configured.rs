@@ -40,7 +40,7 @@ async fn metadata(path: &Path) -> Result<Option<Bytes>> {
         ))
         .await?
         .and_then(|checkpoint| checkpoint.source_position);
-    drasi_core::computation::ComputationTransaction::try_new(indexes)?
+    drasi_core::graph::ComputationTransaction::try_new(indexes)?
         .shutdown()
         .await?;
     Ok(result)

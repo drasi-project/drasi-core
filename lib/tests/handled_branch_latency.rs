@@ -3,10 +3,10 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::{computation::v1::*, observability::*, ComponentName};
+use drasi_lib::{graph::*, observability::*, ComponentName};
 use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{Notify, Semaphore};
 

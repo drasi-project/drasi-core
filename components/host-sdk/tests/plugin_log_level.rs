@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `computation::set_max_log_level` changes the level of a library that is
+//! `plugins::set_max_log_level` changes the level of a library that is
 //! already loaded: its records are filtered inside the library at the new
 //! level. This target installs its own process-wide logger and changes the
 //! process's level, so it is a separate test binary.
@@ -12,8 +12,8 @@ mod hooks;
 use anyhow::{Context, Result};
 use drasi_contracts::{InputBinding, OutputEndpoint};
 use drasi_core::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
-use drasi_host_sdk::computation::{self, PluginLibrary};
-use drasi_lib::computation::v1::*;
+use drasi_host_sdk::plugins::{self, PluginLibrary};
+use drasi_lib::graph::*;
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
@@ -74,7 +74,7 @@ fn library(package: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-test-plugins",
         path.display()
     );
-    computation::load(path)
+    plugins::load(path)
 }
 
 fn input(sequence: u64) -> Result<InputEnvelope> {
@@ -130,7 +130,7 @@ async fn a_loaded_library_follows_host_level_changes_after_load() -> Result<()> 
     sink.handle(input(1)?).await?;
     assert!(take_records().is_empty());
 
-    computation::set_max_log_level(log::LevelFilter::Info)?;
+    plugins::set_max_log_level(log::LevelFilter::Info)?;
     assert_eq!(log::max_level(), log::LevelFilter::Info);
     sink.handle(input(2)?).await?;
     let records = take_records();
@@ -138,7 +138,7 @@ async fn a_loaded_library_follows_host_level_changes_after_load() -> Result<()> 
     assert_eq!(records[0].0, log::Level::Info);
     assert!(records[0].1.contains("change-2"), "{records:?}");
 
-    computation::set_max_log_level(log::LevelFilter::Warn)?;
+    plugins::set_max_log_level(log::LevelFilter::Warn)?;
     sink.handle(input(3)?).await?;
     assert!(take_records().is_empty());
 

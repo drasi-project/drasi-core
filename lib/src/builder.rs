@@ -26,7 +26,7 @@
 //!
 //! Sources, transformers and reactions are graph components: built-in
 //! [`crate::application`] components, plugin components loaded through the
-//! Host SDK, or components assembled in process with [`crate::computation::v1`].
+//! Host SDK, or components assembled in process with [`crate::graph`].
 //! Add them with `with_components()` or `with_component_batch_factory()`.
 //! DrasiLib assigns component UUIDs unless the instance opts into external
 //! IDs with `with_allow_external_component_ids(true)`; that immutable policy
@@ -121,14 +121,14 @@ pub struct DrasiLibBuilder {
     cleanup_timeout_secs: Option<u64>,
     feedback_shutdown: bool,
     query_configs: Vec<QueryConfig>,
-    query_factory: Option<Arc<dyn crate::computation::v1::ComponentFactory>>,
+    query_factory: Option<Arc<dyn crate::graph::ComponentFactory>>,
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
     index_providers: HashMap<String, Arc<dyn ComputationIndexProvider>>,
     default_recovery_policy: Option<crate::RecoveryPolicy>,
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
-    component_batches: Vec<crate::computation::v1::ComponentBatch>,
-    component_batch_factories: Vec<crate::computation::components::ComponentBatchDeclaration>,
+    component_batches: Vec<crate::graph::ComponentBatch>,
+    component_batch_factories: Vec<crate::graph::components::ComponentBatchDeclaration>,
 }
 
 impl Default for DrasiLibBuilder {
@@ -148,10 +148,7 @@ impl DrasiLibBuilder {
     /// Select the implementation used by query creation and replacement.
     /// The factory must support query authoring; execution failures never fall
     /// back to another implementation.
-    pub fn with_query_factory(
-        mut self,
-        factory: Arc<dyn crate::computation::v1::ComponentFactory>,
-    ) -> Self {
+    pub fn with_query_factory(mut self, factory: Arc<dyn crate::graph::ComponentFactory>) -> Self {
         self.query_factory = Some(factory);
         self
     }
@@ -161,10 +158,7 @@ impl DrasiLibBuilder {
         self
     }
 
-    pub fn with_component_factories(
-        mut self,
-        factories: crate::computation::v1::FactoryRegistry,
-    ) -> Self {
+    pub fn with_component_factories(mut self, factories: crate::graph::FactoryRegistry) -> Self {
         self.management
             .get_or_insert_with(Default::default)
             .factories = factories;
@@ -190,7 +184,7 @@ impl DrasiLibBuilder {
     }
 
     /// Add components and their connections to the instance graph.
-    pub fn with_components(mut self, components: crate::computation::v1::ComponentBatch) -> Self {
+    pub fn with_components(mut self, components: crate::graph::ComponentBatch) -> Self {
         self.component_batches.push(components);
         self
     }
@@ -202,9 +196,8 @@ impl DrasiLibBuilder {
     pub fn with_component_batch_factory(
         mut self,
         declare: impl FnOnce(
-                &mut crate::computation::v1::ComponentIds,
-            )
-                -> crate::computation::v1::GraphResult<crate::computation::v1::ComponentBatch>
+                &mut crate::graph::ComponentIds,
+            ) -> crate::graph::GraphResult<crate::graph::ComponentBatch>
             + Send
             + 'static,
     ) -> Self {
@@ -282,7 +275,7 @@ impl DrasiLibBuilder {
     ///
     /// Index providers are static-only plugins: the host constructs the
     /// provider from a provider plugin's factory (for example
-    /// `drasi_index_rocksdb::computation::plugin()`, through the Host SDK's
+    /// `drasi_index_rocksdb::provider::plugin()`, through the Host SDK's
     /// provider registry) or directly, and registers it here under a name. A
     /// query selects it by that name through its `storage_backend`
     /// ([`crate::indexes::StorageBackendRef::Named`]). Each query uses its own
@@ -293,7 +286,7 @@ impl DrasiLibBuilder {
     /// # Example
     /// ```no_run
     /// use drasi_index_rocksdb::{
-    ///     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    ///     provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
@@ -335,7 +328,7 @@ impl DrasiLibBuilder {
     /// # Example
     /// ```no_run
     /// use drasi_index_rocksdb::{
-    ///     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    ///     provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
@@ -461,7 +454,7 @@ impl DrasiLibBuilder {
             ));
         }
         let batches = std::mem::take(&mut builder.component_batches);
-        crate::computation::instance::build_instance(
+        crate::graph::instance::build_instance(
             move |batches| Box::pin(builder.build_inner(management, batches)),
             batches,
         )
@@ -471,10 +464,10 @@ impl DrasiLibBuilder {
     async fn build_inner(
         self,
         management: crate::management::ManagementOptions,
-        batches: Vec<Arc<crate::computation::instance::PendingComponents>>,
+        batches: Vec<Arc<crate::graph::instance::PendingComponents>>,
     ) -> Result<DrasiLib> {
         if !self.query_configs.is_empty() && self.query_factory.is_none() {
-            let cause = crate::computation::v1::QueryFactoryNotRegistered;
+            let cause = crate::graph::QueryFactoryNotRegistered;
             return Err(DrasiError::invalid_config(cause.to_string()).with_cause(cause));
         }
         #[cfg(feature = "test-support")]
@@ -546,9 +539,9 @@ impl DrasiLibBuilder {
                 DrasiError::invalid_state("automatic component logging failed").with_cause(error)
             })?,
         };
-        crate::computation::runtime::build(
+        crate::graph::runtime::build(
             runtime_config,
-            crate::computation::runtime::InitialDeclarations {
+            crate::graph::runtime::InitialDeclarations {
                 graph_batches: batches,
                 graph_factories: self.component_batch_factories,
             },
@@ -910,7 +903,7 @@ mod tests {
     #[tokio::test]
     async fn test_drasi_lib_builder_empty() {
         let core = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .build()
             .await
             .unwrap();
@@ -921,7 +914,7 @@ mod tests {
     #[tokio::test]
     async fn test_drasi_lib_builder_with_id() {
         let core = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test-server")
             .build()
             .await
@@ -936,7 +929,7 @@ mod tests {
         // In the instance-based approach, sources are added after build()
         let core = DrasiLibBuilder::new()
             .with_query_factory(
-                crate::computation::v1::test_query_factory(),
+                crate::graph::test_query_factory(),
             )
             .with_id("test-server")
             .with_query(
@@ -961,7 +954,7 @@ mod tests {
     #[tokio::test]
     async fn test_builder_creates_initialized_server() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("builder-test")
             .build()
             .await;
@@ -980,7 +973,7 @@ mod tests {
         // after the builder creates the core. Here we just test query config addition.
         // Source must be registered before a query can reference it
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("complex-server")
             .with_graph_source("source1")
             .with_query(
@@ -1012,7 +1005,7 @@ mod tests {
     #[test]
     fn test_builder_with_id_sets_id() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("my-server");
         assert_eq!(builder.server_id, Some("my-server".to_string()));
     }
@@ -1020,7 +1013,7 @@ mod tests {
     #[test]
     fn test_builder_with_id_accepts_string() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id(String::from("owned-id"));
         assert_eq!(builder.server_id, Some("owned-id".to_string()));
     }
@@ -1028,7 +1021,7 @@ mod tests {
     #[test]
     fn test_builder_with_priority_queue_capacity() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_priority_queue_capacity(50000);
         assert_eq!(builder.priority_queue_capacity, Some(50000));
     }
@@ -1036,7 +1029,7 @@ mod tests {
     #[test]
     fn test_builder_with_dispatch_buffer_capacity() {
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_dispatch_buffer_capacity(2000);
         assert_eq!(builder.dispatch_buffer_capacity, Some(2000));
     }
@@ -1050,7 +1043,7 @@ mod tests {
         .build()
         .unwrap();
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_query(q);
         assert_eq!(builder.query_configs.len(), 1);
         assert!(builder.query_configs[0].id.is_none());
@@ -1075,7 +1068,7 @@ mod tests {
         .build()
         .unwrap();
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_query(q1)
             .with_query(q2);
         assert_eq!(builder.query_configs.len(), 2);
@@ -1092,8 +1085,7 @@ mod tests {
 
     #[test]
     fn test_builder_default_values() {
-        let builder =
-            DrasiLibBuilder::new().with_query_factory(crate::computation::v1::test_query_factory());
+        let builder = DrasiLibBuilder::new().with_query_factory(crate::graph::test_query_factory());
         assert_eq!(builder.server_id, None);
         assert_eq!(builder.priority_queue_capacity, None);
         assert_eq!(builder.dispatch_buffer_capacity, None);
@@ -1112,13 +1104,13 @@ mod tests {
         .unwrap();
 
         let builder = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("chained")
             .with_priority_queue_capacity(20000)
             .with_dispatch_buffer_capacity(3000)
             .with_index_provider(
                 "mem",
-                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryComputationProvider),
             )
             .with_query(q);
 
@@ -1132,7 +1124,7 @@ mod tests {
     #[tokio::test]
     async fn test_builder_default_id_when_none_set() {
         let core = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .build()
             .await
             .unwrap();
@@ -1151,12 +1143,12 @@ mod tests {
         .build()
         .unwrap();
         let result = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_query(query)
             .build()
             .await;
         {
-            use crate::computation::v1::{GraphError, RealizationState};
+            use crate::graph::{GraphError, RealizationState};
             use crate::indexes::UnknownIndexProvider;
 
             let core = result.expect("builder should admit the query node");
@@ -1222,10 +1214,10 @@ mod tests {
         .build()
         .unwrap();
         let core = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_index_provider(
                 "mem",
-                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryComputationProvider),
             )
             .with_query(query)
             .build()
@@ -1248,10 +1240,10 @@ mod tests {
         // A query with no explicit storage_backend resolves to the default
         // provider injected via with_default_index_provider.
         let core = DrasiLibBuilder::new()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_default_index_provider(
                 "rocks",
-                Arc::new(drasi_core::computation::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryComputationProvider),
             )
             .with_query(
                 Query::cypher(

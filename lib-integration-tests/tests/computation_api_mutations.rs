@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use drasi_lib::application::{ApplicationReaction, PropertyMapBuilder};
-use drasi_lib::{channels::QueryResult, computation::v1::*, ComponentStatus, DrasiLib, Query};
+use drasi_lib::{channels::QueryResult, graph::*, ComponentStatus, DrasiLib, Query};
 use serde_json::json;
 use tokio::sync::mpsc;
 

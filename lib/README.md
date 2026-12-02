@@ -171,7 +171,7 @@ use drasi_lib::{ComponentName, DrasiLib, Query};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // The continuous query plugin, linked statically.
-    let query_plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let query_plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     // A ComponentBatch with a source named "sensors" and its sinks, built from
@@ -688,7 +688,7 @@ can share one provider.
 
 ```rust,ignore
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{ComponentName, DrasiLib, Query, StorageBackendRef};
 use std::sync::Arc;
@@ -717,7 +717,7 @@ let core = DrasiLib::builder()
     .await?;
 ```
 
-A host that constructs providers from plugins (`drasi_index_rocksdb::computation::plugin()`
+A host that constructs providers from plugins (`drasi_index_rocksdb::provider::plugin()`
 registered in a Host SDK `PluginRegistry`) obtains the instance with
 `HostManagementResources::with_provider_instance(name, selector)` and
 `index_provider(name)`, then registers it the same way.
@@ -1525,7 +1525,7 @@ Simple structured errors, such as an unknown component, remain usable directly.
 
 Use `error.downcast_ref::<T>()` to inspect a graph, provider or worker error instead
 of parsing its message. `error::OperationFailures::failures()` exposes every error
-from a multi-component operation; `computation::v1::LifecycleReportError` retains
+from a multi-component operation; `graph::LifecycleReportError` retains
 the complete start, stop or reconciliation report. Their standard source chain
 follows only the primary failure. `ComputationCleanupError::cleanup_error()` keeps
 the failed cleanup separate from the original rejection, while its owner remains

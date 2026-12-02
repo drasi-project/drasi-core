@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-use crate::computation::v1::{
+use crate::graph::{
     ComponentConstruction, ComponentId, ConfigurationValue, DesiredTopology, ResourceId,
 };
 
@@ -102,12 +102,12 @@ impl RecoveryRetirementAuthorization {
 }
 
 pub(super) struct PreparedRecoveryTransition {
-    graph: crate::computation::v1::RecoveryFreeze,
-    groups: Vec<drasi_core::computation::TransactionGroupRetirement>,
-    journals: Vec<crate::computation::v1::QosRetirement>,
-    standalone: Vec<drasi_core::computation::ComputationTransactionRetirement>,
-    consumers: Vec<crate::computation::v1::DeliveryRetirement>,
-    bootstraps: Vec<Box<dyn crate::computation::v1::BootstrapRetirement>>,
+    graph: crate::graph::RecoveryFreeze,
+    groups: Vec<drasi_core::graph::TransactionGroupRetirement>,
+    journals: Vec<crate::graph::QosRetirement>,
+    standalone: Vec<drasi_core::graph::ComputationTransactionRetirement>,
+    consumers: Vec<crate::graph::DeliveryRetirement>,
+    bootstraps: Vec<Box<dyn crate::graph::BootstrapRetirement>>,
 }
 
 impl PreparedRecoveryTransition {
@@ -153,11 +153,11 @@ impl PreparedRecoveryTransition {
 impl RecoveryTransitionRequired {
     pub(super) async fn prepare(
         &self,
-        control: &crate::computation::v1::GraphControl,
+        control: &crate::graph::GraphControl,
         previous: &DesiredTopology,
         allow_pending: bool,
     ) -> anyhow::Result<PreparedRecoveryTransition> {
-        use crate::computation::v1::{
+        use crate::graph::{
             ConsumerDeliveryResource, ProcessingRecovery, QosChannel, QueryIndexProviderResource,
             ResourceRole,
         };
@@ -188,7 +188,7 @@ impl RecoveryTransitionRequired {
         };
         let result: anyhow::Result<()> = async {
             if allow_pending {
-                let actual = control.desired_snapshot().select(crate::computation::v1::GraphSelection::All)?;
+                let actual = control.desired_snapshot().select(crate::graph::GraphSelection::All)?;
                 let mut resources = self.resources.clone();
                 let mut components = self.components.clone();
                 loop {
@@ -234,27 +234,27 @@ impl RecoveryTransitionRequired {
                         }
                     }
                     ResourceRole::Component => {
-                        resource.get::<crate::computation::v1::TransactionalTransformerRegistryResource>()?;
+                        resource.get::<crate::graph::TransactionalTransformerRegistryResource>()?;
                     }
                     ResourceRole::Bootstrap => {
-                        let bootstrap = resource.get::<crate::computation::v1::QueryBootstrapResource>()?;
+                        let bootstrap = resource.get::<crate::graph::QueryBootstrapResource>()?;
                         prepared.bootstraps.push(bootstrap.0.freeze_for_retirement()?);
                     }
                     ResourceRole::Checkpoint => {
-                        let progress = resource.get::<crate::computation::v1::QuerySourceProgressResource>()?;
+                        let progress = resource.get::<crate::graph::QuerySourceProgressResource>()?;
                         anyhow::ensure!(prepared.graph.contracts.iter().any(|contract|
                             contract.committed_progress.as_ref().is_some_and(|actual|
                                 std::sync::Arc::ptr_eq(actual, &progress.0))),
                             "checkpoint resource requires its actual processing owner");
                     }
                     ResourceRole::QueryCatalog => {
-                        resource.get::<crate::computation::v1::QueryResultsCatalog>()?;
+                        resource.get::<crate::graph::QueryResultsCatalog>()?;
                     }
                     ResourceRole::SecretStore => {
-                        resource.get::<crate::computation::v1::ConfigurationResolverResource>()?;
+                        resource.get::<crate::graph::ConfigurationResolverResource>()?;
                     }
                     ResourceRole::Middleware => {
-                        resource.get::<crate::computation::v1::QueryMiddlewareResource>()?;
+                        resource.get::<crate::graph::QueryMiddlewareResource>()?;
                     }
                     _ => anyhow::bail!("resource does not support verified retirement"),
                 }
@@ -440,7 +440,7 @@ fn domain_unchanged(
         }
     });
     let edges = |topology: &DesiredTopology| {
-        let select = |edges: &[crate::computation::v1::DesiredRelationship]| {
+        let select = |edges: &[crate::graph::DesiredRelationship]| {
             edges
                 .iter()
                 .filter(|edge| {
@@ -547,7 +547,7 @@ fn expand_domain(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{computation::v1::*, management::DesiredInstance};
+    use crate::{graph::*, management::DesiredInstance};
     use std::collections::BTreeMap;
 
     fn component(number: u128) -> ComponentId {

@@ -39,7 +39,7 @@ use drasi_core::{
         SourceMiddlewareConfig,
     },
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_lib::observability::{TelemetryOptions, TelemetryProfile, TelemetrySettings};
 use tracing::instrument::WithSubscriber;
 
@@ -123,8 +123,8 @@ struct Source {
 
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -146,8 +146,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -445,8 +445,8 @@ struct QueuedSource {
 
 #[async_trait]
 impl ComputationComponent for QueuedSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -474,8 +474,8 @@ struct ForwardSink {
 
 #[async_trait]
 impl ComputationComponent for ForwardSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -550,7 +550,7 @@ async fn evaluate(
         builder,
         ComponentName::try_new("query").expect("name"),
         &definition,
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
         QueryPublicationMode::Atomic,
     )
     .expect("query")

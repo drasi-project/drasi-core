@@ -53,13 +53,10 @@ impl OutputSnapshotsConfig {
         Ok(())
     }
 
-    fn policy(&self) -> Result<crate::computation::PluginOutputSnapshotsResource> {
-        crate::computation::PluginOutputSnapshotsResource::new(
+    fn policy(&self) -> Result<crate::plugins::PluginOutputSnapshotsResource> {
+        crate::plugins::PluginOutputSnapshotsResource::new(
             self.outputs.iter().map(|output| {
-                crate::computation::OutputSelector::new(
-                    output.component.clone(),
-                    output.port.clone(),
-                )
+                crate::plugins::OutputSelector::new(output.component.clone(), output.port.clone())
             }),
             std::time::Duration::from_millis(self.timeout_ms),
             self.max_readers,
@@ -88,8 +85,8 @@ impl OutputSnapshotsConfig {
 pub(super) fn consumer_provider(
     instance: &str,
     graph: &str,
-    provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
-) -> Arc<dyn drasi_core::computation::ComputationIndexProvider> {
+    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+) -> Arc<dyn drasi_core::graph::ComputationIndexProvider> {
     Arc::new(ConsumerProvider {
         provider,
         graph: graph.into(),
@@ -98,21 +95,19 @@ pub(super) fn consumer_provider(
 }
 
 struct ConsumerProvider {
-    provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
     scope: String,
     graph: String,
 }
 
 #[async_trait]
-impl drasi_core::computation::ComputationIndexProvider for ConsumerProvider {
+impl drasi_core::graph::ComputationIndexProvider for ConsumerProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_lib::ComponentId,
-    ) -> std::result::Result<
-        drasi_core::computation::ComputationIndexes,
-        drasi_core::interface::IndexError,
-    > {
+    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, drasi_core::interface::IndexError>
+    {
         if graph != self.graph {
             return Err(drasi_core::interface::IndexError::other(
                 std::io::Error::new(
@@ -126,15 +121,13 @@ impl drasi_core::computation::ComputationIndexProvider for ConsumerProvider {
     fn is_volatile(&self) -> bool {
         self.provider.is_volatile()
     }
-    fn provider_dependency(
-        &self,
-    ) -> Option<&Arc<dyn drasi_core::computation::ComputationIndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
         Some(&self.provider)
     }
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         self.provider.durability()
     }
-    fn transaction_group(&self) -> Option<&drasi_core::computation::ComputationTransactionGroup> {
+    fn transaction_group(&self) -> Option<&drasi_core::graph::ComputationTransactionGroup> {
         self.provider.transaction_group()
     }
 }

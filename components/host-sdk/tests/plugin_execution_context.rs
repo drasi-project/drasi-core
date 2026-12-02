@@ -9,9 +9,9 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginLibrary};
+use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginLibrary};
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     observability::{
         ExecutionScope, OpenTelemetryContextAdapter, TelemetryOptions, TelemetryProfile,
         TelemetrySettings, TraceContextV1,
@@ -72,7 +72,7 @@ fn load(base: bool) -> Result<Arc<PluginLibrary>> {
     anyhow::ensure!(path.is_file(),
         "missing fixture {}; run cargo build -p drasi-plugin-sdk --examples --features otel-context --locked",
         path.display());
-    computation::load(path)
+    plugins::load(path)
 }
 
 fn factory(plugin: &PluginLibrary, kind: &str) -> Arc<PluginComponentFactory> {

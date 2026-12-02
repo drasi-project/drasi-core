@@ -46,7 +46,7 @@ Configuration follows the query middleware format:
 With an existing `drasi` instance:
 
 ```rust,ignore
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     ComponentId, MiddlewareTransformer, MiddlewareTransformerDefinition, StreamId,
 };
 
@@ -116,7 +116,7 @@ This graph fragment assumes `producer_a`, `producer_b` and `consumer` are alread
 constructed boxed graph components with matching ports and graph-change formats:
 
 ```rust,ignore
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 let endpoint = |component: &str, port: &str| -> anyhow::Result<Endpoint> {
     Ok(Endpoint::new(
@@ -208,7 +208,7 @@ Replace the earlier constructor with:
 
 ```rust,ignore
 use std::num::NonZeroUsize;
-use drasi_lib::computation::v1::DurableMiddlewareOptions;
+use drasi_lib::graph::DurableMiddlewareOptions;
 
 let transformer = MiddlewareTransformer::new_durable(
     definition,

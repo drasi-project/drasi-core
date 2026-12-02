@@ -4,7 +4,7 @@
 //! Authored real-server gates. Compilation is not qualification.
 
 use super::*;
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::Semaphore;
 
@@ -39,8 +39,8 @@ struct Drain {
 }
 #[async_trait]
 impl ComputationComponent for Drain {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

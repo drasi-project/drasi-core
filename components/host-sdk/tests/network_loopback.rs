@@ -16,12 +16,12 @@ use axum::{
 };
 use drasi_contracts::{InputBinding, OutputAliases};
 use drasi_core::{
-    computation::InMemoryComputationProvider,
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
+    graph::InMemoryComputationProvider,
     models::{Element, SourceChange},
 };
-use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
-use drasi_lib::computation::v1::*;
+use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
+use drasi_lib::graph::*;
 use drasi_network_common::proto::{reaction, source};
 use drasi_plugin_sdk::testing::network::free_port;
 use serde_json::{json, Value};
@@ -124,7 +124,7 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-plugin-network-plugins",
         path.display()
     );
-    let plugin = computation::load(path)?;
+    let plugin = plugins::load(path)?;
     // The HTTP sink package also exports its consumer factory,
     // drasi.network/http-delivery, after the ordinary sink.
     let expected: &[&str] = match kind {
@@ -144,7 +144,7 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     Ok(plugin)
 }
 fn network_component(
-    factory: &drasi_host_sdk::computation::PluginComponentFactory,
+    factory: &drasi_host_sdk::plugins::PluginComponentFactory,
     id: ComponentId,
     configuration: Value,
 ) -> Result<PluginComponentProxy> {
@@ -1268,13 +1268,13 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             })?
             .provide_resource(
                 indexes,
-                drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+                drasi_lib::graph::QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
                     Arc::new(InMemoryComputationProvider),
                 ),
             )?
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("facilities-db")?,
+                drasi_lib::graph::ComponentName::try_new("facilities-db")?,
                 source_factory.specification(
                     ComponentId::try_new(NETWORK_SOURCE_ID)?,
                     json!({
@@ -1284,13 +1284,13 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
                 source_factory,
             )
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                     .expect("fixture component name"),
                 spec,
                 query_factory(),
             )
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("sink")?,
+                drasi_lib::graph::ComponentName::try_new("sink")?,
                 sink_factory.specification(ComponentId::try_new(NETWORK_SINK_ID)?, sink_config)?,
                 sink_factory,
             )

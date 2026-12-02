@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_lib::{
-    computation::v1::{
+    graph::{
         ConfigurationResolverResource, QueryIndexProviderResource, ResourceId, ResourceOwnership,
         ResourceRole, ResourceSpecification,
     },
@@ -95,7 +95,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
     config.validate()?;
     let mut plugins = PluginRegistry::new();
     for package in ["drasi-secret-store-file", "drasi-identity-test-fixture"] {
-        plugins.register_plugin(drasi_host_sdk::computation::load(staged(package))?)?;
+        plugins.register_plugin(drasi_host_sdk::plugins::load(staged(package))?)?;
     }
     let resources = provider_resources(
         &config,
@@ -129,7 +129,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
         )
         .await?;
     let credentials = identity
-        .get::<drasi_host_sdk::computation::IdentityResource>()?
+        .get::<drasi_host_sdk::plugins::IdentityResource>()?
         .request(drasi_plugin_sdk::CredentialRequest::new())
         .await?;
     assert_eq!(
@@ -168,7 +168,7 @@ async fn manifest_providers_resolve_secrets_credentials_and_indexes() -> Result<
 /// subscriber releases it.
 #[tokio::test(flavor = "current_thread")]
 async fn bridge_drain_includes_subscribers_added_after_the_seal() -> Result<()> {
-    use drasi_lib::computation::v1::{
+    use drasi_lib::graph::{
         GraphChangeCodec, QosChannel, QosChannelDefinition, ResourceCleanup, RetentionPolicy,
         StreamId, SubscriptionStart,
     };
@@ -247,7 +247,7 @@ async fn bridge_drain_includes_subscribers_added_after_the_seal() -> Result<()> 
     Ok(())
 }
 
-async fn handle(receiver: &mut dyn drasi_lib::computation::v1::EnvelopeReceiver) -> Result<()> {
+async fn handle(receiver: &mut dyn drasi_lib::graph::EnvelopeReceiver) -> Result<()> {
     receiver
         .receive()
         .await?
@@ -255,7 +255,7 @@ async fn handle(receiver: &mut dyn drasi_lib::computation::v1::EnvelopeReceiver)
         .into_parts()
         .2
         .context("acknowledgement")?
-        .complete(drasi_lib::computation::v1::HandlingOutcome::Handled)
+        .complete(drasi_lib::graph::HandlingOutcome::Handled)
         .await?;
     Ok(())
 }

@@ -10,7 +10,7 @@ use super::libraries::{
     Plugins,
 };
 use super::*;
-use drasi_host_sdk::computation::PluginConsumerProxy;
+use drasi_host_sdk::plugins::PluginConsumerProxy;
 use drasi_reaction_storedproc_postgres::{create_table_sql, ProgressTable};
 use serde_json::{json, Value};
 
@@ -584,8 +584,8 @@ async fn storedproc_delivers_in_memory_queries_only_at_least_once_by_opt_in() ->
     // directly, the host refuses the envelope as a permanent typed failure.
     let error = strict.handle(first.clone()).await.unwrap_err();
     assert_eq!(
-        drasi_lib::computation::v1::delivery_failure_class(&error),
-        Some(drasi_lib::computation::v1::DeliveryFailureClass::Permanent)
+        drasi_lib::graph::delivery_failure_class(&error),
+        Some(drasi_lib::graph::DeliveryFailureClass::Permanent)
     );
     assert!(
         format!("{error:#}").contains("lacks the producer identity"),

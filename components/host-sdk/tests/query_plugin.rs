@@ -22,11 +22,11 @@ use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_host_sdk::computation;
+use drasi_host_sdk::plugins;
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde_json::json;
 use std::{
     path::PathBuf,
@@ -90,8 +90,8 @@ fn input(change: SourceChange, sequence: u64) -> Result<InputEnvelope> {
 
 async fn run_query() -> Result<()> {
     let path = library();
-    let plugin = computation::load(&path)
-        .with_context(|| format!("load query plugin {}", path.display()))?;
+    let plugin =
+        plugins::load(&path).with_context(|| format!("load query plugin {}", path.display()))?;
     let factory = plugin
         .factories()
         .iter()
@@ -119,7 +119,7 @@ async fn run_query() -> Result<()> {
             graph_id: "query-test".into(),
             generation: 1,
         },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.start(&crate::hooks::start_ctx()).await?;
@@ -173,7 +173,7 @@ async fn separately_loaded_query_runs_on_multi_thread() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn separately_loaded_query_supports_gql() -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -231,7 +231,7 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -319,7 +319,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -392,7 +392,7 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -466,7 +466,7 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -547,7 +547,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -660,8 +660,8 @@ struct Source {
 
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -688,8 +688,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -746,7 +746,7 @@ async fn graph_query(
     publication: QueryPublicationMode,
     update_retention: bool,
 ) -> Result<()> {
-    let plugin = computation::load(library())?;
+    let plugin = plugins::load(library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -776,7 +776,7 @@ async fn graph_query(
     specification
         .dependencies
         .insert("processing".into(), vec![resource.clone()]);
-    let provider: Arc<dyn drasi_core::computation::ComputationIndexProvider> = if persistent {
+    let provider: Arc<dyn drasi_core::graph::ComputationIndexProvider> = if persistent {
         Arc::new(RocksDbComputationProvider::new(
             directory.path(),
             RocksIndexOptions::new(
@@ -786,7 +786,7 @@ async fn graph_query(
             ),
         ))
     } else {
-        Arc::new(drasi_core::computation::InMemoryComputationProvider)
+        Arc::new(drasi_core::graph::InMemoryComputationProvider)
     };
     let builder = ComputationGraph::builder("plugin-query")
         .declare_resource(ResourceSpecification {
@@ -800,14 +800,13 @@ async fn graph_query(
             ResourceHandle::new(
                 ResourceRole::StateStore,
                 Arc::new(
-                    computation::PluginProcessingResource::new(provider)
-                        .with_publication(publication),
+                    plugins::PluginProcessingResource::new(provider).with_publication(publication),
                 ),
             ),
         )?;
     let mut graph = builder
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(Source {
                 descriptor: ComponentDescriptor::try_new(
@@ -826,13 +825,13 @@ async fn graph_query(
             }),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                 .expect("fixture component name"),
             specification,
             factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(Sink {
                 descriptor: ComponentDescriptor::try_new(

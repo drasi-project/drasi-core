@@ -4,7 +4,7 @@
 use crate::lifecycle_ctx;
 
 use super::*;
-use drasi_core::computation::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryComputationProvider;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::{PluginComponent, PluginSource};
@@ -20,8 +20,8 @@ struct Ingress {
 }
 #[async_trait::async_trait]
 impl ComputationComponent for Ingress {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -133,7 +133,7 @@ async fn row_graph(
         )?;
         builder = builder
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("provider")
+                drasi_lib::graph::ComponentName::try_new("provider")
                     .expect("provider component name"),
                 provider,
                 node,
@@ -176,19 +176,16 @@ async fn row_graph(
             ),
         )?
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("source")
-                .expect("source component name"),
+            drasi_lib::graph::ComponentName::try_new("source").expect("source component name"),
             specification,
             factory,
         )
         .transformer(
-            drasi_lib::computation::v1::ComponentName::try_new("query")
-                .expect("query component name"),
+            drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
             Box::new(query.into_component()),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("sink")
-                .expect("sink component name"),
+            drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
             Box::new(sink),
         )
         .bind_stream(
@@ -722,18 +719,16 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
         )?;
         let batch = ComponentBatch::builder()
             .source(
-                drasi_lib::computation::v1::ComponentName::try_new("external")
+                drasi_lib::graph::ComponentName::try_new("external")
                     .expect("external component name"),
                 Box::new(ingress),
             )
             .transformer(
-                drasi_lib::computation::v1::ComponentName::try_new("query")
-                    .expect("query component name"),
+                drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
                 Box::new(query.into_component()),
             )
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new("sink")
-                    .expect("sink component name"),
+                drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
                 Box::new(sink),
             )
             .bind_stream(

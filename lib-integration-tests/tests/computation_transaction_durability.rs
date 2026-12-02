@@ -15,13 +15,13 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::ComputationIndexProvider,
     evaluation::variable_value::VariableValue,
+    graph::ComputationIndexProvider,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_lib::test_support::lifecycle_contexts;
 use serde_json::json;
 use std::{
@@ -51,8 +51,8 @@ struct ArithmeticStep {
 
 #[async_trait]
 impl ComputationComponent for ArithmeticStep {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -246,7 +246,7 @@ fn input(sequence: u64, value: i64) -> Result<InputEnvelope> {
     })
 }
 
-type Query = drasi_host_sdk::computation::PluginComponentProxy;
+type Query = drasi_host_sdk::plugins::PluginComponentProxy;
 
 async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
     let mut subject = query_unstarted(root, name, id).await?;
@@ -259,7 +259,7 @@ async fn query(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
 
 /// A persistent query from the continuous query plugin.
 async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
@@ -290,8 +290,8 @@ struct ReplaySource {
 
 #[async_trait]
 impl ComputationComponent for ReplaySource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -322,8 +322,8 @@ struct CrashSink {
 
 #[async_trait]
 impl ComputationComponent for CrashSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -373,17 +373,17 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     let sink_id = ComponentId::try_new("04136f2d-e10f-57e8-a2ff-d8150254a16f")?;
     let mut builder = ComputationGraph::builder("transaction-crash")
         .transformer(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
             Box::new(transaction_unstarted(root, false).await?),
         )
         .transformer(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-transformer-2")
                 .expect("fixture component name"),
             Box::new(query_unstarted(root, "connected-query", query_id.clone()).await?),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(CrashSink {
                 descriptor: ComponentDescriptor::try_new(
@@ -499,7 +499,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     }
     let mut graph = builder
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(ReplaySource {
                 descriptor: ComponentDescriptor::try_new(

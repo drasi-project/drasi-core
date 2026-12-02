@@ -24,8 +24,8 @@
 //! using the helpers in this module.
 
 use crate::{
-    computation::v1::{ComponentId, ComponentName},
     error::DrasiError,
+    graph::{ComponentId, ComponentName},
     lib_core::DrasiLib,
 };
 use anyhow::Result as AnyhowResult;
@@ -57,7 +57,7 @@ impl DrasiLib {
     }
 }
 
-impl crate::computation::runtime::Runtime {
+impl crate::graph::runtime::Runtime {
     pub(crate) fn component_id_by_name(
         &self,
         name: &ComponentName,
@@ -69,7 +69,7 @@ impl crate::computation::runtime::Runtime {
             .component_by_name(name)
             .filter(|node| {
                 component_type.is_none_or(|component_type| {
-                    crate::computation::runtime::Runtime::public_component_kind(
+                    crate::graph::runtime::Runtime::public_component_kind(
                         &publication.desired,
                         node,
                     ) == Some(component_type)
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn component_mapping_preserves_graph_and_worker_cleanup_causes() {
-        use crate::computation::v1::{ComponentId, GraphError};
+        use crate::graph::{ComponentId, GraphError};
         use crate::workers::WorkerCleanupError;
 
         let cause = GraphError::Component {

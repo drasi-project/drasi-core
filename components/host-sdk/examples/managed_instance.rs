@@ -9,7 +9,7 @@ use std::{path::Path, sync::Arc};
 
 use anyhow::{Context, Result};
 use drasi_config_store_redb::RedbConfigurationStore;
-use drasi_host_sdk::{computation, management::HostManagementResources, PluginRegistry};
+use drasi_host_sdk::{management::HostManagementResources, plugins, PluginRegistry};
 use drasi_lib::{management::DesiredInstance, DrasiLib};
 
 #[tokio::main(flavor = "current_thread")]
@@ -24,7 +24,7 @@ async fn main() -> Result<()> {
         .map_err(|_| anyhow::anyhow!("key file must contain exactly 32 bytes"))?;
     let store = Arc::new(RedbConfigurationStore::new(&args[2], key)?);
     let mut plugins = PluginRegistry::new();
-    plugins.register_plugin(computation::load(Path::new(&args[1]))?)?;
+    plugins.register_plugin(plugins::load(Path::new(&args[1]))?)?;
     let resources = Arc::new(HostManagementResources::new(
         &plugins,
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),

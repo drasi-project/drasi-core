@@ -11,7 +11,7 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_core::interface::StorageDurability;
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ComponentDescription,
     ComponentDescriptor, ComponentId, ComponentRecovery, ComputationBootstrapProvider,
     ComputationBootstrapSnapshot, ComputationComponent, DisposeContext, EnvelopeSource,

@@ -10,9 +10,9 @@ mod cases;
 async fn semantics() -> Result<()> {
     for loaded in [false, true] {
         let plugin = if loaded {
-            computation::load(library())?
+            plugins::load(library())?
         } else {
-            computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+            plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         };
         let factory = plugin
             .factories()
@@ -43,19 +43,18 @@ async fn semantics() -> Result<()> {
                 config["stream"] = json!(definition.output_stream);
                 config["outboxCapacity"] = json!(8);
                 config["volatile"] = json!(!persistent);
-                let provider: Arc<dyn drasi_core::computation::ComputationIndexProvider> =
-                    if persistent {
-                        Arc::new(RocksDbComputationProvider::new(
-                            directory.path(),
-                            RocksIndexOptions::new(
-                                false,
-                                false,
-                                RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
-                            ),
-                        ))
-                    } else {
-                        Arc::new(drasi_core::computation::InMemoryComputationProvider)
-                    };
+                let provider: Arc<dyn drasi_core::graph::ComputationIndexProvider> = if persistent {
+                    Arc::new(RocksDbComputationProvider::new(
+                        directory.path(),
+                        RocksIndexOptions::new(
+                            false,
+                            false,
+                            RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
+                        ),
+                    ))
+                } else {
+                    Arc::new(drasi_core::graph::InMemoryComputationProvider)
+                };
                 let mut query = factory.create_component_with_processing(
                     definition.id,
                     config,

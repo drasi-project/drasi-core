@@ -38,7 +38,7 @@ impl Gate {
 }
 
 pub(super) struct PausedProvider {
-    pub(super) inner: Arc<drasi_host_sdk::computation::PluginBootstrapProxy>,
+    pub(super) inner: Arc<drasi_host_sdk::plugins::PluginBootstrapProxy>,
     pub(super) gate: Arc<Gate>,
 }
 

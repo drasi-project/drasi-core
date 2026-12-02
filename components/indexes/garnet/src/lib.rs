@@ -45,7 +45,7 @@ pub(crate) mod session_state;
 mod storage_format;
 mod storage_models;
 
-pub mod computation;
+pub mod provider;
 
 // Re-export the plugin provider for easy access
 pub use checkpoint::GarnetCheckpointStore;

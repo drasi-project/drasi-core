@@ -31,18 +31,16 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{CheckpointKey, IndexError, IndexSet, SessionControl},
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Notify;
@@ -224,8 +222,8 @@ impl Arithmetic {
 
 #[async_trait]
 impl ComputationComponent for Arithmetic {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -947,7 +945,7 @@ async fn output_bindings_commit_with_the_existing_owner_and_resume_without_recom
                 serde_json::to_value(bindings.destinations()).unwrap()
             );
         }
-        let owner = drasi_core::computation::ComputationTransaction::try_new(indexes).unwrap();
+        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes).unwrap();
         owner.shutdown().await.unwrap();
         drop(owner);
         let mut subject = open(definition(), registry.clone(), provider.clone()).await;
@@ -1024,7 +1022,7 @@ async fn output_bindings_cannot_disappear_from_committed_progress() {
             }
             _ => unreachable!(),
         }
-        let owner = drasi_core::computation::ComputationTransaction::try_new(indexes).unwrap();
+        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes).unwrap();
         owner
             .run(async {
                 checkpoint.clear_checkpoints().await?;
@@ -1073,7 +1071,7 @@ async fn output_bindings_cannot_disappear_from_committed_progress() {
                 "{corruption}: {key:?}"
             );
         }
-        let owner = drasi_core::computation::ComputationTransaction::try_new(indexes).unwrap();
+        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes).unwrap();
         owner.shutdown().await.unwrap();
     }
 }
@@ -1266,7 +1264,7 @@ async fn construction_rejects_empty_duplicate_unregistered_and_non_atomic_defini
     assert!(TransactionTransformer::new(
         valid,
         registry,
-        Arc::new(drasi_core::computation::InMemoryComputationProvider)
+        Arc::new(drasi_core::graph::InMemoryComputationProvider)
     )
     .await
     .is_err());
@@ -1303,8 +1301,8 @@ struct JournalSource {
 
 #[async_trait]
 impl ComputationComponent for JournalSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1313,23 +1311,17 @@ impl ComputationComponent for JournalSource {
         ComponentRecovery::admitted(self.store.durability())
             .replay_until(self.progress.component_id().clone())
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> TestResult<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> TestResult<()> {
         self.position = 0;
         Ok(())
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> TestResult<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> TestResult<()> {
         Ok(())
     }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -1366,8 +1358,8 @@ struct ReplayRelay {
 
 #[async_trait]
 impl ComputationComponent for ReplayRelay {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1872,8 +1864,8 @@ async fn another_branch_cannot_borrow_the_transaction_owners_checkpoint() {
 }
 #[async_trait]
 impl ComputationComponent for FiniteSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1896,8 +1888,8 @@ struct Collector {
 }
 #[async_trait]
 impl ComputationComponent for Collector {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1957,7 +1949,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         .expect("declare")
         .provide_resource(
             indexes.clone(),
-            drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
                 provider.clone(),
             ),
@@ -2308,8 +2300,8 @@ struct NumberStep {
 }
 #[async_trait]
 impl ComputationComponent for NumberStep {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -2402,8 +2394,8 @@ struct QueryRows {
 }
 #[async_trait]
 impl ComputationComponent for QueryRows {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -2652,7 +2644,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
 
     let output = evaluate(
         &query_definition,
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
         vec![input(1, 3)],
     )
     .await;
@@ -2687,8 +2679,8 @@ struct QueuedSource {
 
 #[async_trait]
 impl ComputationComponent for QueuedSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -2713,8 +2705,8 @@ struct ForwardSink {
 
 #[async_trait]
 impl ComputationComponent for ForwardSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

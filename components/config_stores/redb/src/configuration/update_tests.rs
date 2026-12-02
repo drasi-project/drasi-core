@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_lib::{
-    computation::v1::{ComponentId, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan},
+    graph::{ComponentId, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan},
     management::{ComponentUpdateDefinition, QueryDefinition},
     ComponentName, Query,
 };

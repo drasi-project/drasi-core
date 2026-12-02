@@ -14,13 +14,13 @@
 
 use anyhow::{Context, Result};
 use direct::PostgresTransactionSource;
-use drasi_core::computation::ComputationIndexProvider;
-use drasi_host_sdk::computation::PluginLibrary;
+use drasi_core::graph::ComputationIndexProvider;
+use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     workers::{join_owned_worker, spawn_owned_scoped_worker, WorkerCompletion},
 };
 use drasi_source_postgres::{PostgresTransactionConfig, TlsMode};
@@ -290,15 +290,15 @@ fn settings_fields(
 /// configuration (stream `changes`). The provider takes no configuration of
 /// its own.
 fn paired_provider(
-    bootstrap: &drasi_host_sdk::computation::PluginBootstrapFactory,
+    bootstrap: &drasi_host_sdk::plugins::PluginBootstrapFactory,
     query: ComponentId,
     source: impl Into<String>,
     config: &PostgresTransactionConfig,
     scope: drasi_plugin_sdk::Scope,
     owner: Arc<QuerySourceProgress>,
-) -> Result<Arc<drasi_host_sdk::computation::PluginBootstrapProxy>> {
+) -> Result<Arc<drasi_host_sdk::plugins::PluginBootstrapProxy>> {
     use drasi_bootstrap_postgres as bootstrap_plugin;
-    use drasi_host_sdk::computation::PluginSourceBootstrapProgress;
+    use drasi_host_sdk::plugins::PluginSourceBootstrapProgress;
     let source = ComponentId::try_new(source.into())?;
     let (implementation, extra) = match bootstrap.metadata().implementation.name.as_ref() {
         bootstrap_plugin::POSTGRES_COORDINATED_BOOTSTRAP => (
@@ -433,7 +433,7 @@ impl PluginQuery {
     fn construct(
         &self,
         provider: &Arc<dyn ComputationIndexProvider>,
-    ) -> Result<drasi_host_sdk::computation::PluginComponentProxy> {
+    ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin
             .factories()
@@ -468,12 +468,12 @@ impl PluginQuery {
                 graph_id: self.graph.clone(),
                 generation: 1,
             },
-            &drasi_host_sdk::computation::PluginProcessingResource::new(provider.clone()),
+            &drasi_host_sdk::plugins::PluginProcessingResource::new(provider.clone()),
             self.progress.clone(),
         )?;
         if let Some(bootstrap) = &self.bootstrap {
             query.bind_bootstrap_provider(Arc::new(
-                drasi_host_sdk::computation::PluginBootstrapResource(bootstrap.clone()),
+                drasi_host_sdk::plugins::PluginBootstrapResource(bootstrap.clone()),
             ))?;
         }
         Ok(query)
@@ -489,7 +489,7 @@ pub(crate) struct Query {
     provider: Arc<dyn ComputationIndexProvider>,
     // Present except while a reconfiguration replaces it: a query's progress
     // owner accepts one writer at a time.
-    proxy: Option<drasi_host_sdk::computation::PluginComponentProxy>,
+    proxy: Option<drasi_host_sdk::plugins::PluginComponentProxy>,
     initialized: bool,
     // A rejected configuration or bootstrap binding, reported when the query
     // starts.
@@ -544,7 +544,7 @@ impl Query {
     }
 
     /// The plugin component for a graph, which initializes and starts it.
-    pub(crate) fn into_component(self) -> drasi_host_sdk::computation::PluginComponentProxy {
+    pub(crate) fn into_component(self) -> drasi_host_sdk::plugins::PluginComponentProxy {
         self.proxy.expect("configured query")
     }
 
@@ -581,7 +581,7 @@ impl Query {
 }
 
 impl std::ops::Deref for Query {
-    type Target = drasi_host_sdk::computation::PluginComponentProxy;
+    type Target = drasi_host_sdk::plugins::PluginComponentProxy;
 
     fn deref(&self) -> &Self::Target {
         self.proxy.as_ref().expect("configured query")
@@ -999,7 +999,7 @@ fn paired_node(
     source: &ComponentId,
 ) -> Result<(
     ComponentSpecification,
-    Arc<drasi_host_sdk::computation::PluginBootstrapNodeFactory>,
+    Arc<drasi_host_sdk::plugins::PluginBootstrapNodeFactory>,
     EdgeDefinition,
 )> {
     let bootstrap = PluginLibrary::from_definition(drasi_bootstrap_postgres::plugin()?)?;
@@ -1009,7 +1009,9 @@ fn paired_node(
         .find(|factory| factory.metadata().implementation.name.as_ref() == implementation)
         .context("paired bootstrap factory")?
         .clone();
-    let node = Arc::new(drasi_host_sdk::computation::PluginBootstrapNodeFactory::new(factory));
+    let node = Arc::new(drasi_host_sdk::plugins::PluginBootstrapNodeFactory::new(
+        factory,
+    ));
     let specification = node.specification_from_config(component_id(78), serde_json::json!({}))?;
     Ok((
         specification,
@@ -1086,19 +1088,16 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
         )?;
         let graph = ComputationGraph::builder("plugin-postgres")
             .transformer(
-                drasi_lib::computation::v1::ComponentName::try_new("query")
-                    .expect("query component name"),
+                drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
                 Box::new(query.into_component()),
             )
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new("sink")
-                    .expect("sink component name"),
+                drasi_lib::graph::ComponentName::try_new("sink").expect("sink component name"),
                 Box::new(sink),
             );
         let graph = if let Some(source) = direct {
             graph.source(
-                drasi_lib::computation::v1::ComponentName::try_new("source")
-                    .expect("source component name"),
+                drasi_lib::graph::ComponentName::try_new("source").expect("source component name"),
                 Box::new(source),
             )
         } else {
@@ -1190,7 +1189,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                     .with_capabilities(ResourceCapabilities::DURABLE),
                 )?
                 .component(
-                    drasi_lib::computation::v1::ComponentName::try_new("source")
+                    drasi_lib::graph::ComponentName::try_new("source")
                         .expect("source component name"),
                     specification,
                     factory,
@@ -1201,7 +1200,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             )?;
             graph
                 .component(
-                    drasi_lib::computation::v1::ComponentName::try_new("provider")
+                    drasi_lib::graph::ComponentName::try_new("provider")
                         .expect("provider component name"),
                     specification,
                     node,
@@ -1434,7 +1433,7 @@ async fn postgres_abrupt_process_exit_before_and_after_query_commit_recovers_wit
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) mod lifecycle_ctx {
-    use drasi_lib::computation::v1::{CancellationToken, OperationScope, StopMode};
+    use drasi_lib::graph::{CancellationToken, OperationScope, StopMode};
     pub(crate) use drasi_lib::test_support::lifecycle_contexts::*;
 
     /// Keeps a context alive for futures that outlive the calling statement.

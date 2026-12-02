@@ -23,7 +23,7 @@ task or second graph.
 
 ```rust
 use std::num::NonZeroUsize;
-use drasi_lib::computation::v1::StreamId;
+use drasi_lib::graph::StreamId;
 use drasi_lib::application::ApplicationSource;
 
 let (source, handle) = ApplicationSource::channel(
@@ -60,7 +60,7 @@ WAL, publication task or pruning worker.
 Given an admission-enabled persistent `QosChannel`, bind its service to the source:
 
 ```rust,ignore
-use drasi_lib::computation::v1::{ComponentId, PortId, SourceAdmission};
+use drasi_lib::graph::{ComponentId, PortId, SourceAdmission};
 use drasi_lib::application::ApplicationSource;
 
 let admission = SourceAdmission::new(channel.clone(), PortId::try_new("out")?).await?;
@@ -170,7 +170,7 @@ The following example explicitly assembles a query pipeline on an
 initialized, not-yet-started instance with a source named `source`:
 
 ```rust,ignore
-use drasi_lib::{Query, computation::v1::*};
+use drasi_lib::{Query, graph::*};
 
 let application = ComponentId::try_new("f3575e54-d6d6-4b5c-90de-44858521dbe0")?;
 let query = ComponentId::derive_owned(&application, "q1")?;
@@ -221,7 +221,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use drasi_core::models::SourceChange;
 use drasi_lib::application::ApplicationBootstrapProvider;
-use drasi_lib::computation::v1::{ContinuousQueryTransformer, StreamId};
+use drasi_lib::graph::{ContinuousQueryTransformer, StreamId};
 
 let stored = Arc::new(RwLock::new(Vec::<SourceChange>::new()));
 // Populate `stored` with the application's authoritative initial graph data.

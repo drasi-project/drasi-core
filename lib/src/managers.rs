@@ -23,8 +23,8 @@ use anyhow::Result;
 
 use crate::{
     component_events::{ComponentEvent, ComponentStatus, ComponentType},
-    computation::runtime::Runtime,
     config::{ReactionRuntime, SourceRuntime},
+    graph::runtime::Runtime,
     observability::LogMessage,
     schema::SourceSchema,
     ComponentId, ComponentName,

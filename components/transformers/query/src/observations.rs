@@ -10,8 +10,8 @@ use drasi_contracts::telemetry::{
     QueryObservationKind, QueryObservationOutcome, QueryObservationPhase,
 };
 use drasi_core::{
-    computation::{QueryInputBatch, QueryObservation, QueryObserver, QueryOperation},
     evaluation::context::QueryPartEvaluationContext,
+    graph::{QueryInputBatch, QueryObservation, QueryObserver, QueryOperation},
     interface::IndexError,
     query::QueryEvaluator,
 };
@@ -37,7 +37,7 @@ pub(super) async fn evaluate<const SOURCE_TRANSACTION: bool>(
     evaluator: &QueryEvaluator,
     input: QueryInputBatch,
     phase: QueryObservationPhase,
-) -> drasi_core::computation::Result<Vec<QueryPartEvaluationContext>> {
+) -> drasi_core::graph::Result<Vec<QueryPartEvaluationContext>> {
     let observer = observer(observations, phase);
     evaluator
         .evaluate_input_batch_observed::<SOURCE_TRANSACTION>(input, observer.as_ref())
@@ -47,8 +47,7 @@ pub(super) async fn evaluate<const SOURCE_TRANSACTION: bool>(
 pub(super) async fn future(
     observations: &Observations,
     evaluator: &QueryEvaluator,
-) -> drasi_core::computation::Result<Option<Arc<drasi_core::computation::ComputationFutureResult>>>
-{
+) -> drasi_core::graph::Result<Option<Arc<drasi_core::graph::ComputationFutureResult>>> {
     let observer = observer(observations, QueryObservationPhase::Steady);
     evaluator
         .evaluate_next_future_observed(observer.as_ref())

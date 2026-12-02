@@ -8,7 +8,7 @@ use crate::support::computation as computation_support;
 use async_trait::async_trait;
 use computation_support::*;
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     observability::{
         ComponentLogKey, ComponentLogRuntime, ComponentLogType, ExecutionScope, LogPolicy,
         TelemetryOptions, TelemetryProfile, TelemetrySettings, TraceContextV1,

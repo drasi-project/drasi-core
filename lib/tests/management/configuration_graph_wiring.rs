@@ -16,8 +16,8 @@ use drasi_lib::application::{
 };
 use drasi_lib::{
     channels::ResultDiff,
-    computation::v1::*,
     config::QueryInputConfig,
+    graph::*,
     management::{AcceptanceReceipt, DesiredInstance},
     DrasiLib, Query,
 };
@@ -65,10 +65,8 @@ impl ComponentFactory for ApplicationFactory {
     fn describe(
         &self,
         context: &ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        use drasi_lib::computation::v1::{
-            ComponentDescription, OutputDescription, ProgressPersistence,
-        };
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        use drasi_lib::graph::{ComponentDescription, OutputDescription, ProgressPersistence};
         Ok(if self.descriptor.role == ComponentRole::Source {
             ComponentDescription::new(ProgressPersistence::Volatile).with_outputs(
                 &context.specification.descriptor,

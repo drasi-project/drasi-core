@@ -8,12 +8,12 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use axum::{routing::get, Json, Router};
-use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
-use drasi_host_sdk::computation::{self, PluginBootstrapNodeFactory, PluginLibrary};
+use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_host_sdk::plugins::{self, PluginBootstrapNodeFactory, PluginLibrary};
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use shared_tests::databases::{postgres, DatabaseContainer, ImageExt, Mount, POSTGRES_PASSWORD};
 use std::{
@@ -186,7 +186,7 @@ fn load_plugin(name: &str) -> Result<Arc<PluginLibrary>> {
             .context("target directory")?
             .join("debug/plugins"),
     };
-    computation::load(directory.join(format!(
+    plugins::load(directory.join(format!(
         "{}drasi_{name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
@@ -270,7 +270,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
             })
             .context("standalone PostgreSQL bootstrap")?
             .clone();
-        let provider = Arc::new(computation::PluginBootstrapNodeFactory::new(factory));
+        let provider = Arc::new(plugins::PluginBootstrapNodeFactory::new(factory));
         let mut spec = provider.specification_from_config(id("snapshot"), json!({
             "host":"127.0.0.1", "port": database.port, "database":"postgres", "user":"snapshot_reader",
             "sslMode":"disable", "tables":["stocks"], "maxDurationMs":20000
@@ -434,7 +434,7 @@ fn rocksdb(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
 fn factory<'a>(
     library: &'a PluginLibrary,
     name: &str,
-) -> Result<&'a Arc<computation::PluginComponentFactory>> {
+) -> Result<&'a Arc<plugins::PluginComponentFactory>> {
     library
         .factories()
         .iter()

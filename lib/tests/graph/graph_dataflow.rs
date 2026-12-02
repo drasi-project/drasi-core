@@ -27,7 +27,7 @@ use std::sync::{
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn named_component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {

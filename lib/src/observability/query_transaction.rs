@@ -120,7 +120,7 @@ impl QueryTransactionScope {
 
     /// Observe the actual host session commit. Its parent is selected at commit
     /// start, after the plugin has discovered bootstrap/scheduled/replay work.
-    pub fn observer(&self) -> Option<Arc<dyn drasi_core::computation::QueryObserver>> {
+    pub fn observer(&self) -> Option<Arc<dyn drasi_core::graph::QueryObserver>> {
         if !self.0.lifetime.is_active().unwrap_or(false) {
             return None;
         }
@@ -130,7 +130,7 @@ impl QueryTransactionScope {
             .then(|| {
                 Arc::new(QueryTransactionObserver {
                     scope: self.clone(),
-                }) as Arc<dyn drasi_core::computation::QueryObserver>
+                }) as Arc<dyn drasi_core::graph::QueryObserver>
             })
     }
 
@@ -183,7 +183,7 @@ struct QueryTransactionObserver {
 
 struct UnarmedObservation(TelemetryLifetime);
 
-impl drasi_core::computation::QueryObservation for UnarmedObservation {
+impl drasi_core::graph::QueryObservation for UnarmedObservation {
     fn in_scope(&self, work: &mut dyn FnMut()) {
         work();
     }
@@ -208,13 +208,13 @@ impl drasi_core::computation::QueryObservation for UnarmedObservation {
     fn finish(&mut self, _: bool, _: Option<usize>) {}
 }
 
-impl drasi_core::computation::QueryObserver for QueryTransactionObserver {
+impl drasi_core::graph::QueryObserver for QueryTransactionObserver {
     fn start(
         &self,
-        operation: drasi_core::computation::QueryOperation,
+        operation: drasi_core::graph::QueryOperation,
         change_count: Option<usize>,
     ) -> std::result::Result<
-        Box<dyn drasi_core::computation::QueryObservation>,
+        Box<dyn drasi_core::graph::QueryObservation>,
         drasi_core::interface::IndexError,
     > {
         let transaction = &self.scope.0;
@@ -227,7 +227,7 @@ impl drasi_core::computation::QueryObserver for QueryTransactionObserver {
                 TelemetryError::Retired,
             ));
         }
-        if operation == drasi_core::computation::QueryOperation::Commit
+        if operation == drasi_core::graph::QueryOperation::Commit
             && !transaction.armed.swap(false, Ordering::AcqRel)
         {
             return Ok(Box::new(UnarmedObservation(transaction.lifetime.clone())));
@@ -245,7 +245,7 @@ impl drasi_core::computation::QueryObserver for QueryTransactionObserver {
                     )
                     .map(|observation| {
                         Box::new(observation.with_lifetime(transaction.lifetime.clone()))
-                            as Box<dyn drasi_core::computation::QueryObservation>
+                            as Box<dyn drasi_core::graph::QueryObservation>
                     })
             })
             .and_then(|result| result)

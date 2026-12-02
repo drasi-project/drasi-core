@@ -9,7 +9,7 @@
 
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {

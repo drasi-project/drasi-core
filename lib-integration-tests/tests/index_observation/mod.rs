@@ -15,10 +15,10 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationIndexes},
+    graph::{ComputationIndexProvider, ComputationIndexes},
     interface::{CheckpointKey, CheckpointStore, IndexError, SourceCheckpoint},
 };
-use drasi_lib::computation::v1::PortId;
+use drasi_lib::graph::PortId;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,

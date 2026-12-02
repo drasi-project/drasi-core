@@ -22,7 +22,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use drasi_config_store_redb::RedbConfigurationStore;
-use drasi_host_sdk::{computation, PluginRegistry};
+use drasi_host_sdk::{plugins, PluginRegistry};
 use drasi_lib::{management::DesiredInstance, DrasiLib};
 
 const INSTANCE: &str = "yaml-pipeline";
@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
     let mut plugins = PluginRegistry::new();
     for library in &args[3..] {
         plugins.register_plugin(
-            computation::load(Path::new(library)).with_context(|| format!("load {library}"))?,
+            plugins::load(Path::new(library)).with_context(|| format!("load {library}"))?,
         )?;
     }
 

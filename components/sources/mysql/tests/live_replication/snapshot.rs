@@ -7,7 +7,7 @@ use super::*;
 use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use futures::StreamExt;
 use std::sync::Arc;
 use tokio::sync::Notify;

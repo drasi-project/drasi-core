@@ -4,7 +4,7 @@
 use crate::support::query as query_support;
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_lib::{computation::v1::*, management::*, DrasiLib, Query};
+use drasi_lib::{graph::*, management::*, DrasiLib, Query};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -17,8 +17,8 @@ use std::{
 struct Service(ComponentDescriptor);
 #[async_trait]
 impl ComputationComponent for Service {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -74,9 +74,9 @@ impl Factory {
 impl ComponentFactory for Factory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

@@ -6,7 +6,7 @@ use crate::support::query as query_support;
 
 use std::{sync::Arc, time::Duration};
 
-use drasi_lib::{computation::v1::*, ComponentStatus, DrasiLib};
+use drasi_lib::{graph::*, ComponentStatus, DrasiLib};
 use serde_json::json;
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -31,33 +31,24 @@ struct PendingQuery {
 
 #[async_trait::async_trait]
 impl ComputationComponent for PendingQuery {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.entered.notify_one();
         std::future::pending().await
     }
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -186,8 +177,8 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
 
 #[async_trait::async_trait]
 impl ComputationComponent for PluginInput {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -209,8 +200,8 @@ struct PluginOutput {
 
 #[async_trait::async_trait]
 impl ComputationComponent for PluginOutput {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -283,7 +274,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
                 indexes,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(drasi_core::computation::InMemoryComputationProvider),
+                    Arc::new(drasi_core::graph::InMemoryComputationProvider),
                 ),
             )?
             .component(

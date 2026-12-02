@@ -5,11 +5,11 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     observability::{
         MetricRegistrationContext, RootSampling, TelemetryOptions, TelemetryProfile,
         TelemetrySettings,

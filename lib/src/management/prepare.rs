@@ -64,7 +64,7 @@ impl Driver {
                     }
                 })?;
                 anyhow::ensure!(
-                    graph_topology.graph_id == crate::computation::components::INSTANCE_GRAPH_ID,
+                    graph_topology.graph_id == crate::graph::components::INSTANCE_GRAPH_ID,
                     "component definition does not belong to this instance graph"
                 );
                 graph_topology.validate_structure()?;
@@ -239,7 +239,7 @@ impl Driver {
                     let definition = self
                         .prepare_existing_batch(owner.clone(), &mut ids, &control, false)
                         .await?;
-                    crate::computation::runtime::managed::merge(
+                    crate::graph::runtime::managed::merge(
                         &mut graph_definition,
                         ComponentBatch {
                             definition,
@@ -253,7 +253,7 @@ impl Driver {
                     let (definition, owner) = self
                         .prepare_bound_batch(batch, &mut ids, &control, true)
                         .await?;
-                    crate::computation::runtime::managed::merge(
+                    crate::graph::runtime::managed::merge(
                         &mut graph_definition,
                         ComponentBatch {
                             definition,
@@ -412,7 +412,7 @@ impl Driver {
                 definition: desired.topology,
                 bindings: TopologyBindings::default(),
             };
-            crate::computation::runtime::managed::merge(
+            crate::graph::runtime::managed::merge(
                 &mut merged,
                 ComponentBatch {
                     definition: graph_topology,
@@ -657,7 +657,7 @@ impl Driver {
         scoped: bool,
     ) -> Result<(
         DesiredTopology,
-        Arc<crate::computation::instance::PendingComponents>,
+        Arc<crate::graph::instance::PendingComponents>,
     )> {
         let owner = self.graph.retain(batch, Some(control.clone()));
         let definition = self
@@ -668,7 +668,7 @@ impl Driver {
 
     async fn prepare_existing_batch(
         &mut self,
-        owner: Arc<crate::computation::instance::PendingComponents>,
+        owner: Arc<crate::graph::instance::PendingComponents>,
         ids: &mut ComponentIds,
         control: &GraphControl,
         scoped: bool,
@@ -679,7 +679,7 @@ impl Driver {
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("component batch was already submitted"))?;
         let validation: Result<()> = async {
-            anyhow::ensure!(batch.definition.graph_id == crate::computation::components::INSTANCE_GRAPH_ID,
+            anyhow::ensure!(batch.definition.graph_id == crate::graph::components::INSTANCE_GRAPH_ID,
                 "component definition does not belong to this instance graph");
             batch.definition.validate_structure()?;
             if scoped {
@@ -692,7 +692,7 @@ impl Driver {
                         let object = batch.bindings.components.remove(binding)
                             .ok_or_else(|| anyhow::anyhow!("opaque component {} has no supplied object", node.descriptor.id()))?;
                         anyhow::ensure!(object.descriptor() == &node.descriptor, "opaque object descriptor differs from its declaration");
-                        let assigned = crate::computation::v1::BindingToken::generate();
+                        let assigned = crate::graph::BindingToken::generate();
                         batch.bindings.components.insert(assigned.clone(), object);
                         *binding = assigned;
                     }
@@ -713,7 +713,7 @@ impl Driver {
             let existing = current.desired.resources.keys().filter_map(|id| {
                 current.resource(id).ok().map(|handle| (id.clone(), handle))
             }).collect();
-            crate::computation::components::append_definition(
+            crate::graph::components::append_definition(
                 current.desired.select(GraphSelection::All)?,
                 &batch.definition, &existing, &batch.bindings.resources,
             )?;
@@ -746,7 +746,7 @@ impl Driver {
         drop(value);
         if let Err(error) = validation {
             return Err(
-                crate::computation::instance::reject_components(owner, error.into())
+                crate::graph::instance::reject_components(owner, error.into())
                     .await
                     .into(),
             );

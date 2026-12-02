@@ -17,8 +17,8 @@
 //! reads service latencies from it, and the log sink prints each change.
 
 use anyhow::Result;
-use drasi_host_sdk::computation::PluginLibrary;
-use drasi_lib::{computation::v1::*, DrasiLib, Query};
+use drasi_host_sdk::plugins::PluginLibrary;
+use drasi_lib::{graph::*, DrasiLib, Query};
 use drasi_reaction_log::STANDARD_LOG;
 use drasi_source_otel::NETWORK_OTEL_SOURCE;
 use serde_json::json;

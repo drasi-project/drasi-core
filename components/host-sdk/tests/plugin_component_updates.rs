@@ -5,8 +5,8 @@
 //! The test loads real libraries; it does not link their implementations.
 
 use anyhow::{Context, Result};
-use drasi_host_sdk::{computation, PluginRegistry};
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_host_sdk::{plugins, PluginRegistry};
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::json;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -70,14 +70,14 @@ async fn converge(core: &DrasiLib, phase: &str) -> Result<()> {
 }
 
 async fn managed_update_case() -> Result<()> {
-    let plugin = computation::load(library("drasi-source-counter")?)?;
+    let plugin = plugins::load(library("drasi-source-counter")?)?;
     assert_eq!(plugin.metadata().abi_version, drasi_plugin_abi::ABI_VERSION);
     let counter = plugin
         .factories()
         .first()
         .context("counter factory missing")?
         .clone();
-    let capture_plugin = computation::load(library("drasi-reaction-capture")?)?;
+    let capture_plugin = plugins::load(library("drasi-reaction-capture")?)?;
     let capture = capture_plugin
         .factories()
         .first()

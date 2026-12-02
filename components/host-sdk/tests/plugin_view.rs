@@ -18,10 +18,8 @@ use drasi_contracts::{
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{
-    self, PluginComponentFactory, PluginComponentProxy, PluginLibrary,
-};
-use drasi_lib::computation::v1::{ComputationComponent, Transformer};
+use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginComponentProxy, PluginLibrary};
+use drasi_lib::graph::{ComputationComponent, Transformer};
 use drasi_plugin_sdk::Scope;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -52,7 +50,7 @@ fn load() -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-test-plugins (or set DRASI_PLUGIN_DIR)",
         library.display()
     );
-    computation::load(&library).with_context(|| format!("load {}", library.display()))
+    plugins::load(&library).with_context(|| format!("load {}", library.display()))
 }
 
 /// A view over in-memory host stores, so it runs the volatile profile.
@@ -65,7 +63,7 @@ fn create(factory: &PluginComponentFactory, configuration: Value) -> Result<Plug
             graph_id: "graph".into(),
             generation: 1,
         },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )
 }
 

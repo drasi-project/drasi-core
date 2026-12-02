@@ -22,7 +22,7 @@ use drasi_contracts::{
     QueryRecoveryIdentity, Record, ResultNodeProjector, StreamId, SystemMetadata,
 };
 use drasi_core::{
-    computation::QueryInputBatch, evaluation::context::QueryPartEvaluationContext,
+    evaluation::context::QueryPartEvaluationContext, graph::QueryInputBatch,
     middleware::MiddlewareTypeRegistry, query::QueryEvaluator,
 };
 use drasi_plugin_sdk::{

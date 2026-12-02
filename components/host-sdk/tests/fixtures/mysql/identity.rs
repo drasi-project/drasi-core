@@ -8,7 +8,7 @@ use super::*;
 /// identity and the ordinary identity path refuses a consumer factory.
 /// Until the Host forwards activation credentials to consumers, a consumer
 /// sink uses literal credentials.
-pub(super) async fn rotation(factory: &computation::PluginComponentFactory) -> Result<()> {
+pub(super) async fn rotation(factory: &plugins::PluginComponentFactory) -> Result<()> {
     assert!(factory.supports_activation_credentials());
     let identity = crate::sink_inputs::test_identity(json!({"username": "drasi_identity"})).await?;
     let mut settings = json!({

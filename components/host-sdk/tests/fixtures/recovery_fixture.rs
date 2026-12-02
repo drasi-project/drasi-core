@@ -12,7 +12,7 @@ mod input_bindings_fixture;
 mod position_policy_fixture;
 mod processing_fixture;
 
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_plugin_sdk::{self as sdk, Factory};
 use std::sync::Arc;
 

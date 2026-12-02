@@ -10,7 +10,7 @@ use computation_support::component;
 
 use async_trait::async_trait;
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     observability::{
         ComponentLogRuntime, LogPolicy, MetricRegistrationContext, TelemetryOptions,
         TelemetryProfile, TelemetrySettings,

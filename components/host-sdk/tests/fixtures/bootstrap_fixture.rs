@@ -9,7 +9,7 @@ use drasi_core::{
     interface::StorageDurability,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_plugin_sdk as sdk;
 use serde::Deserialize;
 use serde_json::json;

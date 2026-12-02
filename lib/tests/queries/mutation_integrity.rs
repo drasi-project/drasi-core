@@ -18,20 +18,20 @@ use std::{
 use async_trait::async_trait;
 
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationQuery, ComputationQueryError},
     evaluation::{
         functions::{aggregation::ValueAccumulator, FunctionRegistry},
         variable_value::VariableValue,
         EvaluationError,
     },
+    graph::{ComputationIndexProvider, ComputationQuery, ComputationQueryError},
     interface::{IndexError, ResultKey, ResultOwner},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     query::QueryBuilder,
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_query_cypher::CypherParser;
 use serde_json::json;
 

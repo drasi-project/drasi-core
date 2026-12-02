@@ -74,7 +74,7 @@ For a source already owned by the instance graph, bind its actual output
 endpoint to the shared query builder:
 
 ```rust,ignore
-use drasi_lib::{Query, computation::v1::*};
+use drasi_lib::{Query, graph::*};
 
 let application = ComponentId::try_new("378f451c-8e3b-435b-9c2a-a91ac4fb1762")?;
 let query = ComponentId::derive_owned(&application, "order-names")?;
@@ -382,7 +382,7 @@ A standalone `GraphRun` must be awaited by its caller. Within DrasiLib, submit
 component batches to its owned ComputationGraph:
 
 ```rust,ignore
-use drasi_lib::computation::v1::{ComponentBatch, ComponentName};
+use drasi_lib::graph::{ComponentBatch, ComponentName};
 
 let batch = ComponentBatch::builder()
     .source(ComponentName::try_new("orders")?, source)

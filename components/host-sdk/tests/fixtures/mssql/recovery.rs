@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use std::{collections::BTreeSet, path::PathBuf};
 

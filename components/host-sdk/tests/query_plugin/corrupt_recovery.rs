@@ -4,10 +4,10 @@
 use super::retained_recovery::{deliver, replay, sink};
 use super::*;
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationTransaction},
+    graph::{ComputationIndexProvider, ComputationTransaction},
     interface::RowMutation,
 };
-use drasi_host_sdk::computation::PluginBootstrapResource;
+use drasi_host_sdk::plugins::PluginBootstrapResource;
 
 #[derive(Clone, Copy, Debug)]
 enum Damage {
@@ -32,7 +32,7 @@ fn query(
             "recovery": recovery, "publication": if non_atomic { "non_atomic" } else { "atomic" },
         }),
         scope(generation),
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider).with_publication(
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider).with_publication(
             if non_atomic {
                 QueryPublicationMode::NonAtomic
             } else {

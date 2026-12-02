@@ -33,7 +33,7 @@ use drasi_core::{
     },
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
 };
-use drasi_lib::{channels::ResultDiff, computation::v1::*};
+use drasi_lib::{channels::ResultDiff, graph::*};
 use drasi_query_ast::ast::{self, BinaryExpression, Literal, UnaryExpression};
 
 fn test_projector(dataset: &str) -> ResultNodeProjector {

@@ -19,10 +19,10 @@ const { source } = vm.runInNewContext(
 );
 
 test("source links preserve normal repository paths and line numbers", () => {
-  const link = source("lib/src/computation/v1/graph.rs", 73);
+  const link = source("lib/src/graph/engine.rs", 73);
   assert.equal(link.tagName, "a");
-  assert.equal(link.textContent, "lib/src/computation/v1/graph.rs:73");
-  assert.equal(link.href, "../../lib/src/computation/v1/graph.rs#L73");
+  assert.equal(link.textContent, "lib/src/graph/engine.rs:73");
+  assert.equal(link.href, "../../lib/src/graph/engine.rs#L73");
 });
 
 test("report text cannot become markup, a URL scheme or another origin", () => {

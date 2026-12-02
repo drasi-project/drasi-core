@@ -160,7 +160,7 @@ impl DrasiLib {
             .query_declarations_at(&publication)?
             .contains_key(id)
         {
-            let owned = crate::computation::runtime::graph_query::query_members(&publication, id);
+            let owned = crate::graph::runtime::graph_query::query_members(&publication, id);
             dependents.retain(|dependent| !owned.contains_key(dependent));
         }
         if !dependents.is_empty() {
@@ -191,7 +191,7 @@ mod tests {
     #[tokio::test]
     async fn get_graph_empty_has_instance_root() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("empty-graph")
             .build()
             .await
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(snapshot.instance_id, "empty-graph");
         // Instance root must be present
         assert!(snapshot.nodes.iter().any(|n| n.id
-            == crate::computation::v1::GraphEntityId::Instance("empty-graph".into())
+            == crate::graph::GraphEntityId::Instance("empty-graph".into())
             && n.kind == ComponentKind::Instance));
         // No user-added sources, queries, or reactions
         assert!(!snapshot
@@ -224,7 +224,7 @@ mod tests {
     #[tokio::test]
     async fn get_graph_with_components() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("graph-test")
             .with_graph_source("src1")
             .with_query(
@@ -266,7 +266,7 @@ mod tests {
     #[tokio::test]
     async fn get_dependents_source_with_query() {
         let (builder, _source) = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("dep-test")
             .with_application_source("src1");
         let core = builder
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(dependents.len(), 1);
         assert_eq!(
             dependents[0].id,
-            crate::computation::v1::GraphEntityId::Component(
+            crate::graph::GraphEntityId::Component(
                 core.component_by_name(
                     &drasi_core_types::ComponentName::try_new("q1")
                         .expect("fixture component name")
@@ -313,7 +313,7 @@ mod tests {
     #[tokio::test]
     async fn get_dependents_leaf_returns_empty() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("leaf-test")
             .with_graph_source("src1")
             .with_query(
@@ -350,7 +350,7 @@ mod tests {
     #[tokio::test]
     async fn get_dependencies_query_depends_on_source() {
         let (builder, _source) = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("deps-test")
             .with_application_source("src1");
         let core = builder
@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(deps.len(), 1);
         assert_eq!(
             deps[0].id,
-            crate::computation::v1::GraphEntityId::Component(
+            crate::graph::GraphEntityId::Component(
                 core.component_by_name(
                     &drasi_core_types::ComponentName::try_new("src1")
                         .expect("fixture component name")
@@ -397,7 +397,7 @@ mod tests {
     #[tokio::test]
     async fn get_dependencies_source_has_none() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("no-deps-test")
             .with_graph_source("src1")
             .build()
@@ -420,7 +420,7 @@ mod tests {
     #[tokio::test]
     async fn can_remove_component_safe() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("remove-safe")
             .with_graph_source("src1")
             .with_query(
@@ -452,7 +452,7 @@ mod tests {
     #[tokio::test]
     async fn can_remove_component_unsafe_has_dependents() {
         let (builder, _source) = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("remove-unsafe")
             .with_application_source("src1");
         let core = builder

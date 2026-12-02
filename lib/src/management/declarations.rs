@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::computation::v1::{ComponentConflict, GraphError};
+use crate::graph::{ComponentConflict, GraphError};
 
 pub(super) fn identities(desired: &super::DesiredInstance) -> Vec<ComponentConflict> {
     desired

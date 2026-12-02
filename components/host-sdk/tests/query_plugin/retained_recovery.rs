@@ -4,7 +4,7 @@
 use super::*;
 use drasi_contracts::{QueryRecoveryHead, QueryRecoveryReader, QueryRecoveryView};
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
     interface::{IndexError, StorageDurability},
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -97,8 +97,8 @@ struct Destination {
 
 #[async_trait]
 impl ComputationComponent for Destination {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -180,7 +180,7 @@ pub(super) async fn deliver(
 }
 
 fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
-    use drasi_core::computation::{ComputationIndexProvider, InMemoryComputationProvider};
+    use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
     let (provider, publication): (Arc<dyn ComputationIndexProvider>, _) = match profile {
         "memory" => (
             Arc::new(InMemoryComputationProvider),
@@ -200,7 +200,7 @@ fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
             "publication": if profile == "non_atomic" { "non_atomic" } else { "atomic" },
         }),
         scope(1),
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider)
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider)
             .with_publication(publication),
         None,
     )

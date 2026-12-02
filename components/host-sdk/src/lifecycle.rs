@@ -87,7 +87,7 @@ impl PluginLifecycleManager {
     /// Register an already-loaded plugin and emit its [`PluginEvent::Loaded`].
     pub async fn register_plugin(
         &self,
-        plugin: Arc<crate::computation::PluginLibrary>,
+        plugin: Arc<crate::plugins::PluginLibrary>,
     ) -> anyhow::Result<(String, Vec<PluginKindEntry>)> {
         let plugin_id = crate::plugin_registry::plugin_id(plugin.metadata());
         let version = plugin.metadata().plugin.version.to_string();

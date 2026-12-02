@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -55,8 +55,8 @@ impl Member {
 
 #[async_trait]
 impl ComputationComponent for Member {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -68,7 +68,7 @@ impl ComputationComponent for Member {
 
     async fn initialize(
         &mut self,
-        _context: &drasi_lib::computation::v1::InitializeContext,
+        _context: &drasi_lib::graph::InitializeContext,
     ) -> anyhow::Result<()> {
         assert!(
             self.bound,
@@ -86,10 +86,7 @@ impl ComputationComponent for Member {
         Ok(())
     }
 
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.calls.record("start");
         anyhow::ensure!(
             !self.calls.fail_start.load(Ordering::Acquire),
@@ -98,19 +95,13 @@ impl ComputationComponent for Member {
         Ok(())
     }
 
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         self.calls.record("stop");
         anyhow::ensure!(!self.calls.fail_stop.load(Ordering::Acquire), "stop failed");
         Ok(())
     }
 
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -123,18 +114,12 @@ impl ComputationComponent for Member {
         Ok(())
     }
 
-    async fn pause(
-        &mut self,
-        _context: &drasi_lib::computation::v1::PauseContext,
-    ) -> anyhow::Result<()> {
+    async fn pause(&mut self, _context: &drasi_lib::graph::PauseContext) -> anyhow::Result<()> {
         self.calls.record("pause");
         Ok(())
     }
 
-    async fn resume(
-        &mut self,
-        _context: &drasi_lib::computation::v1::ResumeContext,
-    ) -> anyhow::Result<()> {
+    async fn resume(&mut self, _context: &drasi_lib::graph::ResumeContext) -> anyhow::Result<()> {
         self.calls.record("resume");
         Ok(())
     }

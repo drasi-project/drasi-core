@@ -585,7 +585,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
             );
             core.add_components(
                 ComponentBatch::builder()
-                    .source(drasi_lib::computation::v1::ComponentName::try_new("facilities-db").expect("fixture component name"), Box::new(source))
+                    .source(drasi_lib::graph::ComponentName::try_new("facilities-db").expect("fixture component name"), Box::new(source))
                     .bind_stream(output.clone(), stream("facilities-db/out"))
                     .build()?,
             )
@@ -620,7 +620,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
             let sink_id = sink.descriptor().id().clone();
             core.add_components(
                 ComponentBatch::builder()
-                    .sink(drasi_lib::computation::v1::ComponentName::try_new("sink").expect("fixture component name"), Box::new(sink))
+                    .sink(drasi_lib::graph::ComponentName::try_new("sink").expect("fixture component name"), Box::new(sink))
                     .connect(
                         EdgeDefinition::new(
                             Endpoint::new(query_id, PortId::try_new("out")?),

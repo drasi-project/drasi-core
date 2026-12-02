@@ -4,9 +4,9 @@
 #![cfg(test)]
 
 use super::*;
-use crate::computation::v1::*;
+use crate::graph::*;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use opentelemetry::trace::TracerProvider;
@@ -186,7 +186,7 @@ fn finish_query(observation: &mut dyn QueryObservation) {
 
 #[tokio::test]
 async fn query_actual_commit_selects_the_late_root_without_evaluator_context_leaks() {
-    use drasi_core::computation::QueryOperation;
+    use drasi_core::graph::QueryOperation;
 
     let spans = record(async {
         let binding = query_binding();
@@ -340,7 +340,7 @@ async fn query_bootstrap_detail_and_unsampled_phase_filters_match_reference_poli
                         assert_eq!(observer.is_some(), !bootstrap);
                         if let Some(observer) = observer {
                             let mut commit = observer
-                                .start(drasi_core::computation::QueryOperation::Commit, None)
+                                .start(drasi_core::graph::QueryOperation::Commit, None)
                                 .unwrap();
                             commit.finish(true, None);
                         }
@@ -1015,7 +1015,7 @@ async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
 #[tokio::test]
 async fn output_replay_after_reconstruction_has_new_context_but_no_evaluation() {
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir().unwrap();
     let spans = record(async {

@@ -9,8 +9,8 @@
 //! graph refuses it at bind (`CatchUpUnavailable`), alone.
 
 use super::*;
-use drasi_core::computation::ComputationIndexProvider;
-use drasi_host_sdk::computation::PluginBootstrapNodeFactory;
+use drasi_core::graph::ComputationIndexProvider;
+use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 
 /// One subscriber of the `items` source: a query over `Items` reading its
 /// own input progress (`progress-<name>`) and published through its own
@@ -58,8 +58,8 @@ impl Subscribed {
     }
 }
 
-pub(crate) fn component_name(name: &str) -> drasi_lib::computation::v1::ComponentName {
-    drasi_lib::computation::v1::ComponentName::try_new(name).expect("fixture component name")
+pub(crate) fn component_name(name: &str) -> drasi_lib::graph::ComponentName {
+    drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name")
 }
 
 fn provide(

@@ -147,7 +147,7 @@ cargo test --offline -p drasi-host-sdk --test plugin_pipeline
 ```
 
 The pipeline test intentionally does **not** depend on these Rust crates. It loads
-the four component libraries using public `computation::load` and checks that
+the four component libraries using public `plugins::load` and checks that
 each exports exactly its own factory. `DRASI_PLUGIN_DIR` can select
 another directory of the platform's `.dylib`, `.so` or `.dll` artifacts. A missing
 binary is an explicit failure with the build prerequisite, never a skipped test.

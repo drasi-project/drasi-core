@@ -14,13 +14,13 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::lifecycle::LifecycleError;
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, open_unified_db, IndexDb, RocksIndexOptions,
+    open_unified_db, provider::RocksDbComputationProvider, IndexDb, RocksIndexOptions,
 };
 use drasi_lib::application::ApplicationSource;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_lib::DrasiLib;
 use std::future::{poll_fn, Future};
 use std::num::NonZeroUsize;
@@ -497,7 +497,7 @@ mod retained_subscription {
 
     async fn retained_subscription_case(terminal_shutdown: bool) -> Result<()> {
         use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-        use drasi_lib::computation::v1::{ComponentBatch, StreamId};
+        use drasi_lib::graph::{ComponentBatch, StreamId};
 
         let query_name = ComponentName::try_new("query").expect("fixture component name");
         let source_id = drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000005d1")

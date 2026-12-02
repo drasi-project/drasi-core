@@ -274,10 +274,10 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
         component_id()?,
         configuration,
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(Arc::new(
+    query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
         ScopedBootstrap,
     ))))?;
     query
@@ -381,10 +381,10 @@ async fn unscoped_bootstrap_uses_input_pipeline() -> Result<()> {
         component_id()?,
         configuration,
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
-    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(Arc::new(
+    query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
         UnscopedBootstrap,
     ))))?;
     query
@@ -428,7 +428,7 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX,
         ));
-    let plugin = computation::load(path)?;
+    let plugin = plugins::load(path)?;
     let factory = plugin
         .factories()
         .iter()
@@ -453,7 +453,7 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
             component_id()?,
             configuration,
             scope(1),
-            Arc::new(drasi_core::computation::InMemoryComputationProvider),
+            Arc::new(drasi_core::graph::InMemoryComputationProvider),
         )?
     };
     query.initialize(&crate::hooks::initialize_ctx()).await?;

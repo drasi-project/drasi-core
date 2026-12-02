@@ -4,7 +4,7 @@
 use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_host_sdk::computation::{
+use drasi_host_sdk::plugins::{
     PluginBootstrapProxy, PluginSourceBootstrapProgress, PluginSourceBootstrapResource,
 };
 use futures::StreamExt;
@@ -45,7 +45,7 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
         id(SOURCE_ID),
         settings,
         Some(scope()),
-        drasi_host_sdk::computation::PluginServices::source_bootstrap(
+        drasi_host_sdk::plugins::PluginServices::source_bootstrap(
             coordinator.clone(),
             PluginSourceBootstrapProgress::Single(owner.clone()),
         ),
@@ -560,7 +560,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
             id(SOURCE_ID),
             settings.clone(),
             Some(scope()),
-            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+            drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                 coordinator.clone(),
                 PluginSourceBootstrapProgress::Single(owner.clone()),
             ),

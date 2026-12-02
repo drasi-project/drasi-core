@@ -5,7 +5,7 @@
 //! graph. Every context has an operation scope without a deadline whose
 //! cancellation is never requested.
 
-use crate::computation::v1::{
+use crate::graph::{
     CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
     PauseContext, ResumeContext, StartContext, StateIntent, StopContext, StopMode,
 };

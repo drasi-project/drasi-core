@@ -8,9 +8,9 @@
 //! state store provided.
 
 use super::*;
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 use drasi_core::models::{ElementMetadata, ElementReference};
-use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
 use std::{io::Write, num::NonZeroUsize};
 
 const SOURCE_ID: &str = "00000000-0000-0000-0000-000000000c01";

@@ -120,8 +120,8 @@ fn long_unicode_identifiers_keep_their_full_identity_and_reject_an_incorrect_own
 
 #[tokio::test]
 async fn long_computation_graph_and_component_scopes_keep_transactional_state_on_reopen() {
-    use drasi_core::computation::ComputationIndexProvider;
-    use drasi_index_rocksdb::computation::RocksDbComputationProvider;
+    use drasi_core::graph::ComputationIndexProvider;
+    use drasi_index_rocksdb::provider::RocksDbComputationProvider;
 
     let directory = tempfile::tempdir().expect("directory");
     let provider = RocksDbComputationProvider::new(directory.path(), options());

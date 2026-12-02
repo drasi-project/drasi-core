@@ -20,7 +20,7 @@ use std::{num::NonZeroUsize, sync::Arc};
 
 use bytes::Bytes;
 use computation_support::*;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 fn codec(limit: usize) -> EnvelopeCodec {
     let mut codec = EnvelopeCodec::new(NonZeroUsize::new(limit).expect("positive limit"));

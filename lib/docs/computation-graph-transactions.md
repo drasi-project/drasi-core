@@ -183,7 +183,7 @@ ComputationGraph itself is always available. This example uses
 
 ```rust,ignore
 use std::{num::NonZeroUsize, sync::Arc};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 let registry = Arc::new(TransactionalTransformerRegistry::standard(
     drasi.middleware_registry(),

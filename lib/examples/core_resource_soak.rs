@@ -17,7 +17,7 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde::Serialize;
 
 static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
@@ -95,18 +95,18 @@ fn component_id(value: u128) -> ComponentId {
 
 #[async_trait]
 impl ComputationComponent for Service {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
         ensure!(self.handles.is_some(), "missing resource owner");
         STARTED.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
-    async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> Result<()> {
         if self.handles.take().is_some() {
             STOPPED.fetch_add(1, Ordering::SeqCst);
         }

@@ -27,7 +27,7 @@ fn volatile() -> Result<PluginComponentProxy> {
         component_id()?,
         json!({"query": TEMPORAL, "volatile": true}),
         scope(1),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )
 }
 
@@ -61,7 +61,7 @@ async fn expired(query: &PluginComponentProxy, expected: bool) -> Result<()> {
 
 async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let storage: Arc<dyn drasi_core::computation::ComputationIndexProvider> = match publication {
+    let storage: Arc<dyn drasi_core::graph::ComputationIndexProvider> = match publication {
         QueryPublicationMode::Atomic => provider(directory.path())?,
         QueryPublicationMode::NonAtomic => Arc::new(
             super::non_atomic_store::SplitOutputProvider::new(directory.path())?,
@@ -74,7 +74,7 @@ async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Res
             "query": TEMPORAL,
             "publication": if publication == QueryPublicationMode::Atomic { "atomic" } else { "non_atomic" },
         }),
-        scope(generation), &drasi_host_sdk::computation::PluginProcessingResource::new(storage.clone()).with_publication(publication),
+        scope(generation), &drasi_host_sdk::plugins::PluginProcessingResource::new(storage.clone()).with_publication(publication),
         None)
     };
     let mut query = create(1)?;
@@ -216,10 +216,10 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let resource = ResourceId::try_new("indexes")?;
     specification.dependencies = BTreeMap::from([("processing".into(), vec![resource.clone()])]);
-    let indexes: Arc<dyn drasi_core::computation::ComputationIndexProvider> = if persistent {
+    let indexes: Arc<dyn drasi_core::graph::ComputationIndexProvider> = if persistent {
         provider(directory.path())?
     } else {
-        Arc::new(drasi_core::computation::InMemoryComputationProvider)
+        Arc::new(drasi_core::graph::InMemoryComputationProvider)
     };
     let builder = ComputationGraph::builder("scheduled-query")
         .declare_resource(ResourceSpecification {
@@ -232,14 +232,14 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
             resource,
             ResourceHandle::new(
                 ResourceRole::StateStore,
-                Arc::new(computation::PluginProcessingResource::new(indexes)),
+                Arc::new(plugins::PluginProcessingResource::new(indexes)),
             ),
         )?;
     let received = Arc::new(Mutex::new(Vec::new()));
     let notification = Arc::new(Notify::new());
     let mut graph = builder
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(Source {
                 descriptor: ComponentDescriptor::try_new(
@@ -250,13 +250,13 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
             }),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                 .expect("fixture component name"),
             specification,
             factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(Sink {
                 descriptor: ComponentDescriptor::try_new(

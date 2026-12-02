@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    computation::{
+    graph::{
         ComputationIndexProvider, ComputationIndexes, ComputationResource,
         ComputationResourceCleanup, ComputationTransaction,
     },

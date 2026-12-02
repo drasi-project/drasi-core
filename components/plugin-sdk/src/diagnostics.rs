@@ -17,7 +17,7 @@
 //! component, and every other record is forwarded to the host's logger.
 //!
 //! The host can change a loaded library's level after load through the
-//! plugin table the install returns (`drasi_host_sdk::computation::
+//! plugin table the install returns (`drasi_host_sdk::plugins::
 //! set_max_log_level` does this for every loaded library). A statically
 //! linked plugin follows the host's `log::set_max_level` directly.
 

@@ -2615,47 +2615,47 @@ mod tests {
             (
                 "drasi_lib::lib_core::DrasiLib",
                 "instance_graph",
-                "drasi_lib::computation::instance::InstanceGraph",
+                "drasi_lib::graph::instance::InstanceGraph",
                 "1",
             ),
             (
-                "drasi_lib::computation::instance::InstanceGraph",
+                "drasi_lib::graph::instance::InstanceGraph",
                 "entry",
-                "drasi_lib::computation::instance::Entry",
+                "drasi_lib::graph::instance::Entry",
                 "0..1",
             ),
             (
-                "drasi_lib::computation::instance::Entry",
+                "drasi_lib::graph::instance::Entry",
                 "control",
-                "drasi_lib::computation::v1::graph::GraphControl",
+                "drasi_lib::graph::engine::GraphControl",
                 "0..1",
             ),
             (
-                "drasi_lib::computation::v1::lifecycle::DependencyWait",
+                "drasi_lib::graph::lifecycle::DependencyWait",
                 "endpoint",
-                "drasi_lib::computation::v1::graph::Endpoint",
+                "drasi_lib::graph::engine::Endpoint",
                 "0..1",
             ),
             (
-                "drasi_lib::computation::v1::pipeline::ComputationPipelineBuilder",
+                "drasi_lib::graph::pipeline::ComputationPipelineBuilder",
                 "graph_sources",
-                "drasi_lib::computation::v1::graph::Endpoint",
+                "drasi_lib::graph::engine::Endpoint",
                 "0..*",
             ),
             (
-                "drasi_lib::computation::v1::graph::ComputationGraph",
+                "drasi_lib::graph::engine::ComputationGraph",
                 "components",
-                "drasi_lib::computation::v1::graph::controller::InstanceSlot",
+                "drasi_lib::graph::engine::controller::InstanceSlot",
                 "0..*",
             ),
             (
                 "drasi_lib::component_graph::graph::ComponentGraphView",
                 "runtime",
-                "drasi_lib::computation::runtime::Runtime",
+                "drasi_lib::graph::runtime::Runtime",
                 "0..1",
             ),
             (
-                "drasi_core::computation::query_adapter::ComputationQuery",
+                "drasi_core::graph::query_adapter::ComputationQuery",
                 "inner",
                 "drasi_core::query::evaluator::QueryEvaluator",
                 "1",
@@ -2679,14 +2679,14 @@ mod tests {
         );
         for name in [
             "drasi_contracts::graph_codec::GraphControl",
-            "drasi_lib::computation::v1::control::Endpoint",
-            "drasi_lib::computation::v1::qos_pipe::Endpoint",
+            "drasi_lib::graph::control::Endpoint",
+            "drasi_lib::graph::qos_pipe::Endpoint",
         ] {
             assert!(report.types.iter().any(|node| node.name == name), "{name}");
         }
         assert!(!report.types.iter().any(|node| {
-            node.name == "drasi_lib::computation::runtime::query::QueryInstance"
-                || node.name == "drasi_lib::computation::scoped_graph::ScopedGraph"
+            node.name == "drasi_lib::graph::runtime::query::QueryInstance"
+                || node.name == "drasi_lib::graph::scoped_graph::ScopedGraph"
         }));
         let output = render(&report, MARKER).unwrap();
         assert_eq!(

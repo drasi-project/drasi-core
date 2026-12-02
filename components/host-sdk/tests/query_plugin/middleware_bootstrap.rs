@@ -13,7 +13,7 @@ fn source_library() -> PathBuf {
 }
 
 fn source(path: &Path, rest_port: u16) -> Result<ComponentAddition> {
-    let plugin = computation::load(source_library())?;
+    let plugin = plugins::load(source_library())?;
     let factory = plugin
         .factories()
         .iter()
@@ -58,7 +58,7 @@ async fn transformed_bootstrap(
         graph_id: catalogue.graph_id().to_string(),
         generation: 1,
     };
-    let bootstrap_plugin = computation::load(bootstrap_library())?;
+    let bootstrap_plugin = plugins::load(bootstrap_library())?;
     let bootstrap_configuration = provider_configuration(&database);
     let bootstrap = bootstrap_plugin
         .bootstrap_factories()
@@ -72,7 +72,7 @@ async fn transformed_bootstrap(
             None,
             provider_session("a112a85e-ae22-5dd7-a624-6080d73fbb5e", "sqlite/out")?,
         )?;
-    let middleware_plugin = computation::load(library().with_file_name(format!(
+    let middleware_plugin = plugins::load(library().with_file_name(format!(
         "{}{crate_name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
@@ -90,7 +90,7 @@ async fn transformed_bootstrap(
         ComponentId::try_new("3a11845b-6b1d-5d8c-bb88-0d719e15667a")?,
         configuration,
         scope.clone(),
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     mapper.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap.clone())))?;
     assert_ne!(
@@ -100,8 +100,7 @@ async fn transformed_bootstrap(
     let mapper = core
         .add_computation_component(
             ComponentAddition::new(
-                drasi_lib::computation::v1::ComponentName::try_new("mapper")
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new("mapper").expect("fixture component name"),
                 ConstructedComponent::transformer(Box::new(mapper)),
             )
             .auto_start(false)
@@ -123,7 +122,7 @@ async fn transformed_bootstrap(
     let sink = core
         .add_computation_component(
             ComponentAddition::new(
-                drasi_lib::computation::v1::ComponentName::try_new("results")
+                drasi_lib::graph::ComponentName::try_new("results")
                     .expect("fixture component name"),
                 ConstructedComponent::sink(Box::new(Sink {
                     descriptor: ComponentDescriptor::try_new(

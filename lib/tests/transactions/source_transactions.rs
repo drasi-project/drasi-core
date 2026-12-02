@@ -22,7 +22,7 @@ use query_support::plugin_query;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    computation::{ComputationIndexProvider, InMemoryComputationProvider},
+    graph::{ComputationIndexProvider, InMemoryComputationProvider},
     interface::{
         ElementIndex, MiddlewareError, MiddlewareSetupError, SourceMiddleware,
         SourceMiddlewareFactory,
@@ -34,9 +34,9 @@ use drasi_core::{
     },
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{
     collections::VecDeque,
     num::{NonZeroU64, NonZeroUsize},
@@ -679,7 +679,7 @@ async fn transaction_deadline_fences_cancelled_evaluation_and_retry_uses_the_who
         QueryExecutionSettings::from_configuration(&config).expect("execution settings");
     settings.source_transactions = Some(limits(1, 25));
     let event = envelope(1, vec![change("one", "one", false, 1000)]);
-    let factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin_with_middleware_registry(registry)
             .expect("query plugin definition"),
     )
@@ -789,8 +789,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

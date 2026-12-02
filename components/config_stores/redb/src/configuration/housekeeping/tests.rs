@@ -12,9 +12,8 @@ fn options(capacity: usize) -> ConfigurationStoreOptions {
 
 fn changed() -> DesiredInstance {
     let mut desired = DesiredInstance::default();
-    desired.topology.requirements = drasi_lib::computation::v1::PipeRequirements::new([
-        drasi_lib::computation::v1::PipeCapability::Backpressure,
-    ]);
+    desired.topology.requirements =
+        drasi_lib::graph::PipeRequirements::new([drasi_lib::graph::PipeCapability::Backpressure]);
     desired
 }
 

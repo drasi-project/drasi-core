@@ -16,12 +16,11 @@
 //!
 //! This crate provides:
 //! - [`PluginLoader`] — scan directories and load plugin libraries of the
-//!   computation plugin ABI ([`computation::PluginLibrary`])
+//!   plugin ABI ([`plugins::PluginLibrary`])
 //! - [`PluginRegistry`] — the registered plugins and their factories
 //! - [`PluginLifecycleManager`] — runtime loading with plugin events
 //! - Host management resources, OCI registry resolution, fetching and lockfiles
 
-pub mod computation;
 #[cfg(feature = "fetcher")]
 pub mod fetcher;
 pub mod lifecycle;
@@ -30,6 +29,7 @@ pub mod lockfile;
 pub mod management;
 pub mod plugin_registry;
 pub mod plugin_types;
+pub mod plugins;
 #[cfg(feature = "registry")]
 pub mod registry;
 pub mod watcher;

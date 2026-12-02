@@ -20,7 +20,7 @@ use drasi_core::models::{Element, SourceChange};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use crate::computation::v1::{
+use crate::graph::{
     ComputationBootstrapProvider, ComputationBootstrapSnapshot, GraphChangeCodec, StreamId,
 };
 

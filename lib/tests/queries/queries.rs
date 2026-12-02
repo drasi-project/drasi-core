@@ -30,10 +30,10 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{ComputationIndexProvider, InMemoryComputationProvider},
+    graph::{ComputationIndexProvider, InMemoryComputationProvider},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::{channels::ResultDiff, computation::v1::*};
+use drasi_lib::{channels::ResultDiff, graph::*};
 
 struct Source {
     descriptor: ComponentDescriptor,
@@ -51,8 +51,8 @@ struct SourceLifecycle {
 
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -64,19 +64,13 @@ impl ComputationComponent for Source {
                 ComponentRecovery::default().with_consumer_positions(policy.clone())
             })
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.lifecycle
             .starts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         self.lifecycle
             .stops
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -85,10 +79,7 @@ impl ComputationComponent for Source {
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -111,8 +102,8 @@ struct Sink {
 }
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -742,8 +733,8 @@ struct GraphRelay {
 
 #[async_trait]
 impl ComputationComponent for GraphRelay {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -1055,7 +1046,7 @@ async fn scheduled_results_keep_production_and_logical_event_times_separate() {
 #[tokio::test]
 async fn graph_query_atomically_persists_and_recovers_typed_output_without_component_managers() {
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let temp = tempfile::tempdir().expect("temp");
     let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
@@ -1117,11 +1108,11 @@ async fn gql_and_multi_change_envelopes_use_the_same_graph_owned_query_path() {
 mod atomic_failure {
     use super::*;
     use drasi_core::{
-        computation::{ComputationIndexes, ComputationResource, TransactionDomain},
+        graph::{ComputationIndexes, ComputationResource, TransactionDomain},
         interface::{IndexError, IndexSet, OutboxWriter, OutputPartition},
     };
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::result::Result;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1234,7 +1225,7 @@ mod atomic_failure {
         fn is_volatile(&self) -> bool {
             false
         }
-        fn durability(&self) -> drasi_core::computation::StorageDurability {
+        fn durability(&self) -> drasi_core::graph::StorageDurability {
             self.inner.durability()
         }
     }

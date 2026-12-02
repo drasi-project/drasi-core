@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use computation_support::*;
 use drasi_core_types::ComponentName;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use futures::poll;
 use std::{
     collections::BTreeMap,
@@ -382,8 +382,8 @@ struct BatchSink {
 }
 #[async_trait]
 impl ComputationComponent for BatchSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -538,8 +538,8 @@ struct ManualSource {
 }
 #[async_trait]
 impl ComputationComponent for ManualSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -564,8 +564,8 @@ struct GatedSink {
 }
 #[async_trait]
 impl ComputationComponent for GatedSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -700,9 +700,9 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
 
 mod persistent {
     use super::*;
-    use drasi_core::computation::{ComputationIndexProvider, ComputationIndexes};
+    use drasi_core::graph::{ComputationIndexProvider, ComputationIndexes};
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::path::Path;
 

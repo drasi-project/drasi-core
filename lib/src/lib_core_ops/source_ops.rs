@@ -349,7 +349,7 @@ mod tests {
 
     async fn build_and_start() -> DrasiLib {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test")
             .build()
             .await

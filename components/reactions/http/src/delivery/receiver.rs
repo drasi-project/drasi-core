@@ -14,7 +14,7 @@ use axum::{
     Json, Router,
 };
 use drasi_contracts::{DeliveryHandler, EnvelopeCodec, InputEnvelope, ReplayRejection};
-use drasi_lib::computation::v1::{DeliveryError, DeliveryRunner};
+use drasi_lib::graph::{DeliveryError, DeliveryRunner};
 use drasi_network_common::config::sanitize;
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore};

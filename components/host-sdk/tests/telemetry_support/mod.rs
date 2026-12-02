@@ -3,8 +3,8 @@
 
 #![allow(dead_code)]
 use anyhow::{Context, Result};
-use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
-use drasi_lib::{computation::v1::*, observability::*};
+use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
+use drasi_lib::{graph::*, observability::*};
 use drasi_plugin_sdk::{abi, transport, wire};
 use std::{sync::Arc, time::Duration};
 
@@ -26,7 +26,7 @@ pub fn load() -> Result<Arc<PluginLibrary>> {
         "build SDK telemetry_fixture before running this target: {}",
         path.display()
     );
-    computation::load(path)
+    plugins::load(path)
 }
 
 pub fn graph(

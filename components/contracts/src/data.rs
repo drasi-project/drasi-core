@@ -383,7 +383,7 @@ impl Schema {
 /// Deserialization cannot bypass identity/image validation.
 ///
 /// ```compile_fail
-/// use drasi_lib::computation::v1::Record;
+/// use drasi_lib::graph::Record;
 /// let _: Record = serde_json::from_str("{}").unwrap();
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]

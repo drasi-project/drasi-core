@@ -20,7 +20,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::PhysicalClock;
 use drasi_core::{
-    computation::{
+    graph::{
         ComputationIndexProvider, ComputationIndexes, ComputationResource, ComputationTransaction,
         TransactionDomain,
     },
@@ -29,13 +29,13 @@ use drasi_core::{
     },
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_host_sdk::computation::{
+use drasi_host_sdk::plugins::{
     self, PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginProcessingResource,
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use futures::FutureExt;
 use serde_json::json;
 use tokio::sync::{mpsc, Notify};
@@ -99,7 +99,7 @@ fn library() -> Result<PathBuf> {
 
 fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
     let plugin = if loaded {
-        computation::load(library()?)?
+        plugins::load(library()?)?
     } else {
         PluginLibrary::from_definition(fixture::plugin()?)?
     };
@@ -546,8 +546,8 @@ struct Source {
 }
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -570,8 +570,8 @@ struct Capture {
 }
 #[async_trait]
 impl ComputationComponent for Capture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

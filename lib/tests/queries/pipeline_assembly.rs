@@ -16,9 +16,7 @@
 
 #![cfg(test)]
 
-use drasi_lib::{
-    application::PropertyMapBuilder, computation::v1::*, config::ComponentReference, DrasiLib,
-};
+use drasi_lib::{application::PropertyMapBuilder, config::ComponentReference, graph::*, DrasiLib};
 use std::{sync::Arc, time::Duration};
 
 use crate::support as fixture_support;

@@ -10,14 +10,14 @@ use drasi_bridge_common::{
     TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport,
 };
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::DrasiLib;
 use sha2::{Digest, Sha256};
@@ -329,8 +329,8 @@ struct AdmissionInput {
 
 #[async_trait]
 impl ComputationComponent for AdmissionInput {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -477,7 +477,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
     config.providers.insert(
         "persistent".into(),
         drasi_host_sdk::management::ProviderSelector::new(
-            drasi_index_rocksdb::computation::ROCKSDB_INDEXES,
+            drasi_index_rocksdb::provider::ROCKSDB_INDEXES,
             1,
         ),
     );
@@ -650,13 +650,13 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         )
         .await?;
         let admission = SourceAdmission::new(journal.clone(), PortId::try_new("out")?).await?;
-        let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+        let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
             drasi_reaction_bridge::plugin()?,
         )?;
         let specification = plugin.factories()[0]
             .specification(sender.sender_endpoint.clone(), serde_json::to_value(&sender)?)?;
         let builder = ComponentBatch::builder()
-            .source(drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1").expect("fixture component name"), Box::new(AdmissionInput {
+            .source(drasi_lib::graph::ComponentName::try_new("fixture-source-1").expect("fixture component name"), Box::new(AdmissionInput {
                 descriptor: ComponentDescriptor::try_new(
                     id(113),
                     vec![PortDescriptor::new(
@@ -669,7 +669,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
                 admission: admission.clone(),
             }))
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("bridge-output")
+                drasi_lib::graph::ComponentName::try_new("bridge-output")
                     .expect("fixture component name"),
                 specification,
                 plugin.factories()[0].clone(),

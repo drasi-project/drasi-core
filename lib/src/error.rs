@@ -80,7 +80,7 @@ pub enum OperationSubject {
     Name(ComponentName),
     Instance(String),
     Graph(String),
-    Resource(crate::computation::v1::ResourceId),
+    Resource(crate::graph::ResourceId),
     Control(&'static str),
 }
 
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn nested_internal_carriers_retain_the_root_error_not_only_its_source() {
-        use crate::computation::v1::GraphError;
+        use crate::graph::GraphError;
 
         let graph_error = GraphError::Component {
             component: crate::test_helpers::component_id(113),

@@ -20,7 +20,7 @@ use fixture_support::FixtureGraphBuilderExt as _;
 use crate::support::computation as computation_support;
 use crate::support::query as query_support;
 use computation_support::*;
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use std::{
     collections::{BTreeSet, HashMap},
     num::NonZeroUsize,
@@ -335,7 +335,7 @@ async fn query_topology(
         builder,
         ComponentName::try_new("query").expect("component name"),
         &definition,
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
         QueryPublicationMode::Atomic,
     )
     .expect("query declaration")

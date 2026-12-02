@@ -28,7 +28,7 @@ use drasi_core::{
 };
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
-    computation::v1::*,
+    graph::*,
     profiling::ProfilingMetadata,
     schema::SourceSchema,
 };

@@ -558,7 +558,7 @@ mod tests {
     use crate::observability::{ComponentLogKey, ComponentLogType};
     use tracing_subscriber::filter::filter_fn;
 
-    fn component() -> crate::computation::v1::ComponentId {
+    fn component() -> crate::graph::ComponentId {
         crate::test_helpers::named_component_id("component")
     }
 

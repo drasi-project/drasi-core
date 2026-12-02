@@ -21,7 +21,7 @@
 
 use async_trait::async_trait;
 use drasi_lib::application::ApplicationSource;
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     ComponentBatch, ComponentDescriptor, ComponentSemanticKind, ComputationComponent, DesiredPipe,
     DesiredRelationship, EdgeDefinition, Endpoint, EnvelopeSink, EnvelopeSource, GraphChangeCodec,
     InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
@@ -101,8 +101,8 @@ impl TestSource {
 
 #[async_trait]
 impl ComputationComponent for TestSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -125,10 +125,7 @@ impl ComputationComponent for TestSource {
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
 
-    async fn dispose(
-        &mut self,
-        _context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, _context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -187,8 +184,8 @@ impl TestReaction {
 
 #[async_trait]
 impl ComputationComponent for TestReaction {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
 
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -210,10 +207,7 @@ impl ComputationComponent for TestReaction {
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
 
-    async fn dispose(
-        &mut self,
-        _context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, _context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         Ok(())
     }
 }

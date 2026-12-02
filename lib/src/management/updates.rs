@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::computation::v1::{ComponentId, ComponentSpecification, ComponentUpdatePlan};
+use crate::graph::{ComponentId, ComponentSpecification, ComponentUpdatePlan};
 
 use super::QueryRecord;
 
@@ -49,8 +49,8 @@ impl AcceptedComponentUpdate {
             "accepted update has an invalid operation identity"
         );
         anyhow::ensure!(
-            self.plan.data == crate::computation::v1::ComponentUpdateData::Preserve
-                || self.plan.mode == crate::computation::v1::ComponentUpdateMode::Recreate,
+            self.plan.data == crate::graph::ComponentUpdateData::Preserve
+                || self.plan.mode == crate::graph::ComponentUpdateMode::Recreate,
             "stored data reconstruction requires Recreate"
         );
         match (&self.current, &self.proposed) {
@@ -72,7 +72,7 @@ impl AcceptedComponentUpdate {
                 {
                     anyhow::ensure!(
                         matches!(&target.construction,
-                        crate::computation::v1::ComponentConstruction::Factory(spec) if spec == proposed),
+                        crate::graph::ComponentConstruction::Factory(spec) if spec == proposed),
                         "accepted update does not match the stored target"
                     );
                 }

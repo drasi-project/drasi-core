@@ -24,4 +24,4 @@ pub mod query;
 
 pub use drasi_core_types::{ComponentId, ComponentIdentityError, ComponentName};
 
-pub mod computation;
+pub mod graph;

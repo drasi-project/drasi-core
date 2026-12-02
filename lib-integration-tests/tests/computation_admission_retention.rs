@@ -7,17 +7,17 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_host_sdk::computation::{
+use drasi_host_sdk::plugins::{
     IndexProviderRequest, PluginLibrary, ProviderCreateRequest, ProviderScope,
 };
 use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use std::{collections::BTreeSet, num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 use tokio::sync::RwLock;
 
@@ -43,7 +43,7 @@ fn change(name: &str) -> SourceChange {
 }
 
 async fn indexes(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    let plugin = PluginLibrary::from_definition(drasi_index_rocksdb::computation::plugin()?)?;
+    let plugin = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
     let entry = plugin
         .index_providers()
         .first()

@@ -338,7 +338,7 @@ mod tests {
     /// Build a started DrasiLib with a mock source and one query.
     async fn build_core_with_query() -> DrasiLib {
         let (builder, _source) = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test")
             .with_application_source("test-source");
         let core = builder

@@ -10,7 +10,7 @@ use std::sync::{
 
 use async_trait::async_trait;
 use drasi_lib::{
-    computation::v1::ComponentId, ComponentStatus, DrasiError, DrasiLib, DrasiLibBuilder, Query,
+    graph::ComponentId, ComponentStatus, DrasiError, DrasiLib, DrasiLibBuilder, Query,
 };
 
 #[derive(Default)]
@@ -21,22 +21,19 @@ struct StartGate {
 }
 
 struct GatedSource {
-    descriptor: drasi_lib::computation::v1::ComponentDescriptor,
+    descriptor: drasi_lib::graph::ComponentDescriptor,
     gate: Arc<StartGate>,
 }
 
 #[async_trait]
-impl drasi_lib::computation::v1::ComputationComponent for GatedSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+impl drasi_lib::graph::ComputationComponent for GatedSource {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
-    fn descriptor(&self) -> &drasi_lib::computation::v1::ComponentDescriptor {
+    fn descriptor(&self) -> &drasi_lib::graph::ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.gate.starts.fetch_add(1, Ordering::SeqCst);
         self.gate.entered.notify_one();
         self.gate.release.notified().await;
@@ -50,8 +47,8 @@ impl drasi_lib::computation::v1::ComputationComponent for GatedSource {
 }
 
 #[async_trait]
-impl drasi_lib::computation::v1::EnvelopeSource for GatedSource {
-    async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::computation::v1::OutputEnvelope>> {
+impl drasi_lib::graph::EnvelopeSource for GatedSource {
+    async fn next(&mut self) -> anyhow::Result<Option<drasi_lib::graph::OutputEnvelope>> {
         std::future::pending().await
     }
 }
@@ -61,8 +58,8 @@ async fn add_gated_source(
     core: &DrasiLib,
     name: &str,
     gate: Arc<StartGate>,
-) -> anyhow::Result<drasi_lib::computation::v1::ComponentHandle> {
-    use drasi_lib::computation::v1::{
+) -> anyhow::Result<drasi_lib::graph::ComponentHandle> {
+    use drasi_lib::graph::{
         ComponentAddition, ComponentDescriptor, ComponentSemanticKind, ConstructedComponent,
         GraphChangeCodec, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     };
@@ -97,7 +94,7 @@ async fn add_gated_source(
 async fn add_source(
     core: &DrasiLib,
     name: &drasi_core_types::ComponentName,
-) -> anyhow::Result<drasi_lib::computation::v1::ComponentHandle> {
+) -> anyhow::Result<drasi_lib::graph::ComponentHandle> {
     Ok(
         fixture_support::add_application_source(core, name.as_str(), false)
             .await?
@@ -111,10 +108,10 @@ fn graph_source(
     id: &str,
     auto_start: bool,
 ) -> (
-    drasi_lib::computation::v1::ComponentBatch,
+    drasi_lib::graph::ComponentBatch,
     drasi_lib::application::ApplicationSourceHandle,
 ) {
-    use drasi_lib::computation::v1::{ComponentBatch, ComponentId, LifecyclePolicy, StreamId};
+    use drasi_lib::graph::{ComponentBatch, ComponentId, LifecyclePolicy, StreamId};
     let id = ComponentId::try_new(id).expect("fixture UUID");
     let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
     let (source, handle) = drasi_lib::application::ApplicationSource::channel(

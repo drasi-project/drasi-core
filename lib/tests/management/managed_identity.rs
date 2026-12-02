@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use async_trait::async_trait;
-use drasi_lib::{computation::v1::*, management::*, DrasiLib};
+use drasi_lib::{graph::*, management::*, DrasiLib};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -267,8 +267,8 @@ struct PluginService(ComponentDescriptor);
 
 #[async_trait]
 impl ComputationComponent for PluginService {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -295,9 +295,9 @@ struct PluginComponentFactory(FactoryDescriptor);
 impl ComponentFactory for PluginComponentFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0

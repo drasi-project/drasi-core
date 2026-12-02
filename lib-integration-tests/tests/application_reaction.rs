@@ -5,7 +5,7 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use drasi_lib::application::ApplicationReaction;
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle, PropertyMapBuilder};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_lib::{DrasiLib, Query};
 use tokio::sync::{Mutex, Notify};
 
@@ -44,8 +44,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
     core.add_components(
         ComponentBatch::builder()
             .source(
-                drasi_lib::computation::v1::ComponentName::try_new("source")
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"),
                 Box::new(source),
             )
             .bind_stream(output.clone(), stream)
@@ -75,7 +74,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
     core.add_components(pipeline).await.expect("query addition");
     let addition = ComponentBatch::builder()
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-addition-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-addition-1")
                 .expect("fixture component name"),
             Box::new(reaction),
         )

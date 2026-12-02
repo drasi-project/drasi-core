@@ -18,12 +18,12 @@ use anyhow::{Context, Result};
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_lib::{
     application::PropertyMapBuilder,
-    computation::v1::{
+    config::QueryConfig,
+    graph::{
         ComponentBatch, ComponentDescriptor, ComponentId, ComponentSemanticKind, Endpoint,
         GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
         StreamId,
     },
-    config::QueryConfig,
     queries::{FetchError, SnapshotResponse},
     query_results::SnapshotStream,
     DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
@@ -56,9 +56,9 @@ struct Feed {
 }
 
 #[async_trait::async_trait]
-impl drasi_lib::computation::v1::ComputationComponent for Feed {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+impl drasi_lib::graph::ComputationComponent for Feed {
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -67,7 +67,7 @@ impl drasi_lib::computation::v1::ComputationComponent for Feed {
 }
 
 #[async_trait::async_trait]
-impl drasi_lib::computation::v1::EnvelopeSource for Feed {
+impl drasi_lib::graph::EnvelopeSource for Feed {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         let Some(change) = self.receiver.recv().await else {
             return Ok(None);

@@ -88,7 +88,7 @@ mod sizing;
 mod storage_format;
 mod storage_models;
 
-pub mod computation;
+pub mod provider;
 
 // Re-export the plugin provider and unified DB opener for easy access
 pub use checkpoint::RocksDbCheckpointStore;

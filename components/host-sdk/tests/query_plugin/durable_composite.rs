@@ -10,7 +10,7 @@ fn query(
     generation: u64,
     sources: &[ComponentId; 2],
 ) -> Result<PluginComponentProxy> {
-    let plugin = computation::load(sqlite::bootstrap_library())?;
+    let plugin = plugins::load(sqlite::bootstrap_library())?;
     let bootstrap = plugin
         .bootstrap_factories()
         .iter()

@@ -38,16 +38,16 @@ impl Default for PagedReadGate {
 struct PagedOutbox {
     inner: Arc<dyn OutboxWriter>,
     gate: Arc<PagedReadGate>,
-    work: Arc<drasi_core::computation::ComputationIoScope>,
+    work: Arc<drasi_core::graph::ComputationIoScope>,
 }
 
 struct PagedCleanup {
-    inner: Arc<dyn drasi_core::computation::ComputationResourceCleanup>,
-    work: Arc<drasi_core::computation::ComputationIoScope>,
+    inner: Arc<dyn drasi_core::graph::ComputationResourceCleanup>,
+    work: Arc<drasi_core::graph::ComputationIoScope>,
 }
 
 #[async_trait]
-impl drasi_core::computation::ComputationResourceCleanup for PagedCleanup {
+impl drasi_core::graph::ComputationResourceCleanup for PagedCleanup {
     fn cancel(&self) {
         self.work.cancel();
         self.inner.cancel();
@@ -146,7 +146,7 @@ impl OutboxWriter for PagedOutbox {
 
 async fn paged_group(path: &Path, gate: Arc<PagedReadGate>) -> Result<Arc<SharedStorageGroup>> {
     let original = uncertain_indexes(path, Arc::new(AtomicBool::new(false)), None).await?;
-    let work = Arc::new(drasi_core::computation::ComputationIoScope::default());
+    let work = Arc::new(drasi_core::graph::ComputationIoScope::default());
     let cleanup = Arc::new(PagedCleanup {
         inner: original.cleanup().expect("cleanup").clone(),
         work: work.clone(),
@@ -205,7 +205,7 @@ async fn paged_shared_startup_holds_the_group_gate_across_every_page() -> Result
     }
     channel.shutdown().await?;
     gate.after.store(1, Ordering::SeqCst);
-    let processor = drasi_core::computation::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::ComputationTransaction::try_new(
         group
             .create_indexes(
                 "query-graph",
@@ -255,7 +255,7 @@ async fn paged_shared_refill_waits_without_holding_channel_state() -> Result<()>
     }
     let mut pipe = shared_endpoint(&group, &channel, "fast").await?;
     let mut receiver = pipe.pipe.take_receiver()?;
-    let processor = drasi_core::computation::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::ComputationTransaction::try_new(
         group
             .create_indexes(
                 "query-graph",
@@ -477,8 +477,8 @@ struct SharedSource {
 
 #[async_trait]
 impl ComputationComponent for SharedSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()
@@ -503,8 +503,8 @@ struct SharedSink {
 
 #[async_trait]
 impl ComputationComponent for SharedSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         self.inner.descriptor()
@@ -694,8 +694,8 @@ impl IdenticalProducerFactory {
 impl ComponentFactory for IdenticalProducerFactory {
     fn describe(
         &self,
-        context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
+        context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
         self.inner.describe(context)
     }
     fn descriptor(&self) -> &FactoryDescriptor {
@@ -867,7 +867,7 @@ fn shared_graph_with_pipes(
                 (specification, factory)
             };
             builder = builder.component(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                     .expect("fixture component name"),
                 specification,
                 factory,
@@ -953,7 +953,7 @@ fn shared_graph_with_pipes(
                 })?
                 .provide_resource(registry_id, resource)?
                 .component(
-                    drasi_lib::computation::v1::ComponentName::try_new("fixture-component-2")
+                    drasi_lib::graph::ComponentName::try_new("fixture-component-2")
                         .expect("fixture component name"),
                     specification,
                     factory,
@@ -963,7 +963,7 @@ fn shared_graph_with_pipes(
     };
     builder = builder
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(SharedSource {
                 inner: BindingSource {
@@ -1008,8 +1008,7 @@ fn shared_graph_with_pipes(
         }
         builder = builder
             .sink(
-                drasi_lib::computation::v1::ComponentName::try_new(name)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 Box::new(SharedSink {
                     inner: BindingSink {
                         descriptor: descriptor(
@@ -1547,7 +1546,7 @@ async fn shared_endpoint_revocation_rejects_waiting_appends_without_acceptance()
             .await?;
             let connection = shared_endpoint(&group, &channels[0], "fast").await?;
             let sender = connection.pipe.sender();
-            let blocker = drasi_core::computation::ComputationTransaction::try_new(
+            let blocker = drasi_core::graph::ComputationTransaction::try_new(
                 group
                     .create_indexes(
                         "query-graph",
@@ -2075,7 +2074,7 @@ async fn shared_group_failure_wakes_queued_writes_and_reconstruction_before_clea
         .await?
         .expect("retained input")
         .into_parts();
-    let processor = drasi_core::computation::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::ComputationTransaction::try_new(
         group
             .create_indexes(
                 "query-graph",
@@ -2144,7 +2143,7 @@ async fn shared_journal_reconstruction_waits_for_the_group_transaction() -> Resu
         shared_group(directory.path(), Arc::new(AtomicBool::new(false)), None).await?;
     let identity = channels[0].output_journal_identity();
     channels[0].shutdown().await?;
-    let processor = drasi_core::computation::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::ComputationTransaction::try_new(
         group
             .create_indexes(
                 "query-graph",

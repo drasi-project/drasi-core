@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::{
+use drasi_host_sdk::plugins::{
     PluginBootstrapFactory, PluginBootstrapNodeFactory, PluginSourceBootstrapProgress,
     PluginSourceBootstrapResource,
 };
@@ -137,7 +137,7 @@ impl ComponentFactory for PairedProviderNode {
     fn describe(
         &self,
         context: &ConstructionContext,
-    ) -> Result<drasi_lib::computation::v1::ComponentDescription> {
+    ) -> Result<drasi_lib::graph::ComponentDescription> {
         self.node.describe(context)
     }
 
@@ -349,8 +349,7 @@ async fn graph_with_options(
     let provider_spec = provider.specification_from_config(id("provider"), json!({}))?;
     builder = builder
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("provider")
-                .expect("fixture component name"),
+            drasi_lib::graph::ComponentName::try_new("provider").expect("fixture component name"),
             provider_spec,
             provider,
         )
@@ -363,8 +362,7 @@ async fn graph_with_options(
         );
     builder = builder
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("source")
-                .expect("fixture component name"),
+            drasi_lib::graph::ComponentName::try_new("source").expect("fixture component name"),
             source,
             factory,
         )
@@ -404,7 +402,7 @@ async fn graph_with_options(
             &indexes_id,
             ResourceRole::IndexBackend,
             ResourceOwnership::Borrowed,
-            drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+            drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
                 indexes,
             ),
@@ -440,13 +438,12 @@ async fn graph_with_options(
         };
         builder = builder
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new(*name)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(*name).expect("fixture component name"),
                 query,
                 query_factory.clone(),
             )
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new(output.as_str())
+                drasi_lib::graph::ComponentName::try_new(output.as_str())
                     .expect("fixture component name"),
                 sink,
                 outlet_factory.clone(),
@@ -785,7 +782,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
                     id("source"),
                     configuration.clone(),
                     Some(scope()),
-                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                    drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                         coordinator.clone(),
                         substitute
                     ),
@@ -802,7 +799,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
                     id("source"),
                     configuration.clone(),
                     Some(foreign_scope),
-                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                    drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                         coordinator.clone(),
                         binding()
                     ),
@@ -817,7 +814,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
             id("source"),
             configuration.clone(),
             Some(source_scope),
-            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+            drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                 coordinator.clone(),
                 binding(),
             ),
@@ -829,7 +826,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
                     id("source"),
                     configuration.clone(),
                     Some(scope()),
-                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                    drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                         coordinator.clone(),
                         binding()
                     ),
@@ -847,7 +844,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
                     id("source"),
                     changed,
                     Some(scope()),
-                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                    drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                         coordinator.clone(),
                         binding()
                     ),
@@ -862,7 +859,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
             id("source"),
             configuration.clone(),
             Some(source_scope),
-            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+            drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                 coordinator.clone(),
                 binding(),
             ),
@@ -892,7 +889,7 @@ async fn binding_identity_and_retirement() -> Result<()> {
                     id("source"),
                     configuration,
                     Some(scope()),
-                    drasi_host_sdk::computation::PluginServices::source_bootstrap(
+                    drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                         coordinator.clone(),
                         binding()
                     ),

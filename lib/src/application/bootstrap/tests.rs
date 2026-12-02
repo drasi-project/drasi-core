@@ -2,12 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::ApplicationBootstrapProvider;
-use crate::computation::v1::{
+use crate::graph::{
     ComponentId, ComputationBootstrapProvider, ComputationComponent, ComputationQueryLanguage,
     ContinuousQueryDefinition, ContinuousQueryTransformer, GraphChangeCodec, StreamId,
 };
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use std::{future::Future, num::NonZeroUsize, sync::Arc, time::Duration};
@@ -221,23 +221,23 @@ fn a_query_receives_the_application_snapshot() {
         .unwrap()
         .with_bootstrap(bootstrap);
         let scope = || {
-            crate::computation::v1::OperationScope::new(
+            crate::graph::OperationScope::new(
                 "test",
                 "component",
                 1,
                 None,
-                crate::computation::v1::CancellationToken::new(),
+                crate::graph::CancellationToken::new(),
             )
         };
         query
-            .start(&crate::computation::v1::StartContext::new(scope()))
+            .start(&crate::graph::StartContext::new(scope()))
             .await
             .unwrap();
         assert_eq!(query.results().snapshot().unwrap().rows.len(), 2);
         query
-            .stop(&crate::computation::v1::StopContext::new(
+            .stop(&crate::graph::StopContext::new(
                 scope(),
-                crate::computation::v1::StopMode::Drain,
+                crate::graph::StopMode::Drain,
             ))
             .await
             .unwrap();

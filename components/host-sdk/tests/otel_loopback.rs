@@ -13,8 +13,8 @@ mod hooks;
 
 use anyhow::{Context, Result};
 use drasi_core::models::SourceChange;
-use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
-use drasi_lib::computation::v1::*;
+use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
+use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_source_otel::proto::collector::metrics::v1::{
     metrics_service_client::MetricsServiceClient, ExportMetricsServiceRequest,
@@ -70,7 +70,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-test-plugins",
         path.display()
     );
-    let plugin = computation::load(path)?;
+    let plugin = plugins::load(path)?;
     let exported: Vec<String> = plugin
         .factories()
         .iter()
@@ -313,8 +313,8 @@ mod durable {
 
     use super::*;
     use async_trait::async_trait;
-    use drasi_core::{computation::ComputationIndexProvider, interface::FailureMode};
-    use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+    use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
+    use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
     use std::{num::NonZeroUsize, sync::Mutex};
 
     const SINK_ID: &str = "8f0d0c1e-5a43-5b7e-9e0a-0c6b9e4a1d27";

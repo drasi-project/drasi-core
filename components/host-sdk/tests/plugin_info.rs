@@ -7,8 +7,8 @@
 
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
-use drasi_host_sdk::computation::PluginLibrary;
 use drasi_host_sdk::plugin_types::PluginCategory;
+use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_host_sdk::PluginRegistry;
 use drasi_plugin_sdk::{PluginDefinition, Presentation};
 use std::path::{Path, PathBuf};
@@ -131,7 +131,7 @@ fn loaded_library_reports_build_provenance_and_bootstrap_kinds() -> Result<()> {
     assert!(!summary.build_timestamp.is_empty(), "{summary:?}");
     assert!(!summary.core_version.is_empty(), "{summary:?}");
 
-    let plugin = drasi_host_sdk::computation::load(&path)?;
+    let plugin = drasi_host_sdk::plugins::load(&path)?;
     let build = plugin.build_info().expect("build info");
     assert_eq!(build.git_commit, summary.git_commit);
     assert_eq!(build.build_timestamp, summary.build_timestamp);

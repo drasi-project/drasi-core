@@ -15,12 +15,12 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::ComputationIndexProvider,
     evaluation::variable_value::VariableValue,
+    graph::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
-use drasi_lib::computation::v1::*;
+use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_lib::graph::*;
 
 #[path = "computation_transaction_query/reliability.rs"]
 mod reliability;
@@ -33,7 +33,7 @@ fn component_id(value: u128) -> ComponentId {
     ComponentId::try_new(format!("{value:032x}")).expect("numeric fixture UUID")
 }
 
-type Query = drasi_host_sdk::computation::PluginComponentProxy;
+type Query = drasi_host_sdk::plugins::PluginComponentProxy;
 
 /// A started persistent query from the continuous query plugin, configured as
 /// the host configures one from its execution settings.
@@ -46,7 +46,7 @@ async fn plugin_query(
     execution: &QueryExecutionSettings,
     progress: Option<Arc<QuerySourceProgress>>,
 ) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin
@@ -76,7 +76,7 @@ async fn plugin_query(
             graph_id: graph.into(),
             generation: 1,
         },
-        &drasi_host_sdk::computation::PluginProcessingResource::new(provider(root)),
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(provider(root)),
         progress,
     )?;
     query.initialize(&lifecycle_contexts::initialize()).await?;
@@ -190,8 +190,8 @@ struct Sink {
 }
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor

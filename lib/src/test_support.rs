@@ -22,11 +22,11 @@ use std::{
 use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex, Notify, OwnedMutexGuard};
 
 use crate::{
-    computation::v1::{
+    error::{DrasiError, OperationSubject, Result},
+    graph::{
         ComponentGeneration, ComponentId, ComputationInspection, ComputationInspector, GraphError,
         PublicationObserver, QueryPublicationMode,
     },
-    error::{DrasiError, OperationSubject, Result},
 };
 
 pub mod lifecycle_contexts;

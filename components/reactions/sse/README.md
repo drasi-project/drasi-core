@@ -23,7 +23,7 @@ cargo build -p drasi-reaction-sse --features dynamic-plugin
 Load `libdrasi_reaction_sse.dylib` (macOS), `.so` (Linux) or
 `drasi_reaction_sse.dll` (Windows) from `target/debug`. No other
 plugin library, gRPC or `protoc` is required. For static hosting, pass
-`plugin()?` to `drasi_host_sdk::computation::PluginLibrary::from_definition`.
+`plugin()?` to `drasi_host_sdk::plugins::PluginLibrary::from_definition`.
 The crate also exposes `SseFactory`, `SseSinkConfig` and `sse_payload`.
 
 ## Quick start

@@ -23,7 +23,7 @@ use crate::support::runtime as runtime_support;
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_lib::channels::ComponentStatus;
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     ComponentId, ComponentLifecycle, ComputationBootstrapProvider, ComputationBootstrapSnapshot,
     Endpoint, FailureDisposition, FailurePhase, PortId,
 };
@@ -36,10 +36,10 @@ fn application_source(
     name: &str,
     id: &str,
 ) -> (
-    drasi_lib::computation::v1::ComponentBatch,
+    drasi_lib::graph::ComponentBatch,
     drasi_lib::application::ApplicationSourceHandle,
 ) {
-    use drasi_lib::computation::v1::{ComponentBatch, ComponentId, StreamId};
+    use drasi_lib::graph::{ComponentBatch, ComponentId, StreamId};
     let id = ComponentId::try_new(id).expect("fixture UUID");
     let stream = StreamId::try_new(format!("{id}/out")).expect("source stream");
     let (source, handle) = drasi_lib::application::ApplicationSource::channel(

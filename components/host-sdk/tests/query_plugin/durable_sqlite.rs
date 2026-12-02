@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_host_sdk::computation::{
+use drasi_host_sdk::plugins::{
     PluginBootstrapProxy, PluginSourceBootstrapProgress, PluginSourceBootstrapResource,
 };
 use drasi_lib::DrasiLib;
@@ -135,7 +135,7 @@ impl Graph {
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
         ));
-        let source_plugin = computation::load(source_library)?;
+        let source_plugin = plugins::load(source_library)?;
         let source_factory = source_plugin
             .factories()
             .iter()
@@ -194,13 +194,13 @@ impl Graph {
             ComponentId::try_new("0dcb43b3-f286-5c30-87dc-41c98e4c52e9")?,
             configuration,
             Some(scope.clone()),
-            drasi_host_sdk::computation::PluginServices::source_bootstrap(
+            drasi_host_sdk::plugins::PluginServices::source_bootstrap(
                 coordinator.clone(),
                 PluginSourceBootstrapProgress::Single(view),
             ),
             Vec::new(),
         )?;
-        let bootstrap_plugin = computation::load(sqlite::bootstrap_library())?;
+        let bootstrap_plugin = plugins::load(sqlite::bootstrap_library())?;
         let bootstrap_factory = bootstrap_plugin
             .bootstrap_factories()
             .iter()
@@ -242,7 +242,7 @@ impl Graph {
         let source = core
             .add_computation_component(
                 ComponentAddition::new(
-                    drasi_lib::computation::v1::ComponentName::try_new("results")
+                    drasi_lib::graph::ComponentName::try_new("results")
                         .expect("fixture component name"),
                     ConstructedComponent::source(Box::new(source)),
                 )
@@ -255,7 +255,7 @@ impl Graph {
         let sink = core
             .add_computation_component(
                 ComponentAddition::new(
-                    drasi_lib::computation::v1::ComponentName::try_new("sqlite")
+                    drasi_lib::graph::ComponentName::try_new("sqlite")
                         .expect("fixture component name"),
                     ConstructedComponent::sink(Box::new(Sink {
                         descriptor: ComponentDescriptor::try_new(

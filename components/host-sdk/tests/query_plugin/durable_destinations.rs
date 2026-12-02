@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    computation::{
+    graph::{
         ComputationIndexProvider, ComputationIndexes, ComputationResource, ComputationTransaction,
         TransactionDomain,
     },
@@ -222,13 +222,13 @@ impl Fixture {
                 indexes,
                 ResourceHandle::new(
                     ResourceRole::StateStore,
-                    Arc::new(computation::PluginProcessingResource::new(provider(
+                    Arc::new(plugins::PluginProcessingResource::new(provider(
                         &root.join("query"),
                     )?)),
                 ),
             )?
             .source(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),
                 Box::new(Source {
                     descriptor: ComponentDescriptor::try_new(
@@ -239,7 +239,7 @@ impl Fixture {
                 }),
             )
             .component(
-                drasi_lib::computation::v1::ComponentName::try_new("fixture-component-1")
+                drasi_lib::graph::ComponentName::try_new("fixture-component-1")
                     .expect("fixture component name"),
                 specification,
                 factory,

@@ -3,9 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    computation::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-    },
+    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
     interface::{ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet, StorageDurability},
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

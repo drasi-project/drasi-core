@@ -95,7 +95,7 @@ pub struct ShutdownOutcome {
 /// use drasi_lib::{DrasiLib, Query};
 ///
 /// # async fn example(
-/// #     components: drasi_lib::computation::v1::ComponentBatch,
+/// #     components: drasi_lib::graph::ComponentBatch,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// // `components` holds an "events" source and a "notifications" reaction
 /// // reading "my-query", e.g. built-in application components or plugins.
@@ -133,7 +133,7 @@ pub struct ShutdownOutcome {
 /// use drasi_lib::{DrasiLib, Query};
 ///
 /// # async fn example(
-/// #     new_source: drasi_lib::computation::v1::ComponentBatch,
+/// #     new_source: drasi_lib::graph::ComponentBatch,
 /// # ) -> Result<(), Box<dyn std::error::Error>> {
 /// let core = DrasiLib::builder()
 ///     .with_id("dynamic-server")
@@ -202,8 +202,8 @@ pub struct DrasiLib {
     pub(crate) middleware_registry: Arc<MiddlewareTypeRegistry>,
     // Component log registry for live log streaming
     pub(crate) log_registry: Arc<ComponentLogRegistry>,
-    pub(crate) instance_graph: Arc<crate::computation::instance::InstanceGraph>,
-    pub(crate) computation_runtime: Arc<crate::computation::runtime::Runtime>,
+    pub(crate) instance_graph: Arc<crate::graph::instance::InstanceGraph>,
+    pub(crate) computation_runtime: Arc<crate::graph::runtime::Runtime>,
     pub(crate) management: Arc<std::sync::OnceLock<crate::management::Management>>,
 }
 
@@ -266,10 +266,8 @@ impl DrasiLib {
             .map(crate::observability::ComponentLogRuntime::registry)
             .unwrap_or_else(crate::observability::get_or_init_global_registry);
         let instance_id = config.id.clone();
-        let instance_graph = Arc::new(crate::computation::instance::InstanceGraph::new(
-            instance_id,
-        ));
-        let computation_runtime = crate::computation::runtime::Runtime::new(
+        let instance_graph = Arc::new(crate::graph::instance::InstanceGraph::new(instance_id));
+        let computation_runtime = crate::graph::runtime::Runtime::new(
             config.clone(),
             middleware_registry.clone(),
             log_registry.clone(),
@@ -416,7 +414,7 @@ impl DrasiLib {
         let deadline = self.lifecycle_deadline(
             "startup",
             self.config.startup_timeout_secs,
-            crate::computation::v1::DEFAULT_STARTUP_TIMEOUT,
+            crate::graph::DEFAULT_STARTUP_TIMEOUT,
         )?;
         let lifecycle = deadline
             .wait(
@@ -484,15 +482,13 @@ impl DrasiLib {
                     .unwrap_or_else(|payload| {
                         Err(DrasiError::Internal(
                             crate::error::PartialStartError {
-                                cause: crate::computation::v1::GraphError::Driver {
+                                cause: crate::graph::GraphError::Driver {
                                     graph: Arc::from(owner),
                                     run_epoch: 0,
-                                    source: crate::computation::v1::ComponentPanic::new(
-                                        anyhow::anyhow!(
-                                            "startup: {}",
-                                            crate::computation::v1::bounded_panic_message(payload),
-                                        ),
-                                    )
+                                    source: crate::graph::ComponentPanic::new(anyhow::anyhow!(
+                                        "startup: {}",
+                                        crate::graph::bounded_panic_message(payload),
+                                    ))
                                     .into(),
                                 }
                                 .into(),
@@ -522,11 +518,9 @@ impl DrasiLib {
 
     async fn start_accepted(
         &self,
-        mut lifecycle: tokio::sync::OwnedMutexGuard<
-            crate::computation::instance::InstanceLifecycle,
-        >,
-        deadline: crate::computation::v1::OperationDeadline,
-        cancellation: crate::computation::instance::StartupCancellation,
+        mut lifecycle: tokio::sync::OwnedMutexGuard<crate::graph::instance::InstanceLifecycle>,
+        deadline: crate::graph::OperationDeadline,
+        cancellation: crate::graph::instance::StartupCancellation,
     ) -> crate::error::Result<()> {
         info!("Starting drasi-lib");
 
@@ -585,7 +579,7 @@ impl DrasiLib {
     /// failed auto-start components, failed resources, then the reconcile error
     /// when no component or resource failure explains it.
     fn startup_failures(
-        publication: &crate::computation::v1::GraphRegistrySnapshot,
+        publication: &crate::graph::GraphRegistrySnapshot,
         reconcile_error: Option<&str>,
     ) -> Vec<anyhow::Error> {
         let mut failures: Vec<anyhow::Error> = Vec::new();
@@ -609,7 +603,7 @@ impl DrasiLib {
                 .map(|node| format!("'{}' ({id})", node.name))
                 .unwrap_or_else(|| id.to_string());
             failures.push(
-                anyhow::Error::new(crate::computation::v1::GraphError::Reported {
+                anyhow::Error::new(crate::graph::GraphError::Reported {
                     cause: failure.cause.clone(),
                 })
                 .context(format!(
@@ -621,7 +615,7 @@ impl DrasiLib {
         for (id, resource) in &publication.observed.resources {
             if let Some(failure) = &resource.failure {
                 failures.push(
-                    anyhow::Error::new(crate::computation::v1::GraphError::Reported {
+                    anyhow::Error::new(crate::graph::GraphError::Reported {
                         cause: failure.cause.clone(),
                     })
                     .context(format!("starting managed resource {id}")),
@@ -674,7 +668,7 @@ impl DrasiLib {
         let deadline = self.lifecycle_deadline(
             "stop",
             self.config.shutdown_timeout_secs,
-            crate::computation::v1::DEFAULT_SHUTDOWN_TIMEOUT,
+            crate::graph::DEFAULT_SHUTDOWN_TIMEOUT,
         )?;
         self.instance_graph.interrupt_startup();
         let mut lifecycle = deadline
@@ -698,8 +692,8 @@ impl DrasiLib {
 
     async fn stop_unlocked(
         &self,
-        lifecycle: &mut crate::computation::instance::InstanceLifecycle,
-        deadline: &crate::computation::v1::OperationDeadline,
+        lifecycle: &mut crate::graph::instance::InstanceLifecycle,
+        deadline: &crate::graph::OperationDeadline,
     ) -> crate::error::Result<()> {
         // Check precondition under a brief read lock, then release before heavy work.
         {
@@ -800,7 +794,7 @@ impl DrasiLib {
         let deadline = self.lifecycle_deadline(
             "shutdown",
             self.config.shutdown_timeout_secs,
-            crate::computation::v1::DEFAULT_SHUTDOWN_TIMEOUT,
+            crate::graph::DEFAULT_SHUTDOWN_TIMEOUT,
         )?;
         self.is_shutdown
             .store(true, std::sync::atomic::Ordering::Release);
@@ -876,7 +870,7 @@ impl DrasiLib {
         let terminal = !failures.is_empty()
             && failures
                 .iter()
-                .all(crate::computation::instance::shutdown_failure_is_terminal);
+                .all(crate::graph::instance::shutdown_failure_is_terminal);
         if processing_complete || terminal {
             if let Some(management) = self.management.get() {
                 match deadline
@@ -925,8 +919,8 @@ impl DrasiLib {
         operation: &'static str,
         seconds: Option<u64>,
         default: std::time::Duration,
-    ) -> crate::error::Result<crate::computation::v1::OperationDeadline> {
-        Ok(crate::computation::v1::OperationDeadline::new(
+    ) -> crate::error::Result<crate::graph::OperationDeadline> {
+        Ok(crate::graph::OperationDeadline::new(
             self.config.id.as_str(),
             operation,
             std::time::Duration::from_secs(seconds.unwrap_or(default.as_secs())),
@@ -1156,7 +1150,7 @@ mod tests {
 
     async fn create_test_server() -> DrasiLib {
         DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test-server")
             .build()
             .await
@@ -1170,7 +1164,7 @@ mod tests {
     #[tokio::test]
     async fn test_build_minimal_instance() {
         let result = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test")
             .build()
             .await;
@@ -1214,7 +1208,7 @@ mod tests {
     #[tokio::test]
     async fn test_get_config_returns_runtime_config() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("config-test")
             .build()
             .await
@@ -1227,7 +1221,7 @@ mod tests {
     #[tokio::test]
     async fn test_component_graph_returns_graph_backed_read_facade() {
         let core = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("graph-test")
             .build()
             .await
@@ -1258,8 +1252,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_builder_returns_drasi_lib_builder() {
-        let builder =
-            DrasiLib::builder().with_query_factory(crate::computation::v1::test_query_factory());
+        let builder = DrasiLib::builder().with_query_factory(crate::graph::test_query_factory());
         let result = builder.with_id("builder-test").build().await;
         assert!(
             result.is_ok(),
@@ -1274,24 +1267,24 @@ mod tests {
     mod snapshot_tests {
         use super::*;
         use crate::builder::Query;
-        use crate::computation::v1::ComponentBatch;
         use crate::config::snapshot::ConfigurationSnapshot;
+        use crate::graph::ComponentBatch;
         use crate::test_helpers::creation::{BuilderFixtures, CoreFixtures};
 
         /// A graph component of plugin `kind` whose configuration is `properties`.
         struct ConfiguredComponent {
-            descriptor: crate::computation::v1::ComponentDescriptor,
+            descriptor: crate::graph::ComponentDescriptor,
             properties: serde_json::Value,
         }
 
         impl ConfiguredComponent {
             fn new(
                 kind: &str,
-                port: crate::computation::v1::PortDescriptor,
-                semantic: crate::computation::v1::ComponentSemanticKind,
+                port: crate::graph::PortDescriptor,
+                semantic: crate::graph::ComponentSemanticKind,
                 properties: serde_json::Value,
             ) -> Self {
-                let descriptor = crate::computation::v1::ComponentDescriptor::try_new(
+                let descriptor = crate::graph::ComponentDescriptor::try_new(
                     drasi_core_types::ComponentId::generate(),
                     vec![port],
                 )
@@ -1310,11 +1303,11 @@ mod tests {
         }
 
         #[async_trait::async_trait]
-        impl crate::computation::v1::ComputationComponent for ConfiguredComponent {
-            fn description(&self) -> crate::computation::v1::ComponentDescription {
-                crate::computation::v1::ComponentDescription::undeclared()
+        impl crate::graph::ComputationComponent for ConfiguredComponent {
+            fn description(&self) -> crate::graph::ComponentDescription {
+                crate::graph::ComponentDescription::undeclared()
             }
-            fn descriptor(&self) -> &crate::computation::v1::ComponentDescriptor {
+            fn descriptor(&self) -> &crate::graph::ComponentDescriptor {
                 &self.descriptor
             }
             fn configuration(&self) -> anyhow::Result<serde_json::Value> {
@@ -1324,30 +1317,25 @@ mod tests {
         }
 
         #[async_trait::async_trait]
-        impl crate::computation::v1::EnvelopeSource for ConfiguredComponent {
-            async fn next(
-                &mut self,
-            ) -> anyhow::Result<Option<crate::computation::v1::OutputEnvelope>> {
+        impl crate::graph::EnvelopeSource for ConfiguredComponent {
+            async fn next(&mut self) -> anyhow::Result<Option<crate::graph::OutputEnvelope>> {
                 std::future::pending().await
             }
         }
 
         #[async_trait::async_trait]
-        impl crate::computation::v1::EnvelopeSink for ConfiguredComponent {
-            fn completion(&self) -> crate::computation::v1::SinkCompletion {
-                crate::computation::v1::SinkCompletion::Accepted
+        impl crate::graph::EnvelopeSink for ConfiguredComponent {
+            fn completion(&self) -> crate::graph::SinkCompletion {
+                crate::graph::SinkCompletion::Accepted
             }
-            async fn handle(
-                &mut self,
-                _input: crate::computation::v1::InputEnvelope,
-            ) -> anyhow::Result<()> {
+            async fn handle(&mut self, _input: crate::graph::InputEnvelope) -> anyhow::Result<()> {
                 Ok(())
             }
         }
 
         /// A `test-postgres` graph source configured with `properties`.
         fn propertied_source(name: &str, properties: serde_json::Value) -> ComponentBatch {
-            use crate::computation::v1::{
+            use crate::graph::{
                 GraphChangeCodec, LifecyclePolicy, PipeRequirements, PortDescriptor, PortDirection,
                 PortId, StreamId,
             };
@@ -1360,7 +1348,7 @@ mod tests {
                     GraphChangeCodec::schema().descriptor().clone(),
                     PipeRequirements::default(),
                 ),
-                crate::computation::v1::ComponentSemanticKind::Source,
+                crate::graph::ComponentSemanticKind::Source,
                 properties,
             );
             let id = source.descriptor.id().clone();
@@ -1371,7 +1359,7 @@ mod tests {
                     Box::new(source),
                 )
                 .bind_stream(
-                    crate::computation::v1::Endpoint::new(id.clone(), port),
+                    crate::graph::Endpoint::new(id.clone(), port),
                     StreamId::try_new(format!("{id}/out")).expect("source stream"),
                 )
                 .build()
@@ -1385,7 +1373,7 @@ mod tests {
             query: &str,
             properties: serde_json::Value,
         ) {
-            use crate::computation::v1::{
+            use crate::graph::{
                 PipeRequirements, PortDescriptor, PortDirection, PortId, QueryChangeCodec,
             };
             let port = PortId::try_new("in").expect("reaction port");
@@ -1397,11 +1385,10 @@ mod tests {
                     QueryChangeCodec::schema().descriptor().clone(),
                     PipeRequirements::default(),
                 ),
-                crate::computation::v1::ComponentSemanticKind::Reaction,
+                crate::graph::ComponentSemanticKind::Reaction,
                 properties,
             );
-            let input =
-                crate::computation::v1::Endpoint::new(reaction.descriptor.id().clone(), port);
+            let input = crate::graph::Endpoint::new(reaction.descriptor.id().clone(), port);
             core.add_graph_sink(name, &[query], false, Box::new(reaction), input)
                 .await
                 .unwrap();
@@ -1412,7 +1399,7 @@ mod tests {
         async fn build_core_with_components() -> DrasiLib {
             // Queries read graph outputs; pg-source stays a standalone Source.
             let (builder, _app_source) = DrasiLib::builder()
-                .with_query_factory(crate::computation::v1::test_query_factory())
+                .with_query_factory(crate::graph::test_query_factory())
                 .with_id("snapshot-test")
                 .with_components(propertied_source(
                     "pg-source",
@@ -1471,7 +1458,7 @@ mod tests {
             // with a manually constructed guard to verify the check exists.
             // This validates the guard is wired up in the snapshot method.
             let core = DrasiLib::builder()
-                .with_query_factory(crate::computation::v1::test_query_factory())
+                .with_query_factory(crate::graph::test_query_factory())
                 .with_id("uninit")
                 .build()
                 .await
@@ -1608,8 +1595,8 @@ mod tests {
 
             // Check source→query edge exists
             let has_source_to_query = snapshot.edges.iter().any(|e| {
-                e.from == crate::computation::v1::GraphEntityId::Component(source_id.clone())
-                    && e.to == crate::computation::v1::GraphEntityId::Component(query_id.clone())
+                e.from == crate::graph::GraphEntityId::Component(source_id.clone())
+                    && e.to == crate::graph::GraphEntityId::Component(query_id.clone())
             });
             assert!(
                 has_source_to_query,
@@ -1641,8 +1628,8 @@ mod tests {
                     .edges
                     .iter()
                     .filter(|e| {
-                        e.from == crate::computation::v1::GraphEntityId::Component(from.clone())
-                            && e.to == crate::computation::v1::GraphEntityId::Component(to.clone())
+                        e.from == crate::graph::GraphEntityId::Component(from.clone())
+                            && e.to == crate::graph::GraphEntityId::Component(to.clone())
                     })
                     .map(|e| e.relationship.clone())
                     .collect::<Vec<_>>()
@@ -1661,7 +1648,7 @@ mod tests {
 
         #[tokio::test]
         async fn snapshot_includes_source_to_pipeline_query_edge() {
-            use crate::computation::v1::{ComponentId, Endpoint, PortId};
+            use crate::graph::{ComponentId, Endpoint, PortId};
             let core = build_core_with_components().await;
             let source_id = core
                 .snapshot_configuration()
@@ -1706,8 +1693,8 @@ mod tests {
                     .edges
                     .iter()
                     .filter(|e| {
-                        e.from == crate::computation::v1::GraphEntityId::Component(from.clone())
-                            && e.to == crate::computation::v1::GraphEntityId::Component(to.clone())
+                        e.from == crate::graph::GraphEntityId::Component(from.clone())
+                            && e.to == crate::graph::GraphEntityId::Component(to.clone())
                     })
                     .map(|e| e.relationship.clone())
                     .collect::<Vec<_>>()
@@ -1802,7 +1789,7 @@ mod tests {
         #[tokio::test]
         async fn snapshot_multiple_sources_and_reactions() {
             let (builder, _s2) = DrasiLib::builder()
-                .with_query_factory(crate::computation::v1::test_query_factory())
+                .with_query_factory(crate::graph::test_query_factory())
                 .with_id("multi-test")
                 .with_components(propertied_source(
                     "src-a",
@@ -1901,7 +1888,7 @@ mod tests {
             });
 
             let core = DrasiLib::builder()
-                .with_query_factory(crate::computation::v1::test_query_factory())
+                .with_query_factory(crate::graph::test_query_factory())
                 .with_id("raw-config-test")
                 .with_allow_external_component_ids(true)
                 .with_components(propertied_source("pg-source", raw_config))
@@ -1964,7 +1951,7 @@ mod tests {
 
             // First, create a graph source so the query has something to reference
             let (builder, _source) = DrasiLib::builder()
-                .with_query_factory(crate::computation::v1::test_query_factory())
+                .with_query_factory(crate::graph::test_query_factory())
                 .with_id("raw-config-reaction-test")
                 .with_application_source("pg-source");
             let core = builder
@@ -2032,7 +2019,7 @@ mod tests {
             });
 
             let core = DrasiLib::builder()
-                .with_query_factory(crate::computation::v1::test_query_factory())
+                .with_query_factory(crate::graph::test_query_factory())
                 .with_id("camelcase-test")
                 .with_allow_external_component_ids(true)
                 .with_components(propertied_source("pg-source", raw_config))
@@ -2093,7 +2080,7 @@ mod tests {
             });
 
             let core = DrasiLib::builder()
-                .with_query_factory(crate::computation::v1::test_query_factory())
+                .with_query_factory(crate::graph::test_query_factory())
                 .with_id("mixed-config-test")
                 .with_allow_external_component_ids(true)
                 .with_components(propertied_source("pg-source", raw_config))

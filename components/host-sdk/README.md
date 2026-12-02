@@ -78,12 +78,12 @@ library cannot publish them.
 `PluginRegistry::register_plugin` registers providers atomically
 and refuses a provider identity another plugin already publishes; it lists
 them as `PluginKindEntry`s of category `SecretStore`, `IdentityProvider` or
-`IndexProvider`. `provider_registry()` returns the `computation::ProviderRegistry`
+`IndexProvider`. `provider_registry()` returns the `plugins::ProviderRegistry`
 (lookup by category, kind and optional version; several versions of one kind
 require a version), `provider_metadata()` their declarations and
 `provider_configuration_schema` the JSON Schema for discovery.
 
-`computation::ProviderFactoryProxy::create` constructs and opens a provider;
+`plugins::ProviderFactoryProxy::create` constructs and opens a provider;
 `ProviderProxy` bounds every request by its category, limits concurrency to
 the factory's declaration (BUSY beyond it), applies a 30-second deadline and
 closes once (`ResourceCleanup`). Provider messages are logged only at debug
@@ -114,7 +114,7 @@ names its provider as a host instance or as a factory the graph constructs:
   `secret:NAME` and `secret-json:NAME`; the Host caches nothing. An instance can
   have any number of named stores. A store's own configuration may reference
   only the environment (`env:`/`env-json:`), so stores never depend on stores.
-- `identity` resources are `computation::IdentityResource`s. The recipe's
+- `identity` resources are `plugins::IdentityResource`s. The recipe's
   fixed `context` overrides properties components supply. A provider lives as
   long as its resource; rotating its own secrets takes a recipe change
   (recreate) or a provider that re-reads its source.
@@ -141,7 +141,7 @@ The `configuration` recipe resolves environment values and its own local
 
 Factories declaring `HostServices::activation_credentials` or
 `HostServices::credentials` accept an optional `identity` dependency of
-concrete type `computation::IdentityResource`, for sources, transformers,
+concrete type `plugins::IdentityResource`, for sources, transformers,
 sinks and consumers alike. Static callers can also use
 `PluginComponentFactory::create_component_with_services` with
 `PluginServices { identity: Some(resource), .. }`.
@@ -653,11 +653,11 @@ Set `DRASI_RECOVERY_PLUGIN` to select an explicit fixture path.
 The `computation` module loads graph factories:
 
 ```rust,ignore
-use drasi_host_sdk::computation;
-use drasi_lib::computation::v1::FactoryRegistry;
+use drasi_host_sdk::plugins;
+use drasi_lib::graph::FactoryRegistry;
 
 let mut factories = FactoryRegistry::standard();
-if let Some(plugin) = computation::try_load(path)? {
+if let Some(plugin) = plugins::try_load(path)? {
     plugin.register_factories(&mut factories)?;
     // Serializable plugin/factory/schema/capability discovery.
     let metadata = plugin.metadata();

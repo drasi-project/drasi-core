@@ -6,8 +6,8 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_host_sdk::computation::{PluginBootstrapFactory, PluginComponentFactory, PluginLibrary};
-use drasi_lib::computation::v1::{
+use drasi_host_sdk::plugins::{PluginBootstrapFactory, PluginComponentFactory, PluginLibrary};
+use drasi_lib::graph::{
     ComponentFailure, ComponentId, ComponentSpecification, ComputationGraphBuilder,
     ConfigurationResolver, ConfigurationValue, GraphError, GraphRevision, GraphSelection,
     ResourceId,

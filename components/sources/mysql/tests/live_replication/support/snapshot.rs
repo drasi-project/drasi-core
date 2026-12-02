@@ -4,7 +4,7 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use drasi_mysql_common::replication::{MySqlConfig, MySqlSnapshot as Snapshot};
 use std::sync::Arc;
 

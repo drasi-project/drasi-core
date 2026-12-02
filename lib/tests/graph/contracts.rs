@@ -28,7 +28,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use tokio::sync::mpsc;
 
 // A custom binary schema, unrelated to graph elements or query result rows.
@@ -898,22 +898,22 @@ macro_rules! component_lifecycle {
     ($component:ty) => {
         #[async_trait]
         impl ComputationComponent for $component {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
             fn descriptor(&self) -> &ComponentDescriptor {
                 &self.lifecycle.descriptor
             }
-            async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> anyhow::Result<()> {
+            async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
                 self.lifecycle.start()
             }
-            async fn stop(&mut self, _context: &drasi_lib::computation::v1::StopContext) -> anyhow::Result<()> {
+            async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
                 self.lifecycle.stop()
             }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(&mut self, context: &drasi_lib::computation::v1::DisposeContext) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }

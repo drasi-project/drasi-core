@@ -15,7 +15,7 @@
 //! Plugin loader — discovers and loads plugin libraries.
 //!
 //! The host loads libraries exporting the Drasi plugin ABI
-//! ([`PLUGIN_ABI_VERSION`], [`crate::computation::PluginLibrary`]).
+//! ([`PLUGIN_ABI_VERSION`], [`crate::plugins::PluginLibrary`]).
 //! Any other library fails with an "unsupported plugin ABI" error.
 
 use std::path::{Path, PathBuf};
@@ -52,7 +52,7 @@ pub struct LoadedPlugin {
     /// Path to the loaded plugin file.
     pub file_path: PathBuf,
     /// The plugin. Its library stays loaded for the process lifetime.
-    pub plugin: Arc<crate::computation::PluginLibrary>,
+    pub plugin: Arc<crate::plugins::PluginLibrary>,
 }
 
 /// The plugins one directory scan loaded, and the candidates that failed.
@@ -148,7 +148,7 @@ pub fn load_plugin_from_path(path: &Path) -> anyhow::Result<LoadedPlugin> {
         Library::new(path)
             .map_err(|error| anyhow::anyhow!("Failed to load {}: {error}", path.display()))?
     });
-    match crate::computation::try_load_library(library)? {
+    match crate::plugins::try_load_library(library)? {
         Some(plugin) => Ok(LoadedPlugin {
             file_path: path.to_path_buf(),
             plugin,
@@ -326,7 +326,7 @@ pub struct PluginMetadataSummary {
 /// ABI, or its metadata is invalid.
 pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
     let lib = Arc::new(unsafe { Library::new(path).ok()? });
-    match crate::computation::try_read_metadata(lib) {
+    match crate::plugins::try_read_metadata(lib) {
         Ok(Some((metadata, info))) => {
             let build = info.map(|info| info.build);
             Some(PluginMetadataSummary {

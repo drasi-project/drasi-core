@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::computation::ComputationIndexProvider;
+use drasi_core::graph::ComputationIndexProvider;
 
 #[path = "durable_rebuild_crash.rs"]
 mod rebuild_crash;
@@ -67,7 +67,7 @@ impl Child {
         recovery: &str,
         (crate_name, implementation, settings): (&str, &str, serde_json::Value),
     ) -> Result<Self> {
-        let plugin = computation::load(library().with_file_name(format!(
+        let plugin = plugins::load(library().with_file_name(format!(
             "{}{crate_name}{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
@@ -122,7 +122,7 @@ impl Child {
             .core
             .add_computation_component(
                 ComponentAddition::new(
-                    drasi_lib::computation::v1::ComponentName::try_new("downstream")
+                    drasi_lib::graph::ComponentName::try_new("downstream")
                         .expect("fixture component name"),
                     ConstructedComponent::transformer(Box::new(query)),
                 )
@@ -139,7 +139,7 @@ impl Child {
             .core
             .add_computation_component(
                 ComponentAddition::new(
-                    drasi_lib::computation::v1::ComponentName::try_new("downstream-results")
+                    drasi_lib::graph::ComponentName::try_new("downstream-results")
                         .expect("fixture component name"),
                     ConstructedComponent::sink(Box::new(Sink {
                         descriptor: ComponentDescriptor::try_new(
@@ -374,7 +374,7 @@ async fn add_leaf(graph: &Graph, middle: &Child) -> Result<ComponentHandle> {
             graph_id: catalogue.graph_id().to_string(),
             generation: 1,
         },
-        Arc::new(drasi_core::computation::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryComputationProvider),
     )?;
     let leaf = graph
         .core

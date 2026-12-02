@@ -17,8 +17,8 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_host_sdk::computation::{OutputSelector, PluginLibrary, PluginOutputSnapshotsResource};
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_host_sdk::plugins::{OutputSelector, PluginLibrary, PluginOutputSnapshotsResource};
+use drasi_lib::{graph::*, DrasiLib};
 use drasi_plugin_sdk::testing::network::free_port;
 use serde_json::{json, Value};
 use std::{
@@ -202,8 +202,8 @@ struct FixtureSource {
 
 #[async_trait]
 impl ComputationComponent for FixtureSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -228,8 +228,8 @@ struct FixtureTransformer {
 
 #[async_trait]
 impl ComputationComponent for FixtureTransformer {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -251,8 +251,8 @@ struct FixtureSink(ComponentDescriptor);
 
 #[async_trait]
 impl ComputationComponent for FixtureSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
@@ -303,8 +303,7 @@ async fn add_sink(core: &DrasiLib, name: &str) -> Result<ComponentHandle> {
     Ok(core
         .add_computation_component(
             ComponentAddition::new(
-                drasi_lib::computation::v1::ComponentName::try_new(name)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 ConstructedComponent::sink(Box::new(FixtureSink(ComponentDescriptor::try_new(
                     component_id(name),
                     vec![port("in", PortDirection::Input)],
@@ -327,7 +326,7 @@ async fn add_source(
         .filter_map(|(name, output)| output.map(|output| (*name, output)))
         .collect();
     let mut addition = ComponentAddition::new(
-        drasi_lib::computation::v1::ComponentName::try_new(id).expect("fixture component name"),
+        drasi_lib::graph::ComponentName::try_new(id).expect("fixture component name"),
         ConstructedComponent::source(Box::new(FixtureSource {
             descriptor: ComponentDescriptor::try_new(
                 component_id(id),
@@ -356,8 +355,7 @@ async fn add_transformer(core: &DrasiLib, id: &str, output: &Arc<Output>) -> Res
     let handle = core
         .add_computation_component(
             ComponentAddition::new(
-                drasi_lib::computation::v1::ComponentName::try_new(id)
-                    .expect("fixture component name"),
+                drasi_lib::graph::ComponentName::try_new(id).expect("fixture component name"),
                 ConstructedComponent::transformer(Box::new(FixtureTransformer {
                     descriptor: ComponentDescriptor::try_new(
                         component_id(id),
@@ -394,7 +392,7 @@ async fn start_sink(
     sse_port: u16,
     max_readers: usize,
     allowed: &[(&str, Option<&str>)],
-) -> Result<drasi_host_sdk::computation::PluginComponentProxy> {
+) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
     let plugin = PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?;
     let policy = Arc::new(PluginOutputSnapshotsResource::new(
         allowed
@@ -428,8 +426,8 @@ async fn start_sink(
             graph_id: catalogue.graph_id().to_string(),
             generation: 1,
         }),
-        drasi_host_sdk::computation::PluginServices {
-            output_snapshots: Some(drasi_host_sdk::computation::OutputSnapshotsService {
+        drasi_host_sdk::plugins::PluginServices {
+            output_snapshots: Some(drasi_host_sdk::plugins::OutputSnapshotsService {
                 resource: policy,
                 catalogue,
             }),

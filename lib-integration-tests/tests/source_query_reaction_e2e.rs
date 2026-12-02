@@ -21,7 +21,7 @@
 //! `application_reaction.rs`.
 
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
-use drasi_lib::computation::v1::{ComponentBatch, StreamId};
+use drasi_lib::graph::{ComponentBatch, StreamId};
 use drasi_lib::{channels::ResultDiff, ComponentStatus, Query};
 use futures::StreamExt;
 use std::num::NonZeroUsize;
@@ -68,7 +68,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
     };
-    use drasi_lib::computation::v1::{DependencyWait, RealizationState};
+    use drasi_lib::graph::{DependencyWait, RealizationState};
 
     let drasi = lib_integration_tests::query_builder()
         .with_id("late-dependencies")
@@ -176,7 +176,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
                     .await
                 {
                     Ok(_) => break,
-                    Err(drasi_lib::computation::v1::GraphError::StaleRevision { .. }) => {}
+                    Err(drasi_lib::graph::GraphError::StaleRevision { .. }) => {}
                     Err(error) => panic!("controller barrier failed: {error}"),
                 }
             }
@@ -185,7 +185,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
         .expect("controller barrier deadline");
         assert_eq!(
             query.observed().expect("stopped query").lifecycle,
-            drasi_lib::computation::v1::ComponentLifecycle::Stopped
+            drasi_lib::graph::ComponentLifecycle::Stopped
         );
         drasi
             .start_query_by_name(

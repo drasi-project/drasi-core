@@ -72,7 +72,7 @@ impl DrasiLib {
     pub async fn add_query_with_handle(
         &self,
         query: QueryConfig,
-    ) -> Result<crate::computation::v1::ComponentHandle> {
+    ) -> Result<crate::graph::ComponentHandle> {
         self.state_guard.require_initialized()?;
         query
             .validate_declarations()
@@ -538,7 +538,7 @@ mod tests {
     /// Build a DrasiLib with a single mock source, started and ready for queries.
     async fn build_core_with_source() -> DrasiLib {
         let (builder, _source) = DrasiLib::builder()
-            .with_query_factory(crate::computation::v1::test_query_factory())
+            .with_query_factory(crate::graph::test_query_factory())
             .with_id("test")
             .with_application_source("test-source");
         let core = builder.build().await.unwrap();
@@ -596,7 +596,7 @@ mod tests {
         let observed = handle.observed().unwrap();
         assert_eq!(
             observed.realization,
-            crate::computation::v1::RealizationState::Blocked
+            crate::graph::RealizationState::Blocked
         );
         assert!(observed.failure.is_none());
         assert!(observed

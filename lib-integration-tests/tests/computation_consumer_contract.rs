@@ -17,11 +17,11 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::test_support::lifecycle_contexts;
-use drasi_lib::{channels::ResultDiff, computation::v1::*};
+use drasi_lib::{channels::ResultDiff, graph::*};
 use std::{
     collections::BTreeMap,
     sync::{
@@ -112,8 +112,8 @@ struct Sink {
 
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -141,11 +141,11 @@ impl SnapshotConsumer for Sink {
     }
 }
 
-type Query = drasi_host_sdk::computation::PluginComponentProxy;
+type Query = drasi_host_sdk::plugins::PluginComponentProxy;
 
 /// A volatile query from the continuous query plugin, driven directly.
 async fn producer(capacity: usize) -> Result<Query> {
-    let plugin = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?;
     let factory = plugin

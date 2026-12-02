@@ -25,9 +25,9 @@ mod subscribers;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use database::Database;
-use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::{self, PluginLibrary};
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_core::graph::InMemoryComputationProvider;
+use drasi_host_sdk::plugins::{self, PluginLibrary};
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, num::NonZeroUsize, path::PathBuf, sync::Arc, time::Duration};
 
@@ -80,7 +80,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
     ]
     .into_iter()
     .map(|name| {
-        computation::load(directory.join(format!(
+        plugins::load(directory.join(format!(
             "{}drasi_{name}{}",
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
@@ -114,12 +114,12 @@ fn sink_settings(db: &Database, extra: Value) -> Value {
 /// (stream `items/out`) from the source fields of `configuration`, bound to
 /// `owner`. The read-only snapshot serves `items` from the session.
 fn bootstrap_provider(
-    bootstrap: &computation::PluginBootstrapFactory,
+    bootstrap: &plugins::PluginBootstrapFactory,
     query: ComponentId,
     configuration: Value,
     scope: drasi_plugin_sdk::Scope,
     owner: Option<Arc<QuerySourceProgress>>,
-) -> Result<Arc<computation::PluginBootstrapProxy>> {
+) -> Result<Arc<plugins::PluginBootstrapProxy>> {
     if !bootstrap.requires_source_bootstrap() {
         return bootstrap.create_provider(
             query,
@@ -142,7 +142,7 @@ fn bootstrap_provider(
         object.remove("labels");
         object.insert("stream".into(), json!(stream("items")));
     }
-    let plugin = computation::PluginLibrary::from_definition(drasi_source_mssql::plugin()?)?;
+    let plugin = plugins::PluginLibrary::from_definition(drasi_source_mssql::plugin()?)?;
     // A coordinator reads its source's own port view; it serves the query
     // with the query's own progress.
     let view = Arc::new(QuerySourceProgress::port_view(
@@ -154,7 +154,7 @@ fn bootstrap_provider(
         id("items"),
         source,
         scope.clone(),
-        computation::PluginSourceBootstrapProgress::Single(view),
+        plugins::PluginSourceBootstrapProgress::Single(view),
         None,
     )?;
     bootstrap.create_paired_query_provider(query, json!({}), scope, owner, coordinator, None)
@@ -172,7 +172,7 @@ fn provider_config(settings: &Value, own: Value) -> Value {
 /// secret reference resolved by the fixture's secret store (key
 /// `password`), which `secrets` returns.
 fn source_specification(
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
     settings: &Value,
 ) -> Result<(ComponentSpecification, BTreeMap<String, Value>)> {
     let mut literal = settings.clone();
@@ -209,16 +209,16 @@ fn consumer_options() -> DeliveryOptions {
 /// input progress (in the returned directory, which must outlive the proxy),
 /// the sink owns the destination cursor.
 async fn create_sink(
-    factory: &computation::PluginComponentFactory,
+    factory: &plugins::PluginComponentFactory,
     id: ComponentId,
     configuration: Value,
-) -> Result<(computation::PluginConsumerProxy, tempfile::TempDir)> {
+) -> Result<(plugins::PluginConsumerProxy, tempfile::TempDir)> {
     let inputs = sink_inputs::inputs_for(&configuration);
     let state = tempfile::Builder::new()
         .prefix("plugin-mssql-consumer-")
         .tempdir()?;
     let provider = Arc::new(
-        drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
             state.path(),
             drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
@@ -303,7 +303,7 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
 }
 
 /// The query plugin's indexed query factory.
-fn indexed_query_factory() -> Result<Arc<computation::PluginComponentFactory>> {
+fn indexed_query_factory() -> Result<Arc<plugins::PluginComponentFactory>> {
     query_plugin()?
         .factories()
         .iter()
@@ -583,15 +583,15 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
             "stream": stream("direct"), "outboxCapacity": 32, "bootstrap": true,
         }),
         scope,
-        &drasi_host_sdk::computation::PluginProcessingResource::new(Arc::new(
-            drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+        &drasi_host_sdk::plugins::PluginProcessingResource::new(Arc::new(
+            drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
                 state.path(),
                 drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
             ),
         )),
         Some(owner),
     )?;
-    direct.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(bootstrap)))?;
+    direct.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(bootstrap)))?;
     let source_factory = plugins[0].factories()[0].clone();
     let (source, secrets) = source_specification(&source_factory, &settings)?;
     let builder = ComponentBatch::builder()

@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_contracts::{ComponentRole, ComponentSemanticKind};
-use drasi_core::computation::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryComputationProvider;
 use std::{sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;
 
@@ -104,7 +104,7 @@ fn query_exclusions_disable_query_collection_without_disabling_component_metrics
 #[tokio::test(start_paused = true)]
 async fn query_observes_only_evaluation_and_actual_session_commit() {
     use drasi_core::{
-        computation::{ComputationIndexProvider, ComputationIndexes, ComputationTransaction},
+        graph::{ComputationIndexProvider, ComputationIndexes, ComputationTransaction},
         interface::{IndexError, IndexSet, SessionControl},
     };
 
@@ -206,7 +206,7 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
 
 #[tokio::test(start_paused = true)]
 async fn query_commit_arming_is_consumed_and_polling_roots_does_not_rearm() {
-    use drasi_core::computation::QueryOperation;
+    use drasi_core::graph::QueryOperation;
     let metrics = RecordingMetrics::default();
     let owner = owner(
         &metrics,
@@ -269,7 +269,7 @@ async fn query_commit_arming_is_consumed_and_polling_roots_does_not_rearm() {
 
 #[tokio::test(start_paused = true)]
 async fn query_events_cancellation_and_retirement_reuse_the_existing_owner() {
-    use drasi_core::computation::QueryOperation;
+    use drasi_core::graph::QueryOperation;
     let metrics = RecordingMetrics::default();
     let owner = owner(
         &metrics,
@@ -390,7 +390,7 @@ async fn query_bootstrap_root_reuse_does_not_capture_its_first_transaction() {
             .unwrap();
         let mut commit = observer
             .unwrap()
-            .start(drasi_core::computation::QueryOperation::Commit, None)
+            .start(drasi_core::graph::QueryOperation::Commit, None)
             .unwrap();
         tokio::time::advance(Duration::from_secs(1)).await;
         commit.finish(true, None);
@@ -465,7 +465,7 @@ async fn query_processing_phases_do_not_add_callback_metrics_or_errors() {
 
 #[tokio::test(start_paused = true)]
 async fn evaluator_commit_and_cancelled_attempts_are_independent_of_tracing() {
-    use drasi_core::computation::QueryOperation;
+    use drasi_core::graph::QueryOperation;
     let metrics = RecordingMetrics::default();
     let owner = owner(
         &metrics,
@@ -654,8 +654,8 @@ fn exclusions_leave_no_detail_observer_or_recorder_registrations() {
     assert!(metrics.is_empty());
 }
 
-fn query_definition(text: &str) -> crate::computation::v1::ContinuousQueryDefinition {
-    use crate::computation::v1::*;
+fn query_definition(text: &str) -> crate::graph::ContinuousQueryDefinition {
+    use crate::graph::*;
     ContinuousQueryDefinition {
         graph_id: "metric-query".into(),
         id: crate::test_helpers::named_component_id("component"),
@@ -666,8 +666,8 @@ fn query_definition(text: &str) -> crate::computation::v1::ContinuousQueryDefini
     }
 }
 
-fn query_input(sequence: u64) -> crate::computation::v1::InputEnvelope {
-    use crate::computation::v1::*;
+fn query_input(sequence: u64) -> crate::graph::InputEnvelope {
+    use crate::graph::*;
     use drasi_core::models::*;
     InputEnvelope {
         execution_context: Default::default(),
@@ -695,7 +695,7 @@ fn query_input(sequence: u64) -> crate::computation::v1::InputEnvelope {
 
 #[tokio::test]
 async fn real_query_distinguishes_inputs_due_work_and_idle_notifications() {
-    use crate::computation::v1::*;
+    use crate::graph::*;
     let metrics = RecordingMetrics::default();
     let owner = owner(
         &metrics,
@@ -736,7 +736,7 @@ async fn real_query_distinguishes_inputs_due_work_and_idle_notifications() {
 
 #[tokio::test]
 async fn prepared_input_replay_evaluates_only_fresh_inputs() {
-    use crate::computation::v1::*;
+    use crate::graph::*;
     struct Replay(std::sync::Mutex<Vec<ChangeEnvelope>>);
     #[async_trait::async_trait]
     impl ComputationBootstrapProvider for Replay {
@@ -789,12 +789,12 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
 
 #[tokio::test]
 async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
-    use crate::computation::v1::*;
+    use crate::graph::*;
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir().unwrap();
-    let provider = || -> Arc<dyn drasi_core::computation::ComputationIndexProvider> {
+    let provider = || -> Arc<dyn drasi_core::graph::ComputationIndexProvider> {
         Arc::new(RocksDbComputationProvider::new(
             directory.path(),
             RocksIndexOptions::new(

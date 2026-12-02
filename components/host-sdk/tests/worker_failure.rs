@@ -13,8 +13,8 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::computation::{self, PluginComponentFactory, PluginLibrary};
-use drasi_lib::computation::v1::*;
+use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginLibrary};
+use drasi_lib::graph::*;
 use serde_json::json;
 use tokio::sync::mpsc;
 
@@ -59,7 +59,7 @@ fn library() -> Result<PathBuf> {
 
 fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
     let plugin = if loaded {
-        computation::load(library()?)?
+        plugins::load(library()?)?
     } else {
         PluginLibrary::from_definition(fixture::plugin()?)?
     };

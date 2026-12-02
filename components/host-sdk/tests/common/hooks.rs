@@ -5,7 +5,7 @@
 //! Host SDK unit tests' contexts, plus contexts for SDK components.
 #![allow(dead_code)]
 
-#[path = "../../src/computation/test_hooks.rs"]
+#[path = "../../src/plugins/test_hooks.rs"]
 mod host;
 pub use host::*;
 

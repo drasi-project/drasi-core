@@ -13,8 +13,8 @@ use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_host_sdk::computation;
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_host_sdk::plugins;
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::json;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -73,8 +73,8 @@ struct Input {
 }
 #[async_trait]
 impl ComputationComponent for Input {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -116,8 +116,8 @@ struct Output {
 }
 #[async_trait]
 impl ComputationComponent for Output {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -176,7 +176,7 @@ async fn main() -> Result<()> {
         (1..=10_000_000).contains(&events) && (1..=64).contains(&window) && args.next().is_none(),
         "expected events 1..10000000 and window 1..64"
     );
-    let plugin = computation::load(
+    let plugin = plugins::load(
         std::env::var("DRASI_ARITHMETIC_PLUGIN")
             .context("set DRASI_ARITHMETIC_PLUGIN to the release arithmetic cdylib")?,
     )?;

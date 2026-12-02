@@ -1,0 +1,497 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use super::{ComponentBatch, ComputationInfo};
+use crate::error::OperationSubject;
+use crate::{ComponentId, ComponentName, DrasiError, DrasiLib, Result};
+
+/// Descriptive user configuration, excluding generated ordinary-query infrastructure.
+/// The existing source/query/reaction representation is retained under `instance`.
+/// Captured object properties do not imply reconstructibility. Factory
+/// definitions and resource recipes can be checked and exported separately with
+/// [`super::GraphConfigurationSnapshot::reconstructible_topology`].
+/// Configurations may contain secrets and must be stored as privileged data.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstanceConfigurationSnapshot {
+    pub version: u32,
+    pub instance: crate::ConfigurationSnapshot,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_components: Option<super::GraphConfigurationSnapshot>,
+}
+
+impl DrasiLib {
+    /// Resolve a current name without interpreting UUID-shaped names as IDs.
+    pub fn component_by_name(&self, name: &ComponentName) -> Result<super::ComponentHandle> {
+        let handle = self
+            .computation_control()?
+            .component_handle_by_name(name)
+            .map_err(anyhow::Error::from)?;
+        let current = self.computation_runtime.component_handle(handle.id())?;
+        if current.generation() != handle.generation() {
+            return Err(DrasiError::from(anyhow::Error::from(
+                super::GraphError::StaleGeneration,
+            )));
+        }
+        self.computation_runtime
+            .public_handle(current)
+            .map_err(Into::into)
+    }
+
+    /// Rename graph-owned metadata through the configuration owner without changing identity.
+    pub async fn rename_component_by_id(
+        &self,
+        id: &ComponentId,
+        name: ComponentName,
+    ) -> Result<()> {
+        self.computation_runtime
+            .rename_owned(id.clone(), name)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn rename_component_by_name(
+        &self,
+        current_name: &ComponentName,
+        name: ComponentName,
+    ) -> Result<()> {
+        let id = self.resolve_any_component_name(current_name)?;
+        self.rename_component_by_id(&id, name).await
+    }
+
+    /// Accept one factory definition, then construct it with its assigned UUID.
+    pub async fn create_computation_component(
+        &self,
+        definition: crate::management::ComponentDefinition,
+    ) -> Result<super::ComponentHandle> {
+        self.state_guard.require_initialized()?;
+        let owner = self
+            .management
+            .get()
+            .ok_or_else(|| DrasiError::invalid_state("configuration owner is unavailable"))?;
+        let receipt = owner
+            .accept_auto(crate::management::AuthoringOperation::Definitions(
+                crate::management::ConfigurationRequest::adding([
+                    crate::management::NewComponentDefinition::Component(definition),
+                ]),
+            ))
+            .await?;
+        let id = receipt
+            .creation
+            .as_ref()
+            .and_then(|creation| creation.components.first())
+            .ok_or_else(|| DrasiError::invalid_state("accepted component has no assignment"))?
+            .id
+            .clone();
+        owner.wait_declared(&id).await?;
+        self.component_by_id(&id)
+    }
+
+    /// Accept factory declarations with scoped UUID allocation. The callback
+    /// prepares metadata only; eager component objects are rejected.
+    pub async fn create_components(
+        &self,
+        construct: impl FnOnce(&mut super::ComponentIds) -> super::GraphResult<ComponentBatch>
+            + Send
+            + 'static,
+    ) -> Result<crate::management::AcceptanceReceipt> {
+        self.state_guard.require_initialized()?;
+        self.management
+            .get()
+            .ok_or_else(|| DrasiError::invalid_state("configuration owner is unavailable"))?
+            .accept_auto(crate::management::AuthoringOperation::Scoped(Box::new(
+                construct,
+            )))
+            .await
+            .map_err(Into::into)
+    }
+
+    /// Snapshot declared query and graph component configuration without pausing
+    /// processing. Concurrent reconfiguration is detected and retried; status
+    /// updates do not invalidate the captured configuration. Unresolved
+    /// configuration changes report an error rather than returning mixed state.
+    pub async fn snapshot_computation_configuration(
+        &self,
+    ) -> Result<InstanceConfigurationSnapshot> {
+        use super::GraphSelection;
+        use std::collections::BTreeSet;
+
+        self.state_guard.require_initialized()?;
+        let control = self.computation_control()?;
+        for _ in 0..3 {
+            let root = control.registry_snapshot();
+            let instance = match self
+                .computation_runtime
+                .configuration_snapshot_at(&root)
+                .await
+            {
+                Ok(instance) => instance,
+                Err(error) if !root.same_configuration_as(&control.registry_snapshot()) => {
+                    log::debug!(
+                        "Retrying instance configuration after concurrent change: {error:#}"
+                    );
+                    continue;
+                }
+                Err(error) => return Err(DrasiError::from(error)),
+            };
+            let mut query_members = BTreeSet::new();
+            for id in self
+                .computation_runtime
+                .query_declarations_at(&root)?
+                .keys()
+            {
+                query_members
+                    .extend(super::runtime::graph_query::query_members(&root, id).into_keys());
+            }
+            let declared: BTreeSet<_> = instance
+                .sources
+                .iter()
+                .map(|source| source.id.as_str())
+                .chain(instance.queries.iter().map(|query| query.id.as_str()))
+                .chain(
+                    instance
+                        .reactions
+                        .iter()
+                        .map(|reaction| reaction.id.as_str()),
+                )
+                .chain(query_members.iter().map(|id| id.as_str()))
+                .collect();
+            let graph_ids: BTreeSet<_> = root
+                .desired
+                .nodes
+                .iter()
+                .map(|node| node.descriptor.id())
+                .filter(|id| !declared.contains(id.as_str()))
+                .cloned()
+                .collect();
+            let infrastructure = self
+                .computation_runtime
+                .infrastructure_resources(&root, &declared)?;
+            let graph_resources: Vec<_> = root
+                .desired
+                .resources
+                .keys()
+                .filter(|id| !infrastructure.contains(*id))
+                .cloned()
+                .collect();
+            let graph_components = if graph_ids.is_empty() && graph_resources.is_empty() {
+                None
+            } else {
+                let mut snapshot = root.configuration_snapshot().map_err(anyhow::Error::from)?;
+                let mut graph_resources: BTreeSet<_> = graph_resources.into_iter().collect();
+                snapshot
+                    .topology
+                    .include_resource_dependencies(&mut graph_resources);
+                snapshot.topology = root
+                    .desired
+                    .select(GraphSelection::Exact(graph_ids.iter().cloned().collect()))
+                    .map_err(anyhow::Error::from)?;
+                for id in graph_resources {
+                    if !snapshot
+                        .topology
+                        .resources
+                        .iter()
+                        .any(|resource| resource.id == id)
+                    {
+                        snapshot
+                            .topology
+                            .resources
+                            .push(root.desired.resources[&id].clone());
+                    }
+                    if let Some(recipe) = root.desired.resource_configurations.get(&id) {
+                        snapshot
+                            .topology
+                            .resource_configurations
+                            .insert(id.clone(), recipe.clone());
+                    }
+                    if let Some(dependencies) = root.desired.resource_dependencies.get(&id) {
+                        snapshot
+                            .topology
+                            .resource_dependencies
+                            .insert(id, dependencies.clone());
+                    }
+                }
+                snapshot
+                    .configurations
+                    .retain(|id, _| graph_ids.contains(id));
+                Some(snapshot)
+            };
+            if !root.same_configuration_as(&control.registry_snapshot()) {
+                continue;
+            }
+            return Ok(InstanceConfigurationSnapshot {
+                version: 2,
+                instance,
+                graph_components,
+            });
+        }
+        Err(DrasiError::invalid_state(
+            "instance configuration changed during snapshot; retry after reconfiguration completes",
+        ))
+    }
+
+    /// Access the instance controller for explicit port connections and inspection.
+    pub fn computation_control(&self) -> Result<super::GraphControl> {
+        self.state_guard.require_initialized()?;
+        self.computation_runtime
+            .public_control()
+            .map_err(DrasiError::from)
+    }
+
+    /// Generic discovery and reading of the optional snapshot/replay providers
+    /// that source, query and transformer outputs actually registered.
+    pub fn output_catalogue(&self) -> Result<super::OutputCatalogue> {
+        Ok(super::OutputCatalogue::new(self.computation_control()?))
+    }
+
+    pub fn component_by_id(&self, id: &ComponentId) -> Result<super::ComponentHandle> {
+        self.state_guard.require_initialized()?;
+        self.computation_runtime
+            .component_handle(id)
+            .and_then(|handle| self.computation_runtime.public_handle(handle))
+            .map_err(|error| {
+                DrasiError::operation_failed(
+                    "component",
+                    OperationSubject::Id(id.clone()),
+                    "get",
+                    error.to_string(),
+                )
+                .with_cause(error)
+            })
+    }
+
+    /// Inspect the instance's single ComputationGraph and host-known shared
+    /// dependencies from one coherent publication. Private plugin internals
+    /// are not inferred.
+    pub async fn inspect_computation_inventory(&self) -> Result<super::ComputationInventory> {
+        self.state_guard.require_initialized()?;
+        self.computation_runtime
+            .inventory()
+            .await
+            .map_err(DrasiError::from)
+    }
+
+    /// Inspect a query's internal graph, including its concrete index,
+    /// bootstrap and pipe resources. An unrealized query exposes its parent
+    /// declaration so its construction failure remains inspectable.
+    pub async fn inspect_query_computation_by_id(
+        &self,
+        id: &ComponentId,
+    ) -> Result<super::ComputationInspector> {
+        self.state_guard.require_initialized()?;
+        self.computation_runtime
+            .query_inspector(id)
+            .await
+            .map_err(|error| {
+                DrasiError::operation_failed(
+                    "query",
+                    OperationSubject::Id(id.clone()),
+                    "inspect_computation",
+                    error.to_string(),
+                )
+                .with_cause(error)
+            })
+    }
+
+    pub async fn inspect_query_computation_by_name(
+        &self,
+        name: &ComponentName,
+    ) -> Result<super::ComputationInspector> {
+        let id = self.resolve_component_name(name, "query")?;
+        self.inspect_query_computation_by_id(&id).await
+    }
+
+    /// Add an owned component or factory declaration using the same node-first
+    /// controller used by ordinary source, query and reaction additions.
+    pub async fn add_computation_component(
+        &self,
+        addition: super::ComponentAddition,
+    ) -> Result<super::ComponentHandle> {
+        let id = addition.definition.descriptor.id().clone();
+        let mut definition = crate::management::DesiredInstance::default().topology;
+        definition.components.push(addition.definition);
+        definition.resources = addition.resources;
+        self.add_components(ComponentBatch {
+            definition,
+            bindings: addition.bindings,
+        })
+        .await?;
+        let owner = self
+            .management
+            .get()
+            .ok_or_else(|| DrasiError::invalid_state("configuration owner is unavailable"))?;
+        owner.wait_declared(&id).await?;
+        self.component_by_id(&id)
+    }
+
+    pub async fn add_transformer_with_handle(
+        &self,
+        name: super::ComponentName,
+        transformer: impl super::Transformer + 'static,
+    ) -> Result<super::ComponentHandle> {
+        self.add_computation_component(super::ComponentAddition::new(
+            name,
+            super::ConstructedComponent::transformer(Box::new(transformer)),
+        ))
+        .await
+    }
+
+    pub async fn add_transformer(
+        &self,
+        name: super::ComponentName,
+        transformer: impl super::Transformer + 'static,
+    ) -> Result<()> {
+        self.add_transformer_with_handle(name, transformer).await?;
+        Ok(())
+    }
+
+    /// Register the query plugin used by subsequent ordinary query declarations.
+    /// The selected implementation cannot be replaced underneath existing queries.
+    pub fn register_query_factory(
+        &self,
+        factory: std::sync::Arc<dyn super::ComponentFactory>,
+    ) -> Result<()> {
+        if self.is_shutdown.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(DrasiError::invalid_state(
+                "cannot register a query factory after shutdown",
+            ));
+        }
+        self.computation_runtime
+            .register_query_factory(factory)
+            .map_err(|error| DrasiError::invalid_config(error.to_string()).with_cause(error))
+    }
+
+    pub fn query_factory_implementation(&self) -> Option<super::ImplementationIdentity> {
+        self.computation_runtime
+            .query_factory()
+            .map(|factory| factory.descriptor().implementation.clone())
+    }
+
+    pub fn computation_pipeline(&self) -> Result<super::ComputationPipelineBuilder> {
+        self.state_guard.require_initialized()?;
+        super::ComputationPipelineBuilder::new(
+            super::components::INSTANCE_GRAPH_ID,
+            std::sync::Arc::from(self.config.id.as_str()),
+            self.middleware_registry.clone(),
+            self.config.index_providers.clone(),
+            self.config.default_recovery_policy.unwrap_or_default(),
+            self.config.global_priority_queue_capacity.unwrap_or(10_000),
+            self.config.global_dispatch_buffer_capacity.unwrap_or(1_000),
+        )
+        .map(|builder| match self.computation_runtime.query_factory() {
+            Some(factory) => builder.query_factory(factory),
+            None => builder,
+        })
+        .map_err(|error| DrasiError::invalid_config(error.to_string()).with_cause(error))
+    }
+    pub(crate) async fn start_parallel_components(&self) -> anyhow::Result<()> {
+        let runtime = &self.computation_runtime;
+        let mut failures = Vec::new();
+        if let Err(error) = runtime.start_queries().await {
+            failures.push(error.context("queries"));
+            return Err(crate::error::OperationFailures::new(
+                "instance startup had failures",
+                failures,
+            )
+            .into());
+        }
+        if let Err(error) = runtime
+            .start_graph_components(self.management.get().is_some())
+            .await
+        {
+            failures.push(error.context("components"));
+        }
+        if self.is_shutdown.load(std::sync::atomic::Ordering::Acquire) {
+            failures.push(
+                anyhow::Error::new(super::GraphError::Cancelled)
+                    .context("instance shutdown interrupted startup"),
+            );
+        }
+        if !failures.is_empty() {
+            return Err(crate::error::OperationFailures::new(
+                "instance startup had failures",
+                failures,
+            )
+            .into());
+        }
+        Ok(())
+    }
+    pub fn inspect_computation_graph(&self) -> Result<super::ComputationInspector> {
+        Ok(self.computation_control()?.inspector())
+    }
+    /// Read and subscribe to the instance's component log registry.
+    ///
+    /// Pass a native [`super::ComponentRole`] or an explicit
+    /// [`crate::observability::ComponentLogType`]. Older `ComponentType` arguments
+    /// remain accepted, including Query for transformers/services and Reaction
+    /// for sinks, but returned messages report the actual role.
+    /// A category unrelated to the component is rejected.
+    pub async fn subscribe_computation_logs_by_id(
+        &self,
+        component_type: impl Into<crate::observability::ComponentLogType>,
+        component_id: &ComponentId,
+    ) -> Result<(
+        Vec<crate::observability::LogMessage>,
+        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
+    )> {
+        self.component_by_id(component_id)?;
+        let publication = self.computation_control()?.registry_snapshot();
+        let key = self
+            .computation_runtime
+            .component_log_key(&publication, component_id)?;
+        let requested = component_type.into();
+        if requested != key.component_type
+            && requested != key.component_type.component_type_category()
+        {
+            return Err(DrasiError::invalid_config(format!(
+                "component '{component_id}' logs use '{}', not '{}'",
+                key.component_type.as_str(),
+                requested.as_str()
+            )));
+        }
+        Ok(self.log_registry.subscribe_by_key(&key).await)
+    }
+
+    pub async fn subscribe_computation_logs_by_name(
+        &self,
+        component_type: impl Into<crate::observability::ComponentLogType>,
+        name: &ComponentName,
+    ) -> Result<(
+        Vec<crate::observability::LogMessage>,
+        tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
+    )> {
+        let id = self.resolve_any_component_name(name)?;
+        self.subscribe_computation_logs_by_id(component_type, &id)
+            .await
+    }
+    pub async fn computation_info(&self) -> Result<ComputationInfo> {
+        self.state_guard.require_initialized()?;
+        Ok(self.instance_graph.get().await?.info())
+    }
+
+    /// Add a batch to the instance graph, retaining failed declarations and
+    /// exposing construction and activation outcomes in the returned report.
+    pub async fn add_components(
+        &self,
+        batch: ComponentBatch,
+    ) -> Result<crate::management::AcceptanceReceipt> {
+        self.state_guard.require_initialized()?;
+        self.management
+            .get()
+            .ok_or_else(|| DrasiError::invalid_state("configuration owner is unavailable"))?
+            .accept_auto(crate::management::AuthoringOperation::Provided(batch))
+            .await
+            .map_err(Into::into)
+    }
+}

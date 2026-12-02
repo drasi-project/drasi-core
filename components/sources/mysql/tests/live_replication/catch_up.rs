@@ -7,7 +7,7 @@
 //! reports `ResetRequired`.
 
 use super::*;
-use drasi_lib::computation::v1::{
+use drasi_lib::graph::{
     BootstrapPreparation, OutputEnvelope, QuerySourceProgress, SourceCatchUp, SourceProgressReader,
     SourceTransactionCodec,
 };
@@ -23,7 +23,7 @@ fn source_id() -> Result<ComponentId> {
 
 /// The logical sequence and cursor of a transaction envelope.
 fn cursor(
-    envelope: &drasi_lib::computation::v1::ChangeEnvelope,
+    envelope: &drasi_lib::graph::ChangeEnvelope,
     settings: &MySqlConfig,
 ) -> Result<(u64, Vec<u8>)> {
     let (_, sequence) = SourceTransactionCodec::replay_progress(envelope)?
@@ -34,7 +34,7 @@ fn cursor(
 
 /// The element IDs a transaction envelope changes.
 fn changed(
-    envelope: &drasi_lib::computation::v1::ChangeEnvelope,
+    envelope: &drasi_lib::graph::ChangeEnvelope,
     settings: &MySqlConfig,
 ) -> Result<Vec<String>> {
     Ok(
@@ -77,7 +77,7 @@ async fn settle_dump_threads(
 
 /// The `id` of each row a transaction envelope inserts.
 fn inserted(
-    envelope: &drasi_lib::computation::v1::ChangeEnvelope,
+    envelope: &drasi_lib::graph::ChangeEnvelope,
     settings: &MySqlConfig,
 ) -> Result<Vec<i64>> {
     Ok(

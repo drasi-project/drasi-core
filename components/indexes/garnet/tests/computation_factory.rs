@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use drasi_contracts::ImplementationIdentity;
-use drasi_index_garnet::computation::{plugin, CONFIGURATION_VERSION, GARNET_INDEXES};
+use drasi_index_garnet::provider::{plugin, CONFIGURATION_VERSION, GARNET_INDEXES};
 use drasi_plugin_sdk::{IndexProviderRequest, ProviderCreateRequest, ProviderScope};
 use serde_json::json;
 

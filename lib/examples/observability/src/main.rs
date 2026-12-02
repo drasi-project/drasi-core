@@ -9,11 +9,11 @@ mod scenarios;
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_core::computation::InMemoryComputationProvider;
-use drasi_host_sdk::computation::{PluginComponentFactory, PluginLibrary};
+use drasi_core::graph::InMemoryComputationProvider;
+use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_lib::application::ApplicationReaction;
 use drasi_lib::{
-    computation::v1::*,
+    graph::*,
     error::OperationFailures,
     observability::{
         ComponentLogRuntime, ComponentLogType, ExecutionContext, ExecutionScope, LogLevel,

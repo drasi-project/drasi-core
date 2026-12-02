@@ -32,8 +32,8 @@ impl BindingSource {
 
 #[async_trait]
 impl ComputationComponent for BindingSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -125,12 +125,12 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
     let right_id = right.descriptor().id().clone();
     let mut graph = ComputationGraph::builder("plugin-input-bindings")
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(left),
         )
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-2")
                 .expect("fixture component name"),
             Box::new(right),
         )
@@ -140,12 +140,12 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
             factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             capture("spare")?,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-2")
                 .expect("fixture component name"),
             capture("terminal")?,
         )

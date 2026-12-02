@@ -3,13 +3,13 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource, PropertyMapBuilder,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use serde_json::{json, Value};
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{mpsc, RwLock};
@@ -145,18 +145,18 @@ async fn scenario() -> Result<()> {
             ),
         )?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(source),
         )
         .component(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-transformer-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),
             query,
             query_factory,
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(reaction),
         )

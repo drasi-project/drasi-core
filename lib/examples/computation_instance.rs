@@ -17,7 +17,7 @@
 
 use anyhow::{Context, Result};
 use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-use drasi_lib::{computation::v1::*, error::OperationFailures, DrasiLib, Query};
+use drasi_lib::{error::OperationFailures, graph::*, DrasiLib, Query};
 use futures::StreamExt;
 use std::{num::NonZeroUsize, time::Duration};
 
@@ -29,7 +29,7 @@ fn component_id(value: u128) -> ComponentId {
 
 /// The `QueryConfig` authoring factory of the continuous query plugin.
 fn query_factory() -> Result<std::sync::Arc<dyn ComponentFactory>> {
-    drasi_host_sdk::computation::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?
         .query_factory()
 }
 

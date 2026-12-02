@@ -3,11 +3,11 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    computation::InMemoryComputationProvider,
+    graph::InMemoryComputationProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_host_sdk::computation::{self, PluginComponentProxy, PluginLibrary};
-use drasi_lib::{computation::v1::*, observability::*};
+use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
+use drasi_lib::{graph::*, observability::*};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 #[path = "common/hooks.rs"]
@@ -48,7 +48,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         "build the matched query plugin before running this test: {}",
         path.display()
     );
-    computation::load(path)
+    plugins::load(path)
 }
 
 fn input(sequence: u64, labels: &[&str], count: usize) -> Result<InputEnvelope> {
@@ -118,7 +118,7 @@ fn create(
     plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
-    provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
     volatile: bool,
 ) -> Result<PluginComponentProxy> {
     create_with_text(
@@ -135,7 +135,7 @@ fn create_with_text(
     plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
-    provider: Arc<dyn drasi_core::computation::ComputationIndexProvider>,
+    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
     volatile: bool,
     text: &str,
 ) -> Result<PluginComponentProxy> {
@@ -336,7 +336,7 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
         Arc::new(InMemoryComputationProvider),
     ))?;
     let bootstrap = Arc::new(Bootstrap(std::sync::atomic::AtomicUsize::new(0)));
-    query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(
+    query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(
         bootstrap.clone(),
     )))?;
     query.initialize(&hooks::initialize_ctx()).await?;
@@ -481,7 +481,7 @@ async fn scheduled_work_is_distinct_from_input_and_empty_probes_multi_thread() -
 
 async fn replay_does_not_evaluate(instance: &str) -> Result<()> {
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbComputationProvider::new(
@@ -550,7 +550,7 @@ async fn retained_output_replay_does_not_count_fresh_work_multi_thread() -> Resu
 #[tokio::test(flavor = "current_thread")]
 async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count() -> Result<()> {
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(RocksDbComputationProvider::new(
@@ -573,7 +573,7 @@ async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count()
     let mut query = execution.in_scope(|| factory.create_component_with_processing_resource(
         ComponentId::try_new(QUERY_ID)?,
         serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "publication": "non_atomic"}),
-        drasi_plugin_sdk::Scope { instance_id: "non-atomic".into(), graph_id: "query-observations".into(), generation: 1 }, &drasi_host_sdk::computation::PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic), None))?;
+        drasi_plugin_sdk::Scope { instance_id: "non-atomic".into(), graph_id: "query-observations".into(), generation: 1 }, &drasi_host_sdk::plugins::PluginProcessingResource::new(provider).with_publication(QueryPublicationMode::NonAtomic), None))?;
     query.initialize(&hooks::initialize_ctx()).await?;
     query.start(&hooks::start_ctx()).await?;
     let original = input(1, &["Item"], 2)?;
@@ -832,7 +832,7 @@ mod traces {
                 drasi_plugin_sdk::Scope { instance_id: "bootstrap-traces".into(), graph_id: "query-observations".into(), generation: 1 },
                 Arc::new(InMemoryComputationProvider),
             ))?;
-            query.bind_bootstrap_provider(Arc::new(computation::PluginBootstrapResource(Arc::new(
+            query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
                 Bootstrap(std::sync::atomic::AtomicUsize::new(0)),
             ))))?;
             query.initialize(&hooks::initialize_ctx()).await?;
@@ -991,7 +991,7 @@ mod traces {
                     resource,
                     ResourceHandle::new(
                         ResourceRole::StateStore,
-                        Arc::new(computation::PluginProcessingResource::new(Arc::new(
+                        Arc::new(plugins::PluginProcessingResource::new(Arc::new(
                             InMemoryComputationProvider,
                         ))),
                     ),

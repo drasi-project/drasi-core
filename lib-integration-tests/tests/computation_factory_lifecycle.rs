@@ -5,10 +5,10 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::{computation::v1::*, management::*, DrasiLib};
+use drasi_lib::{graph::*, management::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -69,7 +69,7 @@ impl Resources {
         Ok(Arc::new(Self {
             root: root.to_owned(),
             consumers: Arc::new(
-                drasi_index_rocksdb::computation::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
                     root.join("consumers"),
                     drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
                 ),
@@ -133,13 +133,13 @@ impl ComputationComponent for ItemLogSource {
     /// It can read its log again from any position, so the bind-time
     /// catch-up check accepts its durable subscribers. Without an ordering
     /// rule the graph never pins it back.
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared().with_rereads()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared().with_rereads()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(&mut self, _context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> Result<()> {
         self.cursor = 0;
         if let Some(progress) = &self.progress {
             let snapshot = progress.wait_ready().await?;
@@ -157,10 +157,7 @@ impl ComputationComponent for ItemLogSource {
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
     drasi_lib::passive_component_lifecycle!(@hook stop, StopContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> Result<()> {
         anyhow::ensure!(
             !context.erases_owned_state(),
             "this component does not support permanent state removal"
@@ -239,9 +236,9 @@ impl ItemLogSourceFactory {
                 ),
                 (
                     Arc::from("source_progress"),
-                    ResourceRequirement::exactly_one::<
-                        drasi_lib::computation::v1::QueryIndexProviderResource,
-                    >(ResourceRole::IndexBackend),
+                    ResourceRequirement::exactly_one::<drasi_lib::graph::QueryIndexProviderResource>(
+                        ResourceRole::IndexBackend,
+                    ),
                 ),
             ]),
         }))
@@ -252,9 +249,9 @@ impl ItemLogSourceFactory {
 impl ComponentFactory for ItemLogSourceFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared().with_rereads())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared().with_rereads())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0
@@ -272,9 +269,7 @@ impl ComponentFactory for ItemLogSourceFactory {
                 .pop()
                 .context("item log")?;
             let store = context
-                .resources::<drasi_lib::computation::v1::QueryIndexProviderResource>(
-                    "source_progress",
-                )?
+                .resources::<drasi_lib::graph::QueryIndexProviderResource>("source_progress")?
                 .pop()
                 .context("source progress storage")?;
             let progress = QuerySourceProgress::port_view(
@@ -322,7 +317,7 @@ impl ManagementResourceResolver for Resources {
                 ResourceRole::StateStore,
                 Arc::new(ItemLog(self.log(instance))),
             ),
-            "indexes" => drasi_lib::computation::v1::QueryIndexProviderResource::handle(
+            "indexes" => drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
                 self.indexes[instance].clone(),
             ),
@@ -397,8 +392,8 @@ struct RecordingReaction {
 
 #[async_trait]
 impl ComputationComponent for RecordingReaction {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -460,9 +455,9 @@ impl ReactionFactory {
 impl ComponentFactory for ReactionFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.0

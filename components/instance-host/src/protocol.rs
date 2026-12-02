@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use drasi_lib::{
-    computation::v1::ComponentId,
+    graph::ComponentId,
     management::{CommittedConfiguration, DesiredInstance},
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};

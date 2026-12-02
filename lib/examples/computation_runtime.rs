@@ -15,9 +15,9 @@
 //! Application components in the DrasiLib-owned ComputationGraph.
 //! Run: cargo run -p drasi-lib --example computation_runtime
 
-use drasi_core::computation::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryComputationProvider;
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 fn component_id(value: u128) -> ComponentId {
@@ -29,7 +29,7 @@ fn component_id(value: u128) -> ComponentId {
 async fn main() -> anyhow::Result<()> {
     const INSTANCE: &str = "plugin-runtime-example";
     // The continuous query plugin, loaded statically.
-    let query_factory = drasi_host_sdk::computation::PluginLibrary::from_definition(
+    let query_factory = drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin()?,
     )?
     .query_factory()?;

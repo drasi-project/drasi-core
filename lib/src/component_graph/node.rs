@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use crate::component_events::ComponentStatus;
-use crate::{computation::v1::GraphEntityId, ComponentName};
+use crate::{graph::GraphEntityId, ComponentName};
 
 // ============================================================================
 // Graph Type Definitions

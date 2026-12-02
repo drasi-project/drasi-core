@@ -29,7 +29,7 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 
-use crate::computation::v1::{
+use crate::graph::{
     BootstrapPreparation, BootstrapProviderComponent, BootstrapProviderFactory, BootstrapRelay,
     BootstrapRequest, BootstrapState, BootstrapWatermark, ComponentDescription,
     ComponentDescriptor, ComponentId, ComponentRecovery, ComputationBootstrapProvider,
@@ -389,8 +389,8 @@ pub(crate) fn change(source: &ComponentId, position: u64) -> SourceChange {
 }
 
 #[async_trait::async_trait]
-impl crate::computation::v1::ComputationComponent for ReplayableSource {
-    fn description(&self) -> crate::computation::v1::ComponentDescription {
+impl crate::graph::ComputationComponent for ReplayableSource {
+    fn description(&self) -> crate::graph::ComponentDescription {
         self.description.clone()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
@@ -406,21 +406,18 @@ impl crate::computation::v1::ComputationComponent for ReplayableSource {
             contract
         }
     }
-    fn bind_bootstrap(&mut self, ports: crate::computation::v1::BootstrapPorts) {
+    fn bind_bootstrap(&mut self, ports: crate::graph::BootstrapPorts) {
         if let Some(relay) = &self.relay {
             relay.end_activation();
             relay.bind(ports);
         }
     }
-    fn control_handler(&self) -> Option<Arc<dyn crate::computation::v1::ControlHandler>> {
+    fn control_handler(&self) -> Option<Arc<dyn crate::graph::ControlHandler>> {
         self.relay
             .clone()
-            .map(|relay| relay as Arc<dyn crate::computation::v1::ControlHandler>)
+            .map(|relay| relay as Arc<dyn crate::graph::ControlHandler>)
     }
-    async fn start(
-        &mut self,
-        _context: &crate::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &crate::graph::StartContext) -> anyhow::Result<()> {
         if let Some(relay) = &self.relay {
             relay.begin_activation();
         }
@@ -507,7 +504,7 @@ fn envelope(
     source: &ComponentId,
     stream: &StreamId,
     at: u64,
-) -> anyhow::Result<crate::computation::v1::ChangeEnvelope> {
+) -> anyhow::Result<crate::graph::ChangeEnvelope> {
     let event = SourceEventWrapper::new(
         source.clone(),
         SourceEvent::Change(change(source, at)),
@@ -652,7 +649,7 @@ pub(crate) fn provider_paired(
     });
     let component = BootstrapProviderComponent::new(id, factory).expect("fixture provider");
     let description = BootstrapProviderComponent::declared_description(
-        crate::computation::v1::ComputationComponent::descriptor(&component),
+        crate::graph::ComputationComponent::descriptor(&component),
         drasi_contracts::BootstrapOutputDescription {
             completion: drasi_contracts::BootstrapCompletionKind::Durable,
             pairing,

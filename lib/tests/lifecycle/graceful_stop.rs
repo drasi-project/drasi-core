@@ -12,7 +12,7 @@ use crate::support::computation as computation_support;
 use async_trait::async_trait;
 use computation_support::*;
 use drasi_core_types::ComponentName;
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use std::{
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -28,8 +28,8 @@ struct Source {
 }
 #[async_trait]
 impl ComputationComponent for Source {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -65,32 +65,23 @@ struct Sink {
 }
 #[async_trait]
 impl ComputationComponent for Sink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         Ok(())
     }
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         self.gate.stopped.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -329,12 +320,12 @@ async fn graceful_deadline_refuses_stop_without_aborting_the_in_flight_handler()
 mod durable {
     use super::*;
     use drasi_core::{
-        computation::{ComputationIndexProvider, ComputationQuery},
         evaluation::functions::FunctionRegistry,
+        graph::{ComputationIndexProvider, ComputationQuery},
         query::QueryBuilder,
     };
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use drasi_query_cypher::CypherParser;
 
@@ -346,22 +337,16 @@ mod durable {
     }
     #[async_trait]
     impl ComputationComponent for Continuation {
-        fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-            drasi_lib::computation::v1::ComponentDescription::undeclared()
+        fn description(&self) -> drasi_lib::graph::ComponentDescription {
+            drasi_lib::graph::ComponentDescription::undeclared()
         }
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.descriptor
         }
-        async fn start(
-            &mut self,
-            _context: &drasi_lib::computation::v1::StartContext,
-        ) -> anyhow::Result<()> {
+        async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
             Ok(())
         }
-        async fn stop(
-            &mut self,
-            _context: &drasi_lib::computation::v1::StopContext,
-        ) -> anyhow::Result<()> {
+        async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
             self.query.shutdown().await?;
             Ok(())
         }
@@ -370,7 +355,7 @@ mod durable {
         drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
         async fn dispose(
             &mut self,
-            context: &drasi_lib::computation::v1::DisposeContext,
+            context: &drasi_lib::graph::DisposeContext,
         ) -> anyhow::Result<()> {
             if context.erases_owned_state() {
                 anyhow::bail!("this component does not support permanent state removal");

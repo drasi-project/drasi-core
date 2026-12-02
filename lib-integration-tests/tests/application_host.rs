@@ -8,7 +8,7 @@ use drasi_lib::application::{
     ApplicationBootstrapProvider, ApplicationReaction, ApplicationSource, ApplicationSourceHandle,
     PropertyMapBuilder,
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -120,7 +120,7 @@ impl Application {
         name: ComponentName,
         text: &str,
         bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
-        indexes: Option<Arc<dyn drasi_core::computation::ComputationIndexProvider>>,
+        indexes: Option<Arc<dyn drasi_core::graph::ComputationIndexProvider>>,
         input_pipe: Option<DesiredPipe>,
     ) -> Result<QueryOutput> {
         let control = self.core.computation_control()?;
@@ -764,7 +764,7 @@ async fn late_source_case(
                 != drasi_core::ComponentName::try_new("later").expect("fixture component name")
             {
                 replacement.inputs[0].port = Some(
-                    drasi_lib::computation::v1::PortId::try_new("out").expect("fixture PortId"),
+                    drasi_lib::graph::PortId::try_new("out").expect("fixture PortId"),
                 );
             }
             core.update_query_by_name(
@@ -861,17 +861,15 @@ async fn late_source_case(
 struct CountingIndexes(AtomicUsize);
 
 #[async_trait]
-impl drasi_core::computation::ComputationIndexProvider for CountingIndexes {
+impl drasi_core::graph::ComputationIndexProvider for CountingIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
         query: &drasi_core::ComponentId,
-    ) -> std::result::Result<
-        drasi_core::computation::ComputationIndexes,
-        drasi_core::interface::IndexError,
-    > {
+    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, drasi_core::interface::IndexError>
+    {
         self.0.fetch_add(1, Ordering::SeqCst);
-        drasi_core::computation::InMemoryComputationProvider
+        drasi_core::graph::InMemoryComputationProvider
             .create_indexes(graph, query)
             .await
     }
@@ -888,27 +886,24 @@ struct PrimaryApplicationSource {
 
 #[async_trait]
 impl ComputationComponent for PrimaryApplicationSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
 
-    async fn start(&mut self, context: &drasi_lib::computation::v1::StartContext) -> Result<()> {
+    async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> Result<()> {
         self.inner.start(context).await
     }
 
-    async fn stop(&mut self, context: &drasi_lib::computation::v1::StopContext) -> Result<()> {
+    async fn stop(&mut self, context: &drasi_lib::graph::StopContext) -> Result<()> {
         self.inner.stop(context).await
     }
     drasi_lib::passive_component_lifecycle!(@hook initialize, InitializeContext);
     drasi_lib::passive_component_lifecycle!(@hook pause, PauseContext);
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -936,9 +931,9 @@ struct PrimaryApplicationFactory {
 impl ComponentFactory for PrimaryApplicationFactory {
     fn describe(
         &self,
-        _context: &drasi_lib::computation::v1::ConstructionContext,
-    ) -> anyhow::Result<drasi_lib::computation::v1::ComponentDescription> {
-        Ok(drasi_lib::computation::v1::ComponentDescription::undeclared())
+        _context: &drasi_lib::graph::ConstructionContext,
+    ) -> anyhow::Result<drasi_lib::graph::ComponentDescription> {
+        Ok(drasi_lib::graph::ComponentDescription::undeclared())
     }
     fn descriptor(&self) -> &FactoryDescriptor {
         &self.descriptor

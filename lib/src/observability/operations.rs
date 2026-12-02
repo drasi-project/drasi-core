@@ -462,7 +462,7 @@ impl ComponentObservations {
     #[cfg(test)]
     pub(crate) fn query_observer(
         self: &Arc<Self>,
-    ) -> Option<Arc<dyn drasi_core::computation::QueryObserver>> {
+    ) -> Option<Arc<dyn drasi_core::graph::QueryObserver>> {
         self.query_observer_for(QueryPhase::Steady, true)
     }
 
@@ -471,13 +471,13 @@ impl ComponentObservations {
         self: &Arc<Self>,
         phase: QueryPhase,
         detail: bool,
-    ) -> Option<Arc<dyn drasi_core::computation::QueryObserver>> {
+    ) -> Option<Arc<dyn drasi_core::graph::QueryObserver>> {
         self.observes_query_operations(detail).then(|| {
             Arc::new(QueryOperationObserver {
                 owner: self.clone(),
                 phase,
                 detail,
-            }) as Arc<dyn drasi_core::computation::QueryObserver>
+            }) as Arc<dyn drasi_core::graph::QueryObserver>
         })
     }
 
@@ -508,13 +508,13 @@ impl ComponentObservations {
     }
 
     #[cfg(test)]
-    pub(crate) fn query_results(&self, output: &crate::computation::v1::ChangeEnvelope) {
+    pub(crate) fn query_results(&self, output: &crate::graph::ChangeEnvelope) {
         if self.query.get().is_none() {
             return;
         }
         let mut counts = [0; 3];
         for change in output.changes().operations() {
-            use crate::computation::v1::ChangeOperation;
+            use crate::graph::ChangeOperation;
             let index = match change {
                 ChangeOperation::Added { .. } => 0,
                 ChangeOperation::Updated { .. } => 1,
@@ -781,13 +781,13 @@ impl ComponentObservations {
 
     pub(super) fn begin_query_operation(
         self: &Arc<Self>,
-        operation: drasi_core::computation::QueryOperation,
+        operation: drasi_core::graph::QueryOperation,
         parent: &ExecutionContext,
         phase: QueryPhase,
         detail: bool,
         change_count: Option<usize>,
     ) -> Result<OperationObservation, TelemetryError> {
-        let evaluate = operation == drasi_core::computation::QueryOperation::Evaluate;
+        let evaluate = operation == drasi_core::graph::QueryOperation::Evaluate;
         let operation = if evaluate {
             ObservedOperation::Evaluate
         } else {
@@ -825,7 +825,7 @@ impl ComponentObservations {
             Kind::Transaction | Kind::CommitWork => Ok(None),
             Kind::Evaluate => self
                 .begin_query_operation(
-                    drasi_core::computation::QueryOperation::Evaluate,
+                    drasi_core::graph::QueryOperation::Evaluate,
                     parent,
                     phase,
                     detail,
@@ -1110,24 +1110,24 @@ pub(crate) struct QueryOperationObserver {
 }
 
 #[cfg(test)]
-impl drasi_core::computation::QueryObserver for QueryOperationObserver {
+impl drasi_core::graph::QueryObserver for QueryOperationObserver {
     fn start(
         &self,
-        operation: drasi_core::computation::QueryOperation,
+        operation: drasi_core::graph::QueryOperation,
         change_count: Option<usize>,
-    ) -> Result<Box<dyn drasi_core::computation::QueryObservation>, drasi_core::interface::IndexError>
+    ) -> Result<Box<dyn drasi_core::graph::QueryObservation>, drasi_core::interface::IndexError>
     {
         let context = ExecutionContext::current();
         self.owner
             .begin_query_operation(operation, &context, self.phase, self.detail, change_count)
             .map(|observation| {
-                Box::new(observation) as Box<dyn drasi_core::computation::QueryObservation>
+                Box::new(observation) as Box<dyn drasi_core::graph::QueryObservation>
             })
             .map_err(drasi_core::interface::IndexError::other)
     }
 }
 
-impl drasi_core::computation::QueryObservation for OperationObservation {
+impl drasi_core::graph::QueryObservation for OperationObservation {
     fn in_scope(&self, work: &mut dyn FnMut()) {
         self.in_scope(work);
     }
@@ -1201,8 +1201,8 @@ impl OperationObservation {
 
     pub(crate) async fn run_outputs<E>(
         mut self,
-        future: impl Future<Output = Result<Vec<crate::computation::v1::OutputEnvelope>, E>>,
-    ) -> Result<Vec<crate::computation::v1::OutputEnvelope>, E> {
+        future: impl Future<Output = Result<Vec<crate::graph::OutputEnvelope>, E>>,
+    ) -> Result<Vec<crate::graph::OutputEnvelope>, E> {
         let mut result = self
             .owner
             .scope(self.scope.scope(future.instrument(self.span.clone())))
@@ -1221,13 +1221,8 @@ impl OperationObservation {
 
     pub(crate) async fn run_send(
         mut self,
-        future: impl Future<
-            Output = Result<
-                crate::computation::v1::EnqueueReceipt,
-                crate::computation::v1::SendFailure,
-            >,
-        >,
-    ) -> Result<crate::computation::v1::EnqueueReceipt, crate::computation::v1::SendFailure> {
+        future: impl Future<Output = Result<crate::graph::EnqueueReceipt, crate::graph::SendFailure>>,
+    ) -> Result<crate::graph::EnqueueReceipt, crate::graph::SendFailure> {
         self.record("acceptance", "unknown");
         let result = self
             .owner
@@ -1237,10 +1232,7 @@ impl OperationObservation {
             "acceptance",
             match &result {
                 Ok(_) => "accepted",
-                Err(error)
-                    if error.acceptance()
-                        == crate::computation::v1::AcceptanceState::NotAccepted =>
-                {
+                Err(error) if error.acceptance() == crate::graph::AcceptanceState::NotAccepted => {
                     "not_accepted"
                 }
                 Err(_) => "unknown",
@@ -1252,9 +1244,9 @@ impl OperationObservation {
 
     pub(crate) async fn run_acceptance<T>(
         mut self,
-        future: impl Future<Output = Result<T, crate::computation::v1::PipeError>>,
-    ) -> Result<T, crate::computation::v1::PipeError> {
-        use crate::computation::v1::PipeError;
+        future: impl Future<Output = Result<T, crate::graph::PipeError>>,
+    ) -> Result<T, crate::graph::PipeError> {
+        use crate::graph::PipeError;
         self.record("acceptance", "unknown");
         let result = self
             .owner

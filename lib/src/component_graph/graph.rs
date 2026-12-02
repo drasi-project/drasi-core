@@ -17,10 +17,7 @@ use tokio::sync::RwLock;
 
 use crate::{
     component_events::{ComponentEvent, ComponentEventBroadcastReceiver, ComponentStatus},
-    computation::{
-        runtime::Runtime,
-        v1::{ComputationInspector, GraphEntityId},
-    },
+    graph::{runtime::Runtime, ComputationInspector, GraphEntityId},
     ComponentId, ComponentName,
 };
 

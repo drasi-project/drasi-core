@@ -21,7 +21,7 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    computation::{ComputationIndexProvider, ComputationIndexes, InMemoryComputationProvider},
+    graph::{ComputationIndexProvider, ComputationIndexes, InMemoryComputationProvider},
     interface::{
         ElementIndex, IndexError, MiddlewareError, MiddlewareSetupError, SourceMiddleware,
         SourceMiddlewareFactory,
@@ -34,8 +34,8 @@ use drasi_core::{
 };
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
-    computation::v1::*,
     config::{QueryJoinConfig, QueryJoinKeyConfig},
+    graph::*,
 };
 use std::{
     collections::VecDeque,
@@ -202,7 +202,7 @@ fn query_factory(calls: Option<Arc<AtomicUsize>>) -> Arc<dyn ComponentFactory> {
     if let Some(calls) = calls {
         registry.register(Arc::new(PrefixFactory(calls)));
     }
-    drasi_host_sdk::computation::PluginLibrary::from_definition(
+    drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_transformer_query::plugin_with_middleware_registry(Arc::new(registry))
             .expect("query plugin definition"),
     )
@@ -231,8 +231,8 @@ struct Feed {
 }
 #[async_trait]
 impl ComputationComponent for Feed {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -259,8 +259,8 @@ struct Collect {
 }
 #[async_trait]
 impl ComputationComponent for Collect {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -475,7 +475,7 @@ async fn invalid_middleware_is_rejected_before_constructing_query_resources() {
 #[tokio::test]
 async fn recovery_detects_changed_join_or_middleware_configuration() {
     use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let temp = tempfile::tempdir().expect("temp");
     let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(

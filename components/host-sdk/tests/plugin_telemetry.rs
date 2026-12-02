@@ -3,7 +3,7 @@
 
 #![cfg(feature = "otel-context")]
 mod telemetry_support;
-use drasi_lib::{computation::v1::*, observability::*};
+use drasi_lib::{graph::*, observability::*};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{
     InMemorySpanExporter, Sampler, SdkTracerProvider, SimpleSpanProcessor,

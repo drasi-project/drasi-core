@@ -986,7 +986,7 @@ Source review found these concrete starting points:
 
 These are **reviewed source starting points, not a tested three-way release combination**. Keep the React checkout separate from the graph-server checkout. The graph server uses a sibling `../drasi-core` and enables the computation feature; the React branch's live example uses a different backend dependency/plugin setup. Do not copy that example's backend pins into the graph server blindly.
 
-The reviewed core exposes `Transformer`, `WakeupSource`, `InputEnvelope`, and `OutputEnvelope` in `lib/src/computation/v1/component.rs`, graph/query codecs in the same directory, and managed lifecycle support. Timed processing is therefore a concrete implementation path, not a reason to invent an unmanaged timer service.
+The reviewed core exposes `Transformer`, `WakeupSource`, `InputEnvelope`, and `OutputEnvelope` in `lib/src/graph/component.rs`, graph/query codecs in the same directory, and managed lifecycle support. Timed processing is therefore a concrete implementation path, not a reason to invent an unmanaged timer service.
 
 Server exposes the instance ComputationGraph at `/api/v1/instances/{instance}/computation`, with component-batch admission and selected-component lifecycle operations. Verify that demo query results are also visible through the ordinary v1 query/reaction reads expected by the React package.
 
@@ -1197,8 +1197,8 @@ The task is complete only when the implementation, installation commands, and al
 ## References
 
 - [Presenter runbook](gpu-cluster-demo-runbook.md)
-- [Computation transformer/timer contracts at reviewed core commit](https://github.com/drasi-project/drasi-core/blob/8dd63be461e510a3d649cf93cf39d9e2fec137c0/lib/src/computation/v1/component.rs)
-- [Computation graph and codec documentation](https://github.com/drasi-project/drasi-core/blob/8dd63be461e510a3d649cf93cf39d9e2fec137c0/lib/src/computation/v1/mod.rs)
+- [Computation transformer/timer contracts at reviewed core commit](https://github.com/drasi-project/drasi-core/blob/8dd63be461e510a3d649cf93cf39d9e2fec137c0/lib/src/graph/component.rs)
+- [Computation graph and codec documentation](https://github.com/drasi-project/drasi-core/blob/8dd63be461e510a3d649cf93cf39d9e2fec137c0/lib/src/graph/mod.rs)
 - [Graph-aware server routes at reviewed commit](https://github.com/drasi-project/drasi-server/blob/e302f97752eac76a5069aeb594492421b62ab832/src/api/v1/routes.rs)
 - [PostgreSQL source and bootstrap](https://github.com/drasi-project/drasi-core/tree/main/components/sources/postgres), [heartbeat query example](https://github.com/drasi-project/drasi-core/blob/main/shared-tests/src/use_cases/sensor_heartbeat/queries.rs), [SSE Reaction](https://github.com/drasi-project/drasi-core/tree/main/components/reactions/sse)
 - [React package](https://github.com/drasi-project/drasi-server/tree/agentofreality-react-independent-examples/dev-tools/react), [connection contract](https://github.com/drasi-project/drasi-server/blob/agentofreality-react-independent-examples/dev-tools/react/docs/connection.md), [live examples](https://github.com/drasi-project/drasi-server/tree/agentofreality-react-independent-examples/dev-tools/react/examples)

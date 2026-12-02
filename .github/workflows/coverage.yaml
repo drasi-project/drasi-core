@@ -132,8 +132,8 @@ jobs:
             -- --include-ignored --test-threads=1
           cargo llvm-cov report --lcov --output-path core-lcov.info
           test -s core-lcov.info
-          grep -Eq '^SF:.*lib/src/computation/' core-lcov.info
-          grep -Eq '^SF:.*core/src/computation/' core-lcov.info
+          grep -Eq '^SF:.*lib/src/graph/' core-lcov.info
+          grep -Eq '^SF:.*core/src/graph/' core-lcov.info
 
       - name: Upload core coverage to Coveralls
         uses: coverallsapp/github-action@648a8eb78e6d50909eff900e4ec85cab4524a45b # v2.3.6
@@ -243,7 +243,7 @@ jobs:
           cargo llvm-cov report --lcov --output-path plugins-lcov.info
           test -s plugins-lcov.info
           grep -Eq '^SF:.*components/(sources|bootstrappers|reactions|transformers)/' plugins-lcov.info
-          grep -Eq '^SF:.*components/host-sdk/src/computation/' plugins-lcov.info
+          grep -Eq '^SF:.*components/host-sdk/src/plugins/' plugins-lcov.info
 
       - name: Upload plugin coverage to Coveralls
         uses: coverallsapp/github-action@648a8eb78e6d50909eff900e4ec85cab4524a45b # v2.3.6

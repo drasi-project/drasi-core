@@ -7,10 +7,10 @@ use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    computation::ComputationIndexProvider,
+    graph::ComputationIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 
 #[path = "computation_qos/configured.rs"]
 mod configured;
@@ -204,7 +204,7 @@ async fn persisted_qos_corruption_is_rejected_before_delivery_or_new_acceptance(
         } else {
             None
         };
-        let transaction = drasi_core::computation::ComputationTransaction::try_new(indexes)?;
+        let transaction = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
         transaction
             .run(async {
                 if let Some((position, record)) = &invalid_record {
@@ -643,8 +643,8 @@ struct FiniteSource {
 }
 #[async_trait]
 impl ComputationComponent for FiniteSource {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -672,8 +672,8 @@ struct RecordingSink {
 }
 #[async_trait]
 impl ComputationComponent for RecordingSink {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -727,7 +727,7 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
         })?
         .provide_resource(resource.clone(), channel.resource())?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),
             Box::new(FiniteSource {
                 descriptor: descriptor(source.component.clone(), "out", PortDirection::Output),
@@ -735,7 +735,7 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
             }),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-1")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-1")
                 .expect("fixture component name"),
             Box::new(RecordingSink {
                 descriptor: descriptor(
@@ -747,7 +747,7 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
             }),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-2")
                 .expect("fixture component name"),
             Box::new(RecordingSink {
                 descriptor: descriptor(
@@ -1214,7 +1214,7 @@ async fn uncertain_indexes(
     root: &Path,
     fail: Arc<std::sync::atomic::AtomicBool>,
     gate: Option<Arc<CommitGate>>,
-) -> Result<drasi_core::computation::ComputationIndexes> {
+) -> Result<drasi_core::graph::ComputationIndexes> {
     uncertain_indexes_after(root, fail, gate, 0).await
 }
 
@@ -1223,7 +1223,7 @@ async fn uncertain_indexes_after(
     fail: Arc<std::sync::atomic::AtomicBool>,
     gate: Option<Arc<CommitGate>>,
     skip: usize,
-) -> Result<drasi_core::computation::ComputationIndexes> {
+) -> Result<drasi_core::graph::ComputationIndexes> {
     let provider = lib_integration_tests::rocksdb_indexes(root);
     let original = provider
         .create_indexes(
@@ -1243,12 +1243,12 @@ async fn uncertain_indexes_after(
 }
 
 fn wrapped_indexes(
-    original: drasi_core::computation::ComputationIndexes,
+    original: drasi_core::graph::ComputationIndexes,
     control: Arc<dyn drasi_core::interface::SessionControl>,
     outbox: Arc<dyn drasi_core::interface::OutboxWriter>,
-) -> Result<drasi_core::computation::ComputationIndexes> {
+) -> Result<drasi_core::graph::ComputationIndexes> {
     use drasi_core::{
-        computation::{ComputationIndexes, ComputationResource, TransactionDomain},
+        graph::{ComputationIndexes, ComputationResource, TransactionDomain},
         interface::IndexSet,
     };
     let domain = TransactionDomain::new(control.clone());
@@ -1538,9 +1538,9 @@ async fn producer_admission_rejects_volatile_lossy_and_weakened_configuration() 
 #[tokio::test]
 async fn synced_rocksdb_admission_accepts_power_loss_scope_and_replays_after_reopen() -> Result<()>
 {
-    use drasi_core::computation::ComputationIndexProvider;
+    use drasi_core::graph::ComputationIndexProvider;
     use drasi_core::interface::{FailureMode, StorageDurability};
-    use drasi_index_rocksdb::{computation::RocksDbComputationProvider, RocksIndexOptions};
+    use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
 
     let directory = tempfile::tempdir()?;
     let open = || async {
@@ -1899,7 +1899,7 @@ async fn admission_metadata_corruption_cannot_fabricate_a_retry_receipt() -> Res
             _ => unreachable!(),
         }
         let bytes = Bytes::from(serde_json::to_vec(&metadata)?);
-        let transaction = drasi_core::computation::ComputationTransaction::try_new(indexes)?;
+        let transaction = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
         transaction
             .run(async {
                 checkpoint
@@ -2142,8 +2142,8 @@ struct JournalIngress {
 }
 #[async_trait]
 impl ComputationComponent for JournalIngress {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -2180,7 +2180,7 @@ fn admission_builder(
         })?
         .provide_resource(resource.clone(), channel.resource())?
         .source(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-source-2")
+            drasi_lib::graph::ComponentName::try_new("fixture-source-2")
                 .expect("fixture component name"),
             Box::new(JournalIngress {
                 descriptor: descriptor(source.component.clone(), "out", PortDirection::Output),
@@ -2188,7 +2188,7 @@ fn admission_builder(
             }),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-3")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-3")
                 .expect("fixture component name"),
             Box::new(RecordingSink {
                 descriptor: descriptor(
@@ -2200,7 +2200,7 @@ fn admission_builder(
             }),
         )
         .sink(
-            drasi_lib::computation::v1::ComponentName::try_new("fixture-sink-4")
+            drasi_lib::graph::ComponentName::try_new("fixture-sink-4")
                 .expect("fixture component name"),
             Box::new(RecordingSink {
                 descriptor: descriptor(

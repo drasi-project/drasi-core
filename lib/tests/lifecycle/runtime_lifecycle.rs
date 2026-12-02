@@ -28,7 +28,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use futures::{future::pending, poll};
 use tokio::sync::Notify;
 
@@ -183,8 +183,8 @@ impl Fixture {
 
 #[async_trait]
 impl ComputationComponent for Fixture {
-    fn description(&self) -> drasi_lib::computation::v1::ComponentDescription {
-        drasi_lib::computation::v1::ComponentDescription::undeclared()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        drasi_lib::graph::ComponentDescription::undeclared()
     }
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
@@ -192,16 +192,13 @@ impl ComputationComponent for Fixture {
 
     async fn initialize(
         &mut self,
-        _context: &drasi_lib::computation::v1::InitializeContext,
+        _context: &drasi_lib::graph::InitializeContext,
     ) -> anyhow::Result<()> {
         self.signals.initialized.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
-    async fn dispose(
-        &mut self,
-        context: &drasi_lib::computation::v1::DisposeContext,
-    ) -> anyhow::Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> anyhow::Result<()> {
         if context.erases_owned_state() {
             anyhow::bail!("this component does not support permanent state removal");
         }
@@ -209,10 +206,7 @@ impl ComputationComponent for Fixture {
         Ok(())
     }
 
-    async fn start(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StartContext,
-    ) -> anyhow::Result<()> {
+    async fn start(&mut self, _context: &drasi_lib::graph::StartContext) -> anyhow::Result<()> {
         self.signals
             .starts
             .lock()
@@ -240,10 +234,7 @@ impl ComputationComponent for Fixture {
         }
     }
 
-    async fn stop(
-        &mut self,
-        _context: &drasi_lib::computation::v1::StopContext,
-    ) -> anyhow::Result<()> {
+    async fn stop(&mut self, _context: &drasi_lib::graph::StopContext) -> anyhow::Result<()> {
         assert!(
             self.signals
                 .starts

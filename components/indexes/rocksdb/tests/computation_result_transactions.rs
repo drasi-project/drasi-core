@@ -17,16 +17,16 @@ use std::{path::Path, sync::Arc};
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    computation::{
-        AtomicResultTransaction, ComputationIndexProvider, ComputationIndexes, ComputationQuery,
-        ComputationQueryError, ComputationResource, ComputationTransaction,
-        ComputationTransactionGroup, TransactionDomain, TransactionGroupContext,
-        TransactionGroupMutation,
-    },
     evaluation::{
         context::QueryPartEvaluationContext,
         functions::{aggregation::RegisterAggregationFunctions, FunctionRegistry},
         variable_value::VariableValue,
+    },
+    graph::{
+        AtomicResultTransaction, ComputationIndexProvider, ComputationIndexes, ComputationQuery,
+        ComputationQueryError, ComputationResource, ComputationTransaction,
+        ComputationTransactionGroup, TransactionDomain, TransactionGroupContext,
+        TransactionGroupMutation,
     },
     interface::{
         CheckpointStore, IndexBackendPlugin, IndexError, IndexSet, LiveResultsWriter, OutboxWriter,
@@ -36,7 +36,7 @@ use drasi_core::{
     query::QueryBuilder,
 };
 use drasi_index_rocksdb::{
-    computation::RocksDbComputationProvider, RocksDbIndexProvider, RocksDbMemoryBudget,
+    provider::RocksDbComputationProvider, RocksDbIndexProvider, RocksDbMemoryBudget,
     RocksIndexOptions,
 };
 use drasi_query_cypher::CypherParser;
