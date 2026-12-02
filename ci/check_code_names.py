@@ -2,14 +2,19 @@
 # Copyright 2026 The Drasi Authors.
 # Licensed under the Apache License, Version 2.0.
 
-"""Refuse retired plugin-model words in code.
+"""Refuse retired plugin-model words and transitional names in code.
 
 Code (identifiers, file and module names, configuration keys, wire names,
 messages, scripts and CI) must not say "native", "legacy" or "ordinary".
-Comments and documentation may, while the transition is described. The
-retired crates under components/legacy/ are kept for reference only and are
-not checked. Only files tracked by git are checked, so untracked build output
-(such as target-* folders) is ignored.
+Rust identifiers and Rust file names must not say "computation", and Rust
+paths must not use a "v1" module namespace: one plugin model exists, so its
+modules have topic names. String literals keep persisted format identifiers
+(such as "drasi.computation.schema/v1"), and prose may name the
+ComputationGraph feature. Comments and documentation may use any of these
+words, while the transition is described. The retired crates under
+components/legacy/ are kept for reference only and are not checked. Only
+files tracked by git are checked, so untracked build output (such as
+target-* folders) is ignored.
 """
 
 import ast
@@ -45,6 +50,18 @@ ALLOWED = [
     re.compile(r"components/legacy\b"),
 ]
 
+# Word parts refused in Rust identifiers and file names (case-insensitive).
+TRANSITIONAL_PARTS = {"computation", "computations"}
+# A "v1" module path segment, as in `computation::v1::Graph` or `mod v1`.
+V1_SEGMENT = re.compile(r"(?<![\w])v1\s*::|::\s*v1\b|\bmod\s+v1\b")
+# Generated protocol modules (OpenTelemetry's OTLP packages) are versioned by
+# their own package names: paths into them, and the file declaring them.
+V1_ALLOWED = re.compile(r"\bproto::(?:[a-z_]+::)*v1\b")
+V1_ALLOWED_FILES = {"components/sources/otel/src/otlp.rs"}
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# The developer guide's companion code is refreshed together with the guide.
+TRANSITIONAL_EXCLUDED_PREFIXES = ("lib/docs/developer-guide/",)
+
 EXCLUDED_PREFIXES = ("components/legacy/",)
 # This checker and its test necessarily spell the checked words.
 EXCLUDED_FILES = {"ci/check_code_names.py", "ci/test_code_names.py"}
@@ -70,7 +87,7 @@ def rust_code(text):
     """Blank Rust comments, keeping doc-test code inside fenced doc blocks."""
     out = []
     i, n = 0, len(text)
-    fenced = False
+    fenced = in_fence = False
     while i < n:
         c = text[i]
         if text.startswith("//", i):
@@ -82,10 +99,12 @@ def rust_code(text):
                 body = line[doc.end():]
                 if body.lstrip().startswith("```"):
                     fence = body.lstrip()[3:].strip()
-                    fenced = not fenced and fence in ("", "rust", "no_run", "ignore",
-                                                      "should_panic", "compile_fail",
-                                                      "edition2021", "rust,no_run",
-                                                      "rust,ignore")
+                    # A closing fence ends any block; only Rust blocks are code.
+                    fenced = not in_fence and fence in ("", "rust", "no_run", "ignore",
+                                                        "should_panic", "compile_fail",
+                                                        "edition2021", "rust,no_run",
+                                                        "rust,ignore")
+                    in_fence = not in_fence
                     out.append(" " * len(line))
                 elif fenced:
                     out.append(" " * doc.end() + body)
@@ -198,8 +217,35 @@ def code_of(path, text):
     return hash_code(text)
 
 
+def rust_without_strings(code):
+    """Blank string and char literal contents in Rust code without comments."""
+    code = re.sub(r'b?r(#*)".*?"\1', lambda m: " " * len(m.group(0)), code, flags=re.S)
+    code = re.sub(r"'(?:\\.|[^\\'\n])'", lambda m: " " * len(m.group(0)), code)
+    return re.sub(r'"(?:[^"\\]|\\.)*"', lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+
+
+def transitional_violations(path, code):
+    """Transitional names in Rust identifiers, module paths and file names."""
+    if not path.endswith(".rs") or path.startswith(TRANSITIONAL_EXCLUDED_PREFIXES):
+        return []
+    code = V1_ALLOWED.sub(lambda m: " " * len(m.group(0)), rust_without_strings(code))
+    found = []
+    for number, line in enumerate(code.splitlines(), 1):
+        for match in IDENTIFIER.finditer(line):
+            word = match.group(0)
+            if any(part.group(0).lower() in TRANSITIONAL_PARTS
+                   for part in PART.finditer(word)):
+                found.append((number, word))
+        if path not in V1_ALLOWED_FILES and V1_SEGMENT.search(line):
+            found.append((number, "v1"))
+    if any(part.lower() in TRANSITIONAL_PARTS for part in re.split(r"[/._-]", path)):
+        found.insert(0, (0, path))
+    return found
+
+
 def violations(path, text):
     code = code_of(path, text)
+    transitional = transitional_violations(str(path), code)
     for pattern in ALLOWED:
         code = pattern.sub(lambda m: " " * len(m.group(0)), code)
     found = []
@@ -222,7 +268,7 @@ def violations(path, text):
     if any(WORD.search(part) and part.lower() not in ALLOWED_PARTS
            for part in re.split(r"[/._-]", str(path))):
         found.insert(0, (0, str(path)))
-    return found
+    return sorted(found + transitional, key=lambda item: item[0])
 
 
 def files(root):
@@ -244,7 +290,7 @@ def main(argv):
             print(f"{location}: {word}")
             failures += 1
     if failures:
-        print(f"{failures} retired plugin-model name(s) in code; "
+        print(f"{failures} retired plugin-model or transitional name(s) in code; "
               "see ci/check_code_names.py", file=sys.stderr)
         return 1
     return 0

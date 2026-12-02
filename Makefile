@@ -46,7 +46,7 @@ help:
 	@echo "  test-paired-crash         - Kill a child around paired source/provider handover and mid-transaction (Podman, SQLite)"
 	@echo "  test-sqlite-plugins       - Build SQLite plugins and run Host component tests"
 	@echo "  check-plugin-dependencies - Check plugin dependency isolation"
-	@echo "  check-code-names          - Refuse retired plugin-model words in code"
+	@echo "  check-code-names          - Refuse retired plugin-model words and transitional names in code"
 	@echo "  build-plugins             - Build all dynamic plugins (debug)"
 	@echo "  build-plugins-release     - Build all dynamic plugins (release)"
 	@echo "  list-plugins              - List all discovered dynamic plugin crates"

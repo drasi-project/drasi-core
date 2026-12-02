@@ -77,6 +77,51 @@ class CodeNameTests(unittest.TestCase):
             [(0, "components/host-sdk/tests/native_view.rs")],
         )
 
+    def test_transitional_names_in_rust_identifiers_and_paths_are_found(self):
+        text = "\n".join([
+            "use drasi_lib::computation::v1::Graph;",
+            "struct ComputationThing;",
+            "fn add_computation_component() {}",
+            "const COMPUTATION_FAMILY: u8 = 1;",
+            "mod v1;",
+        ])
+        self.assertEqual(
+            words("src/lib.rs", text),
+            ["computation", "v1", "ComputationThing", "add_computation_component",
+             "COMPUTATION_FAMILY", "v1"],
+        )
+
+    def test_transitional_names_in_strings_comments_and_prose_are_allowed(self):
+        text = "\n".join([
+            'const SCHEMA: &str = "drasi.computation.schema/v1";',
+            'let key = "\\0computation:delivery:v1";',
+            "// computation::v1 was the transitional namespace",
+            "/// Every DrasiLib owns one ComputationGraph.",
+            "let replayed = without_recomputation;",
+            "fn drasi_plugin_telemetry_v1() {}",
+            "use crate::otlp::proto::collector::trace::v1::Span;",
+            "/// ```yaml",
+            "/// computation: graph",
+            "/// ```",
+            "/// The computation graph.",
+        ])
+        self.assertEqual(words("src/lib.rs", text), [])
+
+    def test_transitional_names_are_checked_only_in_rust(self):
+        self.assertEqual(words("ci/tool.py", "computation = 'v1'\n"), [])
+        self.assertEqual(words("Makefile", "computation::v1:\n"), [])
+        self.assertEqual(
+            words("lib/docs/developer-guide/stockroom/src/main.rs", "use computation::v1::*;"),
+            [],
+        )
+
+    def test_transitional_rust_file_names_are_checked(self):
+        self.assertEqual(
+            violations("lib-integration-tests/tests/computation_qos.rs", ""),
+            [(0, "lib-integration-tests/tests/computation_qos.rs")],
+        )
+        self.assertEqual(violations("lib/docs/computation-graph-usage.md", ""), [])
+
     def test_checked_files(self):
         self.assertTrue(checked("Makefile"))
         self.assertTrue(checked("components/sources/x/Cargo.toml"))
