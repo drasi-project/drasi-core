@@ -205,3 +205,57 @@ impl WebhookRoute {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camel_case_round_trip_and_unknown_keys_refused_at_every_level() {
+        let value = serde_json::json!({"errorBehavior":"reject",
+        "cors":{"allowOrigins":["https://app.example"]},
+        "routes":[{
+            "path":"/events",
+            "auth":{"bearer":{"token":"secret"}},
+            "mappings":[{"elementType":"node","operation":"insert",
+                "effectiveFrom":{"value":"{{payload.time}}","format":"unixMillis"},
+                "template":{"id":"{{payload.id}}","labels":["Item"]}}]
+        }]});
+        let config: WebhookConfig = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(config.routes[0].mappings[0].element_type, ElementType::Node);
+        let serialized = serde_json::to_value(&config).unwrap();
+        assert_eq!(
+            serialized["routes"][0]["mappings"][0]["elementType"],
+            "node"
+        );
+        assert_eq!(serialized["errorBehavior"], "reject");
+        for path in [
+            &[][..],
+            &["cors"][..],
+            &["routes", "0"][..],
+            &["routes", "0", "auth"][..],
+            &["routes", "0", "auth", "bearer"][..],
+            &["routes", "0", "mappings", "0"][..],
+            &["routes", "0", "mappings", "0", "template"][..],
+        ] {
+            let mut invalid = value.clone();
+            let mut object = &mut invalid;
+            for key in path {
+                object = match key.parse::<usize>() {
+                    Ok(index) => &mut object[index],
+                    Err(_) => &mut object[*key],
+                };
+            }
+            object["bogus"] = serde_json::json!(1);
+            assert!(
+                serde_json::from_value::<WebhookConfig>(invalid).is_err(),
+                "an unknown key under {path:?} is refused"
+            );
+        }
+        for field in ["element_type", "effective_from", "operation_from"] {
+            let mut invalid = value.clone();
+            invalid["routes"][0]["mappings"][0][field] = serde_json::json!("invalid");
+            assert!(serde_json::from_value::<WebhookConfig>(invalid).is_err());
+        }
+    }
+}

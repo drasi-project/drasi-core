@@ -9,9 +9,11 @@ cargo build -p drasi-source-http --features dynamic-plugin
 
 ## Fields
 
-All keys use camelCase. Unknown keys are rejected. The published configuration
-schema (`GET /api/v1/plugins/computation` in Drasi Server) carries the same
-descriptions and defaults.
+All keys use camelCase. Unknown keys are rejected at every level, including
+inside `webhooks` (routes, `auth`, `cors`, mappings and their `when`,
+`template` and `effectiveFrom`). The published configuration schema
+(`GET /api/v1/plugins/computation` in Drasi Server) carries the same
+descriptions and defaults and describes `webhooks` to its leaves.
 
 | Field | Type | Default | Range / rule | Update |
 |---|---|---|---|---|

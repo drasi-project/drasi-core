@@ -54,21 +54,123 @@ pub struct HttpSourceConfig {
     /// Bounded volatile prefetch; absent disables it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adaptive: Option<AdaptiveBatchSettings>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "drasi_http_common::webhook::published::optional"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub webhooks: Option<WebhookConfig>,
 }
 
-/// The published `webhooks` object. Route authentication secrets are secret
-/// positions, so the Host resolves secret references there; mappings and
-/// CORS stay opaque objects (CONFIGURATION.md describes them).
+/// The published `webhooks` object, described to its leaves. Route
+/// authentication secrets are secret positions, so the Host resolves secret
+/// references there.
 fn webhooks_option() -> drasi_plugin_sdk::config::Field {
     use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     use serde_json::json;
     let behavior = || ["acceptAndLog", "acceptAndSkip", "reject"].map(|behavior| json!(behavior));
+    let strings = |name: &str, required: bool, description: &str| {
+        Field::array(
+            name,
+            required,
+            description,
+            Field::item(String, "One value."),
+        )
+    };
+    let condition = Schema::new([
+        Field::new("header", String, false, "A request header to test."),
+        Field::new(
+            "field",
+            String,
+            false,
+            "A payload path (dot notation) to test.",
+        ),
+        Field::new("equals", String, false, "The value must equal this."),
+        Field::new("contains", String, false, "The value must contain this."),
+        Field::new(
+            "regex",
+            String,
+            false,
+            "The value must match this regular expression.",
+        ),
+    ]);
+    let operations = || ["insert", "update", "delete"].map(|operation| json!(operation));
+    let template = Schema::new([
+        Field::new("id", String, true, "Template of the element ID."),
+        strings("labels", true, "Templates of the element labels."),
+        Field::new(
+            "properties",
+            Json,
+            false,
+            "Property templates: an object of templates, or one template that renders an object.",
+        ),
+        Field::new(
+            "from",
+            String,
+            false,
+            "Template of a relation's start node ID.",
+        ),
+        Field::new("to", String, false, "Template of a relation's end node ID."),
+    ]);
+    let mapping = Schema::new([
+        Field::object("when", false, "When this mapping applies.", condition),
+        Field::new("operation", String, false, "The change operation: insert, update or delete.")
+            .allowed(operations()),
+        Field::new(
+            "operationFrom",
+            String,
+            false,
+            "A payload path whose value selects the operation through operationMap.",
+        ),
+        Field::map(
+            "operationMap",
+            false,
+            "Maps values found at operationFrom to insert, update or delete.",
+            Field::item(String, "An operation.").allowed(operations()),
+        ),
+        Field::new("elementType", String, true, "node or relation.")
+            .allowed([json!("node"), json!("relation")]),
+        Field::new(
+            "effectiveFrom",
+            Json,
+            false,
+            "The change time: a template string, or {value, format} with format iso8601, unixSeconds, unixMillis or unixNanos.",
+        ),
+        Field::object("template", true, "The element to produce.", template),
+    ]);
+    let cors = Schema::new([
+        Field::new(
+            "enabled",
+            Boolean,
+            false,
+            "Whether CORS headers are served.",
+        )
+        .default(true),
+        strings("allowOrigins", false, "Allowed origins.").default(json!(["*"])),
+        strings("allowMethods", false, "Allowed methods.")
+            .default(json!(["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])),
+        strings("allowHeaders", false, "Allowed request headers.").default(json!([
+            "Content-Type",
+            "Authorization",
+            "X-Requested-With"
+        ])),
+        strings(
+            "exposeHeaders",
+            false,
+            "Response headers exposed to the browser.",
+        ),
+        Field::new(
+            "allowCredentials",
+            Boolean,
+            false,
+            "Whether credentials are allowed.",
+        )
+        .default(false),
+        Field::new(
+            "maxAge",
+            Integer,
+            false,
+            "Preflight cache duration in seconds.",
+        )
+        .default(3600)
+        .minimum(0),
+    ]);
     let signature = Schema::new([
         Field::new("type", String, true, "hmacSha1 or hmacSha256.")
             .allowed([json!("hmacSha1"), json!("hmacSha256")]),
@@ -137,11 +239,11 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
             "Overrides the routes' errorBehavior.",
         )
         .allowed(behavior()),
-        Field::new(
+        Field::array(
             "mappings",
-            Array,
             true,
-            "Payload-to-graph mappings (see CONFIGURATION.md).",
+            "Payload-to-graph mappings, tried in order (see CONFIGURATION.md).",
+            Field::item(Object, "One mapping.").members(mapping),
         ),
     ]);
     let webhooks = Schema::new([
@@ -153,12 +255,7 @@ fn webhooks_option() -> drasi_plugin_sdk::config::Field {
         )
         .default(json!("acceptAndLog"))
         .allowed(behavior()),
-        Field::new(
-            "cors",
-            Object,
-            false,
-            "CORS settings (see CONFIGURATION.md).",
-        ),
+        Field::object("cors", false, "CORS settings (see CONFIGURATION.md).", cors),
         Field::array(
             "routes",
             true,
