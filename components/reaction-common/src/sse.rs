@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
 pub struct SseExtension {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,

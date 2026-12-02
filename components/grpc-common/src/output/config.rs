@@ -40,7 +40,7 @@ pub enum OutputFormat {
 /// for the outbound RPC. This lets headers vary per query/operation/row while
 /// preserving the fixed gRPC service endpoint.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GrpcTemplateExtension {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub metadata: HashMap<String, String>,

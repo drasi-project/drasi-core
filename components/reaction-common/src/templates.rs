@@ -69,7 +69,10 @@ use serde::{Deserialize, Serialize};
 /// };
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(bound(deserialize = "T: Deserialize<'de> + Default"))]
+#[serde(
+    bound(deserialize = "T: Deserialize<'de> + Default"),
+    from = "StrictTemplateSpec<T>"
+)]
 pub struct TemplateSpec<T = ()>
 where
     T: Default,
@@ -83,6 +86,57 @@ where
     /// This is flattened in the JSON representation, so extension fields appear at the same level as `template`.
     #[serde(flatten, default)]
     pub extension: T,
+}
+
+/// How a [`TemplateSpec`] is read: `template`, the extension's own fields,
+/// and nothing else. A flattened extension never sees keys it does not
+/// declare, so the keys left over after it are refused here; this is what
+/// `deny_unknown_fields` cannot do next to `flatten`.
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "T: Deserialize<'de> + Default"))]
+struct StrictTemplateSpec<T: Default> {
+    #[serde(default)]
+    template: String,
+    #[serde(flatten, default)]
+    extension: T,
+    #[serde(flatten)]
+    _unknown: NoUnknownFields,
+}
+
+impl<T: Default> From<StrictTemplateSpec<T>> for TemplateSpec<T> {
+    fn from(spec: StrictTemplateSpec<T>) -> Self {
+        Self {
+            template: spec.template,
+            extension: spec.extension,
+        }
+    }
+}
+
+/// Refuses any key that reaches it.
+struct NoUnknownFields;
+
+impl<'de> Deserialize<'de> for NoUnknownFields {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = NoUnknownFields;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("no fields other than the template's")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                match map.next_key::<String>()? {
+                    Some(key) => Err(serde::de::Error::custom(format!(
+                        "unknown template field `{key}`"
+                    ))),
+                    None => Ok(NoUnknownFields),
+                }
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
 }
 
 impl TemplateSpec {
@@ -195,7 +249,10 @@ impl<T: Default> Default for TemplateSpec<T> {
 /// };
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(bound(deserialize = "T: Deserialize<'de> + Default"))]
+#[serde(
+    bound(deserialize = "T: Deserialize<'de> + Default"),
+    deny_unknown_fields
+)]
 pub struct RouteTemplates<T = ()>
 where
     T: Default,
@@ -342,6 +399,32 @@ mod tests {
         let json = serde_json::to_string(&config).unwrap();
         let deserialized: RouteTemplates = serde_json::from_str(&json).unwrap();
         assert_eq!(config, deserialized);
+    }
+
+    #[test]
+    fn unknown_template_and_route_fields_are_refused() {
+        #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+        #[serde(deny_unknown_fields)]
+        struct Extension {
+            #[serde(default)]
+            path: Option<String>,
+        }
+        let spec: TemplateSpec<Extension> =
+            serde_json::from_value(serde_json::json!({"template": "t", "path": "/p"})).unwrap();
+        assert_eq!(spec.extension.path.as_deref(), Some("/p"));
+        let error = serde_json::from_value::<TemplateSpec<Extension>>(
+            serde_json::json!({"template": "t", "path": "/p", "bogus": 1}),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("unknown template field `bogus`"));
+        assert!(serde_json::from_value::<TemplateSpec>(
+            serde_json::json!({"template": "t", "path": "/p"})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<RouteTemplates>(
+            serde_json::json!({"added": {"template": "t"}, "removed": {"template": "t"}})
+        )
+        .is_err());
     }
 
     #[test]
