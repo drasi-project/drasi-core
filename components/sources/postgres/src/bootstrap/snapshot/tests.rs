@@ -346,7 +346,7 @@ fn paired_snapshots_connect_with_the_sources_activation() -> Result<()> {
     ));
     let active = with_activation(&config, Some(&activation));
     assert_eq!(
-        (active.user.as_str(), active.password.as_str()),
+        (active.user.as_str(), active.password.expose()),
         ("granted", "secret")
     );
     assert_eq!(

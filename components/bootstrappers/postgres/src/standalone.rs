@@ -9,7 +9,7 @@ use drasi_contracts::{
     lifecycle::CancellationToken,
     workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
-    StreamId, TableKey,
+    SecretString, StreamId, TableKey,
 };
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -53,16 +53,15 @@ pub struct PostgresBootstrapConfig {
     pub database: String,
     pub user: String,
     #[serde(default)]
-    pub password: String,
+    pub password: SecretString,
     #[serde(default = "default_tls_mode")]
     pub ssl_mode: TlsMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
-    /// Secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_private_key_pem: Option<String>,
+    pub tls_client_private_key_pem: Option<SecretString>,
     pub tables: Vec<String>,
     #[serde(default)]
     pub table_keys: Vec<TableKey>,
@@ -143,9 +142,14 @@ impl PostgresBootstrapConfig {
             "PostgreSQL snapshot requires host, port, database and user"
         );
         anyhow::ensure!(
-            [&self.host, &self.database, &self.user, &self.password]
-                .into_iter()
-                .all(|value| !value.contains('\0')),
+            [
+                &self.host,
+                &self.database,
+                &self.user,
+                self.password.expose()
+            ]
+            .into_iter()
+            .all(|value| !value.contains('\0')),
             "PostgreSQL connection fields cannot contain NUL"
         );
         anyhow::ensure!(
@@ -199,7 +203,9 @@ impl PostgresBootstrapConfig {
         ClientTls::new(
             self.tls_ca_pem.as_deref(),
             self.tls_client_certificate_pem.as_deref(),
-            self.tls_client_private_key_pem.as_deref(),
+            self.tls_client_private_key_pem
+                .as_ref()
+                .map(SecretString::expose),
         )
     }
     fn timeout(&self) -> Duration {
@@ -211,7 +217,7 @@ impl PostgresBootstrapConfig {
             port: self.port,
             database: &self.database,
             user: &self.user,
-            password: &self.password,
+            password: self.password.expose(),
             ssl_mode: self.ssl_mode,
             tls: self.client_tls(),
             max_protocol_bytes: self.max_protocol_bytes,

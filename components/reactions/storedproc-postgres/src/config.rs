@@ -6,7 +6,9 @@
 //! every other field are inspectable.
 
 use anyhow::{ensure, Result};
-use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
+use drasi_contracts::{
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SecretString, SinkOutputs,
+};
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
 use drasi_postgres_common::storedproc::session::{
@@ -100,7 +102,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 /// The PostgreSQL stored-procedure sink configuration.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostgresStoredProcConfig {
     #[serde(default = "default_host")]
@@ -109,9 +111,9 @@ pub struct PostgresStoredProcConfig {
     pub port: u16,
     pub database: String,
     pub user: String,
-    /// Secret. Optional when the host supplies activation credentials.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub password: String,
+    /// Optional when the host supplies activation credentials.
+    #[serde(default, skip_serializing_if = "SecretString::is_empty")]
+    pub password: SecretString,
     /// Verified TLS (`require`, the default) or plaintext (`disable`), which
     /// is refused for a non-loopback host unless `allow_remote_plaintext` is
     /// set. `prefer` is refused.
@@ -123,9 +125,9 @@ pub struct PostgresStoredProcConfig {
     pub tls_ca_pem: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
-    /// Secret PEM key (PKCS#8, PKCS#1 or SEC1) for `tlsClientCertificatePem`.
+    /// PEM key (PKCS#8, PKCS#1 or SEC1) for `tlsClientCertificatePem`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_private_key_pem: Option<String>,
+    pub tls_client_private_key_pem: Option<SecretString>,
     /// Optional aliases for the incoming outputs.
     #[serde(default)]
     pub outputs: OutputAliases,
@@ -151,22 +153,6 @@ pub struct PostgresStoredProcConfig {
     pub connect_timeout_ms: u64,
     #[serde(default = "default_shutdown_timeout_ms")]
     pub shutdown_timeout_ms: u64,
-}
-
-impl std::fmt::Debug for PostgresStoredProcConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PostgresStoredProcConfig")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("database", &self.database)
-            .field("user", &self.user)
-            .field("password", &"[REDACTED]")
-            .field("ssl_mode", &self.ssl_mode)
-            .field("progress_table", &self.progress_table)
-            .field("delivery_guarantee", &self.delivery_guarantee)
-            .field("on_permanent_failure", &self.on_permanent_failure)
-            .finish_non_exhaustive()
-    }
 }
 
 fn command_schema() -> Value {
@@ -231,10 +217,10 @@ impl PostgresStoredProcConfig {
             "PostgreSQL host, port, database and user are required"
         );
         for (name, value) in [
-            ("host", &self.host),
+            ("host", self.host.as_str()),
             ("database", &self.database),
             ("user", &self.user),
-            ("password", &self.password),
+            ("password", self.password.expose()),
         ] {
             ensure!(
                 !value.contains('\0') && value.len() <= MAX_CREDENTIAL_BYTES,
@@ -316,7 +302,9 @@ impl PostgresStoredProcConfig {
         ClientTls::new(
             self.tls_ca_pem.as_deref(),
             self.tls_client_certificate_pem.as_deref(),
-            self.tls_client_private_key_pem.as_deref(),
+            self.tls_client_private_key_pem
+                .as_ref()
+                .map(SecretString::expose),
         )
     }
 

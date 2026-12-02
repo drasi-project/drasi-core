@@ -113,7 +113,7 @@ impl StoredProcBackend for MsSql {
                 );
                 Ok(Authentication::Sql {
                     user: username,
-                    password,
+                    password: password.into(),
                 })
             }
             Credentials::Token { token, .. } => {
@@ -121,7 +121,9 @@ impl StoredProcBackend for MsSql {
                     !token.is_empty(),
                     "the identity provider returned an empty access token"
                 );
-                Ok(Authentication::AccessToken { token })
+                Ok(Authentication::AccessToken {
+                    token: token.into(),
+                })
             }
             Credentials::Certificate { .. } => {
                 anyhow::bail!("SQL Server components do not support certificate credentials")

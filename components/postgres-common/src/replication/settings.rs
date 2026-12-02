@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::config::{default_tls_mode, TlsMode};
-use drasi_contracts::TableKey;
+use drasi_contracts::{SecretString, TableKey};
 use drasi_network_common::client_tls::ClientTls;
 
 /// Default PostgreSQL port.
@@ -132,7 +132,7 @@ struct RuntimeSlot {
 
 /// PostgreSQL CDC configuration, shared by the source and its
 /// bootstrap providers so both compute the same binding.
-#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PostgresTransactionConfig {
     #[serde(default = "default_host")]
@@ -143,7 +143,7 @@ pub struct PostgresTransactionConfig {
     pub user: String,
     /// Optional when the host supplies activation credentials.
     #[serde(default)]
-    pub password: String,
+    pub password: SecretString,
     #[serde(default = "default_tls_mode")]
     pub ssl_mode: TlsMode,
     /// Additional trusted CA certificates (PEM) for TLS verification.
@@ -152,9 +152,9 @@ pub struct PostgresTransactionConfig {
     /// Client certificate chain (PEM) presented for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
-    /// Private key (PEM) of the client certificate. Secret.
+    /// Private key (PEM) of the client certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_private_key_pem: Option<String>,
+    pub tls_client_private_key_pem: Option<SecretString>,
     /// The publication to stream. It must publish inserts, updates and
     /// deletes, and must not publish TRUNCATE.
     pub publication: String,
@@ -199,28 +199,6 @@ pub struct PostgresTransactionConfig {
     runtime: RuntimeSlot,
 }
 
-impl std::fmt::Debug for PostgresTransactionConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PostgresTransactionConfig")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("database", &self.database)
-            .field("user", &self.user)
-            .field("password", &"[REDACTED]")
-            .field("ssl_mode", &self.ssl_mode)
-            .field(
-                "client_certificate",
-                &self.tls_client_certificate_pem.is_some(),
-            )
-            .field("publication", &self.publication)
-            .field("tables", &self.tables)
-            .field("slot_ownership", &self.slot_ownership)
-            .field("slot", &self.slot_name())
-            .field("start_lsn", &self.start_lsn)
-            .finish_non_exhaustive()
-    }
-}
-
 fn default_host() -> String {
     "localhost".into()
 }
@@ -258,7 +236,9 @@ impl PostgresTransactionConfig {
         ClientTls::new(
             self.tls_ca_pem.as_deref(),
             self.tls_client_certificate_pem.as_deref(),
-            self.tls_client_private_key_pem.as_deref(),
+            self.tls_client_private_key_pem
+                .as_ref()
+                .map(SecretString::expose),
         )
     }
 
@@ -276,7 +256,7 @@ impl PostgresTransactionConfig {
             port,
             database: database.into(),
             user: user.into(),
-            password: String::new(),
+            password: SecretString::default(),
             ssl_mode: default_tls_mode(),
             tls_ca_pem: None,
             tls_client_certificate_pem: None,
@@ -411,7 +391,7 @@ impl PostgresTransactionConfig {
         }
         anyhow::ensure!(self.port != 0, "PostgreSQL port must be 1..=65535");
         anyhow::ensure!(
-            !self.password.contains('\0'),
+            !self.password.expose().contains('\0'),
             "PostgreSQL password cannot contain NUL"
         );
         anyhow::ensure!(
@@ -496,7 +476,7 @@ impl PostgresTransactionConfig {
     pub fn with_credentials(&self, user: String, password: String) -> Self {
         let mut config = self.clone();
         config.user = user;
-        config.password = password;
+        config.password = SecretString::new(password);
         config
     }
 }
@@ -615,7 +595,7 @@ mod tests {
     #[test]
     fn debug_redacts_the_password() {
         let mut config = PostgresTransactionConfig::new("h", 5432, "db", "u", "pub");
-        config.password = "hunter2".into();
+        config.password = SecretString::new("hunter2");
         assert!(!format!("{config:?}").contains("hunter2"));
     }
 

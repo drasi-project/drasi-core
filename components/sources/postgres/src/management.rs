@@ -168,7 +168,7 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::ComponentUpdateData;
+    use drasi_contracts::{ComponentUpdateData, SecretString};
     use serde_json::{json, Value};
 
     fn base() -> Value {
@@ -244,7 +244,7 @@ mod tests {
             if identity {
                 proposed.settings.tls_client_certificate_pem = Some("cert".into());
             } else {
-                proposed.settings.tls_client_private_key_pem = Some("key".into());
+                proposed.settings.tls_client_private_key_pem = Some(SecretString::new("key"));
             }
             assert_eq!(boundary(&plan(&current, &proposed, false)), Some(Stop));
         }

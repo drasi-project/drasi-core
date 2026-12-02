@@ -1135,7 +1135,7 @@ async fn late_subscriber(output: Output) -> Result<()> {
                     .host(&config.host)
                     .port(config.port)
                     .user(&config.user)
-                    .password(&config.password)
+                    .password(config.password.expose())
                     .dbname(&config.database);
                 let (client, connection) = settings.connect(NoTls).await?;
                 let driver = tokio::spawn(connection);
@@ -2160,7 +2160,7 @@ async fn connection(database: &Database) -> Result<tokio_postgres::Client> {
         .host(&database.config.host)
         .port(database.config.port)
         .user(&database.config.user)
-        .password(&database.config.password)
+        .password(database.config.password.expose())
         .dbname(&database.config.database);
     let (client, connection) = settings.connect(NoTls).await?;
     tokio::spawn(connection);

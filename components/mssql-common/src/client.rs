@@ -10,6 +10,7 @@
 //! [`ConnectionSettings`], so the TLS, trust and authentication rules are
 //! implemented once. Classification never inspects message text.
 
+use drasi_contracts::SecretString;
 use drasi_network_common::client_tls::ClientTls;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -53,31 +54,25 @@ impl Encryption {
     }
 }
 
-/// How a session authenticates. Never printed.
-#[derive(Clone, PartialEq, Eq)]
+/// How a session authenticates. The password and token never print.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Authentication {
     /// SQL Server authentication.
-    Sql { user: String, password: String },
+    Sql {
+        user: String,
+        password: SecretString,
+    },
     /// A Microsoft Entra ID access token for `https://database.windows.net/`
     /// (Tiberius `AADToken`).
-    AccessToken { token: String },
-}
-
-impl std::fmt::Debug for Authentication {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Sql { .. } => "Sql([REDACTED])",
-            Self::AccessToken { .. } => "AccessToken([REDACTED])",
-        })
-    }
+    AccessToken { token: SecretString },
 }
 
 impl Authentication {
     /// The Tiberius authentication method.
     pub fn method(&self) -> AuthMethod {
         match self {
-            Self::Sql { user, password } => AuthMethod::sql_server(user, password),
-            Self::AccessToken { token } => AuthMethod::aad_token(token),
+            Self::Sql { user, password } => AuthMethod::sql_server(user, password.expose()),
+            Self::AccessToken { token } => AuthMethod::aad_token(token.expose()),
         }
     }
 }

@@ -149,7 +149,7 @@ fn paired_snapshots_connect_with_the_sources_activation_credentials() {
     *activation.write().expect("activation") = Some(("granted".into(), "secret".into()));
     let active = with_activation(&base, Some(&activation));
     assert_eq!(active.connection.user, "granted");
-    assert_eq!(active.connection.password, "secret");
+    assert_eq!(active.connection.password.expose(), "secret");
 }
 
 /// Each progress binding declares exactly the durability its replay needs:

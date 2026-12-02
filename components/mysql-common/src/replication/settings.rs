@@ -17,13 +17,12 @@ use super::{
     ServerVerification, TlsMode,
 };
 use anyhow::{Context, Result};
-use drasi_contracts::{ComponentId, SourceTransactionLimits};
+use drasi_contracts::{ComponentId, SecretString, SourceTransactionLimits};
 use drasi_network_common::client_tls::ClientTls;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
-    fmt,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
 };
 
@@ -69,7 +68,7 @@ pub enum StartFrom {
 }
 
 /// The shared, flat MySQL configuration.
-#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MySqlSourceSettings {
     #[serde(default = "default_host")]
@@ -80,7 +79,7 @@ pub struct MySqlSourceSettings {
     pub user: String,
     /// Optional when the host supplies activation credentials.
     #[serde(default)]
-    pub password: String,
+    pub password: SecretString,
     #[serde(default = "default_tls_mode")]
     pub ssl_mode: TlsMode,
     /// How a TLS connection checks the server certificate.
@@ -92,9 +91,9 @@ pub struct MySqlSourceSettings {
     /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
-    /// Private key (PEM) of the client certificate. Secret.
+    /// Private key (PEM) of the client certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_private_key_pem: Option<String>,
+    pub tls_client_private_key_pem: Option<SecretString>,
     /// Replica server ID. Derived from the component ID when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_id: Option<NonZeroU32>,
@@ -129,30 +128,6 @@ pub struct MySqlSourceSettings {
     /// disables reconnection.
     #[serde(default = "default_reconnect_budget_ms")]
     pub reconnect_budget_ms: u64,
-}
-
-impl fmt::Debug for MySqlSourceSettings {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MySqlSourceSettings")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("database", &self.database)
-            .field("user", &self.user)
-            .field("password", &"[REDACTED]")
-            .field("ssl_mode", &self.ssl_mode)
-            .field("tls_verify", &self.tls_verify)
-            .field(
-                "tls_client_private_key_pem",
-                &self
-                    .tls_client_private_key_pem
-                    .as_ref()
-                    .map(|_| "[REDACTED]"),
-            )
-            .field("server_id", &self.server_id)
-            .field("tables", &self.tables)
-            .field("start_from", &self.start_from)
-            .finish_non_exhaustive()
-    }
 }
 
 /// The default `sslMode`: opportunistic TLS.
@@ -234,7 +209,7 @@ impl MySqlSourceSettings {
             port,
             database: database.into(),
             user: user.into(),
-            password: String::new(),
+            password: SecretString::default(),
             ssl_mode: default_tls_mode(),
             tls_verify: ServerVerification::default(),
             tls_ca_pem: None,
@@ -319,7 +294,9 @@ impl MySqlSourceSettings {
         ClientTls::new(
             self.tls_ca_pem.as_deref(),
             self.tls_client_certificate_pem.as_deref(),
-            self.tls_client_private_key_pem.as_deref(),
+            self.tls_client_private_key_pem
+                .as_ref()
+                .map(SecretString::expose),
         )
     }
 
@@ -334,7 +311,7 @@ impl MySqlSourceSettings {
         validate_identifier("database", &self.database)?;
         anyhow::ensure!(self.port != 0, "MySQL port must be 1..=65535");
         anyhow::ensure!(
-            !self.password.contains('\0'),
+            !self.password.expose().contains('\0'),
             "MySQL password cannot contain NUL"
         );
         let tls = self.client_tls();
@@ -344,13 +321,20 @@ impl MySqlSourceSettings {
             "a TLS client certificate requires an sslMode other than disable"
         );
         for (name, pem) in [
-            ("tlsCaPem", &self.tls_ca_pem),
-            ("tlsClientCertificatePem", &self.tls_client_certificate_pem),
-            ("tlsClientPrivateKeyPem", &self.tls_client_private_key_pem),
+            ("tlsCaPem", self.tls_ca_pem.as_deref()),
+            (
+                "tlsClientCertificatePem",
+                self.tls_client_certificate_pem.as_deref(),
+            ),
+            (
+                "tlsClientPrivateKeyPem",
+                self.tls_client_private_key_pem
+                    .as_ref()
+                    .map(SecretString::expose),
+            ),
         ] {
             anyhow::ensure!(
-                pem.as_ref()
-                    .is_none_or(|pem| pem.len() <= self.max_protocol_bytes.get()),
+                pem.is_none_or(|pem| pem.len() <= self.max_protocol_bytes.get()),
                 "MySQL {name} must fit maxProtocolBytes"
             );
         }
@@ -412,7 +396,7 @@ impl MySqlSourceSettings {
     pub fn with_credentials(&self, user: String, password: String) -> Self {
         let mut settings = self.clone();
         settings.user = user;
-        settings.password = password;
+        settings.password = password.into();
         settings
     }
 }
@@ -519,7 +503,7 @@ mod tests {
         settings.password = "hunter2".into();
         settings.tls_client_certificate_pem = Some(certificate.clone());
         assert!(settings.validate_static().is_err());
-        settings.tls_client_private_key_pem = Some(key.clone());
+        settings.tls_client_private_key_pem = Some(key.as_str().into());
         settings.validate_static().unwrap();
         settings.ssl_mode = TlsMode::Disable;
         assert!(settings.validate_static().is_err());

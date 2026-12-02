@@ -9,7 +9,9 @@
 //! persistence hook; `Debug` never prints them.
 
 use anyhow::{ensure, Context, Result};
-use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
+use drasi_contracts::{
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SecretString, SinkOutputs,
+};
 use drasi_mysql_common::storedproc::delivery;
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
@@ -17,7 +19,7 @@ use drasi_reaction_common::{OperationType, QueryConfig};
 use drasi_storedproc_common::settings;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, fmt};
+use std::collections::HashMap;
 
 /// Default MySQL port.
 pub const DEFAULT_PORT: u16 = 3306;
@@ -64,7 +66,7 @@ fn max_streams() -> u32 {
 }
 
 /// Settings of the MySQL stored-procedure sink.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MySqlStoredProcConfig {
     #[serde(default = "host")]
@@ -75,9 +77,9 @@ pub struct MySqlStoredProcConfig {
     /// Empty when activation credentials supply the account.
     #[serde(default)]
     pub user: String,
-    /// Secret. Empty when activation credentials supply the account.
+    /// Empty when activation credentials supply the account.
     #[serde(default)]
-    pub password: String,
+    pub password: SecretString,
     /// Verified TLS (`require`, the default) or plaintext (`disable`), which
     /// is refused for a non-loopback host unless `allow_remote_plaintext` is
     /// set. `prefer` is refused.
@@ -90,9 +92,9 @@ pub struct MySqlStoredProcConfig {
     /// Client certificate chain (PEM) for mutual TLS.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_client_certificate_pem: Option<String>,
-    /// Secret. Private key (PEM) of the client certificate.
+    /// Private key (PEM) of the client certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_private_key_pem: Option<String>,
+    pub tls_client_private_key_pem: Option<SecretString>,
     /// Optional aliases for the incoming outputs; the graph supplies each
     /// output's producing component, port and stream.
     #[serde(default, skip_serializing_if = "OutputAliases::is_empty")]
@@ -123,27 +125,6 @@ pub struct MySqlStoredProcConfig {
     pub shutdown_timeout_ms: u64,
     #[serde(default = "protocol_bytes")]
     pub max_protocol_bytes: usize,
-}
-
-impl fmt::Debug for MySqlStoredProcConfig {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MySqlStoredProcConfig")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("database", &self.database)
-            .field("user", &self.user)
-            .field("password", &"[REDACTED]")
-            .field("ssl_mode", &self.ssl_mode)
-            .field("outputs", &self.outputs)
-            .field("routes", &self.routes)
-            .field("default_template", &self.default_template)
-            .field("progress_table", &self.progress_table)
-            .field("max_streams", &self.max_streams)
-            .field("delivery_guarantee", &self.delivery_guarantee)
-            .field("on_permanent_failure", &self.on_permanent_failure)
-            .finish_non_exhaustive()
-    }
 }
 
 /// Template keys accepted inside `routes.<alias>` and `defaultTemplate`.
@@ -219,9 +200,14 @@ impl MySqlStoredProcConfig {
             "user is required unless activation credentials are bound"
         );
         ensure!(
-            [&self.host, &self.database, &self.user, &self.password]
-                .iter()
-                .all(|value| !value.contains('\0') && value.len() <= 4096),
+            [
+                &self.host,
+                &self.database,
+                &self.user,
+                self.password.expose()
+            ]
+            .iter()
+            .all(|value| !value.contains('\0') && value.len() <= 4096),
             "connection settings must not contain NUL and must be at most 4096 bytes"
         );
         ensure!(
@@ -319,7 +305,9 @@ impl MySqlStoredProcConfig {
         ClientTls::new(
             self.tls_ca_pem.as_deref(),
             self.tls_client_certificate_pem.as_deref(),
-            self.tls_client_private_key_pem.as_deref(),
+            self.tls_client_private_key_pem
+                .as_ref()
+                .map(SecretString::expose),
         )
     }
 

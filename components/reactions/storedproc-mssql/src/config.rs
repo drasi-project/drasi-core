@@ -10,7 +10,9 @@
 //! `configuration()` is the persistence hook.
 
 use anyhow::{bail, ensure, Result};
-use drasi_contracts::{DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SinkOutputs};
+use drasi_contracts::{
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, SecretString, SinkOutputs,
+};
 use drasi_network_common::client_tls::ClientTls;
 use drasi_reaction_common::{OperationType, QueryConfig};
 pub use drasi_storedproc_common::cursor::ProgressTable;
@@ -63,7 +65,7 @@ fn shutdown_timeout_ms() -> u64 {
 pub use drasi_mssql_common::client::Encryption;
 
 /// Settings of the SQL Server stored-procedure sink.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MsSqlStoredProcConfig {
     pub host: String,
@@ -73,7 +75,7 @@ pub struct MsSqlStoredProcConfig {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub user: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub password: Option<String>,
+    pub password: Option<SecretString>,
     #[serde(default)]
     pub encryption: Encryption,
     #[serde(default)]
@@ -106,32 +108,6 @@ pub struct MsSqlStoredProcConfig {
     pub connect_timeout_ms: u64,
     #[serde(default = "shutdown_timeout_ms")]
     pub shutdown_timeout_ms: u64,
-}
-
-impl std::fmt::Debug for MsSqlStoredProcConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MsSqlStoredProcConfig")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("database", &self.database)
-            .field("user", &self.user)
-            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
-            .field("encryption", &self.encryption)
-            .field("trust_server_certificate", &self.trust_server_certificate)
-            .field("tls_ca_pem", &self.tls_ca_pem.is_some())
-            .field("host_name_in_certificate", &self.host_name_in_certificate)
-            .field("progress_table", &self.progress_table)
-            .field("max_streams", &self.max_streams)
-            .field("delivery_guarantee", &self.delivery_guarantee)
-            .field("on_permanent_failure", &self.on_permanent_failure)
-            .field("outputs", &self.outputs)
-            .field("routes", &self.routes)
-            .field("default_template", &self.default_template)
-            .field("command_timeout_ms", &self.command_timeout_ms)
-            .field("connect_timeout_ms", &self.connect_timeout_ms)
-            .field("shutdown_timeout_ms", &self.shutdown_timeout_ms)
-            .finish()
-    }
 }
 
 impl MsSqlStoredProcConfig {
@@ -183,7 +159,7 @@ impl MsSqlStoredProcConfig {
         self.connection_settings().validate()?;
         drasi_mssql_common::client::validate_literal_credentials(
             &self.user,
-            self.password.as_deref(),
+            self.password.as_ref().map(SecretString::expose),
             true,
         )?;
         ProgressTable::parse(&self.progress_table)?;
@@ -213,7 +189,7 @@ impl MsSqlStoredProcConfig {
     pub fn validate_credentials(&self, identity_bound: bool) -> Result<()> {
         drasi_mssql_common::client::validate_literal_credentials(
             &self.user,
-            self.password.as_deref(),
+            self.password.as_ref().map(SecretString::expose),
             identity_bound,
         )
     }

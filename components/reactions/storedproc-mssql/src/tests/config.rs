@@ -100,7 +100,7 @@ fn debug_output_redacts_the_password() -> Result<()> {
     let config = MsSqlStoredProcConfig::parse(configuration)?;
     let debug = format!("{config:?}");
     assert!(!debug.contains("hunter2-secret"), "{debug}");
-    assert!(debug.contains("[REDACTED]"));
+    assert!(debug.contains("<redacted>"));
     let authentication = crate::Authentication::Sql {
         user: "u".into(),
         password: "hunter2-secret".into(),

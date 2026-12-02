@@ -145,7 +145,7 @@ impl Database {
             .host(&config.host)
             .port(config.port)
             .user(&config.user)
-            .password(&config.password)
+            .password(config.password.expose())
             .dbname(&config.database);
         let (client, connection) = settings.connect(NoTls).await?;
         let driver = RwLock::new(None);
@@ -186,7 +186,7 @@ impl Database {
         let mut config =
             PostgresTransactionConfig::new(host, port, "postgres", "postgres", "live_publication")
                 .with_external_slot("live_slot");
-        config.password = POSTGRES_PASSWORD.into();
+        config.password = drasi_contracts::SecretString::new(POSTGRES_PASSWORD);
         config.tables = vec!["person".into()];
         config.ssl_mode = TlsMode::Prefer;
         config.start_lsn = Some(row.get(0));

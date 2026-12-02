@@ -4,11 +4,10 @@
 //! MySQL replication with directly owned network I/O.
 
 use anyhow::{Context, Result};
-use drasi_contracts::SourceTransactionLimits;
+use drasi_contracts::{SecretString, SourceTransactionLimits};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
-    fmt,
     num::{NonZeroU32, NonZeroU64, NonZeroUsize},
     time::Duration,
 };
@@ -72,14 +71,14 @@ pub fn description(
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MySqlConnectionConfig {
     pub host: String,
     pub port: u16,
     pub database: String,
     pub user: String,
-    pub password: String,
+    pub password: SecretString,
     pub ssl_mode: TlsMode,
     /// How a TLS connection checks the server certificate.
     #[serde(default)]
@@ -90,7 +89,7 @@ pub struct MySqlConnectionConfig {
     pub tls_client_cert_pem: Option<String>,
     /// PKCS#8 private key (PEM) of the client certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls_client_key_pem: Option<String>,
+    pub tls_client_key_pem: Option<SecretString>,
     pub server_id: NonZeroU32,
     pub heartbeat_interval_ms: NonZeroU64,
 }
@@ -110,9 +109,7 @@ impl MySqlConnectionConfig {
                 && self.port != 0
                 && (credentials_bound || !self.user.is_empty())
                 && settings::validate_identifier("database", &self.database).is_ok()
-                && [&self.host, &self.database, &self.user, &self.password]
-                    .iter()
-                    .all(|value| !value.contains('\0')),
+                && self.text_fields().iter().all(|value| !value.contains('\0')),
             "invalid MySQL connection settings"
         );
         anyhow::ensure!(
@@ -120,7 +117,7 @@ impl MySqlConnectionConfig {
             "MySQL protocol byte limit must be between 256 and u32::MAX"
         );
         anyhow::ensure!(
-            [&self.host, &self.database, &self.user, &self.password]
+            self.text_fields()
                 .iter()
                 .map(|value| value.len())
                 .sum::<usize>()
@@ -128,9 +125,9 @@ impl MySqlConnectionConfig {
             "MySQL connection settings exceed protocol byte limit"
         );
         for pem in [
-            &self.tls_ca_pem,
-            &self.tls_client_cert_pem,
-            &self.tls_client_key_pem,
+            self.tls_ca_pem.as_deref(),
+            self.tls_client_cert_pem.as_deref(),
+            self.tls_client_key_pem.as_ref().map(SecretString::expose),
         ] {
             anyhow::ensure!(
                 pem.as_ref().is_none_or(|pem| !pem.is_empty()
@@ -145,22 +142,14 @@ impl MySqlConnectionConfig {
         );
         Ok(())
     }
-}
 
-impl fmt::Debug for MySqlConnectionConfig {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MySqlConnectionConfig")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("database", &self.database)
-            .field("user", &self.user)
-            .field("password", &"[REDACTED]")
-            .field("ssl_mode", &self.ssl_mode)
-            .field("tls_verify", &self.tls_verify)
-            .field("client_certificate", &self.tls_client_cert_pem.is_some())
-            .field("server_id", &self.server_id)
-            .finish_non_exhaustive()
+    fn text_fields(&self) -> [&str; 4] {
+        [
+            &self.host,
+            &self.database,
+            &self.user,
+            self.password.expose(),
+        ]
     }
 }
 
@@ -317,7 +306,7 @@ impl MySqlConfig {
     pub fn with_credentials(&self, user: String, password: String) -> Self {
         let mut config = self.clone();
         config.connection.user = user;
-        config.connection.password = password;
+        config.connection.password = password.into();
         config
     }
 }

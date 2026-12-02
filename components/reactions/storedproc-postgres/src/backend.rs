@@ -95,7 +95,10 @@ impl StoredProcBackend for Postgres {
             !user.is_empty() && !user.contains('\0') && !password.contains('\0'),
             "activation credentials need a nonempty user without NUL"
         );
-        Ok(Login { user, password })
+        Ok(Login {
+            user,
+            password: password.into(),
+        })
     }
 
     fn connector(

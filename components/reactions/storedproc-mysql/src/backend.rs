@@ -8,7 +8,7 @@
 use crate::{config::MySqlStoredProcConfig, management, MYSQL_STOREDPROC};
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::SinkOutputs;
+use drasi_contracts::{SecretString, SinkOutputs};
 use drasi_mysql_common::{
     replication::{MySqlConnectionConfig, ServerVerification},
     storedproc::{
@@ -42,7 +42,7 @@ fn timeouts(config: &MySqlStoredProcConfig) -> Timeouts {
 pub fn endpoint(
     config: &MySqlStoredProcConfig,
     user: String,
-    password: String,
+    password: SecretString,
 ) -> Result<Endpoint> {
     Endpoint::new(
         MySqlConnectionConfig {
@@ -134,7 +134,7 @@ impl StoredProcBackend for MySql {
             (true, Some(credentials)) => {
                 credentials.validate()?;
                 let (user, password) = credentials.try_into_auth_pair()?;
-                endpoint(config, user, password)
+                endpoint(config, user, password.into())
             }
             (true, None) => anyhow::bail!("MySQL sink requires its bound activation credentials"),
             (false, Some(_)) => anyhow::bail!("MySQL sink has no activation credential binding"),

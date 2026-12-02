@@ -57,7 +57,7 @@ pub(crate) fn with_activation(
             let active = activation
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            config.with_credentials(active.user.clone(), active.password.clone())
+            config.with_credentials(active.user.clone(), active.password.expose().to_owned())
         }
         None => config.clone(),
     }

@@ -365,7 +365,7 @@ async fn postgres_erase_after_restart_uses_only_activation_credentials() -> Resu
     let path = tempfile::tempdir()?;
     let mut config = coordinated_config(&database.config);
     config.user = "unprivileged".into();
-    config.password = String::new();
+    config.password = Default::default();
     let progress = progress();
     let mut query = super::query(path.path(), progress.clone()).await?;
     query.start(&lifecycle_ctx::start()).await?;

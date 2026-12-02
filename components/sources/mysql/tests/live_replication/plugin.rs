@@ -135,7 +135,7 @@ pub struct Secrets(pub String);
 
 impl Secrets {
     pub fn of(settings: &MySqlConfig) -> Arc<Self> {
-        Arc::new(Self(settings.connection.password.clone()))
+        Arc::new(Self(settings.connection.password.expose().to_owned()))
     }
 }
 

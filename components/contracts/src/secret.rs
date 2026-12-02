@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// `configuration()` is the persistence hook and must return the configured
 /// value. The Host resolves a secret reference at a declared secret position
 /// before the component sees the value.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SecretString(String);
 
@@ -21,6 +21,22 @@ impl SecretString {
 
     pub fn expose(&self) -> &str {
         &self.0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<String> for SecretString {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl From<&str> for SecretString {
+    fn from(value: &str) -> Self {
+        Self(value.to_owned())
     }
 }
 

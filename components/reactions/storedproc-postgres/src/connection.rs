@@ -6,12 +6,11 @@
 use crate::config::{PostgresStoredProcConfig, TlsMode};
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_contracts::workers::spawn_component_worker;
+use drasi_contracts::{workers::spawn_component_worker, SecretString};
 use drasi_network_common::client_tls::ServerVerification;
 pub use drasi_postgres_common::storedproc::session::ConnectError;
 use drasi_postgres_common::storedproc::session::{Driver, PgSession};
 use drasi_storedproc_common::driver::Connector;
-use std::fmt;
 use tokio_postgres::{Client, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -22,16 +21,10 @@ pub(crate) type DriverResult = Result<(), tokio_postgres::Error>;
 
 /// A user/password pair used for this activation: the configured one, or
 /// host activation credentials that replace it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Login {
     pub user: String,
-    pub password: String,
-}
-
-impl fmt::Debug for Login {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Login([REDACTED])")
-    }
+    pub password: SecretString,
 }
 
 /// Opens sessions for one activation: the configuration's endpoint with
@@ -65,7 +58,7 @@ impl PgConnector {
             .port(config.port)
             .dbname(&config.database)
             .user(&self.login.user)
-            .password(&self.login.password)
+            .password(self.login.password.expose())
             .application_name(APPLICATION_NAME)
             .options(format!(
                 "-c statement_timeout={}",

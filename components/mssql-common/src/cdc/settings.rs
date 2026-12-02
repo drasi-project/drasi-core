@@ -82,10 +82,11 @@ pub enum StartPosition {
     Beginning,
 }
 
+use drasi_contracts::SecretString;
 pub use drasi_contracts::TableKey;
 
 /// SQL Server CDC settings.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CdcSettings {
     #[serde(default = "default_host")]
@@ -98,7 +99,7 @@ pub struct CdcSettings {
     pub user: String,
     /// The only secret field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub password: Option<String>,
+    pub password: Option<SecretString>,
     #[serde(default)]
     pub encryption: Encryption,
     #[serde(default)]
@@ -137,33 +138,6 @@ pub struct CdcSettings {
     pub max_bytes: usize,
     #[serde(default = "default_reconnect_budget")]
     pub reconnect_budget_ms: u64,
-}
-
-impl std::fmt::Debug for CdcSettings {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CdcSettings")
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("database", &self.database)
-            .field("user", &self.user)
-            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
-            .field("encryption", &self.encryption)
-            .field("trust_server_certificate", &self.trust_server_certificate)
-            .field("tls_ca_pem", &self.tls_ca_pem.is_some())
-            .field("host_name_in_certificate", &self.host_name_in_certificate)
-            .field("connect_timeout_ms", &self.connect_timeout_ms)
-            .field("command_timeout_ms", &self.command_timeout_ms)
-            .field("server_time_zone", &self.server_time_zone)
-            .field("tables", &self.tables)
-            .field("table_keys", &self.table_keys)
-            .field("start_position", &self.start_position)
-            .field("barrier_table", &self.barrier_table)
-            .field("poll_interval_ms", &self.poll_interval_ms)
-            .field("max_rows", &self.max_rows)
-            .field("max_bytes", &self.max_bytes)
-            .field("reconnect_budget_ms", &self.reconnect_budget_ms)
-            .finish()
-    }
 }
 
 /// Every top-level settings field, for providers that accept the settings
@@ -230,7 +204,11 @@ impl CdcSettings {
     /// [`Self::validate_credentials`]). No I/O.
     pub fn validate(&self) -> Result<()> {
         self.connection().validate()?;
-        crate::client::validate_literal_credentials(&self.user, self.password.as_deref(), true)?;
+        crate::client::validate_literal_credentials(
+            &self.user,
+            self.password.as_ref().map(SecretString::expose),
+            true,
+        )?;
         for (name, value) in [
             ("connectTimeoutMs", self.connect_timeout_ms),
             ("commandTimeoutMs", self.command_timeout_ms),
@@ -302,7 +280,7 @@ impl CdcSettings {
     pub fn validate_credentials(&self, identity_bound: bool) -> Result<()> {
         crate::client::validate_literal_credentials(
             &self.user,
-            self.password.as_deref(),
+            self.password.as_ref().map(SecretString::expose),
             identity_bound,
         )
     }

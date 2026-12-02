@@ -22,6 +22,7 @@ use tokio::{
 };
 
 use super::{MySqlConnectionConfig, TlsMode};
+use drasi_contracts::SecretString;
 
 const CHUNK: usize = 0xff_ffff;
 pub(super) const SESSION_ATTRIBUTE: &str = "_drasi_session";
@@ -463,7 +464,7 @@ impl Connection {
             let settings = ClientTls::new(
                 config.tls_ca_pem.as_deref(),
                 config.tls_client_cert_pem.as_deref(),
-                config.tls_client_key_pem.as_deref(),
+                config.tls_client_key_pem.as_ref().map(SecretString::expose),
             );
             let ca = settings
                 .ca_certificates()
@@ -481,7 +482,7 @@ impl Connection {
                 config.ssl_mode
             );
         }
-        let scramble = plugin.gen_data(Some(&config.password), &nonce);
+        let scramble = plugin.gen_data(Some(config.password.expose()), &nonce);
         let mut response = Vec::new();
         HandshakeResponse::new(
             scramble.as_deref(),
@@ -519,12 +520,12 @@ impl Connection {
                     plugin = switch.auth_plugin().into_owned();
                     nonce = switch.plugin_data().to_vec();
                     validate_plugin(&plugin, &nonce)?;
-                    let data = plugin.gen_data(Some(&config.password), &nonce);
+                    let data = plugin.gen_data(Some(config.password.expose()), &nonce);
                     packets.send(data.as_deref().unwrap_or(&[])).await?;
                 }
                 [0x01, 0x03] if plugin == AuthPlugin::CachingSha2Password => {}
                 [0x01, 0x04] if plugin == AuthPlugin::CachingSha2Password => {
-                    let mut password = config.password.as_bytes().to_vec();
+                    let mut password = config.password.expose().as_bytes().to_vec();
                     password.push(0);
                     if !encrypted {
                         packets.send(&[0x02]).await?;
