@@ -1377,6 +1377,25 @@ async fn exported_lifetime_order_and_owned_resources_multi_thread() -> anyhow::R
 }
 
 #[tokio::test]
+async fn dispose_while_started_is_refused_before_the_hook() -> anyhow::Result<()> {
+    let harness = Harness::new(Options::default())?;
+    let component = harness.create()?;
+    component.run(INITIALIZE).await?;
+    component.run(START).await?;
+    let refusal = component.begin(DISPOSE, &[]).err().unwrap();
+    assert_eq!(refusal.code, abi::status::FAILED, "{refusal:?}");
+    assert!(
+        refusal.message.contains(lifecycle::DISPOSE_REQUIRES_STOP),
+        "{refusal:?}"
+    );
+    assert_eq!(harness.state.count("dispose"), 0);
+    component.run(STOP).await?;
+    component.run(DISPOSE).await?;
+    assert_eq!(harness.state.count("dispose"), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn defaults_and_disposal_without_activation_are_real_exported_operations(
 ) -> anyhow::Result<()> {
     let harness = Harness::new(Options {
