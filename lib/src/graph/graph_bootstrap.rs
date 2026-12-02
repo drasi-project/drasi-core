@@ -683,16 +683,16 @@ struct SessionState {
     persistent: bool,
     saved: Option<Bytes>,
     written: tokio::sync::Mutex<Option<Bytes>>,
-    sink: ReplyStateSink,
+    replies: ReplyStateSink,
 }
 
 impl SessionState {
-    fn new(request: &BootstrapRequest, sink: ReplyStateSink) -> Self {
+    fn new(request: &BootstrapRequest, replies: ReplyStateSink) -> Self {
         Self {
             persistent: request.persistent,
             saved: request.state.clone(),
             written: Default::default(),
-            sink,
+            replies,
         }
     }
 }
@@ -719,7 +719,7 @@ impl BootstrapState for SessionState {
     async fn write(&self, state: Bytes) -> anyhow::Result<()> {
         let mut written = self.written.lock().await;
         if self.persistent {
-            self.sink.send(state.clone()).await?;
+            self.replies.send(state.clone()).await?;
         }
         *written = Some(state);
         Ok(())

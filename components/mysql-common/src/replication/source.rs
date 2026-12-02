@@ -829,9 +829,9 @@ impl MySqlSource {
     pub fn config(&self) -> &MySqlConfig {
         &self.config
     }
-    /// Reports readiness changes to `sink`.
-    pub fn with_status(mut self, sink: StatusSink) -> Self {
-        self.status = Some(sink);
+    /// Reports readiness changes to `report`.
+    pub fn with_status(mut self, report: StatusSink) -> Self {
+        self.status = Some(report);
         self
     }
     /// Whether a worker is owned (running, or awaiting cleanup).
@@ -876,8 +876,8 @@ impl MySqlSource {
     }
 
     fn report(&self, status: SourceStatus) {
-        if let Some(sink) = &self.status {
-            sink(status);
+        if let Some(report) = &self.status {
+            report(status);
         }
     }
 
@@ -1371,8 +1371,8 @@ impl Worker {
     }
 
     fn report(&self, status: SourceStatus) {
-        if let Some(sink) = &self.status {
-            sink(status);
+        if let Some(report) = &self.status {
+            report(status);
         }
     }
 

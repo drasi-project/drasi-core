@@ -8,7 +8,9 @@ Code (identifiers, file and module names, configuration keys, wire names,
 messages, scripts and CI) must not say "native", "legacy" or "ordinary".
 Rust identifiers and Rust file names must not say "computation", and Rust
 paths must not use a "v1" module namespace: one plugin model exists, so its
-modules have topic names. String literals keep persisted format identifiers
+modules have topic names. They must not say "sink" for the output role (it is
+"reaction") or "bootstrapper" (it is "bootstrap provider"); a few reviewed
+names use "sink" in its general sense. String literals keep persisted format identifiers
 (such as "drasi.computation.schema/v1"), and prose may name the
 ComputationGraph feature. Comments and documentation may use any of these
 words, while the transition is described. The retired crates under
@@ -51,7 +53,26 @@ ALLOWED = [
 ]
 
 # Word parts refused in Rust identifiers and file names (case-insensitive).
-TRANSITIONAL_PARTS = {"computation", "computations"}
+TRANSITIONAL_PARTS = {
+    "computation",
+    "computations",
+    "sink",
+    "sinks",
+    "bootstrapper",
+    "bootstrappers",
+}
+# Reviewed Rust names that use "sink" in its general sense (a destination for
+# values), not as the output component role.
+TRANSITIONAL_ALLOWED_IDENTIFIERS = {
+    # MySQL replication's readiness callback.
+    "StatusSink",
+    "status_sink",
+    # The bootstrap session's reply-state channel.
+    "ReplyStateSink",
+    "state_sink",
+}
+# The standard library's discarding writer.
+SINK_ALLOWED = re.compile(r"\bio::sink\b")
 # A "v1" module path segment, as in `computation::v1::Graph` or `mod v1`.
 V1_SEGMENT = re.compile(r"(?<![\w])v1\s*::|::\s*v1\b|\bmod\s+v1\b")
 # Generated protocol modules (OpenTelemetry's OTLP packages) are versioned by
@@ -229,10 +250,13 @@ def transitional_violations(path, code):
     if not path.endswith(".rs") or path.startswith(TRANSITIONAL_EXCLUDED_PREFIXES):
         return []
     code = V1_ALLOWED.sub(lambda m: " " * len(m.group(0)), rust_without_strings(code))
+    code = SINK_ALLOWED.sub(lambda m: " " * len(m.group(0)), code)
     found = []
     for number, line in enumerate(code.splitlines(), 1):
         for match in IDENTIFIER.finditer(line):
             word = match.group(0)
+            if word in TRANSITIONAL_ALLOWED_IDENTIFIERS:
+                continue
             if any(part.group(0).lower() in TRANSITIONAL_PARTS
                    for part in PART.finditer(word)):
                 found.append((number, word))

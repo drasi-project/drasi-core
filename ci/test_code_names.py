@@ -107,6 +107,37 @@ class CodeNameTests(unittest.TestCase):
         ])
         self.assertEqual(words("src/lib.rs", text), [])
 
+    def test_sink_and_bootstrapper_in_rust_identifiers_are_found(self):
+        text = "\n".join([
+            "struct HttpSinkFactory;",
+            "fn add_graph_sink() {}",
+            "const NETWORK_HTTP_SINK: &str = \"drasi.network/http-sink\";",
+            "let sinks = Vec::new();",
+            "struct FileBootstrapper;",
+        ])
+        self.assertEqual(
+            words("src/lib.rs", text),
+            ["HttpSinkFactory", "add_graph_sink", "NETWORK_HTTP_SINK", "sinks",
+             "FileBootstrapper"],
+        )
+        self.assertEqual(
+            violations("src/sink_delivery.rs", ""), [(0, "src/sink_delivery.rs")]
+        )
+
+    def test_reviewed_general_sinks_and_prose_are_allowed(self):
+        text = "\n".join([
+            "let writer = std::io::sink();",
+            "pub type StatusSink = Arc<dyn Fn(Status)>;",
+            "fn status_sink() {}",
+            "struct ReplyStateSink;",
+            "fn state_sink() {}",
+            "// the old sink kind and its bootstrapper",
+            'const KIND: &str = "a sink";',
+            "struct Reaction;",
+        ])
+        self.assertEqual(words("src/lib.rs", text), [])
+        self.assertEqual(words("ci/tool.py", "sink = 1\n"), [])
+
     def test_transitional_names_are_checked_only_in_rust(self):
         self.assertEqual(words("ci/tool.py", "computation = 'v1'\n"), [])
         self.assertEqual(words("Makefile", "computation::v1:\n"), [])
