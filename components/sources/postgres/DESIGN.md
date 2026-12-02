@@ -104,7 +104,7 @@ kinds.
   carries the source's own number for that position; earlier ones are
   numbered between its saved number and that one. When the main slot has
   confirmed past its position, it resets or fails alone. See the
-  [bootstrap library](../../bootstrappers/postgres/README.md#catch-up-of-a-returning-subscriber).
+  [bootstrap library](../../bootstrap/postgres/README.md#catch-up-of-a-returning-subscriber).
 - **Binding.** Every configuration declares catch-up in its coordination
   offer (`catch_up`), required with `coordinatedSnapshot` and optional
   without it. The source does not re-read for a returning subscriber, so the

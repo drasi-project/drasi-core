@@ -682,7 +682,7 @@ creates; there is no coordinator dependency to declare, and they never read
 the source's configuration. Every session carries the requesting query's
 labels and, for a provider serving a source's namespace, the served source
 and stream from the graph relation (`BootstrapSession`). See the
-[bootstrap provider standard](../bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap provider standard](../bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
 
 A consumer bootstraps either from its inputs' `snapshot` outputs or from one
 local provider connected directly to its `bootstrap` input. With a local
@@ -1813,7 +1813,7 @@ Ordinary factories and standalone file bootstrap need no coordinator.
 
 The independent `drasi_plugin_bootstrap_v1` entry point exposes
 `PluginDefinition::with_bootstrap_factories`. Bootstrap-only libraries use
-`PluginDefinition::new_with_bootstrap(id, version, Vec::new(), bootstrappers, schemas)`
+`PluginDefinition::new_with_bootstrap(id, version, Vec::new(), bootstrap_providers, schemas)`
 instead of registering a dummy processing component. Empty libraries still
 reject, and the host validates the complete factory catalogue at load time.
 Metadata-only inspection validates the advertised extension table without
@@ -1865,7 +1865,7 @@ snapshot/handover commits, reconstruction without resnapshotting, and preserved
 initialization intent after cancelled startup. These coordinated-recovery cases
 are framework fixtures, not a migrated production live database source.
 The independent
-[`drasi-bootstrap-sqlite`](../bootstrappers/sqlite)
+[`drasi-bootstrap-sqlite`](../bootstrap/sqlite)
 library now provides ordinary read-only file snapshots and is exercised through
 real native C entry points, including errors, stream replacement and two hosted
 queries on both runtime flavors. It deliberately has no durable handover or

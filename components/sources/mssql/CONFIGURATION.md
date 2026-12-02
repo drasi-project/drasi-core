@@ -2,7 +2,7 @@
 
 `drasi.mssql/changes` takes one flat camelCase object: `stream` plus the
 shared settings below. The bootstrap providers in
-[`drasi-bootstrap-mssql`](../../bootstrappers/mssql) take the
+[`drasi-bootstrap-mssql`](../../bootstrap/mssql) take the
 same settings beside their `source`, `stream` and `labels`, so the source
 and its provider select the same tables and keys, map values identically and
 compute one binding.

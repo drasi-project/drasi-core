@@ -523,7 +523,7 @@ handling instead of becoming an unsendable multi-input request.
 
 ## HTTP bootstrap
 
-The [HTTP bootstrap](../bootstrappers/http/README.md) is a bootstrap-only
+The [HTTP bootstrap](../bootstrap/http/README.md) is a bootstrap-only
 library using the shared legacy REST reader, authentication/OAuth, pagination,
 parsing and response mapping. Bind a provider to a query in the hosting DrasiLib
 graph, with the same source/element identity as its live source. Bounded output,

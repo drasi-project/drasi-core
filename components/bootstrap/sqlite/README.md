@@ -1,4 +1,4 @@
-# SQLite bootstrappers
+# SQLite bootstrap providers
 
 Independent bootstrap library (ComputationGraph ABI 0.1.0),
 implementation/configuration version `1`. It exports no processing component,

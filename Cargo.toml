@@ -55,11 +55,11 @@ members = [
   "components/sources/sqlite",
 
   # Bootstrap providers
-  "components/bootstrappers/http",
-  "components/bootstrappers/mssql",
-  "components/bootstrappers/mysql",
-  "components/bootstrappers/postgres",
-  "components/bootstrappers/sqlite",
+  "components/bootstrap/http",
+  "components/bootstrap/mssql",
+  "components/bootstrap/mysql",
+  "components/bootstrap/postgres",
+  "components/bootstrap/sqlite",
 
   # Transformers
   "components/transformers/arithmetic",
@@ -139,11 +139,11 @@ drasi-plugin-abi = { version = "0.11.3", path = "components/plugin-abi" }
 drasi-contracts = { version = "0.11.3", path = "components/contracts" }
 drasi-query-common = { version = "0.11.3", path = "components/query-common" }
 drasi-plugin-sdk = { version = "0.11.3", path = "components/plugin-sdk" }
-drasi-bootstrap-http = { version = "0.11.3", path = "components/bootstrappers/http" }
-drasi-bootstrap-mysql = { version = "0.11.3", path = "components/bootstrappers/mysql" }
-drasi-bootstrap-mssql = { path = "components/bootstrappers/mssql" }
-drasi-bootstrap-postgres = { version = "0.11.3", path = "components/bootstrappers/postgres" }
-drasi-bootstrap-sqlite = { version = "0.11.3", path = "components/bootstrappers/sqlite" }
+drasi-bootstrap-http = { version = "0.11.3", path = "components/bootstrap/http" }
+drasi-bootstrap-mysql = { version = "0.11.3", path = "components/bootstrap/mysql" }
+drasi-bootstrap-mssql = { path = "components/bootstrap/mssql" }
+drasi-bootstrap-postgres = { version = "0.11.3", path = "components/bootstrap/postgres" }
+drasi-bootstrap-sqlite = { version = "0.11.3", path = "components/bootstrap/sqlite" }
 drasi-bridge-common = { version = "0.11.3", path = "components/bridge-common" }
 drasi-middleware-common = { version = "0.11.3", path = "components/middleware-common" }
 drasi-network-common = { version = "0.11.3", path = "components/network-common" }

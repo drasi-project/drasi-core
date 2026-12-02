@@ -108,7 +108,7 @@ pub struct CoordinatorDescription {
     pub catch_up: bool,
 }
 
-/// A query-scoped pairing supplied only to its independently loaded bootstrapper.
+/// A query-scoped pairing supplied only to its independently loaded bootstrap provider.
 /// It can acquire a bootstrap provider, but cannot run SQL or mutate progress.
 pub struct SourceBootstrapPairing {
     raw: SourceBootstrapV1,

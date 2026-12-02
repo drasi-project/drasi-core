@@ -2,7 +2,7 @@
 
 Every factory takes one flat camelCase object: the mode fields, plus the
 shared settings below. The coordinated bootstrap providers in
-[`drasi-bootstrap-postgres`](../../bootstrappers/postgres) take the
+[`drasi-bootstrap-postgres`](../../bootstrap/postgres) take the
 same settings beside their `source` and `stream`, so the source and its
 provider compute one binding and one managed slot identity.
 

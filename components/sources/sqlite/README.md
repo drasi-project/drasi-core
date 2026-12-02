@@ -47,7 +47,7 @@ worker.
 
 For coordinated initialization set `coordinatedSnapshot: true` and add one
 paired bootstrap provider node
-from [`drasi-bootstrap-sqlite`](../../bootstrappers/sqlite)
+from [`drasi-bootstrap-sqlite`](../../bootstrap/sqlite)
 (`drasi.sqlite/coordinated-bootstrap`), and connect its `snapshot` output to
 the source's `bootstrap` input. The paired factory takes no configuration
 (`{}`) and no `source_progress` binding. The source creates its own

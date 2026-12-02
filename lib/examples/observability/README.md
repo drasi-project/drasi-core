@@ -244,7 +244,7 @@ SQL → PostgreSQL logical replication → postgres-query → postgres-output
 The runner creates an empty `trace_items` table and publication/slot
 `drasi_trace_demo`, waits for replication readiness, then seeds a live insert.
 It verifies the trace and telemetry, exercises SQL insert/update/delete, and
-establishes an observation baseline. There is **no bootstrapper**, HTTP source,
+establishes an observation baseline. There is **no bootstrap provider**, HTTP source,
 or database-state recovery demonstration.
 
 The dashboard displays the PostgreSQL topology, its own query/handling counters,

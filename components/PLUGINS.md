@@ -17,11 +17,11 @@ checks every plugin library independently, including its build dependencies.
 
 | Role | Crate | Component kind / family modes | Hosting |
 |---|---|---|---|
-| Bootstrap | [drasi-bootstrap-http](bootstrappers/http) | `drasi.network/http-bootstrap` | Dynamic or Rust SDK |
-| Bootstrap | [drasi-bootstrap-mysql](bootstrappers/mysql) | [Coordinated and standalone MySQL factories](bootstrappers/mysql/README.md) | Dynamic or Rust SDK |
-| Bootstrap | [drasi-bootstrap-mssql](bootstrappers/mssql) | `drasi.mssql/coordinated-bootstrap`, `drasi.mssql/snapshot` | Dynamic or Rust SDK; qualification deferred |
-| Bootstrap | [drasi-bootstrap-postgres](bootstrappers/postgres) | `drasi.postgres/coordinated-bootstrap`, `drasi.postgres/coordinated-row-bootstrap`, `drasi.postgres/snapshot` | Dynamic or Rust SDK |
-| Bootstrap | [drasi-bootstrap-sqlite](bootstrappers/sqlite) | `drasi.sqlite/snapshot`, `drasi.sqlite/coordinated-bootstrap` | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-http](bootstrap/http) | `drasi.network/http-bootstrap` | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-mysql](bootstrap/mysql) | [Coordinated and standalone MySQL factories](bootstrap/mysql/README.md) | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-mssql](bootstrap/mssql) | `drasi.mssql/coordinated-bootstrap`, `drasi.mssql/snapshot` | Dynamic or Rust SDK; qualification deferred |
+| Bootstrap | [drasi-bootstrap-postgres](bootstrap/postgres) | `drasi.postgres/coordinated-bootstrap`, `drasi.postgres/coordinated-row-bootstrap`, `drasi.postgres/snapshot` | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-sqlite](bootstrap/sqlite) | `drasi.sqlite/snapshot`, `drasi.sqlite/coordinated-bootstrap` | Dynamic or Rust SDK |
 | Source | [drasi-source-counter](sources/counter) | `drasi.standard/volatile-counter` | Dynamic or Rust SDK |
 | Source | [drasi-source-http](sources/http) | `drasi.network/http-source` | Dynamic or Rust SDK |
 | Source and bootstrap | [drasi-source-mock](sources/mock) | `drasi.standard/mock`, `drasi.standard/mock-bootstrap` | Dynamic or Rust SDK; volatile synthetic data for tests and demos |
@@ -56,7 +56,7 @@ checks every plugin library independently, including its build dependencies.
 Production components follow the
 [source standard](sources/SOURCE-GUIDE.md), the
 [reaction standard](reactions/REACTION-GUIDE.md), the
-[bootstrap provider standard](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md)
+[bootstrap provider standard](bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md)
 and the [transformer standard](transformers/TRANSFORMER-GUIDE.md).
 
 Registration is not qualification. The selected MySQL and SQLite scopes have
@@ -170,7 +170,7 @@ returning persistent subscriber catches up through its bootstrap request: a
 paired provider answers from the source's history (`open_catch_up`), or a
 source that re-reads its live stream declares `reread_check`. The
 [source standard](sources/SOURCE-GUIDE.md#declared-services) and the
-[bootstrap provider standard](bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md#catch-up)
+[bootstrap provider standard](bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md#catch-up)
 give the rules. Standalone transformers and
 handled reactions may opt into host-only volatile `input_progress`; transaction
 participation remains a separate mode and does not make that tracker persistent.

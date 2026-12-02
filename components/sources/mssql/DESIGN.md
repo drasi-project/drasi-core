@@ -27,7 +27,7 @@ One envelope per CDC row change (`GraphChangeCodec`), replayed from the
 source's port view (`source_progress`): the oldest committed cursor of its
 running subscribers. Initial data comes from the
 paired providers in
-[`drasi-bootstrap-mssql`](../../bootstrappers/mssql), which take
+[`drasi-bootstrap-mssql`](../../bootstrap/mssql), which take
 the same settings.
 
 ## Architecture
@@ -276,7 +276,7 @@ SNAPSHOT-isolation view while no selected-table write can commit, commits a
 marker row into the administrator-provisioned `barrierTable` in the
 transaction that releases the locks, waits for it in the barrier's change
 table and returns that LSN as the cut. The scan reads row versions and never
-blocks writers (see the bootstrapper README). Each marker's `token` is a
+blocks writers (see the bootstrap provider README). Each marker's `token` is a
 `uniqueidentifier` whose first 64 bits derive from the graph and **this
 source** (`SHA-256("drasi.mssql/marker/v1", graph, source)`), with 64 random
 bits after. The provider deletes its marker after every attempt; a crash or
@@ -285,7 +285,7 @@ failed cleanup can leave one behind.
 **The source owns its markers.** Erasing removal deletes every marker with
 this source's prefix (`DELETE … WHERE UPPER(LEFT(CONVERT(char(36), token),
 18)) = @prefix`), and nothing else; a missing barrier table or no matching
-rows is success, so a retry is safe. The bootstrapper does **not** sweep:
+rows is success, so a retry is safe. The bootstrap provider does **not** sweep:
 bootstrap providers have no erase hook, and a startup sweep could delete
 the marker of a snapshot still in progress. Without `barrierTable` the
 source owns no external state and erase is a documented no-op. Erase

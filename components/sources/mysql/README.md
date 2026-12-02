@@ -48,7 +48,7 @@ Minimal configuration:
 ```
 
 Initial data comes from the paired providers in
-[`drasi-bootstrap-mysql`](../../bootstrappers/mysql), which take the
+[`drasi-bootstrap-mysql`](../../bootstrap/mysql), which take the
 same flat settings. MariaDB is not supported.
 
 ## Qualification

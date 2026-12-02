@@ -1297,7 +1297,7 @@ the [`components`](../components/PLUGINS.md) type folders,
 with guides for writing [sources](../components/sources/SOURCE-GUIDE.md),
 [transformers](../components/transformers/TRANSFORMER-GUIDE.md),
 [reactions](../components/reactions/REACTION-GUIDE.md) and
-[bootstrap providers](../components/bootstrappers/BOOTSTRAP-PROVIDER-GUIDE.md).
+[bootstrap providers](../components/bootstrap/BOOTSTRAP-PROVIDER-GUIDE.md).
 Built-in application components are described in
 [application components](docs/application-components.md).
 

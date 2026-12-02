@@ -40,7 +40,7 @@ Minimal configuration (a managed slot, created by the source on first start):
 ```
 
 Initial data comes from the paired providers in
-[`drasi-bootstrap-postgres`](../../bootstrappers/postgres), which
+[`drasi-bootstrap-postgres`](../../bootstrap/postgres), which
 take the same settings.
 
 ## Qualification

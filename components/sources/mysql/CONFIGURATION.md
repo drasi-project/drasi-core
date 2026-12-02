@@ -2,7 +2,7 @@
 
 Every factory takes one flat camelCase object. The shared fields below are
 also accepted by the MySQL bootstrap providers
-([`drasi-bootstrap-mysql`](../../bootstrappers/mysql)), which add
+([`drasi-bootstrap-mysql`](../../bootstrap/mysql)), which add
 `source` and `stream`. Unknown fields are rejected. Design: [DESIGN.md](DESIGN.md).
 
 ```json

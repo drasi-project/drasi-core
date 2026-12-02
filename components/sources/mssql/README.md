@@ -37,7 +37,7 @@ Minimal configuration (flat; `password` is the only secret):
 ```
 
 Initial data comes from the paired providers in
-[`drasi-bootstrap-mssql`](../../bootstrappers/mssql), which take
+[`drasi-bootstrap-mssql`](../../bootstrap/mssql), which take
 the same settings.
 
 ## Qualification
