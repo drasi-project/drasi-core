@@ -635,7 +635,6 @@ impl PluginComponent for GrpcReaction {
     /// The reaction owns no destination-side state; `Preserve` and `Erase` are
     /// idempotent no-ops.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        self.connection = None;
         Ok(())
     }
 }

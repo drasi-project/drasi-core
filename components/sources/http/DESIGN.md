@@ -145,7 +145,10 @@ changed fields wins.
 
 - **Pause (in place):** settings read per request. A swap is atomic per
   request: a handler keeps the settings snapshot it loaded.
-- **Stop (restart):** settings bound when the listener starts.
+- **Stop (restart):** settings bound when the listener starts, including the
+  ingress settings every network source shares (`timeoutMs`,
+  `maxMessageBytes`, `ingressCapacity`), whose boundary is declared once in
+  `drasi_network_common::update` so the HTTP, gRPC and OTel sources agree.
 - **Replace:** the stream.
 
 [CONFIGURATION.md](CONFIGURATION.md#updates) lists the boundary for every field.

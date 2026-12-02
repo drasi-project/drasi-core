@@ -12,6 +12,7 @@ use drasi_contracts::{ComponentDescriptor, GraphChangeCodec, OutputEnvelope};
 use drasi_network_common::grpc_incoming::IncomingOptions;
 use drasi_network_common::ingress::{Ingress, SourceRuntime};
 use drasi_network_common::server::{self, ServerOptions};
+use drasi_network_common::update::IngressFields;
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
@@ -87,16 +88,18 @@ pub(crate) fn plan(current: &OtelSourceConfig, proposed: &OtelSourceConfig) -> A
     planner.field("protocols", c.protocols != p.protocols, Stop);
     planner.field("grpcPort", c.grpc_port != p.grpc_port, Stop);
     planner.field("httpPort", c.http_port != p.http_port, Stop);
-    planner.field("timeoutMs", c.timeout_ms != p.timeout_ms, Stop);
-    planner.field(
-        "ingressCapacity",
-        c.ingress_capacity != p.ingress_capacity,
-        Stop,
-    );
-    planner.field(
-        "maxMessageBytes",
-        c.max_message_bytes != p.max_message_bytes,
-        Stop,
+    drasi_network_common::update::ingress_fields(
+        &mut planner,
+        IngressFields {
+            timeout_ms: c.timeout_ms,
+            max_message_bytes: c.max_message_bytes,
+            ingress_capacity: c.ingress_capacity,
+        },
+        IngressFields {
+            timeout_ms: p.timeout_ms,
+            max_message_bytes: p.max_message_bytes,
+            ingress_capacity: p.ingress_capacity,
+        },
     );
     let mut current_projection = c.clone();
     current_projection.metric_identity_attributes = p.metric_identity_attributes.clone();
@@ -231,9 +234,6 @@ impl PluginComponent for OtelSource {
     /// the admission journal belong to the Host, which erases them on an
     /// erasing disposal; there is nothing else to remove.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        if self.runtime.is_running() {
-            return Err(anyhow::anyhow!("dispose requires a stopped source").into());
-        }
         Ok(())
     }
 }

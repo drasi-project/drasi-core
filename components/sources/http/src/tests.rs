@@ -165,7 +165,7 @@ fn assessment_matrix() -> Result<()> {
             (current.clone(), Some(UpdateBoundary::Pause)),
             (
                 with(current.clone(), json!({"timeoutMs": 5000})),
-                Some(UpdateBoundary::Pause),
+                Some(UpdateBoundary::Stop),
             ),
             (
                 with(current.clone(), json!({"authToken": TOKEN})),
@@ -178,6 +178,10 @@ fn assessment_matrix() -> Result<()> {
             (
                 with(current.clone(), json!({"maxBatchEvents": 7})),
                 Some(UpdateBoundary::Pause),
+            ),
+            (
+                with(current.clone(), json!({"maxMessageBytes": 1024})),
+                Some(UpdateBoundary::Stop),
             ),
             (
                 with(current.clone(), json!({"port": 9001})),

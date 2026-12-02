@@ -380,9 +380,6 @@ impl PluginComponent for PolicyTransformer {
     /// `Erase` discards the retained inputs, decisions and pending
     /// re-evaluations and retires the snapshot reader.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        if self.started {
-            return Err(anyhow::anyhow!("stop the policy transformer before disposing it").into());
-        }
         if ctx.erases_owned_state() && !self.retired {
             self.output.retire()?;
             self.inputs.clear();

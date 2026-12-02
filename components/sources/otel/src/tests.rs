@@ -851,17 +851,9 @@ async fn tls_listeners_serve_grpc_and_http() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn abort_stop_ends_promptly_and_dispose_requires_stop() -> Result<()> {
+async fn abort_stop_ends_promptly() -> Result<()> {
     let port = free_port();
     let mut source = started(grpc_config(port)).await?;
-    assert!(source
-        .dispose(&contexts::dispose(
-            drasi_plugin_sdk::lifecycle::DisposeReason::Shutdown,
-            drasi_plugin_sdk::lifecycle::StateIntent::Preserve,
-            1,
-        )?)
-        .await
-        .is_err());
     tokio::time::timeout(
         Duration::from_secs(5),
         source.stop(&contexts::stop(StopMode::Abort)),

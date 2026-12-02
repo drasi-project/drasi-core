@@ -26,6 +26,7 @@ use axum::{
 };
 use drasi_contracts::{ComponentDescriptor, ComponentId, OutputEnvelope, SourceSchemaReader};
 use drasi_core_types::schema::SourceSchema;
+use drasi_network_common::update::IngressFields;
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
@@ -88,11 +89,13 @@ impl HttpSource {
 
 /// Classifies each configuration change by the weakest safe boundary.
 ///
-/// * Pause (in place): values read per request — deadlines, size and batch
-///   limits, tokens, rate limits, webhook routes, mappings and authentication.
+/// * Pause (in place): values read per request — the batch limit, tokens,
+///   rate limits, webhook routes, mappings and authentication.
 /// * Stop (restart): anything bound when the listener starts — address, port,
-///   capacity, connection limits, TLS, adaptive prefetch, CORS and switching
-///   webhook mode on or off.
+///   the shared ingress settings (`timeoutMs`, `maxMessageBytes`,
+///   `ingressCapacity`; see `drasi_network_common::update`), connection
+///   limits, TLS, adaptive prefetch, CORS and switching webhook mode on or
+///   off.
 /// * Replace: the output stream.
 pub(crate) fn plan(current: &HttpSourceConfig, proposed: &HttpSourceConfig) -> Assessment {
     use UpdateBoundary::*;
@@ -101,11 +104,6 @@ pub(crate) fn plan(current: &HttpSourceConfig, proposed: &HttpSourceConfig) -> A
     planner.field("stream", c.stream != p.stream, Replace);
     c.listener.plan(&p.listener, &mut planner);
     planner.field("port", c.port != p.port, Stop);
-    planner.field(
-        "ingressCapacity",
-        c.ingress_capacity != p.ingress_capacity,
-        Stop,
-    );
     planner.field("adaptive", c.adaptive != p.adaptive, Stop);
     planner.field("webhookMode", c.webhook_mode() != p.webhook_mode(), Stop);
     planner.field(
@@ -114,11 +112,18 @@ pub(crate) fn plan(current: &HttpSourceConfig, proposed: &HttpSourceConfig) -> A
         Stop,
     );
     planner.field("webhooks", c.webhooks != p.webhooks, Pause);
-    planner.field("timeoutMs", c.timeout_ms != p.timeout_ms, Pause);
-    planner.field(
-        "maxMessageBytes",
-        c.max_message_bytes != p.max_message_bytes,
-        Pause,
+    drasi_network_common::update::ingress_fields(
+        &mut planner,
+        IngressFields {
+            timeout_ms: c.timeout_ms,
+            max_message_bytes: c.max_message_bytes,
+            ingress_capacity: c.ingress_capacity,
+        },
+        IngressFields {
+            timeout_ms: p.timeout_ms,
+            max_message_bytes: p.max_message_bytes,
+            ingress_capacity: p.ingress_capacity,
+        },
     );
     planner.field(
         "maxBatchEvents",
@@ -213,9 +218,6 @@ impl PluginComponent for HttpSource {
     /// channel. Erasing disposal therefore has nothing to remove and is
     /// idempotent.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        if self.runtime.is_running() {
-            return Err(anyhow::anyhow!("dispose requires a stopped source").into());
-        }
         Ok(())
     }
 }

@@ -18,9 +18,9 @@ descriptions and defaults.
 | `stream` | string | required | Nonempty stream ID. It must match the graph's stream binding and, when durable, the QoS channel's stream. | Replace |
 | `host` | string | `127.0.0.1` | Literal IP address. A non-loopback address needs authentication (see [Exposure](#exposure)). | Stop |
 | `port` | integer | `9000` | `0..=65535`. `0` picks a free port, which is shown only in the log. | Stop |
-| `timeoutMs` | integer | `60000` | ≥ 1. Deadline for reading a request body, and separately for admitting it. | Pause |
+| `timeoutMs` | integer | `60000` | ≥ 1. Deadline for reading a request body, and separately for admitting it. | Stop |
 | `ingressCapacity` | integer | `1024` | `1..=1048576`. Concurrent admitting requests, and the volatile queue bound. | Stop |
-| `maxMessageBytes` | integer | `2097152` | `1..=33554432`. Maximum request body. | Pause |
+| `maxMessageBytes` | integer | `2097152` | `1..=33554432`. Maximum request body. | Stop |
 | `maxBatchEvents` | integer | `1024` | `1..=1048576`. Events per batch request, and mappings per webhook route. | Pause |
 | `maxConnections` | integer | `1024` | `1..=65536`. Open connections; excess connections are closed at once. | Stop |
 | `headerReadTimeoutMs` | integer | `10000` | `1..=600000`. Deadline for a client to send complete headers, and for a TLS handshake. | Stop |

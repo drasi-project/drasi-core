@@ -36,6 +36,8 @@ pub mod retry;
 pub mod security;
 #[cfg(feature = "listener")]
 pub mod server;
+#[cfg(feature = "ingress")]
+pub mod update;
 pub mod wire;
 
 /// The TLS acceptor used by the shared listener, for transports that run

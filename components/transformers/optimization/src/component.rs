@@ -447,9 +447,6 @@ impl PluginComponent for Optimization {
 
     /// Erase removes the dataset, the published result and the snapshot.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        if self.started {
-            return Err(anyhow::anyhow!("stop the optimization before removing its state").into());
-        }
         if ctx.erases_owned_state() {
             self.abandon_job();
             self.output.retire()?;

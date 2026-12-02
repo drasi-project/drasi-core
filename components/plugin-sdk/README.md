@@ -436,6 +436,10 @@ instance-lifetime resources for restart. Disposal is final, includes partially
 initialized and never-started objects, and must be awaited before ABI release.
 Its context carries a `DisposeReason` (`Shutdown`, `Removal`, `Replacement`,
 `InitializationFailure`), a `StateIntent` and an attempt number.
+The SDK refuses `DISPOSE` while the component is started, starting or stopping
+(including after a failed stop) with one message, "dispose requires a stopped
+component; stop it (and retry a failed stop) first", before the hook runs; a
+component's `dispose` neither checks this itself nor stops itself.
 Release/`Drop` only releases references; it never invokes or acknowledges
 asynchronous disposal.
 

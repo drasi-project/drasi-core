@@ -225,12 +225,8 @@ impl PluginComponent for LogReaction {
     }
 
     /// The reaction owns no state: emitted lines belong to the log destination.
-    /// `Preserve` and `Erase` are idempotent no-ops. Dispose is refused while
-    /// the reaction is running.
+    /// `Preserve` and `Erase` are idempotent no-ops.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        if self.started {
-            return Err(anyhow::anyhow!("dispose requires a stopped log reaction").into());
-        }
         Ok(())
     }
 }

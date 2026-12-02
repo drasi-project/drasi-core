@@ -12,6 +12,7 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{ComponentDescriptor, OutputEnvelope};
+use drasi_network_common::update::IngressFields;
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleResult, PauseContext,
     ResumeContext, StartContext, StopContext, UpdateBoundary,
@@ -75,16 +76,18 @@ pub(crate) fn plan(current: &GrpcSourceConfig, proposed: &GrpcSourceConfig) -> A
     planner.field("stream", c.stream != p.stream, Replace);
     c.listener.plan(&p.listener, &mut planner);
     planner.field("port", c.port != p.port, Stop);
-    planner.field("timeoutMs", c.timeout_ms != p.timeout_ms, Stop);
-    planner.field(
-        "ingressCapacity",
-        c.ingress_capacity != p.ingress_capacity,
-        Stop,
-    );
-    planner.field(
-        "maxMessageBytes",
-        c.max_message_bytes != p.max_message_bytes,
-        Stop,
+    drasi_network_common::update::ingress_fields(
+        &mut planner,
+        IngressFields {
+            timeout_ms: c.timeout_ms,
+            max_message_bytes: c.max_message_bytes,
+            ingress_capacity: c.ingress_capacity,
+        },
+        IngressFields {
+            timeout_ms: p.timeout_ms,
+            max_message_bytes: p.max_message_bytes,
+            ingress_capacity: p.ingress_capacity,
+        },
     );
     planner.field(
         "maxConcurrentStreams",
@@ -176,9 +179,6 @@ impl PluginComponent for GrpcSource {
     /// The source owns no persistent state; durable admission journals belong
     /// to the host's QoS channel. Erasing disposal is an idempotent no-op.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        if self.runtime.is_running() {
-            return Err(anyhow::anyhow!("dispose requires a stopped source").into());
-        }
         Ok(())
     }
 }

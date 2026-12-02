@@ -57,6 +57,11 @@ pub(super) struct Lifecycle {
     pub applied: Option<ApplyUpdateRequest>,
 }
 
+/// The refusal of a DISPOSE while the component is started, starting or
+/// stopping (including after a failed STOP, which must be retried first).
+pub(crate) const DISPOSE_REQUIRES_STOP: &str =
+    "dispose requires a stopped component; stop it (and retry a failed stop) first";
+
 fn matches_current_description(current: &CreateRequest, state: &Lifecycle) -> bool {
     let accepted = &state.request;
     // Compare the wire description, not execution-only construction annotations.
@@ -202,10 +207,10 @@ impl StateAdministration {
                 if state.disposed {
                     return Ok(true);
                 }
+                // The one dispose-while-running guard: components do not
+                // check this themselves.
                 if state.activation != Activation::Stopped {
-                    return Err(Failure::failed(
-                        "disposal requires successful activation cleanup",
-                    ));
+                    return Err(Failure::failed(DISPOSE_REQUIRES_STOP));
                 }
                 if state.initialization == Initialization::Incomplete
                     && request.intent != StateIntent::Preserve
