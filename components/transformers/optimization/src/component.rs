@@ -101,6 +101,8 @@ pub(crate) struct Optimization {
     /// Discards results of jobs started before a stop or update.
     generation: u64,
     job: Option<Job>,
+    /// Cancelled jobs whose threads may still be running; Stop waits for them.
+    abandoned: Vec<Job>,
     events: Events,
     wake: Arc<Wake>,
     /// Signature of the last fully solved model, skipped when unchanged.
@@ -147,6 +149,7 @@ impl Optimization {
             last_change: None,
             generation: 0,
             job: None,
+            abandoned: Vec::new(),
             events: Arc::new(Mutex::new(VecDeque::new())),
             wake: Wake::new(),
             last_signature: None,
@@ -206,7 +209,9 @@ impl Optimization {
         self.generation += 1;
         if let Some(job) = self.job.take() {
             job.cancel.store(true, Ordering::Release);
+            self.abandoned.push(job);
         }
+        self.abandoned.retain(|job| !job.is_finished());
         if let Ok(mut events) = self.events.lock() {
             events.clear();
         }
@@ -431,7 +436,10 @@ impl PluginComponent for Optimization {
 
     /// Discards in-flight and pending solves. Drain and Abort are the same:
     /// the published rows are already complete for the inputs they reflect.
-    async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
+    /// Returns once every cancelled solve's thread has ended (a solve stops
+    /// at its next scenario, within `scenarioTimeLimitMs`); past the hook's
+    /// deadline the error is retryable and the threads stay owned.
+    async fn stop(&mut self, ctx: &StopContext) -> LifecycleResult {
         self.abandon_job();
         self.dirty = false;
         self.first_dirty = None;
@@ -442,6 +450,23 @@ impl PluginComponent for Optimization {
         self.started = false;
         self.paused = false;
         self.reschedule();
+        while let Some(job) = self.abandoned.last_mut() {
+            match ctx.deadline() {
+                Some(deadline) => {
+                    if tokio::time::timeout_at(deadline, job.finish())
+                        .await
+                        .is_err()
+                    {
+                        return Err(LifecycleError::retryable(anyhow::anyhow!(
+                            "a cancelled optimization solve did not end before the stop deadline; \
+                             it stays owned and a later stop waits for it"
+                        )));
+                    }
+                }
+                None => job.finish().await,
+            }
+            self.abandoned.pop();
+        }
         Ok(())
     }
 

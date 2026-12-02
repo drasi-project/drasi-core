@@ -185,9 +185,29 @@ impl WakeupSource for Wake {
 
 pub(crate) type Events = Arc<Mutex<VecDeque<(u64, JobEvent)>>>;
 
-/// A running job. Cancellation is honoured between scenarios.
+/// A running job, owned until its thread has ended. Cancellation is
+/// honoured between scenarios.
 pub(crate) struct Job {
     pub cancel: Arc<AtomicBool>,
+    finished: watch::Receiver<bool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Job {
+    /// Whether the job thread has ended (or is ending).
+    pub(crate) fn is_finished(&self) -> bool {
+        *self.finished.borrow()
+    }
+
+    /// Waits for the job thread to end, then joins it.
+    pub(crate) async fn finish(&mut self) {
+        // A sender dropped without a send also means the thread ended.
+        let _ = self.finished.wait_for(|finished| *finished).await;
+        if let Some(thread) = self.thread.take() {
+            // The thread signals as its last step, so this join is immediate.
+            let _ = thread.join();
+        }
+    }
 }
 
 /// Starts a job thread for `generation`.
@@ -201,7 +221,8 @@ pub(crate) fn spawn(
 ) -> Result<Job> {
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
-    std::thread::Builder::new()
+    let (done, finished) = watch::channel(false);
+    let thread = std::thread::Builder::new()
         .name("drasi-optimization".into())
         .spawn(move || {
             let push = |event: JobEvent| {
@@ -231,6 +252,45 @@ pub(crate) fn spawn(
                 })));
             }
             push(JobEvent::Finished);
+            done.send_replace(true);
         })?;
-    Ok(Job { cancel })
+    Ok(Job {
+        cancel,
+        finished,
+        thread: Some(thread),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_cancelled_job_is_owned_until_its_thread_ends() -> Result<()> {
+        let config = OptimizationConfig::parse(serde_json::json!({
+            "stream": "plan/out",
+            "sets": [{"name": "items", "label": "Item", "key": ["name"]}],
+            "variables": [{"name": "take", "type": "binary", "over": "items"}],
+            "objectives": [{
+                "name": "count", "sense": "maximize",
+                "terms": [{"variable": "take"}]
+            }]
+        }))?;
+        let events: Events = Arc::default();
+        let mut job = spawn(
+            Arc::new(config),
+            Vec::new(),
+            None,
+            1,
+            events.clone(),
+            Wake::new(),
+        )?;
+        job.cancel.store(true, Ordering::Release);
+        tokio::time::timeout(std::time::Duration::from_secs(10), job.finish()).await?;
+        assert!(job.is_finished());
+        assert!(job.thread.is_none(), "the thread was joined");
+        let events = events.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        assert!(matches!(events.back(), Some((1, JobEvent::Finished))));
+        Ok(())
+    }
 }

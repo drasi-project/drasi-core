@@ -30,7 +30,9 @@ The solver is [`good_lp`](https://crates.io/crates/good_lp) with the pure-Rust
   not depend on input order.
 - **Lifecycle.** The output is volatile and owns no durable state.
   - `Pause` stops launching solves and stops publication; `Resume` catches up.
-  - `Stop` abandons in-flight work; drain behaves like abort.
+  - `Stop` abandons in-flight work; drain behaves like abort. It returns once
+    every cancelled solve thread has ended (a solve stops at its next
+    scenario); past the deadline it fails retryably and keeps the threads.
   - `Dispose` with erase clears everything.
 - **Management.** Model updates are planned through `PluginManagement`.
   - Changing `stream` needs a `Replace` boundary.
