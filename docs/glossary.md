@@ -1,0 +1,52 @@
+# Glossary
+
+The words Drasi uses for its components and their roles. Code, plugin kinds,
+packaging, metrics and documentation use these words and no synonyms.
+
+## Components
+
+**Source.** A component that brings changes into the graph from an external
+system (a database's change feed, an HTTP endpoint, an OpenTelemetry
+collector). Its role is `ComponentRole::Source`; its plugins are
+`drasi-source-*` crates in `components/sources/`.
+
+**Bootstrap provider.** A component that serves the initial data (a snapshot)
+a subscriber needs before it can apply live changes. It has no data ports; it
+answers addressed bootstrap requests per session. Its role is
+`ComponentRole::BootstrapProvider`; its plugins are `drasi-bootstrap-*` crates
+in `components/bootstrap/`. Not "bootstrapper" or "initial-data provider".
+
+**Transformer.** A component that reads changes on its inputs and writes
+changes on its outputs (`ComponentRole::Transformer`): middleware, views,
+policies, and continuous queries. Its plugins are `drasi-transformer-*`
+crates in `components/transformers/`.
+
+**Query.** A continuous query: a transformer that evaluates a Cypher or GQL
+query and emits result changes. It executes as `ComponentRole::Transformer`
+and declares `ComponentSemanticKind::Query`. DrasiLib's query API manages it.
+
+**Reaction.** A component that delivers its inputs to something outside the
+graph (an HTTP endpoint, a database procedure, a log) and has no outputs. Its
+role is `ComponentRole::Reaction`; its plugins are `drasi-reaction-*` crates in
+`components/reactions/`, and their kinds end in `-reaction` where a family has
+several transports (`drasi.network/http-reaction`). Not "sink".
+
+**Delivery reaction.** A reaction whose deliveries the Host records and
+completes for it: it declares `HostServices::delivery_reaction`
+(`DeliveryReactionMode::External` or `Transactional`), and the Host's
+`DeliveryRunner` hands it one operation at a time and keeps its delivery
+progress (`DeliveryProgressStore`). Example: `drasi.network/http-delivery`.
+Every other reaction acknowledges its own inputs.
+
+**Subscriber.** A component reading a source's output through an edge,
+together with the source's view of it: its input progress, catch-up and
+bootstrap session. A query subscribes to sources; a bootstrap provider serves
+one subscriber per session. "Consumer" keeps its general meaning: whatever
+reads a pipe or an output.
+
+**Component kind.** The one public category DrasiLib reports in events, logs,
+inspection and its graph view: `ComponentSemanticKind` (source, transformer,
+query, reaction, service, bootstrap provider). It is the descriptor's declared
+kind, otherwise its execution role's. Not to be confused with a **factory
+kind**, the implementation identifier `drasi.<family>/<name>`
+([identifier grammar](identifiers.md)).

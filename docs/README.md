@@ -28,6 +28,10 @@ is the single active list of known issues, investigations, qualification gaps
 and suggested improvements across Core and its consumers, with priorities,
 scope and completion criteria.
 
+[Glossary](./glossary.md): the words for components and their roles (source,
+bootstrap provider, transformer, query, reaction, delivery reaction,
+subscriber).
+
 [Identifier grammar](./identifiers.md): the form of factory kinds, protocol
 identifiers, schema IDs and contract IDs, and when a stored identifier may change.
 
