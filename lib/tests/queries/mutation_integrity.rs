@@ -346,11 +346,11 @@ async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
             .unwrap();
         let transaction = query.resources().atomic_result_transaction().unwrap();
         let failure = query
-            .process_source_change_with_result_hook(
-                SourceChange::Delete {
+            .process_source_changes_with_result_hook(
+                vec![SourceChange::Delete {
                     metadata: metadata("a", "one", 30),
-                },
-                &transaction,
+                }],
+                Some(&transaction),
                 |_| async { Err(IndexError::IOError) },
             )
             .await
@@ -379,11 +379,11 @@ async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
             .unwrap();
         let transaction = query.resources().atomic_result_transaction().unwrap();
         let failure = query
-            .process_source_change_with_result_hook(
-                SourceChange::Insert {
+            .process_source_changes_with_result_hook(
+                vec![SourceChange::Insert {
                     element: node("a", "one", 40, 4),
-                },
-                &transaction,
+                }],
+                Some(&transaction),
                 |_| async { Err(IndexError::IOError) },
             )
             .await
@@ -428,11 +428,11 @@ async fn cancelled_delete_rolls_back_the_frontier_and_cross_kind_batch_rolls_bac
         let transaction = query.resources().atomic_result_transaction().unwrap();
         let entered = tokio::sync::Notify::new();
         {
-            let work = query.process_source_change_with_result_hook(
-                SourceChange::Delete {
+            let work = query.process_source_changes_with_result_hook(
+                vec![SourceChange::Delete {
                     metadata: metadata("a", "one", 30),
-                },
-                &transaction,
+                }],
+                Some(&transaction),
                 |_| async {
                     entered.notify_one();
                     std::future::pending::<std::result::Result<(), IndexError>>().await
@@ -467,7 +467,7 @@ async fn cancelled_delete_rolls_back_the_frontier_and_cross_kind_batch_rolls_bac
                         },
                     },
                 ],
-                &transaction,
+                Some(&transaction),
                 |_| async { panic!("invalid batch must not reach the output hook") },
             )
             .await

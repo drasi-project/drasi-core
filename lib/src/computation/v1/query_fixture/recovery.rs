@@ -670,13 +670,13 @@ impl ContinuousQueryTransformer {
                         query
                             .process_source_changes_with_result_hook(
                                 changes,
-                                &query.resources().atomic_result_transaction()?,
+                                Some(&query.resources().atomic_result_transaction()?),
                                 hook,
                             )
                             .await?;
                     } else {
                         query
-                            .process_source_changes_with_non_atomic_result_hook(changes, hook)
+                            .process_source_changes_with_result_hook(changes, None, hook)
                             .await?;
                     }
                     if let Some(output) = prepared

@@ -1136,9 +1136,9 @@ async fn graph_query_commits_indexes_checkpoint_sequence_outbox_and_live_rows_to
         let mut observed = None;
         let results = fixture
             .query
-            .process_source_change_with_result_hook(
-                person("alice"),
-                &fixture.transaction,
+            .process_source_changes_with_result_hook(
+                vec![person("alice")],
+                Some(&fixture.transaction),
                 |result| {
                     let result = result.clone();
                     let observed = &mut observed;
@@ -1273,13 +1273,17 @@ async fn hook_failure_rolls_back_aggregate_indexes_and_every_output_resource() {
     .await;
     let failed = fixture
         .query
-        .process_source_change_with_result_hook(person("alice"), &fixture.transaction, |results| {
-            let fixture = &fixture;
-            async move {
-                stage(fixture, 1, results[0].row_signature()).await?;
-                Err(IndexError::CorruptedData)
-            }
-        })
+        .process_source_changes_with_result_hook(
+            vec![person("alice")],
+            Some(&fixture.transaction),
+            |results| {
+                let fixture = &fixture;
+                async move {
+                    stage(fixture, 1, results[0].row_signature()).await?;
+                    Err(IndexError::CorruptedData)
+                }
+            },
+        )
         .await;
     assert!(matches!(
         failed,
@@ -1288,10 +1292,14 @@ async fn hook_failure_rolls_back_aggregate_indexes_and_every_output_resource() {
     assert_empty(&fixture).await;
     let results = fixture
         .query
-        .process_source_change_with_result_hook(person("alice"), &fixture.transaction, |results| {
-            let fixture = &fixture;
-            async move { stage(fixture, 1, results[0].row_signature()).await }
-        })
+        .process_source_changes_with_result_hook(
+            vec![person("alice")],
+            Some(&fixture.transaction),
+            |results| {
+                let fixture = &fixture;
+                async move { stage(fixture, 1, results[0].row_signature()).await }
+            },
+        )
         .await
         .expect("retry after completed rollback");
     let [QueryPartEvaluationContext::Aggregation { before, after, .. }] = results.as_ref() else {
@@ -1316,10 +1324,14 @@ async fn failed_commit_rolls_back_every_graph_resource() {
     .await;
     let failed = fixture
         .query
-        .process_source_change_with_result_hook(person("alice"), &fixture.transaction, |result| {
-            let fixture = &fixture;
-            async move { stage(fixture, 1, result[0].row_signature()).await }
-        })
+        .process_source_changes_with_result_hook(
+            vec![person("alice")],
+            Some(&fixture.transaction),
+            |result| {
+                let fixture = &fixture;
+                async move { stage(fixture, 1, result[0].row_signature()).await }
+            },
+        )
         .await;
     assert!(matches!(
         failed,
@@ -1409,9 +1421,9 @@ async fn cancelled_hook_rolls_back_output_and_rejects_unsafe_same_instance_retry
     )
     .await;
     let entered = tokio::sync::Notify::new();
-    let mut operation = Box::pin(fixture.query.process_source_change_with_result_hook(
-        person("alice"),
-        &fixture.transaction,
+    let mut operation = Box::pin(fixture.query.process_source_changes_with_result_hook(
+        vec![person("alice")],
+        Some(&fixture.transaction),
         |result| {
             let fixture = &fixture;
             let entered = &entered;
@@ -1476,10 +1488,14 @@ async fn foreign_capability_is_rejected_before_evaluation_or_hook() {
     let mut called = false;
     let rejected = first
         .query
-        .process_source_change_with_result_hook(person("alice"), &second.transaction, |_| async {
-            called = true;
-            Ok(())
-        })
+        .process_source_changes_with_result_hook(
+            vec![person("alice")],
+            Some(&second.transaction),
+            |_| async {
+                called = true;
+                Ok(())
+            },
+        )
         .await;
     assert!(matches!(
         rejected,
@@ -1516,7 +1532,7 @@ async fn due_future_rollback_retains_source_provenance_and_replayable_work() {
         .is_empty());
     let failed = fixture
         .query
-        .process_due_futures_with_result_hook(&fixture.transaction, |result| {
+        .process_due_futures_with_result_hook(Some(&fixture.transaction), |result| {
             let fixture = &fixture;
             async move {
                 assert_eq!(result.future.element_ref.namespace.as_ref(), "source");
@@ -1543,7 +1559,7 @@ async fn due_future_rollback_retains_source_provenance_and_replayable_work() {
     );
     let result = fixture
         .query
-        .process_due_futures_with_result_hook(&fixture.transaction, |result| {
+        .process_due_futures_with_result_hook(Some(&fixture.transaction), |result| {
             let fixture = &fixture;
             async move { stage(fixture, 1, result.results[0].row_signature()).await }
         })
@@ -1553,7 +1569,7 @@ async fn due_future_rollback_retains_source_provenance_and_replayable_work() {
     assert_eq!(result.future.element_ref.namespace.as_ref(), "source");
     assert!(fixture
         .query
-        .process_due_futures_with_result_hook(&fixture.transaction, |_| async {
+        .process_due_futures_with_result_hook(Some(&fixture.transaction), |_| async {
             panic!("empty future queue cannot invoke hook")
         })
         .await
@@ -2278,10 +2294,14 @@ async fn computation_and_core_queries_with_same_id_use_separate_persistent_stora
     .await;
     fixture
         .query
-        .process_source_change_with_result_hook(person("alice"), &fixture.transaction, |results| {
-            let fixture = &fixture;
-            async move { stage(fixture, 1, results[0].row_signature()).await }
-        })
+        .process_source_changes_with_result_hook(
+            vec![person("alice")],
+            Some(&fixture.transaction),
+            |results| {
+                let fixture = &fixture;
+                async move { stage(fixture, 1, results[0].row_signature()).await }
+            },
+        )
         .await
         .expect("graph commit");
     assert!(core_provider
@@ -2356,9 +2376,9 @@ async fn cancelled_commit_requires_recovery_without_falsely_claiming_output_roll
             "MATCH (n:Person) RETURN n.name AS name",
         )
         .await;
-        let mut operation = Box::pin(fixture.query.process_source_change_with_result_hook(
-            person("alice"),
-            &fixture.transaction,
+        let mut operation = Box::pin(fixture.query.process_source_changes_with_result_hook(
+            vec![person("alice")],
+            Some(&fixture.transaction),
             |result| {
                 let fixture = &fixture;
                 async move { stage(fixture, 1, result[0].row_signature()).await }
@@ -2423,7 +2443,7 @@ async fn healthy_query_quiescence_retains_resources_and_batches_share_one_commit
         .query
         .process_source_changes_with_result_hook(
             vec![person("alice"), person("bob")],
-            &fixture.transaction,
+            Some(&fixture.transaction),
             |results| {
                 let fixture = &fixture;
                 async move {

@@ -168,9 +168,11 @@ async fn source_transaction_retains_final_rows_and_leaves_plain_batches_unchange
     .await;
     let original = plain
         .query
-        .process_source_changes_with_result_hook(repeated_row(), &plain.transaction, |_| async {
-            Ok(())
-        })
+        .process_source_changes_with_result_hook(
+            repeated_row(),
+            Some(&plain.transaction),
+            |_| async { Ok(()) },
+        )
         .await
         .expect("plain batch");
     assert_eq!(
@@ -575,7 +577,7 @@ async fn source_transaction_scheduled_work_reflects_only_committed_source_state(
     for _ in 0..3 {
         let Some(due) = fixture
             .query
-            .process_due_futures_with_result_hook(&fixture.transaction, |_| async { Ok(()) })
+            .process_due_futures_with_result_hook(Some(&fixture.transaction), |_| async { Ok(()) })
             .await
             .expect("due work")
         else {

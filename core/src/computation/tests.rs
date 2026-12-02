@@ -189,7 +189,7 @@ mod observation_tests {
             .await
             .unwrap();
             let result = query
-                .process_source_changes_with_non_atomic_result_hook(vec![change()], |_| async {
+                .process_source_changes_with_result_hook(vec![change()], None, |_| async {
                     assert!(
                         probe.current.lock().unwrap().is_none(),
                         "result hook is outside evaluator observation"
@@ -291,7 +291,7 @@ async fn result_hook_reuses_typed_results_before_commit_without_claiming_memory_
         .unwrap();
     let mut observed = None;
     let results = query
-        .process_source_change_with_non_atomic_result_hook(change(), |results| async {
+        .process_source_changes_with_result_hook(vec![change()], None, |results| async {
             assert_eq!(*session.0.lock().unwrap(), ["begin"]);
             assert!(matches!(
                 results.as_ref(),
@@ -316,7 +316,7 @@ async fn non_atomic_hook_failure_is_visible_and_rolls_back_the_session() {
         .await
         .unwrap();
     let result = query
-        .process_source_change_with_non_atomic_result_hook(change(), |_| async {
+        .process_source_changes_with_result_hook(vec![change()], None, |_| async {
             Err(IndexError::CorruptedData)
         })
         .await;
@@ -342,7 +342,7 @@ async fn empty_future_queue_does_not_call_result_hook() {
         .await
         .unwrap();
     let result = query
-        .process_due_futures_with_non_atomic_result_hook(|_| async {
+        .process_due_futures_with_result_hook(None, |_| async {
             panic!("an empty queue must not invoke the hook")
         })
         .await
@@ -450,13 +450,13 @@ async fn dropping_an_evaluation_fences_the_constructed_query_until_replacement()
         .await
         .unwrap();
     let entered = tokio::sync::Notify::new();
-    let mut operation = Box::pin(query.process_source_change_with_non_atomic_result_hook(
-        change(),
-        |_| async {
-            entered.notify_one();
-            std::future::pending().await
-        },
-    ));
+    let mut operation =
+        Box::pin(
+            query.process_source_changes_with_result_hook(vec![change()], None, |_| async {
+                entered.notify_one();
+                std::future::pending().await
+            }),
+        );
     tokio::select! {
         result = &mut operation => panic!("hook should remain pending: {result:?}"),
         _ = entered.notified() => {}
@@ -506,7 +506,7 @@ async fn rollback_failure_retains_both_errors_and_fences_the_query() {
         .await
         .unwrap();
     let error = query
-        .process_source_change_with_non_atomic_result_hook(change(), |_| async {
+        .process_source_changes_with_result_hook(vec![change()], None, |_| async {
             Err(IndexError::CorruptedData)
         })
         .await

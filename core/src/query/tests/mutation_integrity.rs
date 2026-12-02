@@ -736,7 +736,7 @@ async fn stamped_row(
         batch = batch.with_input_scope(scope);
     }
     let results = query
-        .process_source_changes_with_non_atomic_result_hook(batch, |_| async { Ok(()) })
+        .process_source_changes_with_result_hook(batch, None, |_| async { Ok(()) })
         .await
         .unwrap();
     let results = results.to_vec();
@@ -852,11 +852,12 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
         json!({"key":"k","value":1,"note":"keep","extra":"drop"}),
     );
     query
-        .process_source_changes_with_non_atomic_result_hook(
+        .process_source_changes_with_result_hook(
             run(
                 vec![SourceChange::Insert { element: first }],
                 ChangeOrdering::EventTime,
             ),
+            None,
             |_| async { Ok(()) },
         )
         .await
@@ -869,8 +870,9 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
     )
     .unwrap();
     query
-        .process_source_changes_with_non_atomic_result_hook(
+        .process_source_changes_with_result_hook(
             run(vec![patch], ChangeOrdering::ProducerSequence),
+            None,
             |_| async { Ok(()) },
         )
         .await
@@ -885,8 +887,9 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
 
     let replacement = SourceChange::replace(element(40, json!({"key":"k","value":3})));
     query
-        .process_source_changes_with_non_atomic_result_hook(
+        .process_source_changes_with_result_hook(
             run(vec![replacement], ChangeOrdering::ProducerSequence),
+            None,
             |_| async { Ok(()) },
         )
         .await
@@ -903,8 +906,9 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
         element: element(10, json!({"key":"k","value":9})),
     };
     query
-        .process_source_changes_with_non_atomic_result_hook(
+        .process_source_changes_with_result_hook(
             run(vec![stale], ChangeOrdering::EventTime),
+            None,
             |_| async { Ok(()) },
         )
         .await

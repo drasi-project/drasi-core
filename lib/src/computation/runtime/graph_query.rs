@@ -1271,13 +1271,4 @@ impl Query for GraphQuery {
             }
         }
     }
-
-    async fn release_persistent_handles(&self) {
-        if !self.is_volatile() {
-            log::error!(
-                "Query '{}' storage is owned by its computation component; use awaited instance shutdown or component-resource removal to release it",
-                self.config.id
-            );
-        }
-    }
 }

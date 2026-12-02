@@ -74,12 +74,6 @@ pub trait Query: Send + Sync {
     fn is_volatile(&self) -> bool {
         true
     }
-
-    /// Release persistent handles without deleting stored data.
-    ///
-    /// Volatile implementations have nothing to release. Persistent
-    /// implementations must release their retained handles at awaited shutdown.
-    async fn release_persistent_handles(&self) {}
 }
 
 #[cfg(test)]

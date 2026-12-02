@@ -1240,7 +1240,7 @@ impl ContinuousQueryTransformer {
                     .await?;
                 } else {
                     query
-                        .process_source_changes_with_result_hook(changes, &transaction, hook)
+                        .process_source_changes_with_result_hook(changes, Some(&transaction), hook)
                         .await?;
                 }
             }
@@ -1248,7 +1248,7 @@ impl ContinuousQueryTransformer {
                 || self.options.publication == QueryPublicationMode::NonAtomic =>
             {
                 query
-                    .process_source_changes_with_non_atomic_result_hook(changes, hook)
+                    .process_source_changes_with_result_hook(changes, None, hook)
                     .await?;
             }
             Err(error) => return Err(error.into()),
@@ -1828,7 +1828,8 @@ impl Transformer for ContinuousQueryTransformer {
                             .await?;
                         } else {
                             Box::pin(
-                                query.process_due_futures_with_result_hook(&transaction, hook),
+                                query
+                                    .process_due_futures_with_result_hook(Some(&transaction), hook),
                             )
                             .await?;
                         }
@@ -1836,8 +1837,7 @@ impl Transformer for ContinuousQueryTransformer {
                     _ if self.provider.is_volatile()
                         || self.options.publication == QueryPublicationMode::NonAtomic =>
                     {
-                        Box::pin(query.process_due_futures_with_non_atomic_result_hook(hook))
-                            .await?;
+                        Box::pin(query.process_due_futures_with_result_hook(None, hook)).await?;
                     }
                     Err(error) => return Err(error.into()),
                     Ok(_) => unreachable!(),

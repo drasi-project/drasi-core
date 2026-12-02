@@ -324,30 +324,25 @@ impl ComputationQuery {
         self.in_operation(self.evaluate_source_change(change)).await
     }
 
-    /// Result-aware staging without a complete output atomicity claim.
-    /// Rollback and cancellation safety remain properties of the supplied resources.
-    pub async fn process_source_change_with_non_atomic_result_hook<F, Fut>(
-        &self,
-        change: SourceChange,
-        pre_commit_hook: F,
-    ) -> Result<Arc<[QueryPartEvaluationContext]>>
-    where
-        F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
-        Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
-    {
-        self.process_source_changes_with_non_atomic_result_hook(vec![change], pre_commit_hook)
-            .await
-    }
-
-    pub async fn process_source_changes_with_non_atomic_result_hook<F, Fut>(
+    /// Stages results while the query's session is still uncommitted.
+    ///
+    /// With a `transaction`, the results commit atomically with it: a
+    /// capability mismatch is rejected before middleware, evaluation or the
+    /// hook. Without one, staging makes no output atomicity claim; rollback
+    /// and cancellation safety remain properties of the supplied resources.
+    pub async fn process_source_changes_with_result_hook<F, Fut>(
         &self,
         changes: impl Into<QueryInputBatch> + Send,
+        transaction: Option<&AtomicResultTransaction>,
         pre_commit_hook: F,
     ) -> Result<Arc<[QueryPartEvaluationContext]>>
     where
         F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
         Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
     {
+        if let Some(transaction) = transaction {
+            self.validate_transaction(transaction)?;
+        }
         let changes = changes.into();
         self.in_operation(async {
             let results: Arc<[QueryPartEvaluationContext]> =
@@ -356,37 +351,6 @@ impl ComputationQuery {
             Ok(results)
         })
         .await
-    }
-
-    /// Stage results while the same query/index session is still uncommitted.
-    /// Capability mismatch is rejected before middleware, evaluation, or the hook.
-    pub async fn process_source_change_with_result_hook<F, Fut>(
-        &self,
-        change: SourceChange,
-        transaction: &AtomicResultTransaction,
-        pre_commit_hook: F,
-    ) -> Result<Arc<[QueryPartEvaluationContext]>>
-    where
-        F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
-        Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
-    {
-        self.process_source_changes_with_result_hook(vec![change], transaction, pre_commit_hook)
-            .await
-    }
-
-    pub async fn process_source_changes_with_result_hook<F, Fut>(
-        &self,
-        changes: impl Into<QueryInputBatch> + Send,
-        transaction: &AtomicResultTransaction,
-        pre_commit_hook: F,
-    ) -> Result<Arc<[QueryPartEvaluationContext]>>
-    where
-        F: FnOnce(Arc<[QueryPartEvaluationContext]>) -> Fut + Send,
-        Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
-    {
-        self.validate_transaction(transaction)?;
-        self.process_source_changes_with_non_atomic_result_hook(changes, pre_commit_hook)
-            .await
     }
 
     pub async fn process_source_changes_with_transaction_group<F, Fut>(
@@ -472,20 +436,25 @@ impl ComputationQuery {
     }
 
     pub async fn process_due_futures(&self) -> Result<Option<Arc<ComputationFutureResult>>> {
-        self.process_due_futures_with_non_atomic_result_hook(|_| async { Ok(()) })
+        self.process_due_futures_with_result_hook(None, |_| async { Ok(()) })
             .await
     }
 
     /// Process one due item using its original source provenance. An empty queue
-    /// commits an empty session without invoking the hook.
-    pub async fn process_due_futures_with_non_atomic_result_hook<F, Fut>(
+    /// commits an empty session without invoking the hook. A `transaction`
+    /// is checked as in [`Self::process_source_changes_with_result_hook`].
+    pub async fn process_due_futures_with_result_hook<F, Fut>(
         &self,
+        transaction: Option<&AtomicResultTransaction>,
         pre_commit_hook: F,
     ) -> Result<Option<Arc<ComputationFutureResult>>>
     where
         F: FnOnce(Arc<ComputationFutureResult>) -> Fut + Send,
         Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
     {
+        if let Some(transaction) = transaction {
+            self.validate_transaction(transaction)?;
+        }
         self.in_operation(async {
             let Some(results) = self.evaluate_due_future().await? else {
                 return Ok(None);
@@ -525,20 +494,6 @@ impl ComputationQuery {
                 let mutations = pre_commit_hook(results.clone()).await?;
                 Ok((Some(results), mutations))
             })
-            .await
-    }
-
-    pub async fn process_due_futures_with_result_hook<F, Fut>(
-        &self,
-        transaction: &AtomicResultTransaction,
-        pre_commit_hook: F,
-    ) -> Result<Option<Arc<ComputationFutureResult>>>
-    where
-        F: FnOnce(Arc<ComputationFutureResult>) -> Fut + Send,
-        Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
-    {
-        self.validate_transaction(transaction)?;
-        self.process_due_futures_with_non_atomic_result_hook(pre_commit_hook)
             .await
     }
 
