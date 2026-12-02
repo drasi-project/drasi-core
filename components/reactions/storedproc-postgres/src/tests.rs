@@ -5,19 +5,17 @@ use super::*;
 use anyhow::Context;
 use drasi_contracts::ComponentUpdateData;
 use drasi_contracts::{
-    lifecycle::{CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode},
+    lifecycle::{DisposeReason, StateIntent, StopMode},
     ComponentId, InputBinding, OutputEndpoint, PortId, StreamId,
 };
 use drasi_contracts::{ComponentRole, SinkCompletion};
+use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{
     lifecycle::Assessment, ActivationCredentialContext, ConsumerMode, CreateRequest, Factory,
     UpdateRequest,
 };
 use drasi_plugin_sdk::{
-    lifecycle::{
-        ApplyContext, DisposeContext, InitializeContext, LifecycleErrorKind, PauseContext,
-        ResumeContext, StartContext, StopContext, UpdateBoundary,
-    },
+    lifecycle::{LifecycleErrorKind, UpdateBoundary},
     ApplyUpdateRequest, ExportedPlugin, PluginComponent, PluginManagement, Scope,
 };
 use drasi_reaction_common::OperationType;
@@ -96,16 +94,6 @@ fn request(configuration: Value) -> CreateRequest {
 
 fn sink(configuration: Value) -> Result<PostgresStoredProcSink> {
     PostgresStoredProcFactory.build(&request(configuration))
-}
-
-fn scope() -> OperationScope {
-    OperationScope::new(
-        "operation",
-        SINK_ID,
-        1,
-        Some(tokio::time::Instant::now() + std::time::Duration::from_secs(10)),
-        CancellationToken::new(),
-    )
 }
 
 fn update(current: Value, proposed: Value) -> UpdateRequest {
@@ -694,28 +682,22 @@ async fn lifecycle_without_a_database_fails_retryably_and_stays_startable() -> R
         json!(1),
     );
     let mut sink = sink(configuration.clone())?;
-    sink.initialize(&InitializeContext::new(scope())).await?;
-    sink.stop(&StopContext::new(scope(), StopMode::Drain))
+    sink.initialize(&contexts::initialize()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain))
         .await
         .context("stop before start")?;
-    let cancelled = scope();
-    cancelled.cancellation().cancel();
     let error = sink
-        .start(&mut StartContext::new(cancelled, None))
+        .start(&mut contexts::cancelled_start())
         .await
         .unwrap_err();
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
     for _ in 0..2 {
-        let error = sink
-            .start(&mut StartContext::new(scope(), None))
-            .await
-            .unwrap_err();
+        let error = sink.start(&mut contexts::start()).await.unwrap_err();
         assert!(error.is_retryable(), "{error:?}");
     }
-    sink.pause(&PauseContext::new(scope())).await?;
-    sink.resume(&ResumeContext::new(scope())).await?;
-    sink.dispose(&DisposeContext::new(
-        scope(),
+    sink.pause(&contexts::pause()).await?;
+    sink.resume(&contexts::resume()).await?;
+    sink.dispose(&contexts::dispose(
         DisposeReason::Shutdown,
         StateIntent::Preserve,
         1,
@@ -725,8 +707,7 @@ async fn lifecycle_without_a_database_fails_retryably_and_stays_startable() -> R
     let mut erasing = self::sink(configuration)?;
     for attempt in 1..=2 {
         let error = erasing
-            .dispose(&DisposeContext::new(
-                scope(),
+            .dispose(&contexts::dispose(
                 DisposeReason::Removal,
                 StateIntent::Erase,
                 attempt,
@@ -763,7 +744,7 @@ async fn in_place_and_restart_updates_apply_to_a_stopped_sink() -> Result<()> {
         json!({"added": {"template": "CALL replaced({{param after.id}})"}}),
     );
     sink.apply(
-        &ApplyContext::new(scope(), UpdateBoundary::Pause),
+        &contexts::apply(UpdateBoundary::Pause),
         &apply(full_config(), templates.clone()),
     )
     .await
@@ -775,17 +756,17 @@ async fn in_place_and_restart_updates_apply_to_a_stopped_sink() -> Result<()> {
     let moved = with(templates.clone(), "user", json!("rotated"));
     let stop = apply(templates.clone(), moved.clone());
     assert!(sink
-        .apply(&ApplyContext::new(scope(), UpdateBoundary::Pause), &stop)
+        .apply(&contexts::apply(UpdateBoundary::Pause), &stop)
         .await
         .is_err());
-    sink.apply(&ApplyContext::new(scope(), UpdateBoundary::Stop), &stop)
+    sink.apply(&contexts::apply(UpdateBoundary::Stop), &stop)
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     assert_eq!(sink.configuration()?["user"], "rotated");
     // A stale current configuration is refused.
     assert!(sink
         .apply(
-            &ApplyContext::new(scope(), UpdateBoundary::Pause),
+            &contexts::apply(UpdateBoundary::Pause),
             &apply(full_config(), full_config())
         )
         .await

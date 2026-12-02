@@ -165,45 +165,6 @@ fn persistent_non_atomic_reconstruction_uses_the_reset_protocol() -> anyhow::Res
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(crate) mod lifecycle_ctx {
-    use drasi_plugin_sdk::lifecycle::{
-        ApplyContext, CancellationToken, DisposeContext, DisposeReason, InitializeContext,
-        OperationScope, PauseContext, ResumeContext, StartContext, StateIntent, StopContext,
-        StopMode, UpdateBoundary,
-    };
-
-    pub(crate) fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-    pub(crate) fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
-    }
-    pub(crate) fn start() -> StartContext {
-        StartContext::new(scope(), None)
-    }
-    pub(crate) fn pause() -> PauseContext {
-        PauseContext::new(scope())
-    }
-    pub(crate) fn resume() -> ResumeContext {
-        ResumeContext::new(scope())
-    }
-    pub(crate) fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-    pub(crate) fn dispose() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Shutdown, StateIntent::Preserve, 1)
-            .expect("valid dispose context")
-    }
-    pub(crate) fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("valid dispose context")
-    }
-    pub(crate) fn apply(boundary: UpdateBoundary) -> ApplyContext {
-        ApplyContext::new(scope(), boundary)
-    }
-}
-
 #[test]
 fn configuration_keys_are_camel_case_and_nested_unknown_keys_are_refused() -> anyhow::Result<()> {
     let factory = IndexedQueryFactory::default();

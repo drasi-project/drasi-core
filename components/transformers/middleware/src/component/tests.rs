@@ -4,17 +4,11 @@
 use super::*;
 use drasi_contracts::ComponentId;
 use drasi_core_types::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
-use drasi_plugin_sdk::{
-    lifecycle::{CancellationToken, OperationScope},
-    Factory,
-};
+use drasi_plugin_sdk::testing::contexts;
+use drasi_plugin_sdk::Factory;
 use serde_json::{json, Value};
 
 const ID: &str = "0b5f0d55-1d6f-4f6c-9d7c-4b9cbd0bb0a1";
-
-fn scope() -> OperationScope {
-    OperationScope::new("test", "component", 1, None, CancellationToken::new())
-}
 
 fn create(configuration: Value) -> Result<Middleware> {
     Middleware::new(
@@ -28,9 +22,7 @@ fn create(configuration: Value) -> Result<Middleware> {
 
 async fn start(configuration: Value) -> Result<Middleware> {
     let mut middleware = create(configuration)?;
-    middleware
-        .start(&mut StartContext::new(scope(), None))
-        .await?;
+    middleware.start(&mut contexts::start()).await?;
     Ok(middleware)
 }
 
@@ -154,15 +146,11 @@ async fn a_failed_step_latches_until_the_component_is_reconstructed() -> Result<
     };
     assert!(format!("{error:#}").contains("reconstruction"), "{error:#}");
     middleware
-        .stop(&StopContext::new(
-            scope(),
+        .stop(&contexts::stop(
             drasi_plugin_sdk::lifecycle::StopMode::Drain,
         ))
         .await?;
-    assert!(middleware
-        .start(&mut StartContext::new(scope(), None))
-        .await
-        .is_err());
+    assert!(middleware.start(&mut contexts::start()).await.is_err());
 
     let mut rebuilt = start(decode_raw()).await?;
     let changes = decoded(&rebuilt.transform(valid()?).await?)?;

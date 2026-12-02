@@ -15,6 +15,7 @@ use drasi_contracts::{
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
+use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{lifecycle::LifecycleErrorKind, Scope};
 use serde::Deserialize;
 use serde_json::json;
@@ -214,18 +215,8 @@ fn sink(configuration: Value, credentials_bound: bool) -> Result<StoredProcSink<
     StoredProcFactory::<Memory>::new().build(&request(configuration, credentials_bound))
 }
 
-fn scope() -> OperationScope {
-    OperationScope::new(
-        "operation",
-        SINK,
-        1,
-        Some(Instant::now() + Duration::from_secs(10)),
-        CancellationToken::new(),
-    )
-}
-
 fn erase() -> DisposeContext {
-    DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1).expect("dispose")
+    contexts::dispose(DisposeReason::Removal, StateIntent::Erase, 1).expect("dispose")
 }
 
 fn credentials() -> Credentials {
@@ -294,11 +285,11 @@ fn rows(name: &str) -> usize {
 async fn a_started_sink_delivers_each_operation_once_and_erases_its_rows() -> Result<()> {
     let mut sink = sink(configuration("deliver"), false)?;
     let batch = batch()?;
-    sink.initialize(&InitializeContext::new(scope())).await?;
+    sink.initialize(&contexts::initialize()).await?;
     assert!(sink.handle(batch.item(0)?).await.is_err(), "not started");
-    sink.start(&mut StartContext::new(scope(), None)).await?;
+    sink.start(&mut contexts::start()).await?;
     let error = sink
-        .start(&mut StartContext::new(scope(), None))
+        .start(&mut contexts::start())
         .await
         .expect_err("already started");
     assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
@@ -312,8 +303,7 @@ async fn a_started_sink_delivers_each_operation_once_and_erases_its_rows() -> Re
         "{effects:?}"
     );
     assert_eq!(rows("deliver"), 1);
-    sink.stop(&StopContext::new(scope(), StopMode::Drain))
-        .await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
     assert!(sink.handle(batch.item(0)?).await.is_err(), "stopped");
     sink.dispose(&erase()).await?;
     assert_eq!(rows("deliver"), 0);
@@ -330,7 +320,7 @@ async fn activation_credentials_follow_the_binding_and_erase_keeps_the_login() -
     assert!(sink(configuration.clone(), false).is_err());
     let mut bound = sink(configuration, true)?;
     let error = bound
-        .start(&mut StartContext::new(scope(), None))
+        .start(&mut contexts::start())
         .await
         .expect_err("credentials required");
     assert_eq!(error.kind(), LifecycleErrorKind::Terminal);
@@ -347,12 +337,13 @@ async fn activation_credentials_follow_the_binding_and_erase_keeps_the_login() -
         "{message}"
     );
     bound
-        .start(&mut StartContext::new(scope(), Some(credentials())))
+        .start(&mut StartContext::new(
+            contexts::scope("start"),
+            Some(credentials()),
+        ))
         .await?;
     bound.handle(batch()?.item(0)?).await?;
-    bound
-        .stop(&StopContext::new(scope(), StopMode::Drain))
-        .await?;
+    bound.stop(&contexts::stop(StopMode::Drain)).await?;
     bound.dispose(&erase()).await?;
     assert_eq!(rows("credentials"), 0);
     Ok(())
@@ -361,10 +352,8 @@ async fn activation_credentials_follow_the_binding_and_erase_keeps_the_login() -
 #[tokio::test]
 async fn cancelled_and_expired_starts_leave_the_sink_startable() -> Result<()> {
     let mut sink = sink(configuration("start"), false)?;
-    let cancelled = scope();
-    cancelled.cancellation().cancel();
     let error = sink
-        .start(&mut StartContext::new(cancelled, None))
+        .start(&mut contexts::cancelled_start())
         .await
         .expect_err("cancelled");
     assert_eq!(error.kind(), LifecycleErrorKind::Cancelled);
@@ -381,9 +370,8 @@ async fn cancelled_and_expired_starts_leave_the_sink_startable() -> Result<()> {
         .expect_err("expired");
     assert!(error.is_retryable(), "{error:?}");
     assert!(!sink.is_started());
-    sink.start(&mut StartContext::new(scope(), None)).await?;
-    sink.stop(&StopContext::new(scope(), StopMode::Abort))
-        .await?;
+    sink.start(&mut contexts::start()).await?;
+    sink.stop(&contexts::stop(StopMode::Abort)).await?;
     Ok(())
 }
 
@@ -440,24 +428,24 @@ async fn updates_follow_the_shared_rules() -> Result<()> {
     );
 
     let mut sink = sink(configuration("update"), false)?;
-    sink.start(&mut StartContext::new(scope(), None)).await?;
+    sink.start(&mut contexts::start()).await?;
     let batch = batch()?;
     sink.handle(batch.item(0)?).await?;
     let connects = *database("update").connects.lock().expect("connects");
     let timeout = with("commandTimeoutMs", json!(5));
     let in_place = applied(configuration("update"), timeout.clone())?;
     assert!(
-        sink.apply(&ApplyContext::new(scope(), Pause), &in_place)
+        sink.apply(&contexts::apply(Pause), &in_place)
             .await
             .is_err(),
         "an in-place update needs a completed pause"
     );
-    sink.pause(&PauseContext::new(scope())).await?;
-    sink.apply(&ApplyContext::new(scope(), Pause), &in_place)
+    sink.pause(&contexts::pause()).await?;
+    sink.apply(&contexts::apply(Pause), &in_place)
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     assert_eq!(sink.configuration()?["commandTimeoutMs"], 5);
-    sink.resume(&ResumeContext::new(scope())).await?;
+    sink.resume(&contexts::resume()).await?;
     sink.handle(batch.item(1)?).await?;
     assert_eq!(
         *database("update").connects.lock().expect("connects"),
@@ -467,13 +455,9 @@ async fn updates_follow_the_shared_rules() -> Result<()> {
     let mut renamed = timeout.clone();
     renamed["user"] = json!("other");
     let restart = applied(timeout, renamed)?;
-    assert!(sink
-        .apply(&ApplyContext::new(scope(), Stop), &restart)
-        .await
-        .is_err());
-    sink.stop(&StopContext::new(scope(), StopMode::Drain))
-        .await?;
-    sink.apply(&ApplyContext::new(scope(), Stop), &restart)
+    assert!(sink.apply(&contexts::apply(Stop), &restart).await.is_err());
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
+    sink.apply(&contexts::apply(Stop), &restart)
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     assert_eq!(sink.configuration()?["user"], "other");

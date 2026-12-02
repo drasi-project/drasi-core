@@ -4,30 +4,10 @@
 use super::*;
 use crate::CounterFactory;
 use drasi_contracts::ComponentId;
-use drasi_plugin_sdk::lifecycle::{
-    CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-    PauseContext, ResumeContext, StateIntent, StopMode,
-};
+use drasi_plugin_sdk::lifecycle::{DisposeReason, StateIntent, StopMode};
+use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{CreateRequest, Factory};
 use serde_json::json;
-
-fn scope() -> OperationScope {
-    OperationScope::new("test", "component", 1, None, CancellationToken::new())
-}
-fn stop_context() -> StopContext {
-    StopContext::new(scope(), StopMode::Drain)
-}
-fn dispose_context() -> anyhow::Result<DisposeContext> {
-    Ok(DisposeContext::new(
-        scope(),
-        DisposeReason::Shutdown,
-        StateIntent::Preserve,
-        1,
-    )?)
-}
-fn apply_context() -> ApplyContext {
-    ApplyContext::new(scope(), ComponentUpdateMode::InPlace.into())
-}
 
 fn request(configuration: serde_json::Value) -> anyhow::Result<CreateRequest> {
     let metadata = CounterFactory.metadata();
@@ -78,8 +58,8 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
         CounterFactory.metadata().descriptor(current.id.clone())?,
         current.configuration.clone(),
     )?;
-    counter.initialize(&InitializeContext::new(scope())).await?;
-    counter.start(&mut StartContext::new(scope(), None)).await?;
+    counter.initialize(&contexts::initialize()).await?;
+    counter.start(&mut contexts::start()).await?;
     let first = counter
         .next()
         .await?
@@ -87,11 +67,11 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
     assert_eq!(value(&first)?, 10);
     assert_eq!(first.envelope.system().sequence(), 1);
     assert_eq!(counter.emitted, 1);
-    counter.pause(&PauseContext::new(scope())).await?;
+    counter.pause(&contexts::pause()).await?;
     control.0.send_replace(true);
     counter
         .apply(
-            &apply_context(),
+            &contexts::apply(ComponentUpdateMode::InPlace.into()),
             &ApplyUpdateRequest {
                 operation_id: "change-interval".into(),
                 request: update,
@@ -100,7 +80,7 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
             },
         )
         .await?;
-    counter.resume(&ResumeContext::new(scope())).await?;
+    counter.resume(&contexts::resume()).await?;
     assert!(*counter.paused.borrow());
     control.0.send_replace(false);
     assert_eq!(counter.descriptor.id(), &current.id);
@@ -112,8 +92,8 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
     assert_eq!(value(&second)?, 11);
     assert_eq!(second.envelope.system().sequence(), 2);
     assert_eq!(counter.emitted, 2);
-    counter.stop(&stop_context()).await?;
-    counter.start(&mut StartContext::new(scope(), None)).await?;
+    counter.stop(&contexts::stop(StopMode::Drain)).await?;
+    counter.start(&mut contexts::start()).await?;
     let third = counter
         .next()
         .await?
@@ -121,8 +101,14 @@ async fn interval_update_retains_identity_sequence_and_emitted_values() -> anyho
     assert_eq!(value(&third)?, 12);
     assert_eq!(third.envelope.system().sequence(), 3);
     assert!(counter.next().await?.is_none());
-    counter.stop(&stop_context()).await?;
-    counter.dispose(&dispose_context()?).await?;
+    counter.stop(&contexts::stop(StopMode::Drain)).await?;
+    counter
+        .dispose(&contexts::dispose(
+            DisposeReason::Shutdown,
+            StateIntent::Preserve,
+            1,
+        )?)
+        .await?;
     Ok(())
 }
 
@@ -169,8 +155,8 @@ async fn stale_or_forged_update_does_not_change_the_counter() -> anyhow::Result<
         CounterFactory.metadata().descriptor(current.id.clone())?,
         current.configuration.clone(),
     )?;
-    counter.initialize(&InitializeContext::new(scope())).await?;
-    counter.start(&mut StartContext::new(scope(), None)).await?;
+    counter.initialize(&contexts::initialize()).await?;
+    counter.start(&mut contexts::start()).await?;
     let mut update = ApplyUpdateRequest {
         operation_id: "unsupported-reset".into(),
         request: UpdateRequest { current, proposed },
@@ -180,15 +166,33 @@ async fn stale_or_forged_update_does_not_change_the_counter() -> anyhow::Result<
         },
         fingerprint: None,
     };
-    assert!(counter.apply(&apply_context(), &update).await.is_err());
+    assert!(counter
+        .apply(
+            &contexts::apply(ComponentUpdateMode::InPlace.into()),
+            &update
+        )
+        .await
+        .is_err());
     assert_eq!(counter.configuration.interval_ms, 0);
     update.plan.data = ComponentUpdateData::Preserve;
     update.request.current.configuration["count"] = json!(50);
     update.request.proposed.configuration["count"] = json!(50);
-    assert!(counter.apply(&apply_context(), &update).await.is_err());
+    assert!(counter
+        .apply(
+            &contexts::apply(ComponentUpdateMode::InPlace.into()),
+            &update
+        )
+        .await
+        .is_err());
     assert_eq!(counter.configuration.count, 10);
-    counter.stop(&stop_context()).await?;
-    counter.dispose(&dispose_context()?).await?;
+    counter.stop(&contexts::stop(StopMode::Drain)).await?;
+    counter
+        .dispose(&contexts::dispose(
+            DisposeReason::Shutdown,
+            StateIntent::Preserve,
+            1,
+        )?)
+        .await?;
     Ok(())
 }
 
