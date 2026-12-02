@@ -71,7 +71,7 @@ struct Producer {
 }
 
 #[async_trait]
-impl ComputationComponent for Producer {
+impl Component for Producer {
     fn description(&self) -> ComponentDescription {
         self.description.clone()
     }
@@ -94,7 +94,7 @@ struct Consumer {
 }
 
 #[async_trait]
-impl ComputationComponent for Consumer {
+impl Component for Consumer {
     fn description(&self) -> ComponentDescription {
         self.description.clone()
     }
@@ -322,17 +322,17 @@ impl Fixture {
         }
     }
 
-    fn builder(&self) -> ComputationGraphBuilder {
-        ComputationGraph::builder("component-descriptions")
+    fn builder(&self) -> GraphBuilder {
+        Graph::builder("component-descriptions")
     }
 
     fn producer(
         &self,
-        builder: ComputationGraphBuilder,
+        builder: GraphBuilder,
         id: u128,
         identity: &str,
         instance: Option<&str>,
-    ) -> ComputationGraphBuilder {
+    ) -> GraphBuilder {
         builder
             .component(
                 name(&format!("producer-{id}")),
@@ -347,11 +347,11 @@ impl Fixture {
 
     fn consumer(
         &self,
-        builder: ComputationGraphBuilder,
+        builder: GraphBuilder,
         id: u128,
         delivery: &str,
         store: Option<&str>,
-    ) -> ComputationGraphBuilder {
+    ) -> GraphBuilder {
         builder.component(
             name(&format!("consumer-{id}")),
             consumer_spec(&self.consumers, id, delivery, store),
@@ -360,12 +360,12 @@ impl Fixture {
     }
 }
 
-fn connect(builder: ComputationGraphBuilder, from: u128, to: u128) -> ComputationGraphBuilder {
+fn connect(builder: GraphBuilder, from: u128, to: u128) -> GraphBuilder {
     builder.connect(edge(from, to), Box::new(BoundedPipeConfig { capacity: 2 }))
 }
 
 /// Run the graph through deployment, then let `check` observe and drive it.
-async fn deployed<F, Fut>(mut graph: ComputationGraph, check: F)
+async fn deployed<F, Fut>(mut graph: Graph, check: F)
 where
     F: FnOnce(GraphControl) -> Fut,
     Fut: std::future::Future<Output = ()>,
@@ -732,7 +732,7 @@ async fn queries_declare_through_their_index_provider() {
                 memory,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                    Arc::new(drasi_core::graph::InMemoryIndexProvider),
                 ),
             )
             .expect("provide")

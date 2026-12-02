@@ -212,7 +212,7 @@ async fn actual_dependencies_order_construction_replacement_and_shutdown() -> Re
     );
     let old = state.owner("z-root");
     assert_eq!(state.owner("a-leaf").dependencies.len(), 1);
-    let snapshot = core.snapshot_computation_configuration().await?;
+    let snapshot = core.snapshot_graph_configuration().await?;
     let topology = &snapshot.graph_components.expect("resources").topology;
     assert_eq!(
         topology.resource_dependencies,
@@ -626,7 +626,7 @@ async fn resource_removal_requires_dependents_to_be_removed_explicitly_or_cascad
     core.apply_desired_state(0, "initial", definition(0))
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     let revision = control.desired_snapshot().revision;
     assert!(control
         .preview(

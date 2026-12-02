@@ -956,7 +956,7 @@ fn graph_descriptor(id: &str, name: &str, direction: PortDirection) -> Component
 macro_rules! lifecycle {
     ($type:ty) => {
         #[async_trait]
-        impl ComputationComponent for $type {
+        impl Component for $type {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1043,7 +1043,7 @@ async fn two_producer_graph(
     let received = Arc::new(Mutex::new(Vec::new()));
     let subject = MiddlewareTransformer::new(definition(middleware, pipeline), registry())
         .expect("construct graph middleware");
-    let mut graph = ComputationGraph::builder("middleware-without-continuous-query")
+    let mut graph = Graph::builder("middleware-without-continuous-query")
         .fixture_source(Box::new(GraphSource {
             descriptor: graph_descriptor("left", "out", PortDirection::Output),
             events: inputs[..2].iter().cloned().collect(),

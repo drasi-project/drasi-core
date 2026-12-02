@@ -14,13 +14,13 @@
 
 #![cfg(test)]
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{num::NonZeroUsize, sync::Arc};
 
 use bytes::Bytes;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 fn codec(limit: usize) -> EnvelopeCodec {
     let mut codec = EnvelopeCodec::new(NonZeroUsize::new(limit).expect("positive limit"));

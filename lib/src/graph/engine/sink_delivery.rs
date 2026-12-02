@@ -25,8 +25,8 @@ use chrono::Utc;
 use drasi_contracts::{delivery_failure_class, PermanentFailurePolicy};
 
 use super::{
-    controller::update, registry::MetadataChanges, ComponentGeneration, ComponentId,
-    ComputationGraph, GraphError,
+    controller::update, registry::MetadataChanges, ComponentGeneration, ComponentId, Graph,
+    GraphError,
 };
 use crate::graph::{
     ComponentFailure, ComponentHealth, ComponentLifecycle, FailureDisposition, FailurePhase,
@@ -183,7 +183,7 @@ impl SinkDeliveryStatus {
 
 /// Publish changed component metadata, first applying changed sink delivery
 /// statuses to the observed graph.
-pub(super) fn publish(graph: &ComputationGraph) {
+pub(super) fn publish(graph: &Graph) {
     let changed: Vec<ComponentId> = graph
         .metadata_changes
         .lock()

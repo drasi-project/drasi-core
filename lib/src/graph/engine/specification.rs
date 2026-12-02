@@ -20,7 +20,7 @@ use std::{
 
 use async_trait::async_trait;
 
-use super::{Component, ComponentRole, EdgeDefinition, Endpoint, GraphError, GraphResult};
+use super::{ComponentRole, EdgeDefinition, Endpoint, GraphError, GraphResult, NodeObject};
 use crate::graph::{
     data::validate_identifier, ComponentDescriptor, ComponentGeneration, ComponentId, EnvelopeSink,
     EnvelopeSource, FailureDisposition, OutputEndpoint, ResourceId, SinkCompletion, StreamId,
@@ -842,7 +842,7 @@ impl ComponentCreationError {
     }
 }
 
-pub struct ConstructedComponent(pub(super) Component);
+pub struct ConstructedComponent(pub(super) NodeObject);
 
 impl ConstructedComponent {
     pub(crate) fn descriptor(&self) -> &ComponentDescriptor {
@@ -850,19 +850,19 @@ impl ConstructedComponent {
     }
 
     pub fn source(source: Box<dyn EnvelopeSource>) -> Self {
-        Self(Component::Source(source))
+        Self(NodeObject::Source(source))
     }
     pub fn transformer(transformer: Box<dyn Transformer>) -> Self {
-        Self(Component::Transformer(transformer))
+        Self(NodeObject::Transformer(transformer))
     }
     pub fn sink(sink: Box<dyn EnvelopeSink>) -> Self {
-        Self(Component::Sink(sink))
+        Self(NodeObject::Sink(sink))
     }
-    pub fn service(service: Box<dyn crate::graph::ComputationService>) -> Self {
-        Self(Component::Service(service))
+    pub fn service(service: Box<dyn crate::graph::Service>) -> Self {
+        Self(NodeObject::Service(service))
     }
-    pub fn bootstrap_provider(provider: Box<dyn crate::graph::ComputationBootstrapper>) -> Self {
-        Self(Component::BootstrapProvider(provider))
+    pub fn bootstrap_provider(provider: Box<dyn crate::graph::BootstrapProvider>) -> Self {
+        Self(NodeObject::BootstrapProvider(provider))
     }
 }
 
@@ -967,7 +967,7 @@ pub trait ComponentFactory: Send + Sync {
     /// declared capabilities of its bound resources,
     /// [`ConstructionContext::dependency_capabilities`]). Pure: no
     /// construction, I/O or inspection of resource objects. The graph
-    /// compares the constructed instance's [`super::ComputationComponent::description`]
+    /// compares the constructed instance's [`super::Component::description`]
     /// with this declaration (a mismatch is a creation failure), checks each
     /// declared dependency requirement against its bound resources and each
     /// bound edge against its peer's description.

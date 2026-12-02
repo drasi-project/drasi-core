@@ -17,7 +17,7 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -29,8 +29,8 @@ use std::{
 };
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use tokio::sync::mpsc;
 use tracing::{instrument::WithSubscriber, Instrument};
 use tracing_subscriber::{layer::Context, prelude::*, registry::LookupSpan, Layer};
@@ -50,7 +50,7 @@ struct ControlledSource {
 }
 
 #[async_trait]
-impl ComputationComponent for ControlledSource {
+impl Component for ControlledSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -111,7 +111,7 @@ struct ControlledSink {
 }
 
 #[async_trait]
-impl ComputationComponent for ControlledSink {
+impl Component for ControlledSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -264,7 +264,7 @@ where
         id: &tracing::span::Id,
         context: Context<'_, S>,
     ) {
-        if attributes.metadata().name() != "computation_component" {
+        if attributes.metadata().name() != "graph_component" {
             return;
         }
         let mut fields = ProducerFields::default();
@@ -316,7 +316,7 @@ fn producer_poll_observer_rejects_unbudgeted_work_with_nested_span_entries() {
     let subscriber = tracing_subscriber::registry().with(observer.clone());
     futures::executor::block_on(
         async {
-            let span = tracing::info_span!("computation_component", component_id = %id);
+            let span = tracing::info_span!("graph_component", component_id = %id);
             async {
                 for _ in 0..65 {
                     span.in_scope(|| sends.fetch_add(1, Ordering::SeqCst));
@@ -341,7 +341,7 @@ struct ReadySource {
 }
 
 #[async_trait]
-impl ComputationComponent for ReadySource {
+impl Component for ReadySource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -375,7 +375,7 @@ struct ProgressSink {
 }
 
 #[async_trait]
-impl ComputationComponent for ProgressSink {
+impl Component for ProgressSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -403,7 +403,7 @@ async fn ready_source_fairness() {
     let observer = ProducerPollObserver::new(&component(77), sends.clone());
     let subscriber = tracing_subscriber::registry().with(observer.clone());
     let received = Arc::new(AtomicUsize::new(0));
-    let mut graph = ComputationGraph::builder("ready-source-fairness")
+    let mut graph = Graph::builder("ready-source-fairness")
         .fixture_source(Box::new(ReadySource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -525,7 +525,7 @@ async fn ready_output_burst_fairness() {
     let observer = ProducerPollObserver::new(&component(429), sends.clone());
     let subscriber = tracing_subscriber::registry().with(observer.clone());
     let received = Arc::new(AtomicUsize::new(0));
-    let mut graph = ComputationGraph::builder("ready-output-burst")
+    let mut graph = Graph::builder("ready-output-burst")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -616,7 +616,7 @@ both_tokio_flavors!(ready_output_burst_work_budget, ready_output_burst_fairness)
 async fn stop_ready_source() {
     const EVENTS: usize = 4096;
     let produced = Arc::new(AtomicUsize::new(0));
-    let mut graph = ComputationGraph::builder("stop-ready-source")
+    let mut graph = Graph::builder("stop-ready-source")
         .fixture_source(Box::new(ReadySource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -692,7 +692,7 @@ struct ContinuingTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for ContinuingTransformer {
+impl Component for ContinuingTransformer {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -720,7 +720,7 @@ impl Transformer for ContinuingTransformer {
 
 async fn stop_ready_continuation() {
     let progressed = Arc::new(AtomicUsize::new(0));
-    let mut graph = ComputationGraph::builder("stop-ready-continuation")
+    let mut graph = Graph::builder("stop-ready-continuation")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -835,7 +835,7 @@ async fn independent_activation() {
             ))])
         },
     );
-    let mut graph = ComputationGraph::builder("independent-activation")
+    let mut graph = Graph::builder("independent-activation")
         .fixture_source(source(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -986,7 +986,7 @@ async fn restart_reports_each_port_floor() {
     let sink_id = component(101);
     let source_calls = Arc::new(Calls::default());
     let (received_tx, mut received) = mpsc::channel(4);
-    let mut graph = ComputationGraph::builder("restart-port-floors")
+    let mut graph = Graph::builder("restart-port-floors")
         .fixture_source(source(
             &source_id,
             source_calls.clone(),
@@ -1040,7 +1040,7 @@ async fn revision_and_generation() {
     let source_calls = Arc::new(Calls::default());
     let sink_calls = Arc::new(Calls::default());
     let (received, _receiver) = mpsc::channel(4);
-    let mut graph = ComputationGraph::builder("revision-and-generation")
+    let mut graph = Graph::builder("revision-and-generation")
         .fixture_source(source(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -1200,7 +1200,7 @@ async fn independent_branch_survives_partial_binding_creation_failure() {
     let good_source = Arc::new(Calls::default());
     let good_sink = Arc::new(Calls::default());
     let (received_tx, mut received_rx) = mpsc::channel(4);
-    let mut graph = ComputationGraph::builder("partial-binding")
+    let mut graph = Graph::builder("partial-binding")
         .fixture_source(source(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001ba")
                 .expect("fixture UUID"),
@@ -1324,7 +1324,7 @@ async fn explicit_activation_coupling_blocks_only_the_declared_dependency() {
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
             .expect("fixture UUID"),
     );
-    let mut graph = ComputationGraph::builder("explicit-coupling")
+    let mut graph = Graph::builder("explicit-coupling")
         .fixture_source(source(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -1383,7 +1383,7 @@ struct PendingStartSource {
 }
 
 #[async_trait]
-impl ComputationComponent for PendingStartSource {
+impl Component for PendingStartSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1424,7 +1424,7 @@ async fn a_live_stop_command_cancels_pending_start_without_waiting_for_its_compo
     let source_stops = Arc::new(AtomicUsize::new(0));
     let sink_calls = Arc::new(Calls::default());
     let (received, _receiver) = mpsc::channel(1);
-    let mut graph = ComputationGraph::builder("interrupt-start")
+    let mut graph = Graph::builder("interrupt-start")
         .fixture_source(Box::new(PendingStartSource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -1511,7 +1511,7 @@ async fn explicit_failure_propagation_stops_only_its_dependent_closure() {
     let dependent = Arc::new(Calls::default());
     let independent = Arc::new(Calls::default());
     let (received, mut receiver) = mpsc::channel(4);
-    let mut graph = ComputationGraph::builder("propagation")
+    let mut graph = Graph::builder("propagation")
         .fixture_source(source(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000035")
                 .expect("fixture UUID"),
@@ -1627,7 +1627,7 @@ struct FailingTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for FailingTransformer {
+impl Component for FailingTransformer {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1652,7 +1652,7 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
     let (producer_id, consumer_id) = (component(1793), component(1794));
     let (other_id, other_sink_id) = (component(1795), component(1796));
     let fenced = edge(&producer_id, &consumer_id);
-    let mut graph = ComputationGraph::builder("fencing")
+    let mut graph = Graph::builder("fencing")
         .fixture_source(source(
             &producer_id,
             producer.clone(),
@@ -1721,7 +1721,7 @@ async fn a_failed_consumer_fences_only_the_producer_that_requested_it() {
 #[tokio::test]
 async fn explicit_creation_dependency_blocks_when_its_required_instance_is_unrealized() {
     let (received, _receiver) = mpsc::channel(1);
-    let mut graph = ComputationGraph::builder("creation-dependency")
+    let mut graph = Graph::builder("creation-dependency")
         .fixture_source(source(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -1853,7 +1853,7 @@ async fn failed_optional_binding_never_becomes_available_idle_or_exhausted() {
                 vec![],
             )
         };
-        let mut graph = ComputationGraph::builder("optional-binding")
+        let mut graph = Graph::builder("optional-binding")
             .fixture_source(source)
             .fixture_sink(sink(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001cf")

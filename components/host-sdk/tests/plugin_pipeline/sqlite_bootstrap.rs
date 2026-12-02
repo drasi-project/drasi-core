@@ -337,7 +337,7 @@ async fn hosted_file_snapshot() -> Result<()> {
                 .build()?,
         )
         .await?;
-        let mut pipeline = core.computation_pipeline()?.graph_source(output.clone())?;
+        let mut pipeline = core.pipeline()?.graph_source(output.clone())?;
         for query in ["query", "observer"] {
             let query_name =
                 drasi_core_types::ComponentName::try_new(query).expect("fixture component name");
@@ -356,7 +356,7 @@ async fn hosted_file_snapshot() -> Result<()> {
         core.add_components(pipeline.build()?).await?;
         core.start().await?;
         // The local provider is exclusive: no query bootstraps from its input.
-        let observed = core.computation_control()?.observed();
+        let observed = core.graph_control()?.observed();
         let bootstrap_edges: Vec<_> = observed
             .relationships
             .keys()

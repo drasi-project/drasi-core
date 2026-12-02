@@ -105,7 +105,7 @@ pub(super) struct PreparedRecoveryTransition {
     graph: crate::graph::RecoveryFreeze,
     groups: Vec<drasi_core::graph::TransactionGroupRetirement>,
     journals: Vec<crate::graph::QosRetirement>,
-    standalone: Vec<drasi_core::graph::ComputationTransactionRetirement>,
+    standalone: Vec<drasi_core::graph::TransactionRetirement>,
     consumers: Vec<crate::graph::DeliveryRetirement>,
     bootstraps: Vec<Box<dyn crate::graph::BootstrapRetirement>>,
 }

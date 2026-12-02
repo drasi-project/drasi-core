@@ -24,8 +24,8 @@ use anyhow::Result;
 use async_trait::async_trait;
 use drasi_lib::channels::ComponentStatus;
 use drasi_lib::graph::{
-    ComponentId, ComponentLifecycle, ComputationBootstrapProvider, ComputationBootstrapSnapshot,
-    Endpoint, FailureDisposition, FailurePhase, PortId,
+    BootstrapSnapshot, ComponentId, ComponentLifecycle, Endpoint, FailureDisposition, FailurePhase,
+    PortId, SubscriberBootstrapProvider,
 };
 use drasi_lib::{DrasiLib, Query};
 use std::sync::Arc;
@@ -68,8 +68,8 @@ const SOURCE_ID: &str = "00000000-0000-0000-0000-000000000394";
 struct FailingBootstrapProvider;
 
 #[async_trait]
-impl ComputationBootstrapProvider for FailingBootstrapProvider {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for FailingBootstrapProvider {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         Err(anyhow::anyhow!("simulated bootstrap failure"))
     }
 }
@@ -114,7 +114,7 @@ async fn core_with_failed_bootstrap_query() -> Result<DrasiLib> {
     .build()?
     .with_assigned_id(query_id.clone());
     let pipeline = core
-        .computation_pipeline()?
+        .pipeline()?
         .graph_source(Endpoint::new(
             ComponentId::try_new(SOURCE_ID)?,
             PortId::try_new("out")?,
@@ -565,8 +565,8 @@ struct GatedBootstrapProvider {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for GatedBootstrapProvider {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for GatedBootstrapProvider {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.release.notified().await;
         self.rows.snapshot().await
     }
@@ -615,7 +615,7 @@ async fn core_with_gated_bootstrap_query() -> Result<(DrasiLib, Arc<tokio::sync:
     .build()?
     .with_assigned_id(query_id.clone());
     let pipeline = core
-        .computation_pipeline()?
+        .pipeline()?
         .graph_source(Endpoint::new(
             ComponentId::try_new(GATED_SOURCE_ID)?,
             PortId::try_new("out")?,

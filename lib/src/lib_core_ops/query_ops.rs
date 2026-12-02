@@ -78,10 +78,10 @@ impl DrasiLib {
             .validate_declarations()
             .map_err(|error| crate::error::DrasiError::validation(error.to_string()))?;
         let name = query.name.clone();
-        self.computation_runtime
+        self.graph_runtime
             .add_query(query, self.is_running().await)
             .await
-            .and_then(|handle| self.computation_runtime.public_handle(handle))
+            .and_then(|handle| self.graph_runtime.public_handle(handle))
             .map_err(|error| {
                 crate::DrasiError::operation_failed(
                     "query",
@@ -114,9 +114,7 @@ impl DrasiLib {
     pub async fn remove_query_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime
-                .remove_component(id, "query", true)
-                .await,
+            self.graph_runtime.remove_component(id, "query", true).await,
             "query",
             id,
             "remove",
@@ -144,7 +142,7 @@ impl DrasiLib {
     pub async fn start_query_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime.start_component(id, "query").await,
+            self.graph_runtime.start_component(id, "query").await,
             "query",
             id,
             "start",
@@ -178,7 +176,7 @@ impl DrasiLib {
     pub async fn stop_query_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime.stop_component(id, "query").await,
+            self.graph_runtime.stop_component(id, "query").await,
             "query",
             id,
             "stop",
@@ -213,7 +211,7 @@ impl DrasiLib {
             ));
         }
         let Err(error) = self
-            .computation_runtime
+            .graph_runtime
             .update_query(id, config.with_assigned_id(assigned))
             .await
         else {
@@ -355,7 +353,7 @@ impl DrasiLib {
     ) -> Result<QueryResultSubscription> {
         self.state_guard.require_initialized()?;
         let result = async {
-            self.computation_runtime
+            self.graph_runtime
                 .query(id)
                 .await?
                 .subscribe_results()

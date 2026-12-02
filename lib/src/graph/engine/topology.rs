@@ -605,13 +605,13 @@ impl DesiredTopology {
         topology.validate_structure()?;
         Ok(topology)
     }
-    pub fn build(&self, bindings: TopologyBindings) -> GraphResult<ComputationGraph> {
+    pub fn build(&self, bindings: TopologyBindings) -> GraphResult<Graph> {
         let mut definition = self.clone();
         definition.resolve_required_relationships();
         definition.build_resolved(bindings)
     }
 
-    fn build_resolved(&self, mut bindings: TopologyBindings) -> GraphResult<ComputationGraph> {
+    fn build_resolved(&self, mut bindings: TopologyBindings) -> GraphResult<Graph> {
         super::controller::reconcile::validate_definition(self)?;
         if self
             .resource_configurations
@@ -622,8 +622,8 @@ impl DesiredTopology {
                 "resource configuration names an undeclared resource",
             ));
         }
-        let mut builder = ComputationGraph::builder(self.graph_id.as_str())
-            .requirements(self.requirements.clone());
+        let mut builder =
+            Graph::builder(self.graph_id.as_str()).requirements(self.requirements.clone());
         builder.recovery_requirements = self.recovery_requirements.clone();
         builder.resource_dependencies = self.resource_dependencies.clone();
         builder.resource_constructors = std::mem::take(&mut bindings.resource_constructors);
@@ -659,7 +659,7 @@ impl DesiredTopology {
                     } else {
                         builder.components.push((
                             component.name.clone(),
-                            Component::Unresolved(Arc::new(component.clone())),
+                            NodeObject::Unresolved(Arc::new(component.clone())),
                         ));
                     }
                 }

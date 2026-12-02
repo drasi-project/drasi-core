@@ -988,7 +988,7 @@ mod tests {
             description: RwLock::new(drasi_contracts::QueryDescription {
                 graph_id: "graph".into(),
                 query: "MATCH (n) RETURN n".into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 execution: QueryExecutionSettings::default(),
                 output_stream: StreamId::try_new("component/out").unwrap(),
                 outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),

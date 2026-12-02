@@ -17,9 +17,9 @@
 use crate::support::query as query_support;
 
 use anyhow::Result;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::application::PropertyMapBuilder;
 use drasi_lib::channels::ComponentStatus;
@@ -46,7 +46,7 @@ struct Feed {
 }
 
 #[async_trait::async_trait]
-impl drasi_lib::graph::ComputationComponent for Feed {
+impl drasi_lib::graph::Component for Feed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -217,7 +217,7 @@ async fn wait_for_seq(core: &DrasiLib, min_seq: u64) -> Result<u64> {
 
 async fn build_core(tmp: &TempDir, query_text: &str) -> Result<(DrasiLib, FeedHandle)> {
     let (mock_source, handle) = feed_source(SOURCE_ID, "00000000-0000-0000-0000-00000000002c");
-    let rocks: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let rocks: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         tmp.path(),
         RocksIndexOptions::new(
             false,

@@ -223,7 +223,7 @@ pub struct QuerySourceProgress {
 /// that keeps it across a crash, and the subscribers the graph found on its
 /// edges.
 struct PortViewBinding {
-    store: Option<Arc<dyn drasi_core::graph::ComputationIndexProvider>>,
+    store: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
     subscribers: std::sync::RwLock<BTreeMap<ComponentId, Arc<QuerySourceProgress>>>,
 }
 
@@ -280,7 +280,7 @@ impl QuerySourceProgress {
     pub fn port_view(
         graph_id: impl Into<Arc<str>>,
         producer: ComponentId,
-        store: Option<Arc<dyn drasi_core::graph::ComputationIndexProvider>>,
+        store: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
     ) -> super::Result<Self> {
         let mut view = Self::new(graph_id, producer)?;
         view.port = Some(PortViewBinding {
@@ -295,9 +295,7 @@ impl QuerySourceProgress {
         self.port.is_some()
     }
 
-    pub(super) fn port_store(
-        &self,
-    ) -> Option<Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
+    pub(super) fn port_store(&self) -> Option<Arc<dyn drasi_core::graph::IndexProvider>> {
         self.port.as_ref().and_then(|port| port.store.clone())
     }
 
@@ -787,7 +785,7 @@ pub struct CommittedProgressPublication {
 }
 
 struct CommittedPublicationOwner {
-    transaction: std::sync::Weak<drasi_core::graph::ComputationTransaction>,
+    transaction: std::sync::Weak<drasi_core::graph::Transaction>,
     generation: u64,
     bootstrap_managed: bool,
 }
@@ -908,10 +906,7 @@ impl CommittedProgressPublication {
             .generation)
     }
 
-    pub fn bind_owner(
-        &self,
-        owner: &Arc<drasi_core::graph::ComputationTransaction>,
-    ) -> anyhow::Result<()> {
+    pub fn bind_owner(&self, owner: &Arc<drasi_core::graph::Transaction>) -> anyhow::Result<()> {
         if self.volatile {
             anyhow::ensure!(
                 !owner
@@ -951,7 +946,7 @@ impl CommittedProgressPublication {
     fn active_owner(
         state: &CommittedPublicationOwner,
         generation: u64,
-    ) -> anyhow::Result<Arc<drasi_core::graph::ComputationTransaction>> {
+    ) -> anyhow::Result<Arc<drasi_core::graph::Transaction>> {
         anyhow::ensure!(
             state.generation == generation,
             "committed progress publication is revoked"
@@ -1094,7 +1089,7 @@ impl CommittedProgressPublication {
 
     pub fn reset_after_quiesce(
         &self,
-        owner: &Arc<drasi_core::graph::ComputationTransaction>,
+        owner: &Arc<drasi_core::graph::Transaction>,
     ) -> anyhow::Result<()> {
         let mut state = self
             .owner

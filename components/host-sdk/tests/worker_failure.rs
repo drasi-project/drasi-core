@@ -103,7 +103,7 @@ impl ControlHandler for Observer {
 }
 
 #[async_trait]
-impl ComputationComponent for Upstream {
+impl Component for Upstream {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -203,7 +203,7 @@ async fn worker_panic_fails_node_and_retry_restarts(loaded: bool) -> Result<()> 
         inputs,
         peers,
     };
-    let mut graph = ComputationGraph::builder("worker-failure")
+    let mut graph = Graph::builder("worker-failure")
         .source(ComponentName::try_new("upstream")?, Box::new(upstream))
         .component(ComponentName::try_new("sink")?, specification, factory)
         .bind_stream(

@@ -46,7 +46,7 @@ impl Capture {
 }
 
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -155,7 +155,7 @@ struct InputSource {
 }
 
 #[async_trait]
-impl ComputationComponent for InputSource {
+impl Component for InputSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -187,7 +187,7 @@ struct AdmissionOnly {
 }
 
 #[async_trait]
-impl ComputationComponent for AdmissionOnly {
+impl Component for AdmissionOnly {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         let progress = if self.output.identity == OutputIdentity::Durable {
             ProgressPersistence::Durable
@@ -488,7 +488,7 @@ async fn durable_sender_refuses_a_volatile_producer(link: Link) -> Result<()> {
         .build()
         .await?;
     let _ = left.start().await;
-    let observed = left.computation_control()?.observed();
+    let observed = left.graph_control()?.observed();
     let sender = &observed.components[&sink_config.sender_endpoint];
     let failure = sender.failure.as_ref().expect("sender binding failure");
     assert_eq!(failure.phase, FailurePhase::Binding, "{failure:?}");

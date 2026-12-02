@@ -20,7 +20,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationTransactionGroup},
+    graph::{IndexProvider, TransactionGroup},
     interface::{IndexError, StorageDurability},
     middleware::MiddlewareTypeRegistry,
 };
@@ -35,14 +35,14 @@ struct MemoryQueryProvider {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for MemoryQueryProvider {
+impl IndexProvider for MemoryQueryProvider {
     async fn create_indexes(
         &self,
         _graph: &str,
         _query: &ComponentId,
-    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, IndexError> {
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, IndexError> {
         use drasi_core::{
-            graph::{ComputationIndexes, ComputationResource},
+            graph::{BundleResource, IndexBundle},
             in_memory_index::{
                 in_memory_checkpoint_store::InMemoryCheckpointStore,
                 in_memory_element_index::InMemoryElementIndex,
@@ -56,7 +56,7 @@ impl ComputationIndexProvider for MemoryQueryProvider {
             elements.enable_archive();
         }
         let elements = Arc::new(elements);
-        ComputationIndexes::try_new(
+        IndexBundle::try_new(
             IndexSet {
                 element_index: elements.clone(),
                 archive_index: elements,
@@ -65,7 +65,7 @@ impl ComputationIndexProvider for MemoryQueryProvider {
                 session_control: Arc::new(NoOpSessionControl),
             },
             None,
-            Some(ComputationResource::independent(Arc::new(
+            Some(BundleResource::independent(Arc::new(
                 InMemoryCheckpointStore::new(),
             ))),
             None,
@@ -84,12 +84,12 @@ impl ComputationIndexProvider for MemoryQueryProvider {
 /// is nested in the instance's own namespace, so instances can share one
 /// provider without seeing each other's storage.
 struct InstanceIndexProvider {
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     namespace: String,
 }
 
 impl InstanceIndexProvider {
-    fn new(provider: Arc<dyn ComputationIndexProvider>, instance: &str) -> Self {
+    fn new(provider: Arc<dyn IndexProvider>, instance: &str) -> Self {
         Self {
             provider,
             namespace: format!("instance.{}", encoded(instance)),
@@ -98,12 +98,12 @@ impl InstanceIndexProvider {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for InstanceIndexProvider {
+impl IndexProvider for InstanceIndexProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         query: &ComponentId,
-    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, IndexError> {
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, IndexError> {
         super::data::validate_identifier("graph", graph).map_err(IndexError::other)?;
         self.provider
             .create_indexes(&format!("{}.{}", self.namespace, encoded(graph)), query)
@@ -114,11 +114,11 @@ impl ComputationIndexProvider for InstanceIndexProvider {
         self.provider.is_volatile()
     }
 
-    fn provider_dependency(&self) -> Option<&Arc<dyn ComputationIndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
         Some(&self.provider)
     }
 
-    fn transaction_group(&self) -> Option<&ComputationTransactionGroup> {
+    fn transaction_group(&self) -> Option<&TransactionGroup> {
         self.provider.transaction_group()
     }
 
@@ -132,7 +132,7 @@ impl ComputationIndexProvider for InstanceIndexProvider {
 const BOOTSTRAP_EDGE_CAPACITY: usize = 64;
 
 /// Assemble queries over graph inputs for a DrasiLib instance.
-pub struct ComputationPipelineBuilder {
+pub struct PipelineBuilder {
     graph_id: String,
     instance: Arc<str>,
     catalog: QueryResultsCatalog,
@@ -143,9 +143,9 @@ pub struct ComputationPipelineBuilder {
     input_capacity: usize,
     output_capacity: usize,
     graph_sources: BTreeMap<ComponentId, Option<Endpoint>>,
-    bootstraps: BTreeMap<ComponentId, Arc<dyn ComputationBootstrapProvider>>,
+    bootstraps: BTreeMap<ComponentId, Arc<dyn SubscriberBootstrapProvider>>,
     queries: Vec<QueryConfig>,
-    overrides: BTreeMap<ComponentId, (Arc<dyn ComputationIndexProvider>, QueryPublicationMode)>,
+    overrides: BTreeMap<ComponentId, (Arc<dyn IndexProvider>, QueryPublicationMode)>,
     #[cfg(feature = "test-support")]
     test_control: Option<crate::test_support::QueryTestControl>,
 }
@@ -182,7 +182,7 @@ fn authorize_helper(
     }
 }
 
-impl ComputationPipelineBuilder {
+impl PipelineBuilder {
     pub(crate) fn seed_relationship(
         query: &ComponentId,
         provider: &ComponentId,
@@ -294,7 +294,7 @@ impl ComputationPipelineBuilder {
     pub fn query_bootstrap(
         mut self,
         query: &ComponentId,
-        bootstrap: Arc<dyn ComputationBootstrapProvider>,
+        bootstrap: Arc<dyn SubscriberBootstrapProvider>,
     ) -> GraphResult<Self> {
         if self.bootstraps.insert(query.clone(), bootstrap).is_some() {
             return Err(GraphError::Topology {
@@ -321,7 +321,7 @@ impl ComputationPipelineBuilder {
     pub fn query_provider(
         mut self,
         query: &ComponentId,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         publication: QueryPublicationMode,
     ) -> GraphResult<Self> {
         if self
@@ -456,7 +456,7 @@ impl ComputationPipelineBuilder {
                 )));
             }
         }
-        let mut builder = ComputationGraph::builder(self.graph_id.as_str());
+        let mut builder = Graph::builder(self.graph_id.as_str());
         let assembly = self.queries.first().map(|query| &query.id);
         let catalog_id = match assembly {
             Some(query) => resource("query-catalog", query)?,
@@ -745,7 +745,7 @@ impl ComputationPipelineBuilder {
                         } else {
                             QueryPublicationMode::Atomic
                         };
-                        let provider: Arc<dyn ComputationIndexProvider> =
+                        let provider: Arc<dyn IndexProvider> =
                             Arc::new(InstanceIndexProvider::new(provider, &self.instance));
                         (
                             crate::graph::QueryIndexProviderResource::handle(
@@ -785,8 +785,8 @@ impl ComputationPipelineBuilder {
                 id: query_id.clone(),
                 query: config.query.clone(),
                 language: match config.query_language {
-                    QueryLanguage::Cypher => ComputationQueryLanguage::Cypher,
-                    QueryLanguage::GQL => ComputationQueryLanguage::Gql,
+                    QueryLanguage::Cypher => GraphQueryLanguage::Cypher,
+                    QueryLanguage::GQL => GraphQueryLanguage::Gql,
                 },
                 output_stream: stream.clone(),
                 outbox_capacity: std::num::NonZeroUsize::new(
@@ -825,7 +825,7 @@ impl ComputationPipelineBuilder {
                             (
                                 Arc::from("language"),
                                 ConfigurationValue::Literal(
-                                    if definition.language == ComputationQueryLanguage::Gql {
+                                    if definition.language == GraphQueryLanguage::Gql {
                                         "gql"
                                     } else {
                                         "cypher"

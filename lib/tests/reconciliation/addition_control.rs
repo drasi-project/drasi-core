@@ -78,13 +78,13 @@ fn descriptor(name: &str, input: bool, output: bool) -> ComponentDescriptor {
     ComponentDescriptor::try_new(id(name), ports).unwrap()
 }
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
     starts: Arc<AtomicUsize>,
     fail: bool,
 }
 
-impl Service {
+impl TestService {
     fn new(name: &str, starts: Arc<AtomicUsize>) -> Self {
         Self {
             descriptor: descriptor(name, false, false),
@@ -95,7 +95,7 @@ impl Service {
 }
 
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -124,7 +124,7 @@ impl ComputationComponent for Service {
 }
 
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -133,13 +133,16 @@ impl ComputationService for Service {
 fn service(name: &str) -> ComponentAddition {
     ComponentAddition::new(
         ComponentName::try_new(name).unwrap(),
-        ConstructedComponent::service(Box::new(Service::new(name, Arc::new(AtomicUsize::new(0))))),
+        ConstructedComponent::service(Box::new(TestService::new(
+            name,
+            Arc::new(AtomicUsize::new(0)),
+        ))),
     )
 }
 
 #[tokio::test]
 async fn addition_reports_only_graph_rejection_and_waits_report_node_failures() {
-    let mut graph = ComputationGraph::empty("additions").unwrap();
+    let mut graph = Graph::empty("additions").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
@@ -159,7 +162,7 @@ async fn addition_reports_only_graph_rejection_and_waits_report_node_failures() 
             .iter()
             .any(|node| node.descriptor.id() == &id("invalid")));
 
-        let mut failing = Service::new("failing", Arc::new(AtomicUsize::new(0)));
+        let mut failing = TestService::new("failing", Arc::new(AtomicUsize::new(0)));
         failing.fail = true;
         let failing = control
             .add_component(ComponentAddition::new(
@@ -215,7 +218,7 @@ impl ComponentFactory for PendingFactory {
 
 #[tokio::test]
 async fn pending_construction_does_not_block_additions_and_can_be_stopped() {
-    let mut graph = ComputationGraph::empty("pending").unwrap();
+    let mut graph = Graph::empty("pending").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let entered = Arc::new(Notify::new());
@@ -275,7 +278,7 @@ async fn pending_construction_does_not_block_additions_and_can_be_stopped() {
 #[tokio::test]
 async fn readiness_autostart_waits_for_connected_downstream_not_unrelated_components() {
     let upstream_starts = Arc::new(AtomicUsize::new(0));
-    let mut graph = ComputationGraph::empty("readiness").unwrap();
+    let mut graph = Graph::empty("readiness").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
@@ -284,7 +287,7 @@ async fn readiness_autostart_waits_for_connected_downstream_not_unrelated_compon
             .add_component(
                 ComponentAddition::new(
                     ComponentName::try_new("upstream").unwrap(),
-                    ConstructedComponent::service(Box::new(Service::new(
+                    ConstructedComponent::service(Box::new(TestService::new(
                         "upstream",
                         upstream_starts.clone(),
                     ))),
@@ -341,7 +344,7 @@ struct InputSource {
 }
 
 #[async_trait]
-impl ComputationComponent for InputSource {
+impl Component for InputSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -373,7 +376,7 @@ struct BlockedSink {
 }
 
 #[async_trait]
-impl ComputationComponent for BlockedSink {
+impl Component for BlockedSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -425,7 +428,7 @@ async fn control_notifications_bypass_a_full_data_pipe_and_a_blocked_data_handle
     let produced = Arc::new(AtomicUsize::new(0));
     let progressed = Arc::new(Notify::new());
     let entered = Arc::new(Notify::new());
-    let mut graph = ComputationGraph::builder("out-of-band")
+    let mut graph = Graph::builder("out-of-band")
         .fixture_source(Box::new(InputSource {
             descriptor: descriptor("source", false, true),
             input: receiver,
@@ -438,7 +441,7 @@ async fn control_notifications_bypass_a_full_data_pipe_and_a_blocked_data_handle
             entered: entered.clone(),
             handler: Arc::new(Recorder(received)),
         }))
-        .fixture_service(Box::new(Service::new(
+        .fixture_service(Box::new(TestService::new(
             "unrelated",
             Arc::new(AtomicUsize::new(0)),
         )))
@@ -505,7 +508,7 @@ async fn control_notifications_bypass_a_full_data_pipe_and_a_blocked_data_handle
 
 #[tokio::test]
 async fn removing_and_readding_an_id_invalidates_old_component_and_control_handles() {
-    let mut graph = ComputationGraph::empty("generation").unwrap();
+    let mut graph = Graph::empty("generation").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
@@ -557,7 +560,7 @@ struct Passthrough {
 }
 
 #[async_trait]
-impl ComputationComponent for Passthrough {
+impl Component for Passthrough {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -597,7 +600,7 @@ struct CountingSink {
 }
 
 #[async_trait]
-impl ComputationComponent for CountingSink {
+impl Component for CountingSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -622,7 +625,7 @@ impl EnvelopeSink for CountingSink {
 async fn individual_source_transformer_sink_additions_can_be_connected_incrementally() {
     let (input, receiver) = mpsc::channel(2);
     let (output, mut results) = mpsc::unbounded_channel();
-    let mut graph = ComputationGraph::empty("incremental").unwrap();
+    let mut graph = Graph::empty("incremental").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
@@ -700,10 +703,10 @@ async fn individual_source_transformer_sink_additions_can_be_connected_increment
     assert!(matches!(result, Err(GraphError::Cancelled)));
 }
 
-struct ConfirmedService(Service);
+struct ConfirmedService(TestService);
 
 #[async_trait]
-impl ComputationComponent for ConfirmedService {
+impl Component for ConfirmedService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -731,7 +734,7 @@ impl ComputationComponent for ConfirmedService {
 }
 
 #[async_trait]
-impl ComputationService for ConfirmedService {
+impl Service for ConfirmedService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -739,7 +742,7 @@ impl ComputationService for ConfirmedService {
 
 #[tokio::test]
 async fn startup_wait_requires_actual_readiness_and_resets_on_a_new_start() {
-    let mut graph = ComputationGraph::empty("confirmed-start").unwrap();
+    let mut graph = Graph::empty("confirmed-start").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
@@ -747,7 +750,7 @@ async fn startup_wait_requires_actual_readiness_and_resets_on_a_new_start() {
         let component = control
             .add_component(ComponentAddition::new(
                 ComponentName::try_new("component").unwrap(),
-                ConstructedComponent::service(Box::new(ConfirmedService(Service::new(
+                ConstructedComponent::service(Box::new(ConfirmedService(TestService::new(
                     "component",
                     Arc::new(AtomicUsize::new(0)),
                 )))),
@@ -817,8 +820,8 @@ async fn rejected_addition_retains_cleanup_and_never_shuts_down_existing_or_borr
     let borrowed_cleanup = Arc::new(AtomicUsize::new(0));
     let existing = ResourceHandle::new(ResourceRole::StateStore, Arc::new(1usize))
         .with_cleanup(Arc::new(CountCleanup(existing_cleanup.clone())));
-    let mut graph = ComputationGraph::builder("rejection")
-        .fixture_service(Box::new(Service::new(
+    let mut graph = Graph::builder("rejection")
+        .fixture_service(Box::new(TestService::new(
             "existing",
             Arc::new(AtomicUsize::new(0)),
         )))
@@ -886,8 +889,8 @@ impl ResourceCleanup for GatedRejectedCleanup {
 
 async fn cancelled_rejected_disposal_retains_the_original_cleanup() {
     let cleanup = Arc::new(GatedRejectedCleanup::default());
-    let mut graph = ComputationGraph::builder("retained-rejection-cleanup")
-        .fixture_service(Box::new(Service::new("existing", Arc::default())))
+    let mut graph = Graph::builder("retained-rejection-cleanup")
+        .fixture_service(Box::new(TestService::new("existing", Arc::default())))
         .build()
         .unwrap();
     let run = graph.run().unwrap();
@@ -946,7 +949,7 @@ async fn rejected_disposal_cancellation_multi_thread() {
 async fn connecting_deferred_components_does_not_start_them_before_explicit_activation() {
     let (_input, receiver) = mpsc::channel(1);
     let (output, _) = mpsc::unbounded_channel();
-    let mut graph = ComputationGraph::empty("deferred").unwrap();
+    let mut graph = Graph::empty("deferred").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
@@ -1013,7 +1016,7 @@ async fn connecting_deferred_components_does_not_start_them_before_explicit_acti
 
 #[tokio::test]
 async fn an_unresolved_factory_does_not_block_unrelated_changes() {
-    let mut graph = ComputationGraph::empty("missing-factory").unwrap();
+    let mut graph = Graph::empty("missing-factory").unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {

@@ -47,7 +47,7 @@ pub(super) async fn evaluate<const SOURCE_TRANSACTION: bool>(
 pub(super) async fn future(
     observations: &Observations,
     evaluator: &QueryEvaluator,
-) -> drasi_core::graph::Result<Option<Arc<drasi_core::graph::ComputationFutureResult>>> {
+) -> drasi_core::graph::Result<Option<Arc<drasi_core::graph::FutureResult>>> {
     let observer = observer(observations, QueryObservationPhase::Steady);
     evaluator
         .evaluate_next_future_observed(observer.as_ref())

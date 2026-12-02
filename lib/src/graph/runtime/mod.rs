@@ -24,7 +24,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 
-use super::instance::ComputationHandle;
+use super::instance::GraphHandle;
 use super::*;
 use crate::{
     config::{AssignedQueryConfig as QueryConfig, RuntimeConfig},
@@ -72,7 +72,7 @@ pub(crate) async fn build(
         core.register_query_factory(factory)?;
     }
     #[cfg(feature = "test-support")]
-    core.computation_runtime
+    core.graph_runtime
         .test_controls
         .set(test_controls)
         .map_err(|_| crate::DrasiError::invalid_state("test controls already configured"))?;
@@ -193,7 +193,7 @@ pub(crate) struct Runtime {
     middleware: Arc<drasi_core::middleware::MiddlewareTypeRegistry>,
     query_factory: OnceLock<Arc<dyn ComponentFactory>>,
     events: Arc<events::Events>,
-    parent: OnceLock<ComputationHandle>,
+    parent: OnceLock<GraphHandle>,
     instance_owner: OnceLock<Weak<super::instance::InstanceGraph>>,
     configuration_owner: OnceLock<Weak<OnceLock<crate::management::Management>>>,
     mutations: Mutex<()>,
@@ -270,7 +270,7 @@ impl Runtime {
         self: &Arc<Self>,
         graph_owner: &Arc<super::instance::InstanceGraph>,
     ) -> anyhow::Result<()> {
-        let mut builder = ComputationGraph::builder("__drasi_lib_runtime__")
+        let mut builder = Graph::builder("__drasi_lib_runtime__")
             .feedback_shutdown(self.config.feedback_shutdown)
             .with_observability(self.observability.clone())
             .activation_timeout(std::time::Duration::from_secs(
@@ -336,7 +336,7 @@ impl Runtime {
         handle.start().await?;
         Ok(())
     }
-    fn parent(&self) -> anyhow::Result<ComputationHandle> {
+    fn parent(&self) -> anyhow::Result<GraphHandle> {
         self.parent
             .get()
             .cloned()
@@ -464,7 +464,7 @@ impl Runtime {
         );
         Ok(resources)
     }
-    pub(crate) fn inspector(&self) -> anyhow::Result<ComputationInspector> {
+    pub(crate) fn inspector(&self) -> anyhow::Result<GraphInspector> {
         Ok(self.parent()?.inspector())
     }
     pub(crate) fn control(&self) -> anyhow::Result<GraphControl> {

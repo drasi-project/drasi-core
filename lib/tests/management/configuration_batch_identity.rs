@@ -14,9 +14,9 @@ use std::{
     time::Duration,
 };
 
-struct Service(ComponentDescriptor);
+struct TestService(ComponentDescriptor);
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -26,7 +26,7 @@ impl ComputationComponent for Service {
     drasi_lib::passive_component_lifecycle!();
 }
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -130,7 +130,7 @@ impl ComponentFactory for Factory {
                 .any(|node| node.descriptor.id() == &context.component_id));
         }
         self.created.fetch_add(1, Ordering::SeqCst);
-        Ok(ConstructedComponent::service(Box::new(Service(
+        Ok(ConstructedComponent::service(Box::new(TestService(
             context.specification.descriptor.clone(),
         ))))
     }
@@ -337,7 +337,7 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
         status.error.is_none() && status.resource_errors.is_empty(),
         "{status:?}"
     );
-    for node in core.computation_control()?.observed().components.values() {
+    for node in core.graph_control()?.observed().components.values() {
         anyhow::ensure!(node.failure.is_none(), "{:?}", node.failure);
     }
     Ok(())
@@ -661,7 +661,7 @@ async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::
         .with_query_factory(query_support::query_factory())
         .build()
         .await?;
-    let pipeline = core.computation_pipeline()?;
+    let pipeline = core.pipeline()?;
     let left = Query::cypher(
         drasi_core_types::ComponentName::try_new("left").expect("fixture component name"),
     )
@@ -716,11 +716,7 @@ async fn removing_one_query_preserves_a_shared_outlet_for_its_peer() -> anyhow::
     core.remove_query_by_id(right.id())
         .await
         .context("removing right query")?;
-    assert!(core
-        .computation_control()?
-        .desired_snapshot()
-        .nodes
-        .is_empty());
+    assert!(core.graph_control()?.desired_snapshot().nodes.is_empty());
     core.shutdown().await?;
     Ok(())
 }

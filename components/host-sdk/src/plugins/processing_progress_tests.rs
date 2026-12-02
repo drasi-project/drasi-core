@@ -9,7 +9,7 @@ use std::time::Duration;
 #[test]
 fn progress_graceful_suspension_revokes_views_without_failure() -> anyhow::Result<()> {
     let binding = ProcessingBinding::new(
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         "graceful-stop".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
@@ -31,7 +31,7 @@ fn progress_graceful_suspension_revokes_views_without_failure() -> anyhow::Resul
 #[test]
 fn progress_cancelled_cleanup_fences_the_suspended_owner() -> anyhow::Result<()> {
     let binding = ProcessingBinding::new(
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         "cancelled-stop".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
@@ -55,7 +55,7 @@ fn progress_cancelled_cleanup_fences_the_suspended_owner() -> anyhow::Result<()>
 async fn volatile_processing_preserves_actual_indexes_without_claiming_atomicity(
 ) -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         "volatile".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )

@@ -204,7 +204,7 @@ async fn run(
         RwLock::new(initial_data(&bootstrap_path, &source_id)?),
     )));
 
-    let mut pipeline = core.computation_pipeline()?.graph_source(source_output)?;
+    let mut pipeline = core.pipeline()?.graph_source(source_output)?;
     let mut outputs = serde_json::Map::new();
     let mut batch = ComponentBatch::builder();
     let logger_id = ComponentId::try_new(LOGGER_ID)?;

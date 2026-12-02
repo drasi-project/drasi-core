@@ -39,7 +39,7 @@ impl DrasiLib {
         &self,
     ) -> Result<Vec<crate::metrics::QueryProgressMetricsSnapshot>> {
         self.state_guard.require_initialized()?;
-        self.computation_runtime
+        self.graph_runtime
             .query_progress_metrics()
             .map_err(|error| {
                 crate::DrasiError::operation_failed(

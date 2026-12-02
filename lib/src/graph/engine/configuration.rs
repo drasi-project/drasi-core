@@ -87,7 +87,7 @@ impl GraphConfigurationSnapshot {
     }
 }
 
-impl Component {
+impl NodeObject {
     pub(super) fn capture_configuration(&self) -> anyhow::Result<CapturedComponentConfiguration> {
         let result = match self {
             Self::Source(component) => component.configuration(),

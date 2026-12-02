@@ -376,7 +376,7 @@ impl HostManagementResources {
     pub fn with_index_provider(
         self,
         name: impl Into<String>,
-        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
     ) -> Result<Self> {
         self.register_indexes(name.into(), provider, None)
     }
@@ -391,7 +391,7 @@ impl HostManagementResources {
         name: impl Into<String>,
         implementation: ImplementationIdentity,
         configuration_version: u32,
-        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
     ) -> Result<Self> {
         implementation.validate()?;
         anyhow::ensure!(
@@ -408,7 +408,7 @@ impl HostManagementResources {
     fn register_indexes(
         mut self,
         name: String,
-        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
         identity: Option<(ImplementationIdentity, u32)>,
     ) -> Result<Self> {
         ResourceId::try_new(name.clone())?;
@@ -434,10 +434,7 @@ impl HostManagementResources {
     ///
     /// A host passes it to `DrasiLibBuilder::with_index_provider` so DrasiLib
     /// queries can select it by name as their storage backend.
-    pub fn index_provider(
-        &self,
-        name: &str,
-    ) -> Option<&Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
+    pub fn index_provider(&self, name: &str) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
         self.instances.get(name).and_then(ProviderInstance::indexes)
     }
 
@@ -859,7 +856,7 @@ impl ManagementResourceResolver for HostManagementResources {
         let resource = match recipe {
             Recipe::MemoryIndexes => drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryIndexProvider),
             ),
             Recipe::QueryCatalog {} => ResourceHandle::new(
                 ResourceRole::QueryCatalog,
@@ -1086,7 +1083,7 @@ mod tests {
         .with_index_provider(
             "disk",
             Arc::new(
-                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                     directory.path(),
                     drasi_index_rocksdb::RocksIndexOptions::new(
                         false,
@@ -1257,7 +1254,7 @@ mod tests {
         .with_index_provider(
             "disk",
             Arc::new(
-                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                     directory.path(),
                     drasi_index_rocksdb::RocksIndexOptions::new(
                         false,
@@ -1370,7 +1367,7 @@ mod tests {
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
                 Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
-                    drasi_core::graph::InMemoryComputationProvider,
+                    drasi_core::graph::InMemoryIndexProvider,
                 ))),
             )
             .with_capabilities(capabilities)

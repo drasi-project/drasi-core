@@ -143,10 +143,7 @@ pub(super) fn include_dependencies(
     }
 }
 
-pub(super) fn ensure_released_dependents(
-    graph: &ComputationGraph,
-    id: &ResourceId,
-) -> GraphResult<()> {
+pub(super) fn ensure_released_dependents(graph: &Graph, id: &ResourceId) -> GraphResult<()> {
     if let Some((dependent, _)) =
         graph
             .snapshot
@@ -289,7 +286,7 @@ fn validate_bindings(bindings: &[(ResourceSpecification, ResourceHandle)]) -> Gr
 }
 
 pub(super) fn observe(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     component: ComponentId,
     generation: ComponentGeneration,
     bindings: Vec<(ResourceSpecification, ResourceHandle)>,
@@ -445,7 +442,7 @@ pub(super) fn observe(
 }
 
 pub(super) fn observe_plugin(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     component: &ComponentId,
     generation: ComponentGeneration,
     plugin: super::PluginIdentity,

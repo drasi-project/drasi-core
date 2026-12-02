@@ -590,7 +590,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
                     .build()?,
             )
             .await?;
-            let pipeline = core.computation_pipeline()?.graph_source(output)?.query(
+            let pipeline = core.pipeline()?.graph_source(output)?.query(
                 drasi_lib::Query::cypher(drasi_core_types::ComponentName::try_new("q").expect("fixture component name"))
                     .query("MATCH (r:Room) RETURN r.value AS value")
                     .from_input_by_id(source_id)
@@ -600,7 +600,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
             );
             core.add_components(pipeline.build()?).await?;
             let query_port = PortId::try_new("out")?;
-            let query_stream = core.computation_control()?.desired_snapshot().nodes.iter()
+            let query_stream = core.graph_control()?.desired_snapshot().nodes.iter()
                 .find(|node| node.descriptor.id() == &query_id)
                 .and_then(|node| node.output_streams.get(&query_port))
                 .cloned()

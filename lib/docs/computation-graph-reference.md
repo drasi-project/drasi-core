@@ -16,17 +16,17 @@ For an architectural explanation rather than an API reference, use the
 
 | Type | Responsibility |
 |---|---|
-| `ComputationGraph` | Owns component instances, connections, resources and the controller |
+| `Graph` | Owns component instances, connections, resources and the controller |
 | `GraphRun` | Future that drives a standalone graph; its caller must keep polling it and await cleanup |
 | `GraphControl` | Sends commands to the controller; does not mutate component objects directly |
 | `GraphSnapshot` | Component/resource declarations, connection policies and reported inventory information |
 | `ObservedGraph` | Current creation, execution, health and failure information |
-| `ComputationInspector` | Consistent snapshots and the most recent 256 controller publications |
+| `GraphInspector` | Consistent snapshots and the most recent 256 controller publications |
 | `ResourceHandle` | An actual supplied object and, where applicable, its cleanup owner |
 | `InstanceGraph` (internal) | Owns the DrasiLib instance's ComputationGraph task and cleanup |
 | `GraphQuery` (internal) | Generation-fenced API adapter for a query already owned by the instance graph; no evaluator or driver |
 | `ComponentBatch` | Component declarations and supplied bindings added to the instance graph |
-| `ComputationInventory` | Coherent view of the instance graph, including queries, their helpers and shared provider relationships |
+| `GraphInventory` | Coherent view of the instance graph, including queries, their helpers and shared provider relationships |
 | `QueryApi` | Optional read capability for a graph-owned query's configuration, output and metrics |
 
 An instance's components and query declarations are owned by its graph.
@@ -66,7 +66,7 @@ qualification; see the work inventory for remaining runtime/callback boundaries.
 | `ComponentGeneration` | One constructed instance of a component |
 | `OperationEpoch` | One operation on that instance |
 | Binding generation | One particular connection/resource binding |
-| `ComputationScope` | A registered graph plus the owner path to a nested graph |
+| `GraphScope` | A registered graph plus the owner path to a nested graph |
 
 Replacing a component does not make an old handle refer to the replacement.
 Commands, observations and control messages check the appropriate identity.
@@ -108,10 +108,10 @@ keys retain their own namespaces.
 | Transformer | At least one data input and output; optional bootstrap input and outputs | `Transformer::transform()` |
 | Query | Transformer-shaped, with optional `bootstrap` input and `snapshot` output | Query transformer with evaluation and recovery |
 | Sink | Data inputs only, at least one; optional bootstrap input | `EnvelopeSink::handle()` |
-| Service | No ports | `ComputationService::run()` |
+| Service | No ports | `Service::run()` |
 | BootstrapProvider | Bootstrap outputs only, at least one | Serves bootstrap sessions requested over the control plane |
 
-All implement the six required `ComputationComponent` lifecycle hooks
+All implement the six required `Component` lifecycle hooks
 (`initialize`, `start`, `pause`, `resume`, `stop`, `dispose`). A factory can construct an
 instance from a `ComponentSpecification`; alternatively, the caller supplies an
 already-constructed object.
@@ -664,7 +664,7 @@ make build-test-plugins
 cargo test --locked -p drasi-host-sdk --features test-support,registry,fetcher,watcher \
   --test network_loopback sink_crash -- --test-threads=1
 
-cargo test --locked -p lib-integration-tests --test computation_middleware_durability
+cargo test --locked -p lib-integration-tests --test middleware_durability
 ```
 
 The subprocess fixtures verify distinct processes and actual graph-backed
@@ -683,7 +683,7 @@ Disk replay can therefore lack completion times.
 |---|---|
 | `drasi-plugin-sdk` factories | Configuration-only construction of sources, bootstrap providers, transformers, sinks and services, with retained unresolved configuration recipes |
 | Provider factories | Secret stores and identity providers (static or dynamic) and index providers (static only) as graph resources |
-| `ComputationIndexProvider` | Index providers, constructed directly or from an index provider plugin, in graph-specific storage namespaces |
+| `IndexProvider` | Index providers, constructed directly or from an index provider plugin, in graph-specific storage namespaces |
 
 A plugin has one lifecycle owner. Borrowing it does not permit another graph to
 initialize, start, stop, dispose, delete its resources or apply an update.
@@ -752,7 +752,7 @@ projection without manufacturing query results.
 reactions and their edges). For the complete user configuration, use:
 
 ```rust,ignore
-let snapshot = drasi.snapshot_computation_configuration().await?;
+let snapshot = drasi.snapshot_graph_configuration().await?;
 let json = serde_json::to_string_pretty(&snapshot)?;
 ```
 
@@ -796,8 +796,8 @@ Dependencies use `UsesResource`, `UsesComponent`, `DependsOnPlugin`,
 `ControlConnection` represents notification adjacency, not a data dependency.
 These descriptive links do not substitute for `RelationshipPolicy`.
 
-`ComputationTopologySource` exposes these as queryable graph nodes and
-relationships. Retained `FLOWS_TO`/`ComputationRelationship` summaries describe the
+`TopologySource` exposes these as queryable graph nodes and
+relationships. Retained `FLOWS_TO`/`Relationship` summaries describe the
 same connections, not additional delivery paths.
 
 Each scope is consistent, but a combined inventory is not a transaction across

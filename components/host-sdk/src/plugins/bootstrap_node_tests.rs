@@ -75,7 +75,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -115,7 +115,7 @@ struct Idle {
 }
 
 #[async_trait]
-impl ComputationComponent for Idle {
+impl Component for Idle {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -166,7 +166,7 @@ pub(crate) async fn run(
     owner: Arc<QuerySourceProgress>,
 ) -> anyhow::Result<usize> {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let query_id = owner.query_id().to_string();
     let query_id = query_id.as_str();
@@ -192,7 +192,7 @@ pub(crate) async fn run(
     query
         .dependencies
         .insert("source_progress".into(), vec![progress_id.clone()]);
-    let indexes = Arc::new(RocksDbComputationProvider::new(
+    let indexes = Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -263,7 +263,7 @@ pub(crate) async fn run(
         .map_err(|_| {
             anyhow::anyhow!(
                 "query did not start: {:#?}",
-                core.computation_control().map(|control| control.observed())
+                core.graph_control().map(|control| control.observed())
             )
         })??;
         Ok::<_, anyhow::Error>(core.get_query_results_by_name(&name("query")?).await?.len())

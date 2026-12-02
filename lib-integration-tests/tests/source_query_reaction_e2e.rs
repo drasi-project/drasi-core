@@ -78,10 +78,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     if !declare_before_start {
         drasi.start().await.expect("start instance");
     }
-    let mut changes = drasi
-        .computation_control()
-        .expect("control")
-        .subscribe_observed();
+    let mut changes = drasi.graph_control().expect("control").subscribe_observed();
 
     let query = drasi
         .add_query_with_handle(
@@ -168,7 +165,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
         })
         .await
         .expect("creation deadline");
-        let control = drasi.computation_control().expect("control");
+        let control = drasi.graph_control().expect("control");
         timeout(Duration::from_secs(3), async {
             loop {
                 match control
@@ -216,7 +213,7 @@ async fn dependencies_arriving_out_of_order_activate_the_complete_pipeline(
     .unwrap_or_else(|_| {
         panic!(
             "dependency arrival did not activate the original declaration: {:#?}",
-            drasi.computation_control().expect("control").observed()
+            drasi.graph_control().expect("control").observed()
         )
     });
     assert!(query.observed().expect("query").waiting_for.is_empty());

@@ -46,7 +46,7 @@ async fn converge(core: &DrasiLib, phase: &str) -> Result<()> {
     let mut last_status = None;
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            for (id, component) in &core.computation_control()?.observed().components {
+            for (id, component) in &core.graph_control()?.observed().components {
                 if let Some(failure) = &component.failure {
                     anyhow::bail!("{phase}: component {id} failed: {failure:?}");
                 }
@@ -64,7 +64,7 @@ async fn converge(core: &DrasiLib, phase: &str) -> Result<()> {
     .with_context(|| {
         format!(
             "{phase}: graph did not converge; {last_status:?}; observed={:?}",
-            core.computation_control().map(|control| control.observed())
+            core.graph_control().map(|control| control.observed())
         )
     })?
 }
@@ -108,7 +108,7 @@ async fn managed_update_case() -> Result<()> {
                     )?;
                     let sink_specification =
                         capture.specification(sink, json!({"path": destination}))?;
-                    let graph = ComputationGraph::builder(graph_id)
+                    let graph = Graph::builder(graph_id)
                         .component(
                             ComponentName::try_new("counter")?,
                             source_specification,
@@ -144,7 +144,7 @@ async fn managed_update_case() -> Result<()> {
             .clone();
         core.start().await?;
         converge(&core, "initial activation").await?;
-        let control = core.computation_control()?;
+        let control = core.graph_control()?;
         let generation = control
             .observed()
             .components

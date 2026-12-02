@@ -11,8 +11,8 @@ use drasi_contracts::{
     SourceTransactionCodec, SourceTransactionLimits, StreamId, SystemMetadata,
 };
 use drasi_core::{
-    evaluation::context::QueryPartEvaluationContext, graph::ComputationFutureResult,
-    interface::IndexError, models::SourceChange,
+    evaluation::context::QueryPartEvaluationContext, graph::FutureResult, interface::IndexError,
+    models::SourceChange,
 };
 
 use crate::ContinuousQueryDefinition;
@@ -180,7 +180,7 @@ pub fn project_due_query_output(
     definition: &ContinuousQueryDefinition,
     projector: &ResultNodeProjector,
     sequence: u64,
-    due: &ComputationFutureResult,
+    due: &FutureResult,
 ) -> Result<Option<ChangeEnvelope>, IndexError> {
     let timestamp = chrono::DateTime::from_timestamp_millis(
         i64::try_from(due.future.due_time).map_err(IndexError::other)?,

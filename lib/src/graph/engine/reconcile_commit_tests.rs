@@ -55,7 +55,7 @@ impl Drop for ConstructionAttempt {
 
 struct RemovalService(ComponentDescriptor, Arc<RemovalAcquisition>);
 #[async_trait]
-impl crate::graph::ComputationComponent for RemovalService {
+impl crate::graph::Component for RemovalService {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -82,7 +82,7 @@ impl crate::graph::ComputationComponent for RemovalService {
     crate::passive_component_lifecycle!(start, pause, resume, stop);
 }
 #[async_trait]
-impl crate::graph::ComputationService for RemovalService {
+impl crate::graph::Service for RemovalService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -162,7 +162,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
             configuration: BTreeMap::new(),
             dependencies: BTreeMap::from([("acquisition".into(), vec![resource.clone()])]),
         };
-        let mut graph = ComputationGraph::builder("removal")
+        let mut graph = Graph::builder("removal")
             .component(
                 ComponentName::try_new("failed").unwrap(),
                 specification,
@@ -297,7 +297,7 @@ async fn destructive_declaration_removal_retains_acquisitions_and_constructed_ow
     }
 }
 #[async_trait]
-impl crate::graph::ComputationComponent for Source {
+impl crate::graph::Component for Source {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -314,7 +314,7 @@ impl crate::graph::EnvelopeSource for Source {
 }
 struct Sink(ComponentDescriptor);
 #[async_trait]
-impl crate::graph::ComputationComponent for Sink {
+impl crate::graph::Component for Sink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -407,7 +407,7 @@ struct StartingService {
 }
 
 #[async_trait]
-impl crate::graph::ComputationComponent for StartingService {
+impl crate::graph::Component for StartingService {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -428,7 +428,7 @@ impl crate::graph::ComputationComponent for StartingService {
 }
 
 #[async_trait]
-impl crate::graph::ComputationService for StartingService {
+impl crate::graph::Service for StartingService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -437,8 +437,8 @@ impl crate::graph::ComputationService for StartingService {
 #[tokio::test(start_paused = true)]
 async fn activation_deadline_is_local_and_every_attempted_owner_is_cleaned_up() {
     let stops = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let mut builder = ComputationGraph::builder("bounded-activation")
-        .activation_timeout(std::time::Duration::from_secs(2));
+    let mut builder =
+        Graph::builder("bounded-activation").activation_timeout(std::time::Duration::from_secs(2));
     for (number, name, hang) in [(3, "held", true), (4, "healthy", false)] {
         builder = builder.service(
             ComponentName::try_new(name).unwrap(),
@@ -987,7 +987,7 @@ struct StartupBindingSource {
 }
 
 #[async_trait]
-impl crate::graph::ComputationComponent for StartupBindingSource {
+impl crate::graph::Component for StartupBindingSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1096,7 +1096,7 @@ fn startup_binding_batch(
         Endpoint::new(id(1), crate::graph::PortId::try_new("out").unwrap()),
         Endpoint::new(id(2), crate::graph::PortId::try_new("in").unwrap()),
     );
-    let mut builder = ComputationGraph::builder("startup-binding")
+    let mut builder = Graph::builder("startup-binding")
         .component(
             ComponentName::try_new("sink").unwrap(),
             sink.specification(),
@@ -1143,9 +1143,7 @@ async fn start_members_joins_committed_construction_and_binding() {
         state.clone(),
     ))));
     let edge = batch.definition.relationships[0].definition.clone();
-    let mut graph = ComputationGraph::builder("startup-binding")
-        .build()
-        .unwrap();
+    let mut graph = Graph::builder("startup-binding").build().unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let scenario = async {
@@ -1254,9 +1252,7 @@ async fn start_members_joins_committed_construction_and_binding_multi_thread() {
 
 async fn start_members_preserves_missing_declaration_waits() {
     let batch = startup_binding_batch(None);
-    let mut graph = ComputationGraph::builder("startup-binding")
-        .build()
-        .unwrap();
+    let mut graph = Graph::builder("startup-binding").build().unwrap();
     let run = graph.run().unwrap();
     let control = run.control();
     let scenario = async {
@@ -1352,7 +1348,7 @@ impl Drop for StopReservationRun {
 }
 
 #[async_trait]
-impl crate::graph::ComputationComponent for StopReservationService {
+impl crate::graph::Component for StopReservationService {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1396,7 +1392,7 @@ impl crate::graph::ComputationComponent for StopReservationService {
 }
 
 #[async_trait]
-impl crate::graph::ComputationService for StopReservationService {
+impl crate::graph::Service for StopReservationService {
     async fn run(&mut self) -> anyhow::Result<()> {
         self.control
             .runs
@@ -1412,7 +1408,7 @@ async fn stop_members_joins_real_reconciliation(precommit: bool) {
     let target = Arc::new(StopReservationControl::default());
     let sibling = Arc::new(StopReservationControl::default());
     let unrelated = Arc::new(StopReservationControl::default());
-    let mut builder = ComputationGraph::builder("stop-reservation-witness");
+    let mut builder = Graph::builder("stop-reservation-witness");
     for (number, name, state) in [
         (3, "target", target.clone()),
         (4, "sibling", sibling.clone()),
@@ -1798,7 +1794,7 @@ async fn stop_members_joins_committed_activation_reconciliation_multi_thread() {
 }
 
 async fn fixture() -> (
-    ComputationGraph,
+    Graph,
     Operations,
     PipeGuard,
     ReconciliationPreview,
@@ -1809,7 +1805,7 @@ async fn fixture() -> (
         Endpoint::new(id(1), crate::graph::PortId::try_new("out").unwrap()),
         Endpoint::new(id(2), crate::graph::PortId::try_new("in").unwrap()),
     );
-    let mut graph = ComputationGraph::builder("commit-faults")
+    let mut graph = Graph::builder("commit-faults")
         .source(
             ComponentName::try_new("source").unwrap(),
             Box::new(Source(descriptor(1, true))),
@@ -2088,9 +2084,7 @@ async fn reconciliation_wires_retained_inflight_constructor() {
     let edge = desired.relationships[0].definition.clone();
     batch.definition.relationships.clear();
     let initial = batch.definition;
-    let mut graph = ComputationGraph::builder("startup-binding")
-        .build()
-        .unwrap();
+    let mut graph = Graph::builder("startup-binding").build().unwrap();
     let previous = graph.snapshot.select(GraphSelection::All).unwrap();
     let run = graph.run().unwrap();
     let control = run.control();

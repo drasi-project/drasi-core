@@ -24,7 +24,7 @@ use std::{
 use anyhow::Context;
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_core::{graph::ComputationIndexProvider, middleware::MiddlewareTypeRegistry};
+use drasi_core::{graph::IndexProvider, middleware::MiddlewareTypeRegistry};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
@@ -385,7 +385,7 @@ impl LinearTransaction {
     pub async fn new(
         definition: TransactionTransformerDefinition,
         registry: Arc<TransactionalTransformerRegistry>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> anyhow::Result<Self> {
         let scope = definition.graph_id.clone();
         Self::new_scoped(definition, registry, provider, scope).await
@@ -394,7 +394,7 @@ impl LinearTransaction {
     async fn new_scoped(
         definition: TransactionTransformerDefinition,
         registry: Arc<TransactionalTransformerRegistry>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         scope: String,
     ) -> anyhow::Result<Self> {
         let prepared = Prepared::new(&definition, &registry)?;
@@ -622,7 +622,7 @@ impl LinearTransaction {
 }
 
 #[async_trait]
-impl ComputationComponent for LinearTransaction {
+impl Component for LinearTransaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -754,7 +754,7 @@ impl TransactionTransformer {
     pub async fn new(
         definition: TransactionTransformerDefinition,
         registry: Arc<TransactionalTransformerRegistry>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             body: Box::new(LinearTransaction::new(definition, registry, provider).await?),
@@ -764,7 +764,7 @@ impl TransactionTransformer {
     async fn new_scoped(
         definition: TransactionTransformerDefinition,
         registry: Arc<TransactionalTransformerRegistry>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         scope: String,
     ) -> anyhow::Result<Self> {
         Ok(Self {
@@ -793,7 +793,7 @@ impl TransactionTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for TransactionTransformer {
+impl Component for TransactionTransformer {
     /// Construction requires persistent atomic storage: outputs carry the
     /// store's durable producer identity.
     fn description(&self) -> crate::graph::ComponentDescription {

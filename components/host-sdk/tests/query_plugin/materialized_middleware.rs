@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::Scope;
 use tokio::sync::mpsc;
@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 struct Feed(ComponentDescriptor, mpsc::Receiver<InputEnvelope>);
 
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
     }
@@ -124,7 +124,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
             json!({"query":format!("MATCH (n:{label}) RETURN n.value AS value"),
                 "stream":stream, "volatile":true, "bootstrap":bootstrap}),
             scope.clone(),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )?;
         Ok(ComponentAddition::new(
             name(name_)?,
@@ -134,7 +134,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         .bind_stream(PortId::try_new("out")?, StreamId::try_new(stream)?))
     };
     let upstream = core
-        .add_computation_component(query(
+        .add_component(query(
             "1b255488-31b6-4f6f-b4da-86d027967a01",
             "upstream",
             "Item",
@@ -142,7 +142,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         )?)
         .await?;
     let downstream = core
-        .add_computation_component(query(
+        .add_component(query(
             "1b255488-31b6-4f6f-b4da-86d027967a02",
             "downstream",
             "Mapped",
@@ -180,7 +180,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
                     mapper_id,
                     mapper_configuration,
                     scope.clone(),
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 )?,
             )),
         )
@@ -192,7 +192,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         )
     };
     let mapper = core
-        .add_computation_component(
+        .add_component(
             mapper
                 .auto_start(false)
                 .bind_stream(PortId::try_new("out")?, StreamId::try_new("mapper/out")?),
@@ -200,7 +200,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         .await?;
     let (send, receive) = mpsc::channel(8);
     let feed = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 name("feed")?,
                 ConstructedComponent::source(Box::new(Feed(

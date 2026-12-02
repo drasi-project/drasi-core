@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
     evaluation::variable_value::VariableValue,
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
@@ -50,7 +50,7 @@ struct ArithmeticStep {
 }
 
 #[async_trait]
-impl ComputationComponent for ArithmeticStep {
+impl Component for ArithmeticStep {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -176,7 +176,7 @@ impl TransactionalTransformerFactory for ArithmeticFactory {
     }
 }
 
-fn storage(root: &Path) -> Arc<dyn ComputationIndexProvider> {
+fn storage(root: &Path) -> Arc<dyn IndexProvider> {
     lib_integration_tests::rocksdb_indexes(root)
 }
 
@@ -289,7 +289,7 @@ struct ReplaySource {
 }
 
 #[async_trait]
-impl ComputationComponent for ReplaySource {
+impl Component for ReplaySource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -321,7 +321,7 @@ struct CrashSink {
 }
 
 #[async_trait]
-impl ComputationComponent for CrashSink {
+impl Component for CrashSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -371,7 +371,7 @@ async fn connected_pipeline(root: &Path, boundary: &str, crash: bool) -> Result<
     let transaction_id = ComponentId::try_new(TRANSACTION_ID)?;
     let query_id = ComponentId::try_new(CONNECTED_QUERY_ID)?;
     let sink_id = ComponentId::try_new("04136f2d-e10f-57e8-a2ff-d8150254a16f")?;
-    let mut builder = ComputationGraph::builder("transaction-crash")
+    let mut builder = Graph::builder("transaction-crash")
         .transformer(
             drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                 .expect("fixture component name"),

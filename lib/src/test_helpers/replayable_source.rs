@@ -31,11 +31,11 @@ use drasi_core::models::{
 
 use crate::graph::{
     BootstrapPreparation, BootstrapProviderComponent, BootstrapProviderFactory, BootstrapRelay,
-    BootstrapRequest, BootstrapState, BootstrapWatermark, ComponentDescription,
-    ComponentDescriptor, ComponentId, ComponentRecovery, ComputationBootstrapProvider,
-    ComputationBootstrapSnapshot, EnvelopeSource, GraphChangeCodec, InputPositionComparator,
-    InputPositionPolicy, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    QuerySourceProgress, SourceCatchUp, SourceProgressKey, SourceProgressSnapshot, StreamId,
+    BootstrapRequest, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentDescription,
+    ComponentDescriptor, ComponentId, ComponentRecovery, EnvelopeSource, GraphChangeCodec,
+    InputPositionComparator, InputPositionPolicy, OutputEnvelope, PipeRequirements, PortDescriptor,
+    PortDirection, PortId, QuerySourceProgress, SourceCatchUp, SourceProgressKey,
+    SourceProgressSnapshot, StreamId, SubscriberBootstrapProvider,
 };
 use drasi_contracts::exchange::{SourceEvent, SourceEventWrapper};
 
@@ -389,7 +389,7 @@ pub(crate) fn change(source: &ComponentId, position: u64) -> SourceChange {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for ReplayableSource {
+impl crate::graph::Component for ReplayableSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         self.description.clone()
     }
@@ -540,12 +540,12 @@ impl LogProvider {
             .transpose()
     }
 
-    fn read(&self, after: u64) -> ComputationBootstrapSnapshot {
+    fn read(&self, after: u64) -> BootstrapSnapshot {
         let head = self.log.len();
         let changes: Vec<_> = (after + 1..=head)
             .map(|at| envelope(&self.source, &self.stream, at))
             .collect();
-        ComputationBootstrapSnapshot {
+        BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(changes)),
             watermarks: vec![BootstrapWatermark {
                 stream: self.stream.clone(),
@@ -559,7 +559,7 @@ impl LogProvider {
 }
 
 #[async_trait::async_trait]
-impl ComputationBootstrapProvider for LogProvider {
+impl SubscriberBootstrapProvider for LogProvider {
     fn catches_up(&self) -> bool {
         self.catch_up
     }
@@ -574,7 +574,7 @@ impl ComputationBootstrapProvider for LogProvider {
         })
     }
 
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         Ok(self.read(0))
     }
 
@@ -582,7 +582,7 @@ impl ComputationBootstrapProvider for LogProvider {
         &self,
         after: &SourceCatchUp,
         _state: Arc<dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         let after = position_value(
             after
                 .position
@@ -645,11 +645,11 @@ pub(crate) fn provider_paired(
             stream: stream.clone(),
             catch_up,
             after: request.catch_up_after.as_deref().cloned(),
-        }) as Arc<dyn ComputationBootstrapProvider>)
+        }) as Arc<dyn SubscriberBootstrapProvider>)
     });
     let component = BootstrapProviderComponent::new(id, factory).expect("fixture provider");
     let description = BootstrapProviderComponent::declared_description(
-        crate::graph::ComputationComponent::descriptor(&component),
+        crate::graph::Component::descriptor(&component),
         drasi_contracts::BootstrapOutputDescription {
             completion: drasi_contracts::BootstrapCompletionKind::Durable,
             pairing,

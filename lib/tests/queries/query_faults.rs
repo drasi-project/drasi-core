@@ -22,7 +22,7 @@ use query_support::plugin_query;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, FutureElementRef, FutureQueue, IndexError, IndexSet,
         LiveResultsWriter, OutboxPageLimits, OutputPartition, PushType, RowMutation,
@@ -31,7 +31,7 @@ use drasi_core::{
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use std::{
@@ -259,7 +259,7 @@ impl LiveResultsWriter for Live {
 }
 
 struct Provider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     fault: Arc<Injection>,
 }
 
@@ -321,12 +321,12 @@ impl FutureQueue for SchedulingQueue {
     }
 }
 #[async_trait]
-impl ComputationIndexProvider for Provider {
+impl IndexProvider for Provider {
     async fn create_indexes(
         &self,
         graph: &str,
         id: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, id).await?;
         let set = original.indexes();
         let control: Arc<dyn SessionControl> = Arc::new(Session {
@@ -334,7 +334,7 @@ impl ComputationIndexProvider for Provider {
             fault: self.fault.clone(),
         });
         let domain = TransactionDomain::new(control.clone());
-        let result = ComputationIndexes::try_new(
+        let result = IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -346,18 +346,18 @@ impl ComputationIndexProvider for Provider {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(Checkpoints {
                     inner: original.checkpoint_store().expect("checkpoint").clone(),
                     fault: self.fault.clone(),
                 }),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(Live {
                     inner: original.live_results_writer().expect("live").clone(),
                     fault: self.fault.clone(),
@@ -377,8 +377,8 @@ impl ComputationIndexProvider for Provider {
         self.inner.durability()
     }
 }
-fn provider(path: &std::path::Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -397,7 +397,7 @@ fn definition(temporal: bool) -> ContinuousQueryDefinition {
             "MATCH (n:Person) RETURN n.name AS name"
         }
         .into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").expect("stream"),
         outbox_capacity: NonZeroUsize::new(16).expect("capacity"),
     }
@@ -465,7 +465,7 @@ struct Feed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -493,7 +493,7 @@ struct Collect {
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collect {
+impl Component for Collect {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -558,7 +558,7 @@ async fn run(
     let catalog = QueryResultsCatalog::new("faults").unwrap();
     let events = Arc::new(Mutex::new(Vec::new()));
     let builder = plugin_query::add(
-        ComputationGraph::builder("faults")
+        Graph::builder("faults")
             .source(
                 ComponentName::try_new("source").unwrap(),
                 Box::new(Feed {
@@ -650,10 +650,7 @@ fn never() -> impl Fn(&[ChangeEnvelope]) -> bool + Send + Sync + 'static {
     |_| false
 }
 
-fn injected(
-    base: &Arc<dyn ComputationIndexProvider>,
-    fault: &Arc<Injection>,
-) -> plugin_query::Bindings {
+fn injected(base: &Arc<dyn IndexProvider>, fault: &Arc<Injection>) -> plugin_query::Bindings {
     plugin_query::Bindings::default().provider(Arc::new(Provider {
         inner: base.clone(),
         fault: fault.clone(),
@@ -691,7 +688,7 @@ struct Stored {
     due: Option<u64>,
 }
 
-async fn stored(base: &Arc<dyn ComputationIndexProvider>) -> anyhow::Result<Stored> {
+async fn stored(base: &Arc<dyn IndexProvider>) -> anyhow::Result<Stored> {
     let stored = base.create_indexes("faults", &query_id()).await?;
     let checkpoints = stored.checkpoint_store().unwrap();
     let state = Stored {
@@ -1009,9 +1006,9 @@ async fn non_atomic_pending_marker_stage_and_clear_failures_have_distinct_recove
 
 struct Bootstrap;
 #[async_trait]
-impl ComputationBootstrapProvider for Bootstrap {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-        Ok(ComputationBootstrapSnapshot {
+impl SubscriberBootstrapProvider for Bootstrap {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(input(1))])),
             watermarks: vec![BootstrapWatermark {
                 producer: None,
@@ -1028,8 +1025,8 @@ impl ComputationBootstrapProvider for Bootstrap {
 async fn recovery_io_failure_does_not_authorize_auto_reset_of_committed_state() {
     struct NoBootstrap;
     #[async_trait]
-    impl ComputationBootstrapProvider for NoBootstrap {
-        async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    impl SubscriberBootstrapProvider for NoBootstrap {
+        async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
             panic!("a storage read outage must not trigger destructive bootstrap")
         }
     }

@@ -72,7 +72,7 @@ struct Input {
     values: mpsc::Receiver<u64>,
 }
 #[async_trait]
-impl ComputationComponent for Input {
+impl Component for Input {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -115,7 +115,7 @@ struct Output {
     values: mpsc::Sender<u64>,
 }
 #[async_trait]
-impl ComputationComponent for Output {
+impl Component for Output {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -190,7 +190,7 @@ async fn main() -> Result<()> {
         .clone();
     let (send, values) = mpsc::channel(64);
     let (output, mut receive) = mpsc::channel(64);
-    let batch = ComputationGraph::builder("__drasi_lib_runtime__")
+    let batch = Graph::builder("__drasi_lib_runtime__")
         .source(
             name("input")?,
             Box::new(Input {

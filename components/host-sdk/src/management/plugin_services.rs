@@ -85,8 +85,8 @@ impl OutputSnapshotsConfig {
 pub(super) fn consumer_provider(
     instance: &str,
     graph: &str,
-    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
-) -> Arc<dyn drasi_core::graph::ComputationIndexProvider> {
+    provider: Arc<dyn drasi_core::graph::IndexProvider>,
+) -> Arc<dyn drasi_core::graph::IndexProvider> {
     Arc::new(ConsumerProvider {
         provider,
         graph: graph.into(),
@@ -95,18 +95,18 @@ pub(super) fn consumer_provider(
 }
 
 struct ConsumerProvider {
-    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+    provider: Arc<dyn drasi_core::graph::IndexProvider>,
     scope: String,
     graph: String,
 }
 
 #[async_trait]
-impl drasi_core::graph::ComputationIndexProvider for ConsumerProvider {
+impl drasi_core::graph::IndexProvider for ConsumerProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_lib::ComponentId,
-    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, drasi_core::interface::IndexError>
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, drasi_core::interface::IndexError>
     {
         if graph != self.graph {
             return Err(drasi_core::interface::IndexError::other(
@@ -121,13 +121,13 @@ impl drasi_core::graph::ComputationIndexProvider for ConsumerProvider {
     fn is_volatile(&self) -> bool {
         self.provider.is_volatile()
     }
-    fn provider_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
         Some(&self.provider)
     }
     fn durability(&self) -> drasi_core::interface::StorageDurability {
         self.provider.durability()
     }
-    fn transaction_group(&self) -> Option<&drasi_core::graph::ComputationTransactionGroup> {
+    fn transaction_group(&self) -> Option<&drasi_core::graph::TransactionGroup> {
         self.provider.transaction_group()
     }
 }

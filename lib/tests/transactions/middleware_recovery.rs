@@ -34,10 +34,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource,
-        InMemoryComputationProvider, TransactionDomain,
-    },
+    graph::{BundleResource, InMemoryIndexProvider, IndexBundle, IndexProvider, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, ElementIndex, ElementStream, IndexError, IndexJoin,
         IndexSet, MiddlewareError, MiddlewareSetupError, OutboxWriter, OutputPartition,
@@ -50,7 +47,7 @@ use drasi_core::{
     },
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{
     channels::{SourceEvent, SourceEventWrapper},
@@ -104,8 +101,8 @@ fn scratch() -> tempfile::TempDir {
         .expect("isolated test storage")
 }
 
-fn provider(path: &Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -190,7 +187,7 @@ fn definition() -> MiddlewareTransformerDefinition {
     }
 }
 async fn open(
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     registry: Arc<MiddlewareTypeRegistry>,
     definition: MiddlewareTransformerDefinition,
     size: usize,
@@ -285,7 +282,7 @@ fn assert_deleted(output: &ChangeEnvelope, suffix: &str) {
 /// Each call feeds envelopes captured from the middleware through a source
 /// standing in for the middleware component, then reads the query's rows.
 struct QueryProbe {
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     text: String,
     rows: usize,
 }
@@ -295,7 +292,7 @@ struct Feed {
     events: std::collections::VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -323,7 +320,7 @@ struct Collect {
     events: Arc<std::sync::Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collect {
+impl Component for Collect {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -382,7 +379,7 @@ impl QueryProbe {
             )
         };
         let builder = plugin_query::add(
-            ComputationGraph::builder(GRAPH)
+            Graph::builder(GRAPH)
                 .source(
                     ComponentName::try_new("middleware")?,
                     Box::new(Feed {
@@ -404,7 +401,7 @@ impl QueryProbe {
                 graph_id: GRAPH.into(),
                 id: id("query"),
                 query: self.text.clone(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: stream("query"),
                 outbox_capacity: capacity(32),
             },
@@ -499,7 +496,7 @@ impl QueryProbe {
     }
 }
 
-async fn query(provider: Arc<dyn ComputationIndexProvider>) -> QueryProbe {
+async fn query(provider: Arc<dyn IndexProvider>) -> QueryProbe {
     QueryProbe {
         provider,
         text: "MATCH (n:Child) RETURN n.id AS id".into(),
@@ -835,7 +832,7 @@ async fn durable_mode_rejects_volatile_resources_and_persistent_queries_reject_v
     assert!(MiddlewareTransformer::new_durable(
         definition(),
         registry.clone(),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         options(2),
     )
     .await
@@ -1256,7 +1253,7 @@ fn declarative_durability_requires_persistent_dependencies_and_lossless_transpor
             indexes_id,
             drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             ),
         ),
     ]);
@@ -1494,16 +1491,16 @@ impl OutboxWriter for Outbox {
     }
 }
 struct InjectingProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     injection: Arc<Injection>,
 }
 #[async_trait]
-impl ComputationIndexProvider for InjectingProvider {
+impl IndexProvider for InjectingProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         id: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, id).await?;
         let set = original.indexes();
         let session: Arc<dyn SessionControl> = Arc::new(Session {
@@ -1511,7 +1508,7 @@ impl ComputationIndexProvider for InjectingProvider {
             injection: self.injection.clone(),
         });
         let domain = TransactionDomain::new(session.clone());
-        let indexes = ComputationIndexes::try_new(
+        let indexes = IndexBundle::try_new(
             IndexSet {
                 element_index: Arc::new(Elements {
                     inner: set.element_index.clone(),
@@ -1523,21 +1520,21 @@ impl ComputationIndexProvider for InjectingProvider {
                 session_control: session,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(Checkpoints {
                     inner: original.checkpoint_store().expect("checkpoint").clone(),
                     injection: self.injection.clone(),
                 }),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(Outbox {
                     inner: original.outbox_writer().expect("outbox").clone(),
                     injection: self.injection.clone(),
                 }),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .live_results_writer()
                     .expect("live projection")
@@ -1566,7 +1563,7 @@ async fn element_outbox_checkpoint_and_commit_failures_rollback_the_whole_input(
         let directory = scratch();
         let provider = provider(directory.path());
         let injection = Injection::new(point);
-        let faulty: Arc<dyn ComputationIndexProvider> = Arc::new(InjectingProvider {
+        let faulty: Arc<dyn IndexProvider> = Arc::new(InjectingProvider {
             inner: provider.clone(),
             injection: injection.clone(),
         });
@@ -1628,7 +1625,7 @@ async fn uncertain_commit_and_interrupted_commit_acknowledgement_recover_exact_o
         let directory = scratch();
         let provider = provider(directory.path());
         let injection = Injection::new(point);
-        let faulty: Arc<dyn ComputationIndexProvider> = Arc::new(InjectingProvider {
+        let faulty: Arc<dyn IndexProvider> = Arc::new(InjectingProvider {
             inner: provider.clone(),
             injection: injection.clone(),
         });
@@ -1681,7 +1678,7 @@ async fn failed_delivery_confirmation_and_replay_reservation_retain_pending_outp
         let directory = scratch();
         let provider = provider(directory.path());
         let injection = Injection::new(point);
-        let faulty: Arc<dyn ComputationIndexProvider> = Arc::new(InjectingProvider {
+        let faulty: Arc<dyn IndexProvider> = Arc::new(InjectingProvider {
             inner: provider.clone(),
             injection: injection.clone(),
         });
@@ -1846,7 +1843,7 @@ struct ProgressSource {
     progress: Arc<QuerySourceProgress>,
 }
 #[async_trait]
-impl ComputationComponent for ProgressSource {
+impl Component for ProgressSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1866,7 +1863,7 @@ impl EnvelopeSource for ProgressSource {
 }
 struct ProgressSink(ComponentDescriptor);
 #[async_trait]
-impl ComputationComponent for ProgressSink {
+impl Component for ProgressSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1907,7 +1904,7 @@ fn source_resume_checkpoint_cannot_skip_an_intervening_middleware_boundary() {
     let endpoint =
         |component: &str, port: &str| Endpoint::new(id(component), PortId::try_new(port).unwrap());
     let progress = Arc::new(QuerySourceProgress::new(GRAPH, id("query")).unwrap());
-    let builder = ComputationGraph::builder(GRAPH)
+    let builder = Graph::builder(GRAPH)
         .fixture_source(Box::new(ProgressSource {
             descriptor: descriptor("source", PortDirection::Output),
             progress,
@@ -1948,9 +1945,9 @@ enum ResourceShape {
     NoCleanup,
     NoQuiescence,
 }
-struct ShutdownOnly(Arc<dyn drasi_core::graph::ComputationResourceCleanup>);
+struct ShutdownOnly(Arc<dyn drasi_core::graph::BundleCleanup>);
 #[async_trait]
-impl drasi_core::graph::ComputationResourceCleanup for ShutdownOnly {
+impl drasi_core::graph::BundleCleanup for ShutdownOnly {
     fn cancel(&self) {
         self.0.cancel();
     }
@@ -1959,16 +1956,16 @@ impl drasi_core::graph::ComputationResourceCleanup for ShutdownOnly {
     }
 }
 struct IncompleteProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     shape: ResourceShape,
 }
 #[async_trait]
-impl ComputationIndexProvider for IncompleteProvider {
+impl IndexProvider for IncompleteProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         id: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, id).await?;
         let set = original.indexes();
         let domain = TransactionDomain::new(set.session_control.clone());
@@ -1982,15 +1979,15 @@ impl ComputationIndexProvider for IncompleteProvider {
         };
         let outbox = match self.shape {
             ResourceShape::MissingOutbox => None,
-            ResourceShape::IndependentOutbox => Some(ComputationResource::independent(
+            ResourceShape::IndependentOutbox => Some(BundleResource::independent(
                 original.outbox_writer().expect("outbox").clone(),
             )),
-            _ => Some(ComputationResource::participating(
+            _ => Some(BundleResource::participating(
                 original.outbox_writer().expect("outbox").clone(),
                 &domain,
             )),
         };
-        let indexes = ComputationIndexes::try_new(
+        let indexes = IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -1999,9 +1996,9 @@ impl ComputationIndexProvider for IncompleteProvider {
                 session_control: set.session_control.clone(),
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(checkpoint, &domain)),
+            Some(BundleResource::participating(checkpoint, &domain)),
             outbox,
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .live_results_writer()
                     .expect("live projection")
@@ -2034,7 +2031,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
         ResourceShape::NoCleanup,
     ] {
         let directory = scratch();
-        let provider: Arc<dyn ComputationIndexProvider> = Arc::new(IncompleteProvider {
+        let provider: Arc<dyn IndexProvider> = Arc::new(IncompleteProvider {
             inner: provider(directory.path()),
             shape,
         });
@@ -2048,7 +2045,7 @@ async fn durable_mode_rejects_incomplete_non_atomic_and_unowned_cleanup_resource
         .is_err());
     }
     let directory = scratch();
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(IncompleteProvider {
+    let provider: Arc<dyn IndexProvider> = Arc::new(IncompleteProvider {
         inner: provider(directory.path()),
         shape: ResourceShape::NoQuiescence,
     });
@@ -2264,7 +2261,7 @@ struct GatedSource {
     progress: Arc<QuerySourceProgress>,
 }
 #[async_trait]
-impl ComputationComponent for GatedSource {
+impl Component for GatedSource {
     /// Declares that it re-reads, so the bind-time catch-up check accepts its
     /// durable subscriber; it emits one change and is never asked to.
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
@@ -2293,7 +2290,7 @@ struct SignalSink {
     release: Arc<tokio::sync::Notify>,
 }
 #[async_trait]
-impl ComputationComponent for SignalSink {
+impl Component for SignalSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2359,7 +2356,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
             .get_metadata()
             .clone(),
     };
-    let mut builder = ComputationGraph::builder(GRAPH)
+    let mut builder = Graph::builder(GRAPH)
         .fixture_source(Box::new(GatedSource {
             descriptor: ComponentDescriptor::try_new(
                 id("source"),
@@ -2470,7 +2467,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
                 graph_id: GRAPH.into(),
                 id: id(&query_id),
                 query: "MATCH (n:Child) RETURN n.id AS id".into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: stream(&query_id),
                 outbox_capacity: capacity(8),
             },

@@ -14,7 +14,7 @@
 
 //! Finite computations built directly from graph components, without a continuous query.
 //!
-//! Run: `cargo run -p drasi-lib --example computation_graph`
+//! Run: `cargo run -p drasi-lib --example graph`
 //!
 //! Expected output:
 //! ```text
@@ -178,7 +178,7 @@ impl FiniteReadings {
 }
 
 #[async_trait]
-impl ComputationComponent for FiniteReadings {
+impl Component for FiniteReadings {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -246,7 +246,7 @@ impl Arithmetic {
 }
 
 #[async_trait]
-impl ComputationComponent for Arithmetic {
+impl Component for Arithmetic {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -294,7 +294,7 @@ struct CollectReadings {
 }
 
 #[async_trait]
-impl ComputationComponent for CollectReadings {
+impl Component for CollectReadings {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -324,7 +324,7 @@ impl EnvelopeSink for CollectReadings {
 async fn run_pipeline(with_transforms: bool) -> anyhow::Result<()> {
     let inputs = vec![2, 4, 6];
     let values = Arc::new(Mutex::new(Vec::new()));
-    let mut builder = ComputationGraph::builder(if with_transforms { "chain" } else { "direct" })
+    let mut builder = Graph::builder(if with_transforms { "chain" } else { "direct" })
         .source(
             ComponentName::try_new("source")?,
             Box::new(FiniteReadings::new(inputs.clone())?),
@@ -390,7 +390,7 @@ async fn main() -> anyhow::Result<()> {
 
 async fn run_lifecycle() -> anyhow::Result<()> {
     let values = Arc::new(Mutex::new(Vec::new()));
-    let mut graph = ComputationGraph::builder("lifecycle")
+    let mut graph = Graph::builder("lifecycle")
         .source(
             ComponentName::try_new("source")?,
             Box::new(FiniteReadings::new(vec![2, 4])?),

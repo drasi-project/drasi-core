@@ -114,7 +114,7 @@ and `name` (the element ID) and `effective_from` 0, exactly as
 receives nothing. The stream owns no workers, so `stop` has nothing to do.
 
 Its `Arc<str>` labels and properties cross the library boundary only as
-serialized envelopes; the Host SDK test `computation_mock_source` drives it
+serialized envelopes; the Host SDK test `mock_source` drives it
 through the loaded library and keeps the bootstrap-regression role of issue
 #602 for plugins.
 

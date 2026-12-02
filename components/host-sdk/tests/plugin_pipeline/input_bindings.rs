@@ -31,7 +31,7 @@ impl BindingSource {
 }
 
 #[async_trait]
-impl ComputationComponent for BindingSource {
+impl Component for BindingSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -123,7 +123,7 @@ async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Re
     let (right, right_sender) = BindingSource::new("right")?;
     let left_id = left.descriptor().id().clone();
     let right_id = right.descriptor().id().clone();
-    let mut graph = ComputationGraph::builder("plugin-input-bindings")
+    let mut graph = Graph::builder("plugin-input-bindings")
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),

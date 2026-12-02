@@ -60,8 +60,8 @@ impl Case {
             id: config.id,
             query: config.query.clone(),
             language: match config.query_language {
-                QueryLanguage::Cypher => ComputationQueryLanguage::Cypher,
-                QueryLanguage::GQL => ComputationQueryLanguage::Gql,
+                QueryLanguage::Cypher => GraphQueryLanguage::Cypher,
+                QueryLanguage::GQL => GraphQueryLanguage::Gql,
             },
             output_stream: StreamId::try_new("joined/out")?,
             outbox_capacity: NonZeroUsize::new(8).expect("positive retention"),
@@ -195,13 +195,13 @@ fn delete(source: &str, sequence: u64) -> Result<InputEnvelope> {
     )
 }
 
-pub fn disconnected(language: ComputationQueryLanguage) -> Result<Case> {
+pub fn disconnected(language: GraphQueryLanguage) -> Result<Case> {
     let mut config = Query::cypher(drasi_core_types::ComponentName::try_new("inventory-context").expect("fixture component name"))
         .query("MATCH (w:workload_requirements) OPTIONAL MATCH (a:AppliedPlan) RETURN w.workload_id AS workload_id, a.fleet_id AS fleet_id")
         .build()?;
     config.query_language = match language {
-        ComputationQueryLanguage::Cypher => QueryLanguage::Cypher,
-        ComputationQueryLanguage::Gql => QueryLanguage::GQL,
+        GraphQueryLanguage::Cypher => QueryLanguage::Cypher,
+        GraphQueryLanguage::Gql => QueryLanguage::GQL,
     };
     Ok(Case {
         id: ComponentId::generate(),

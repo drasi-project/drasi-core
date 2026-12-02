@@ -15,7 +15,7 @@ use std::{
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use drasi_core::graph::{ComputationIndexProvider, ComputationTransaction};
+use drasi_core::graph::{IndexProvider, Transaction};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::{sync::watch, time::Instant};
@@ -188,7 +188,7 @@ pub struct SourceTimeMergeTransformer {
     codec: BinaryEnvelopeCodec,
     schema: Arc<Schema>,
     state: State,
-    transaction: Option<Arc<ComputationTransaction>>,
+    transaction: Option<Arc<Transaction>>,
     _storage_lease: Option<storage::SourceTimeMergeStorageLease>,
     bindings: Arc<OutputBindingState>,
     failed: Arc<AtomicBool>,
@@ -211,7 +211,7 @@ impl SourceTimeMergeTransformer {
     pub async fn new_durable(
         definition: SourceTimeMergeDefinition,
         schema: Arc<Schema>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !provider.is_volatile() && provider.transaction_group().is_none(),
@@ -228,7 +228,7 @@ impl SourceTimeMergeTransformer {
                     .is_some_and(|store| store.is_persistent()),
             "time merge requires persistent checkpoints and asynchronous cleanup"
         );
-        let transaction = Arc::new(ComputationTransaction::try_new(indexes)?);
+        let transaction = Arc::new(Transaction::try_new(indexes)?);
         result
             .bindings
             .bind_standalone_owner(&provider, Arc::downgrade(&transaction))?;
@@ -704,7 +704,7 @@ fn port(name: &str) -> PortId {
 }
 
 #[async_trait]
-impl ComputationComponent for SourceTimeMergeTransformer {
+impl Component for SourceTimeMergeTransformer {
     /// A persistent merge owns durable producer progress; a volatile merge
     /// starts a new producer incarnation on every construction.
     fn description(&self) -> crate::graph::ComponentDescription {

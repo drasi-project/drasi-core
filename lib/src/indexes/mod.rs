@@ -26,10 +26,10 @@
 //! Index providers are static-only plugins: a provider plugin (for example
 //! `drasi_index_rocksdb::provider::plugin()`) publishes a factory that
 //! the host links in process and uses to construct the
-//! [`ComputationIndexProvider`](crate::indexes::ComputationIndexProvider). The Host SDK constructs providers from
+//! [`IndexProvider`](crate::indexes::IndexProvider). The Host SDK constructs providers from
 //! registered plugins (`HostManagementResources::with_provider_instance` and
 //! `HostManagementResources::index_provider`); an embedding application may also
-//! construct a provider such as `RocksDbComputationProvider` directly.
+//! construct a provider such as `RocksDbGraphIndexProvider` directly.
 //!
 //! Each query reads and writes its own isolated namespace of the provider,
 //! scoped by instance, graph and query, so instances may share one provider.
@@ -50,14 +50,14 @@
 //!
 //! ```no_run
 //! use drasi_index_rocksdb::{
-//!     provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+//!     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 //! };
 //! use drasi_lib::{DrasiLib, Query, StorageBackendRef};
 //! use std::sync::Arc;
 //!
 //! # async fn example() -> anyhow::Result<()> {
 //! let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
-//! let provider = RocksDbComputationProvider::new(
+//! let provider = RocksDbGraphIndexProvider::new(
 //!     "/data/drasi",
 //!     RocksIndexOptions::new(false, false, budget),
 //! );
@@ -80,7 +80,7 @@ pub mod config;
 mod providers;
 
 pub use config::{StorageBackendRef, StorageBackendSpec};
-pub use drasi_core::graph::ComputationIndexProvider;
+pub use drasi_core::graph::IndexProvider;
 pub use providers::{IndexProviders, UnknownIndexProvider};
 
 #[cfg(test)]

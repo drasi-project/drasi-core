@@ -15,7 +15,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes},
+    graph::{IndexBundle, IndexProvider},
     interface::{CheckpointKey, CheckpointStore, IndexError, SourceCheckpoint},
 };
 use drasi_lib::graph::PortId;
@@ -67,14 +67,14 @@ struct IndexLocation {
 /// Records the storage scope the runtime opens a query's indexes in, so a
 /// test can reopen the same storage after the runtime stops.
 pub struct ObservedIndexProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     location: PathBuf,
     query_id: drasi_core::ComponentId,
 }
 
 impl ObservedIndexProvider {
     pub fn new(
-        inner: Arc<dyn ComputationIndexProvider>,
+        inner: Arc<dyn IndexProvider>,
         root: &Path,
         query_id: drasi_core::ComponentId,
     ) -> Self {
@@ -87,12 +87,12 @@ impl ObservedIndexProvider {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for ObservedIndexProvider {
+impl IndexProvider for ObservedIndexProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         query_id: &drasi_core::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let indexes = self.inner.create_indexes(graph, query_id).await?;
         if query_id == &self.query_id {
             let location = IndexLocation {
@@ -119,7 +119,7 @@ impl ComputationIndexProvider for ObservedIndexProvider {
 pub async fn open_query_indexes(
     root: &Path,
     query_id: &drasi_core::ComponentId,
-) -> Result<ComputationIndexes> {
+) -> Result<IndexBundle> {
     let location: IndexLocation = serde_json::from_slice(
         &std::fs::read(root.join("observed-query-index.json"))
             .context("read the runtime's observed index partition")?,

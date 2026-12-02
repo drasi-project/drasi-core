@@ -17,7 +17,7 @@
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec};
+use drasi_contracts::{BootstrapSnapshot, ComponentId, GraphChangeCodec};
 use drasi_mssql_common::cdc::{
     coordination, definition,
     provider::{SnapshotProvider, DEFAULT_STOP_TIMEOUT_MS},
@@ -178,7 +178,7 @@ impl QuiescentBootstrapProvider for MsSqlReadOnlySnapshot {
         self.scope
             .validate(instance, graph, query, "SQL Server snapshot")
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
     async fn stop(&self) -> Result<()> {

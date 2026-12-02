@@ -59,7 +59,7 @@ fn descriptor(name: &str) -> ComponentDescriptor {
 struct Idle(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for Idle {
+impl Component for Idle {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -70,14 +70,14 @@ impl ComputationComponent for Idle {
 }
 
 #[async_trait]
-impl ComputationService for Idle {
+impl Service for Idle {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
 }
 
-fn graph(names: &[&str]) -> ComputationGraph {
-    let mut builder = ComputationGraph::builder("resource-observation");
+fn graph(names: &[&str]) -> Graph {
+    let mut builder = Graph::builder("resource-observation");
     for name in names {
         builder = builder.fixture_service(Box::new(Idle(descriptor(name))));
     }
@@ -427,7 +427,7 @@ async fn observing_an_owned_instance_preserves_its_binding_and_cleanup_responsib
     assert!(Arc::ptr_eq(&original_binding.0, &provider));
     let cleanup = Arc::new(AtomicUsize::new(0));
     let id = resource("attached/owned-store");
-    let mut graph = ComputationGraph::builder("owned-observation")
+    let mut graph = Graph::builder("owned-observation")
         .fixture_service(Box::new(Idle(descriptor("component"))))
         .declare_resource(specification(
             id.as_str(),
@@ -491,7 +491,7 @@ async fn explicit_rebinding_still_requires_a_new_binding_not_a_new_shared_provid
     let original =
         provider_handle(&provider).with_cleanup(Arc::new(CountCleanup(old_cleanup.clone())));
     let id = resource("owned-store");
-    let mut graph = ComputationGraph::builder("explicit-rebinding")
+    let mut graph = Graph::builder("explicit-rebinding")
         .fixture_service(Box::new(Idle(descriptor("component"))))
         .declare_resource(specification(
             id.as_str(),
@@ -556,7 +556,7 @@ async fn verify_declared_resource_names_do_not_transfer_ownership() {
             let provider = Arc::new(19usize);
             let cleanup = Arc::new(AtomicUsize::new(0));
             let id = resource("attached/caller-chosen-name");
-            let mut graph = ComputationGraph::builder("declared-observation")
+            let mut graph = Graph::builder("declared-observation")
                 .fixture_service(Box::new(Idle(descriptor("observer"))))
                 .declare_resource(specification(
                     id.as_str(),
@@ -849,7 +849,7 @@ fn plugin(id: &str, version: &str) -> PluginIdentity {
 #[tokio::test]
 async fn plugin_provenance_is_validated_before_queuing_and_again_at_publication() {
     let declared = plugin("declared-plugin", "1");
-    let mut graph = ComputationGraph::builder("plugin-observation")
+    let mut graph = Graph::builder("plugin-observation")
         .fixture_service(Box::new(Idle(
             descriptor("declared")
                 .with_plugin_identity(declared.clone())
@@ -975,7 +975,7 @@ async fn observation_admission_is_nonblocking_and_reports_full_or_closed_queues(
 async fn weak_graph_publications_do_not_retain_shared_identity_owners() {
     let owner = Arc::new(7usize);
     let weak = Arc::downgrade(&owner);
-    let mut graph = ComputationGraph::builder("identity-lifetime")
+    let mut graph = Graph::builder("identity-lifetime")
         .fixture_service(Box::new(Idle(descriptor("component"))))
         .declare_resource(specification(
             "provider",
@@ -1029,7 +1029,7 @@ fn standard_registry_keeps_every_built_in_factory_registered() {
     let factories: Vec<Arc<dyn ComponentFactory>> = vec![
         Arc::new(QueryReplayFactory::default()),
         Arc::new(QueryResultsOutletFactory::default()),
-        Arc::new(ComputationTopologyFactory::default()),
+        Arc::new(TopologySourceFactory::default()),
     ];
     for factory in factories {
         assert!(matches!(

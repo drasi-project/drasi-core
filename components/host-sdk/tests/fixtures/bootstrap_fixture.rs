@@ -261,7 +261,7 @@ impl sdk::DurableBootstrapProvider for Provider {
     async fn snapshot(
         &self,
         state: Option<&dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         if let Some(state) = state {
             if self.config.durability != StorageDurability::VOLATILE {
                 anyhow::ensure!(
@@ -307,7 +307,7 @@ impl sdk::DurableBootstrapProvider for Provider {
                 )?;
             }
         };
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(CancelStream {
                 inner: Box::pin(stream),
                 cancel,

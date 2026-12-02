@@ -168,7 +168,7 @@ impl CoreFixtures for DrasiLib {
         &self,
         fixture: impl ComponentFixture,
     ) -> crate::Result<ComponentHandle> {
-        self.add_computation_component(fixture.addition()).await
+        self.add_component(fixture.addition()).await
     }
 
     async fn add_graph_reaction(

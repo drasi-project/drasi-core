@@ -17,7 +17,7 @@ use tokio::sync::RwLock;
 
 use crate::{
     component_events::{ComponentEvent, ComponentEventBroadcastReceiver, ComponentStatus},
-    graph::{runtime::Runtime, ComputationInspector, GraphEntityId},
+    graph::{runtime::Runtime, GraphEntityId, GraphInspector},
     ComponentId, ComponentName,
 };
 
@@ -76,7 +76,7 @@ impl ComponentGraphView {
         Ok(self.runtime()?.event_sender().subscribe())
     }
 
-    pub fn inspector(&self) -> anyhow::Result<ComputationInspector> {
+    pub fn inspector(&self) -> anyhow::Result<GraphInspector> {
         self.runtime()?.inspector()
     }
 }

@@ -108,7 +108,7 @@ struct ReadySource {
     produced: Arc<AtomicU64>,
 }
 #[async_trait]
-impl ComputationComponent for ReadySource {
+impl Component for ReadySource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -135,7 +135,7 @@ struct Counter {
     producers: Option<Arc<Mutex<BTreeMap<String, u64>>>>,
 }
 #[async_trait]
-impl ComputationComponent for Counter {
+impl Component for Counter {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -176,7 +176,7 @@ struct BurstSource {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for BurstSource {
+impl Component for BurstSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -209,7 +209,7 @@ fn query(id: &str, timer: bool) -> Result<ContinuousQueryDefinition> {
             "MATCH (n:Item) RETURN n.producer AS producer, n.value AS value"
         }
         .into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new(format!("{id}/out"))?,
         outbox_capacity: NonZeroUsize::new(64).expect("nonzero capacity"),
     })
@@ -223,7 +223,7 @@ async fn responsiveness(runtime: &str) -> Result<()> {
         let timer_count = Arc::new(AtomicU64::new(0));
         let processed = Arc::new(Mutex::new(BTreeMap::<String, u64>::new()));
         let mut builder = plugin_query::add(
-            ComputationGraph::builder("responsiveness"),
+            Graph::builder("responsiveness"),
             ComponentName::try_new("live")?,
             &query("live", false)?,
             plugin_query::Bindings::default(),

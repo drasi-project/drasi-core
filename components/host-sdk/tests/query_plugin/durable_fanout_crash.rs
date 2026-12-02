@@ -9,10 +9,10 @@ const CRASH_ROOT: &str = "DRASI_QUERY_PLUGIN_FANOUT_ROOT";
 struct FreshSeed(AtomicBool);
 
 #[async_trait]
-impl ComputationBootstrapProvider for FreshSeed {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for FreshSeed {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.0.store(true, Ordering::Release);
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::empty()),
             watermarks: Vec::new(),
         })
@@ -84,7 +84,7 @@ async fn partial_fanout() -> Result<()> {
         String::from_utf8_lossy(&child.stdout),
         String::from_utf8_lossy(&child.stderr)
     );
-    let owner = ComputationTransaction::try_new(
+    let owner = Transaction::try_new(
         provider(&root.join("query"))?
             .create_indexes(GRAPH, &component_id()?)
             .await?,

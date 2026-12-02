@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 
 #[path = "durable_rebuild_crash.rs"]
 mod rebuild_crash;
@@ -41,7 +41,7 @@ impl Child {
 
     async fn with_indexes(
         graph: &Graph,
-        indexes: Arc<dyn ComputationIndexProvider>,
+        indexes: Arc<dyn IndexProvider>,
         input: BootstrapInput,
         query_text: &str,
         recovery: &str,
@@ -62,7 +62,7 @@ impl Child {
     /// total through unchanged.
     async fn stateful_with_indexes(
         graph: &Graph,
-        indexes: Arc<dyn ComputationIndexProvider>,
+        indexes: Arc<dyn IndexProvider>,
         input: BootstrapInput,
         recovery: &str,
         (crate_name, implementation, settings): (&str, &str, serde_json::Value),
@@ -87,7 +87,7 @@ impl Child {
 
     async fn with_component(
         graph: &Graph,
-        indexes: Arc<dyn ComputationIndexProvider>,
+        indexes: Arc<dyn IndexProvider>,
         input: BootstrapInput,
         factory: Arc<PluginComponentFactory>,
         configuration: serde_json::Value,
@@ -120,7 +120,7 @@ impl Child {
         }
         let handle = graph
             .core
-            .add_computation_component(
+            .add_component(
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("downstream")
                         .expect("fixture component name"),
@@ -137,7 +137,7 @@ impl Child {
         let changed = Arc::new(Notify::new());
         let sink = graph
             .core
-            .add_computation_component(
+            .add_component(
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("downstream-results")
                         .expect("fixture component name"),
@@ -312,11 +312,7 @@ impl Middle {
         }
     }
 
-    async fn child(
-        self,
-        graph: &Graph,
-        indexes: Arc<dyn ComputationIndexProvider>,
-    ) -> Result<Child> {
+    async fn child(self, graph: &Graph, indexes: Arc<dyn IndexProvider>) -> Result<Child> {
         self.child_with(graph, indexes, BootstrapInput::Edge, "auto_reset")
             .await
     }
@@ -324,7 +320,7 @@ impl Middle {
     async fn child_with(
         self,
         graph: &Graph,
-        indexes: Arc<dyn ComputationIndexProvider>,
+        indexes: Arc<dyn IndexProvider>,
         input: BootstrapInput,
         recovery: &str,
     ) -> Result<Child> {
@@ -374,11 +370,11 @@ async fn add_leaf(graph: &Graph, middle: &Child) -> Result<ComponentHandle> {
             graph_id: catalogue.graph_id().to_string(),
             generation: 1,
         },
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     let leaf = graph
         .core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("leaf")?,
                 ConstructedComponent::transformer(Box::new(leaf)),

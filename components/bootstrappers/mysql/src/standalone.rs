@@ -50,10 +50,7 @@ impl DurableBootstrapProvider for Provider {
     fn has_pending_snapshot(&self) -> Result<bool> {
         Ok(false)
     }
-    async fn snapshot(
-        &self,
-        _: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, _: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
     async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {

@@ -195,7 +195,7 @@ impl OutputBootstrapProvider {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for OutputBootstrapProvider {
+impl SubscriberBootstrapProvider for OutputBootstrapProvider {
     fn validate_query_scope(
         &self,
         _: &str,
@@ -231,7 +231,7 @@ impl ComputationBootstrapProvider for OutputBootstrapProvider {
             .is_some_and(|prepared| prepared.snapshots.is_some()))
     }
 
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         let mut prepared = self.prepared()?;
         let snapshots = prepared
             .as_mut()
@@ -259,7 +259,7 @@ impl ComputationBootstrapProvider for OutputBootstrapProvider {
             .into_iter()
             .flatten()
             .map(|batch| batch.map_err(anyhow::Error::from));
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(changes)),
             watermarks,
         })

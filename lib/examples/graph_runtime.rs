@@ -13,9 +13,9 @@
 // limitations under the License.
 
 //! Application components in the DrasiLib-owned ComputationGraph.
-//! Run: cargo run -p drasi-lib --example computation_runtime
+//! Run: cargo run -p drasi-lib --example graph_runtime
 
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
 use drasi_lib::{graph::*, DrasiLib};
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
@@ -41,11 +41,7 @@ async fn main() -> anyhow::Result<()> {
         .await?;
     let result = async {
         drasi.start().await?;
-        let graph_id = drasi
-            .computation_control()?
-            .desired_snapshot()
-            .id
-            .to_string();
+        let graph_id = drasi.graph_control()?.desired_snapshot().id.to_string();
         let capacity = NonZeroUsize::new(16).expect("nonzero capacity");
         let source_stream = StreamId::try_new("orders/out")?;
         let query_stream = StreamId::try_new("orders-query/out")?;
@@ -92,7 +88,7 @@ async fn main() -> anyhow::Result<()> {
                 indexes,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 ),
             )?
             .component(

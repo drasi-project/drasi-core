@@ -3,15 +3,15 @@
 
 use super::*;
 use crate::graph::{
-    ChangeEnvelope, ChangeOperation, ChangeSet, ComponentDescriptor, ComputationComponent,
-    ComputationGraph, EdgeDefinition, Endpoint, EnvelopeSink, EnvelopeSource, FailurePhase,
-    GraphChangeCodec, GraphError, GraphProducerIdentity, GraphProducerProgress, GraphState,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, QosChannel,
-    QosChannelDefinition, ResourceCleanup, ResourceId, ResourceOwnership, ResourceRole,
-    ResourceSpecification, RetentionPolicy, SinkCompletion, SubscriptionStart,
+    ChangeEnvelope, ChangeOperation, ChangeSet, Component, ComponentDescriptor, EdgeDefinition,
+    Endpoint, EnvelopeSink, EnvelopeSource, FailurePhase, Graph, GraphChangeCodec, GraphError,
+    GraphProducerIdentity, GraphProducerProgress, GraphState, OutputEnvelope, PipeRequirements,
+    PortDescriptor, PortDirection, QosChannel, QosChannelDefinition, ResourceCleanup, ResourceId,
+    ResourceOwnership, ResourceRole, ResourceSpecification, RetentionPolicy, SinkCompletion,
+    SubscriptionStart,
 };
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexProvider, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
@@ -120,7 +120,7 @@ fn input(producer: &GraphProducerIdentity, sequence: u64, count: usize) -> Input
     }
 }
 
-async fn indexes(path: &Path) -> ComputationIndexes {
+async fn indexes(path: &Path) -> IndexBundle {
     let consumer_id = crate::test_helpers::component_id(423);
     // Crash-test inputs and effects must stay outside the versioned database directory.
     crate::test_helpers::rocks_provider(path.join("indexes"))
@@ -303,9 +303,9 @@ async fn retirement_requires_loaded_completion_and_excludes_reopening() -> anyho
         [(false, 0, false), (true, 0, false), (true, 3, false), (true, 3, true)]
     {
         let directory = tempfile::tempdir()?;
-        let provider: Arc<dyn ComputationIndexProvider> =
+        let provider: Arc<dyn IndexProvider> =
             crate::test_helpers::rocks_provider(directory.path().join("indexes"));
-        let foreign: Arc<dyn ComputationIndexProvider> =
+        let foreign: Arc<dyn IndexProvider> =
             crate::test_helpers::rocks_provider(directory.path().join("indexes"));
         let consumer_id = crate::test_helpers::component_id(423);
         let mut delivery = DeliveryRunner::new(
@@ -547,13 +547,10 @@ impl SessionControl for CommitFailure {
     }
 }
 
-fn with_control(
-    original: ComputationIndexes,
-    control: Arc<dyn SessionControl>,
-) -> ComputationIndexes {
+fn with_control(original: IndexBundle, control: Arc<dyn SessionControl>) -> IndexBundle {
     let domain = TransactionDomain::new(control.clone());
     let set = original.indexes();
-    ComputationIndexes::try_new(
+    IndexBundle::try_new(
         IndexSet {
             element_index: set.element_index.clone(),
             archive_index: set.archive_index.clone(),
@@ -562,15 +559,15 @@ fn with_control(
             session_control: control,
         },
         Some(domain.clone()),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original.checkpoint_store().expect("checkpoints").clone(),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original.outbox_writer().expect("outbox").clone(),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original
                 .live_results_writer()
                 .expect("live results")
@@ -588,7 +585,7 @@ async fn uncertain_progress_commits_reconstruct_without_skipping_unfinished_effe
 ) -> anyhow::Result<()> {
     for after in [false, true] {
         let directory = tempfile::tempdir()?;
-        let provider: Arc<dyn ComputationIndexProvider> =
+        let provider: Arc<dyn IndexProvider> =
             crate::test_helpers::rocks_provider(directory.path().join("indexes"));
         let consumer_id = crate::test_helpers::component_id(423);
         let original = provider.create_indexes("delivery", &consumer_id).await?;
@@ -658,7 +655,7 @@ async fn scope_and_damaged_progress_reject_before_destination_handling() -> anyh
         drop(delivery);
         let indexes = indexes(directory.path()).await;
         let outbox = indexes.outbox_writer().expect("outbox").clone();
-        let transaction = ComputationTransaction::try_new(indexes)?;
+        let transaction = Transaction::try_new(indexes)?;
         transaction
             .run(async {
                 let records = outbox.read_from(&metadata_key, 0).await?;
@@ -702,7 +699,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -730,7 +727,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -795,7 +792,7 @@ async fn graph(
     path: &Path,
     batch: Option<InputEnvelope>,
     sink: Box<dyn EnvelopeSink>,
-) -> anyhow::Result<(ComputationGraph, Arc<QosChannel>)> {
+) -> anyhow::Result<(Graph, Arc<QosChannel>)> {
     let definition = QosChannelDefinition {
         stream: StreamId::try_new("out")?,
         capacity: size(1),
@@ -813,7 +810,7 @@ async fn graph(
         crate::test_helpers::component_id(749),
         PortId::try_new("out")?,
     );
-    let graph = ComputationGraph::builder("graph")
+    let graph = Graph::builder("graph")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -844,7 +841,7 @@ async fn graph(
     Ok((graph, channel))
 }
 
-async fn stop_after_consumer_failure(graph: &mut ComputationGraph) -> anyhow::Result<()> {
+async fn stop_after_consumer_failure(graph: &mut Graph) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         let run = graph.start()?;
         let control = run.control();

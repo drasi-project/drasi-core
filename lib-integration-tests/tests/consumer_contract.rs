@@ -17,7 +17,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::test_support::lifecycle_contexts;
@@ -111,7 +111,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -166,7 +166,7 @@ async fn producer(capacity: usize) -> Result<Query> {
             graph_id: "consumer-contract".into(),
             generation: 1,
         },
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
     )?;
     query.initialize(&lifecycle_contexts::initialize()).await?;
     query.start(&lifecycle_contexts::start()).await?;

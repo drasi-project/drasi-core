@@ -11,7 +11,7 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, PropertyMapBuilder};
@@ -296,7 +296,7 @@ struct Inventory {
 }
 
 #[async_trait]
-impl ComputationComponent for Inventory {
+impl Component for Inventory {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -332,7 +332,7 @@ struct Audit {
 }
 
 #[async_trait]
-impl ComputationComponent for Audit {
+impl Component for Audit {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -372,7 +372,7 @@ struct Alerts {
 }
 
 #[async_trait]
-impl ComputationComponent for Alerts {
+impl Component for Alerts {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -450,7 +450,7 @@ async fn graph() -> anyhow::Result<()> {
             indexes,
             QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             ),
         )?
         .component(

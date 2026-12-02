@@ -1086,7 +1086,7 @@ struct NotifyingSink {
     seen: Arc<AtomicUsize>,
 }
 #[async_trait]
-impl ComputationComponent for NotifyingSink {
+impl Component for NotifyingSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1136,7 +1136,7 @@ async fn host_graph_factories_and_control_progress_while_data_is_pending() {
     let mut registry = FactoryRegistry::default();
     plugin.register_factories(&mut registry).unwrap();
     assert!(plugin.register_factories(&mut registry).is_err());
-    let mut graph = ComputationGraph::builder("plugin-control-test")
+    let mut graph = Graph::builder("plugin-control-test")
         .component(ComponentName::try_new("plugin").unwrap(), spec, source)
         .sink(ComponentName::try_new("sink").unwrap(), Box::new(sink))
         .connect(
@@ -1330,7 +1330,7 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     }
     let error = unsafe { PluginLibrary::from_entry_points(bad_metadata, must_not_enter) }
         .unwrap_err_string();
-    assert!(error.contains("incompatible computation ABI header"));
+    assert!(error.contains("incompatible plugin ABI header"));
 
     const UNSUPPORTED_WIRE_MANIFEST: &[u8] = br#"{"abi_version":"2.0.0","wire_version":3,"plugin":{"id":"unsupported-wire-plugin","version":"1"},"factories":[],"schemas":[]}"#;
     static UNSUPPORTED_WIRE: SharedMetadata = SharedMetadata(abi::Metadata {

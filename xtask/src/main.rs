@@ -230,7 +230,7 @@ fn discover_dynamic_plugins() -> DiscoveryResult {
         })
         .collect();
     if sdk_version.is_none() && !plugins.is_empty() {
-        eprintln!("Computation plugins require drasi-plugin-sdk in the Cargo dependency graph");
+        eprintln!("Plugins require drasi-plugin-sdk in the Cargo dependency graph");
         std::process::exit(1);
     }
     let plugin_names: BTreeSet<_> = plugins
@@ -1827,14 +1827,14 @@ mod tests {
         for expected in [
             ("drasi-index-garnet", "outbox_live_results_tests"),
             ("drasi-index-garnet", "scenario_tests"),
-            ("drasi-index-garnet", "computation_resources"),
+            ("drasi-index-garnet", "resources"),
             ("drasi-host-sdk", "mysql_components"),
             ("drasi-host-sdk", "storedproc_crash"),
             ("drasi-host-sdk", "postgres_http_bootstrap"),
             ("drasi-host-sdk", "paired_crash"),
             ("drasi-source-postgres", "live_transactions"),
             ("drasi-source-mysql", "live_replication"),
-            ("lib-integration-tests", "computation_garnet_recovery"),
+            ("lib-integration-tests", "garnet_recovery"),
         ] {
             assert!(
                 keys.contains(&(expected.0.to_string(), expected.1.to_string())),

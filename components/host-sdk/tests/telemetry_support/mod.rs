@@ -35,7 +35,7 @@ pub fn graph(
     logging: ComponentLogRuntime,
     spans: Option<PluginSpanCollector>,
     tracing: bool,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let mut options = TelemetryOptions::new(
         TelemetrySettings::new(TelemetryProfile::Basic)
             .with_tracing(tracing)
@@ -49,14 +49,14 @@ pub fn graph(
     if let Some(spans) = spans {
         options = options.with_plugin_span_collector(spans);
     }
-    Ok(ComputationGraph::builder("telemetry-graph")
+    Ok(Graph::builder("telemetry-graph")
         .with_telemetry(options)
         .with_component_logging(logging)
         .build()?)
 }
 
 pub fn binding(
-    graph: &ComputationGraph,
+    graph: &Graph,
     instance: &str,
     generation: u64,
     logging: ComponentLogRuntime,

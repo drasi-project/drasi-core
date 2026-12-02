@@ -60,7 +60,7 @@ impl MySqlSnapshot {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for MySqlSnapshot {
+impl SubscriberBootstrapProvider for MySqlSnapshot {
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
         self.inner.validate_query_scope(instance, graph, query)
     }
@@ -70,13 +70,10 @@ impl ComputationBootstrapProvider for MySqlSnapshot {
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.inner.prepare_with_state(state).await
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         self.inner.snapshot_with_state(state).await
     }
     async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {

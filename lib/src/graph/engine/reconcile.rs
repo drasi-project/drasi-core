@@ -157,7 +157,7 @@ impl ReconciliationPreview {
 
     pub(super) fn retained_initial_creations(
         &self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         operations: &Operations,
     ) -> BTreeSet<ComponentId> {
         let initial_binding_members: BTreeSet<_> = self
@@ -319,10 +319,7 @@ impl GraphControl {
     }
 }
 
-pub(super) fn check_protected(
-    graph: &ComputationGraph,
-    preview: &ReconciliationPreview,
-) -> GraphResult<()> {
+pub(super) fn check_protected(graph: &Graph, preview: &ReconciliationPreview) -> GraphResult<()> {
     let old = graph.snapshot.select(GraphSelection::All)?;
     let target = &preview.desired;
     for id in &graph.protected_components {
@@ -422,10 +419,7 @@ fn recovery_participants(
     )
 }
 
-fn selected_ids(
-    graph: &ComputationGraph,
-    selection: &GraphSelection,
-) -> GraphResult<BTreeSet<ComponentId>> {
+fn selected_ids(graph: &Graph, selection: &GraphSelection) -> GraphResult<BTreeSet<ComponentId>> {
     Ok(select(graph, selection)?
         .into_iter()
         .map(|index| graph.nodes[index].descriptor.id().clone())
@@ -548,14 +542,14 @@ fn remove_components(
 }
 
 pub(super) fn preview(
-    graph: &ComputationGraph,
+    graph: &Graph,
     changes: Vec<DesiredMutation>,
 ) -> GraphResult<ReconciliationPreview> {
     preview_with_updates(graph, changes, BTreeMap::new())
 }
 
 pub(super) fn preview_with_updates(
-    graph: &ComputationGraph,
+    graph: &Graph,
     changes: Vec<DesiredMutation>,
     mut updates: BTreeMap<ComponentId, ComponentUpdateExecution>,
 ) -> GraphResult<ReconciliationPreview> {
@@ -1684,7 +1678,7 @@ pub(super) struct Prepared {
     nodes: Vec<NodeSnapshot>,
     edges: Vec<EdgeSnapshot>,
     order: Vec<usize>,
-    components: BTreeMap<ComponentId, Component>,
+    components: BTreeMap<ComponentId, NodeObject>,
     pipes: BTreeMap<EdgeDefinition, Box<dyn PipeProvider>>,
     resources: BTreeMap<ResourceId, ResourceHandle>,
     resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
@@ -1709,7 +1703,7 @@ struct PreparationSnapshot {
 }
 
 impl PreparationSnapshot {
-    fn capture(graph: &ComputationGraph) -> Self {
+    fn capture(graph: &Graph) -> Self {
         Self {
             snapshot: graph.snapshot.clone(),
             observed: graph.observed(),
@@ -1733,7 +1727,7 @@ impl PreparationSnapshot {
 }
 
 async fn prepare_owned(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -1812,7 +1806,7 @@ async fn prepare_owned(
     Ok((prepared, resources))
 }
 
-fn validate_output_bindings(graph: &ComputationGraph, prepared: &Prepared) -> GraphResult<()> {
+fn validate_output_bindings(graph: &Graph, prepared: &Prepared) -> GraphResult<()> {
     for node in &prepared.nodes {
         if graph.component_retired(node.descriptor.id()) {
             continue;
@@ -1967,7 +1961,7 @@ fn prepare(
                 let Some(factory) = factories.get(&spec.implementation) else {
                     if construct {
                         components
-                            .insert(id.clone(), Component::Unresolved(Arc::new(node.clone())));
+                            .insert(id.clone(), NodeObject::Unresolved(Arc::new(node.clone())));
                         continue;
                     }
                     continue;
@@ -2007,7 +2001,7 @@ fn prepare(
                         .map_or_else(|| spec.clone(), |update| (*update.current).clone());
                     components.insert(
                         id.clone(),
-                        Component::Deferred {
+                        NodeObject::Deferred {
                             specification: Arc::new(specification),
                             factory: factory.clone(),
                         },
@@ -2139,7 +2133,7 @@ fn prepare(
             let contract = if let Some(component) = components.get(id) {
                 if matches!(
                     component,
-                    Component::Deferred { .. } | Component::Unresolved(_)
+                    NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
                 ) {
                     pending.insert(id.clone());
                 }
@@ -2175,7 +2169,7 @@ fn prepare(
 }
 
 pub(super) async fn drive<T>(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2193,7 +2187,7 @@ pub(super) async fn drive<T>(
 }
 
 async fn drive_with_deadline<T>(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2228,7 +2222,7 @@ async fn drive_with_deadline<T>(
 }
 
 async fn drive_reconciliation<T>(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2290,7 +2284,7 @@ async fn drive_reconciliation<T>(
 /// components. They finish on their own, so a change requested while one
 /// is still releasing resources waits instead of being rejected.
 pub(super) async fn settle_propagated_stops(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2321,7 +2315,7 @@ pub(super) async fn settle_propagated_stops(
 }
 
 async fn settle_retirements(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2363,7 +2357,7 @@ async fn settle_retirements(
 }
 
 async fn pause_reconciliation(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2409,7 +2403,7 @@ async fn pause_reconciliation(
 
 #[cfg(test)]
 pub(super) async fn quiesce(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2481,7 +2475,7 @@ pub(super) async fn quiesce(
 
 #[cfg(test)]
 async fn pause(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2525,7 +2519,7 @@ async fn pause(
 }
 
 pub(super) fn resume(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     ids: &BTreeSet<ComponentId>,
 ) -> GraphResult<()> {
@@ -2598,7 +2592,7 @@ pub(super) fn resume(
 }
 
 async fn stop_instance(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2658,7 +2652,7 @@ async fn stop_instance(
 }
 
 async fn pause_control(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2704,7 +2698,7 @@ async fn pause_control(
 /// [`GraphError::Cancelled`]; everything else is recorded on the returned
 /// report (see [`ReconciliationReport`]).
 pub(super) async fn execute(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -2768,7 +2762,7 @@ pub(super) async fn execute(
 }
 
 async fn execute_reserved(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -3336,11 +3330,7 @@ fn record_committed<T>(
 
 /// Records every recovery requirement that this reconciliation touched and that
 /// the committed topology no longer satisfies.
-fn verify_recovery(
-    graph: &ComputationGraph,
-    plan: &ReconciliationPreview,
-    report: &mut ReconciliationReport,
-) {
+fn verify_recovery(graph: &Graph, plan: &ReconciliationPreview, report: &mut ReconciliationReport) {
     for requirement in &graph.snapshot.recovery_requirements {
         let participants =
             recovery::participants(&requirement.consumer, graph.snapshot.data_connections());
@@ -3364,7 +3354,7 @@ fn verify_recovery(
 /// Waits, within the cleanup deadline, for lifecycle groups that began while
 /// this reconciliation was realizing components.
 async fn settle(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -3409,7 +3399,7 @@ async fn settle(
 /// the same eligibility as an immediate startup, so they start automatically
 /// once the in-flight lifecycle group completes.
 fn defer_startup(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     start: BTreeSet<usize>,
     continuing: &BTreeSet<usize>,
@@ -3429,7 +3419,7 @@ fn defer_startup(
 }
 
 async fn realize_resources(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -3532,7 +3522,7 @@ async fn realize_resources(
 }
 
 fn commit_desired(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     plan: &ReconciliationPreview,
@@ -4185,7 +4175,7 @@ fn commit_desired(
 }
 
 async fn realize_component(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -4287,7 +4277,7 @@ async fn realize_component(
 /// edges are all compatible again (an endpoint changed or the edge was
 /// removed). Its incompatible edges that are now compatible return to
 /// Declared so the dependency-binding pass binds them.
-fn clear_resolved_incompatibilities(graph: &mut ComputationGraph) -> GraphResult<()> {
+fn clear_resolved_incompatibilities(graph: &mut Graph) -> GraphResult<()> {
     let failed: Vec<ComponentId> = graph
         .observed()
         .components
@@ -4344,7 +4334,7 @@ fn clear_resolved_incompatibilities(graph: &mut ComputationGraph) -> GraphResult
 
 #[allow(clippy::too_many_arguments)]
 async fn realize(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -4418,10 +4408,10 @@ async fn realize(
         }
         if matches!(
             graph.components[from].take()?.component,
-            Component::Deferred { .. } | Component::Unresolved(_)
+            NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
         ) || matches!(
             graph.components[to].take()?.component,
-            Component::Deferred { .. } | Component::Unresolved(_)
+            NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
         ) {
             continue;
         }
@@ -4514,7 +4504,7 @@ async fn realize(
             && !lease.disposed
             && !matches!(
                 lease.component,
-                Component::Deferred { .. } | Component::Unresolved(_)
+                NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
             )
             && binding_dependencies(graph, id).is_empty()
         {

@@ -51,7 +51,7 @@ impl DrasiLib {
     pub async fn remove_reaction_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime
+            self.graph_runtime
                 .remove_component(id, "reaction", cleanup)
                 .await,
             "reaction",
@@ -82,9 +82,7 @@ impl DrasiLib {
     pub async fn start_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime
-                .start_component(id, "reaction")
-                .await,
+            self.graph_runtime.start_component(id, "reaction").await,
             "reaction",
             id,
             "start",
@@ -110,9 +108,7 @@ impl DrasiLib {
     pub async fn stop_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime
-                .stop_component(id, "reaction")
-                .await,
+            self.graph_runtime.stop_component(id, "reaction").await,
             "reaction",
             id,
             "stop",

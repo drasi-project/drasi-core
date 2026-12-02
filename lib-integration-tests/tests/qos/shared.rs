@@ -38,16 +38,16 @@ impl Default for PagedReadGate {
 struct PagedOutbox {
     inner: Arc<dyn OutboxWriter>,
     gate: Arc<PagedReadGate>,
-    work: Arc<drasi_core::graph::ComputationIoScope>,
+    work: Arc<drasi_core::graph::BlockingScope>,
 }
 
 struct PagedCleanup {
-    inner: Arc<dyn drasi_core::graph::ComputationResourceCleanup>,
-    work: Arc<drasi_core::graph::ComputationIoScope>,
+    inner: Arc<dyn drasi_core::graph::BundleCleanup>,
+    work: Arc<drasi_core::graph::BlockingScope>,
 }
 
 #[async_trait]
-impl drasi_core::graph::ComputationResourceCleanup for PagedCleanup {
+impl drasi_core::graph::BundleCleanup for PagedCleanup {
     fn cancel(&self) {
         self.work.cancel();
         self.inner.cancel();
@@ -146,7 +146,7 @@ impl OutboxWriter for PagedOutbox {
 
 async fn paged_group(path: &Path, gate: Arc<PagedReadGate>) -> Result<Arc<SharedStorageGroup>> {
     let original = uncertain_indexes(path, Arc::new(AtomicBool::new(false)), None).await?;
-    let work = Arc::new(drasi_core::graph::ComputationIoScope::default());
+    let work = Arc::new(drasi_core::graph::BlockingScope::default());
     let cleanup = Arc::new(PagedCleanup {
         inner: original.cleanup().expect("cleanup").clone(),
         work: work.clone(),
@@ -205,7 +205,7 @@ async fn paged_shared_startup_holds_the_group_gate_across_every_page() -> Result
     }
     channel.shutdown().await?;
     gate.after.store(1, Ordering::SeqCst);
-    let processor = drasi_core::graph::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::Transaction::try_new(
         group
             .create_indexes(
                 "query-graph",
@@ -255,7 +255,7 @@ async fn paged_shared_refill_waits_without_holding_channel_state() -> Result<()>
     }
     let mut pipe = shared_endpoint(&group, &channel, "fast").await?;
     let mut receiver = pipe.pipe.take_receiver()?;
-    let processor = drasi_core::graph::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::Transaction::try_new(
         group
             .create_indexes(
                 "query-graph",
@@ -476,7 +476,7 @@ struct SharedSource {
 }
 
 #[async_trait]
-impl ComputationComponent for SharedSource {
+impl Component for SharedSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -502,7 +502,7 @@ struct SharedSink {
 }
 
 #[async_trait]
-impl ComputationComponent for SharedSink {
+impl Component for SharedSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -620,7 +620,7 @@ fn shared_graph(
     release: Option<Arc<Hold>>,
     slow: Option<Arc<Hold>>,
     seen: Arc<BindingObservations>,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     shared_graph_for(
         group,
         channels,
@@ -776,7 +776,7 @@ fn shared_graph_for(
     release: Option<Arc<Hold>>,
     slow: Option<Arc<Hold>>,
     seen: Arc<BindingObservations>,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let storage = ResourceId::try_new("shared-storage")?;
     let multicast = Arc::ptr_eq(&channels[0], &channels[1]);
     let pipes = ["left", "right"].map(|name| {
@@ -803,7 +803,7 @@ fn shared_graph_with_pipes(
     release: Option<Arc<Hold>>,
     slow: Option<Arc<Hold>>,
     seen: Arc<BindingObservations>,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let SharedProducerRecipe {
         producer,
         reconstruct_identical,
@@ -835,7 +835,7 @@ fn shared_graph_with_pipes(
         graph_id: "query-graph".into(),
         id: ComponentId::try_new("d327b5f6-f8a9-5b60-bbc8-1fe7e076a197")?,
         query: query.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out")?,
         outbox_capacity: NonZeroUsize::new(8).expect("output capacity"),
     };
@@ -850,7 +850,7 @@ fn shared_graph_with_pipes(
     specification
         .dependencies
         .insert(Arc::from("indexes"), vec![storage.clone()]);
-    let mut builder = ComputationGraph::builder("query-graph")
+    let mut builder = Graph::builder("query-graph")
         .declare_resource(ResourceSpecification {
             id: storage.clone(),
             role: ResourceRole::IndexBackend,
@@ -1546,7 +1546,7 @@ async fn shared_endpoint_revocation_rejects_waiting_appends_without_acceptance()
             .await?;
             let connection = shared_endpoint(&group, &channels[0], "fast").await?;
             let sender = connection.pipe.sender();
-            let blocker = drasi_core::graph::ComputationTransaction::try_new(
+            let blocker = drasi_core::graph::Transaction::try_new(
                 group
                     .create_indexes(
                         "query-graph",
@@ -2074,7 +2074,7 @@ async fn shared_group_failure_wakes_queued_writes_and_reconstruction_before_clea
         .await?
         .expect("retained input")
         .into_parts();
-    let processor = drasi_core::graph::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::Transaction::try_new(
         group
             .create_indexes(
                 "query-graph",
@@ -2143,7 +2143,7 @@ async fn shared_journal_reconstruction_waits_for_the_group_transaction() -> Resu
         shared_group(directory.path(), Arc::new(AtomicBool::new(false)), None).await?;
     let identity = channels[0].output_journal_identity();
     channels[0].shutdown().await?;
-    let processor = drasi_core::graph::ComputationTransaction::try_new(
+    let processor = drasi_core::graph::Transaction::try_new(
         group
             .create_indexes(
                 "query-graph",

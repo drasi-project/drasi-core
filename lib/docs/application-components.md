@@ -3,7 +3,7 @@
 `drasi_lib::application` contains DrasiLib's built-in application components.
 They connect Rust application code directly to a ComputationGraph in the same
 process. They are not plugins: construct them in Rust, add them with
-`add_computation_component` or a component batch, and supply the external
+`add_component` or a component batch, and supply the external
 receiver, callback or handle again when reconstructing a graph.
 
 | Component | Role |
@@ -115,7 +115,7 @@ configuration remains unavailable.
 
 ### Delivery modes
 
-`ApplicationReaction` implements `ComputationComponent` and `EnvelopeSink`
+`ApplicationReaction` implements `Component` and `EnvelopeSink`
 directly. It has one `in` port with an explicit schema and no processor task,
 subscription forwarder, Reaction trait adapter, journal, or automatic recovery service.
 Connect it to any output with the same full schema.
@@ -175,7 +175,7 @@ use drasi_lib::{Query, graph::*};
 let application = ComponentId::try_new("f3575e54-d6d6-4b5c-90de-44858521dbe0")?;
 let query = ComponentId::derive_owned(&application, "q1")?;
 let source = drasi.component_by_name("source")?;
-let pipeline = drasi.computation_pipeline()?
+let pipeline = drasi.pipeline()?
     .graph_source(Endpoint::new(
         source.id().clone(),
         PortId::try_new("out")?,
@@ -191,9 +191,9 @@ drasi.add_components(pipeline).await?;
 ```
 
 Create the reaction with `QueryChangeCodec::schema().descriptor().clone()`.
-Add it using `add_computation_component(ComponentAddition::new(
+Add it using `add_component(ComponentAddition::new(
 ConstructedComponent::sink(Box::new(reaction))))`, then connect
-`q1/out` to `reaction.input()` using `computation_control()?.connect(...)`.
+`q1/out` to `reaction.input()` using `graph_control()?.connect(...)`.
 Capture the input endpoint before moving the reaction. **Connect before awaiting
 creation**: an unbound input can legitimately keep the node uncreated.
 Check the connection report, start the instance, and await the reaction handle's
@@ -211,7 +211,7 @@ plugin and its configuration, callbacks and Server registration.
 
 ## Application bootstrap provider
 
-`ApplicationBootstrapProvider` implements `ComputationBootstrapProvider`. It
+`ApplicationBootstrapProvider` implements `SubscriberBootstrapProvider`. It
 supplies application-owned, in-memory graph data to a query's initial snapshot.
 
 ## Create and attach a provider
@@ -290,7 +290,7 @@ actual subsequent graph output.
 cargo test --locked -p drasi-lib application::
 cargo test --locked -p drasi-lib --test application_reaction_lifecycle
 cargo test --locked -p lib-integration-tests --test application_reaction --test drasi_application --test application_host --test application_admission
-cargo run --locked -p drasi-lib --example computation_runtime
+cargo run --locked -p drasi-lib --example graph_runtime
 ```
 
 See [ComputationGraph usage](computation-graph-usage.md).

@@ -83,7 +83,7 @@ retries = { backoff = "fixed", count = 2, delay = "1s" }
 # immediately asserts the journal's processed position, which the query
 # acknowledges asynchronously (observed 4 instead of 5 at load ~35).
 [[profile.ci.overrides]]
-filter = "package(lib-integration-tests) & binary(computation_admission_retention) & test(=lost_admission_input_fails_strict_and_resets_under_auto_reset)"
+filter = "package(lib-integration-tests) & binary(admission_retention) & test(=lost_admission_input_fails_strict_and_resets_under_auto_reset)"
 retries = { backoff = "fixed", count = 2, delay = "1s" }
 
 # Fails under load, and possibly a real recovery bug: the crash child exits as

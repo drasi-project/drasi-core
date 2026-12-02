@@ -5,8 +5,8 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use drasi_contracts::{BootstrapAcceptance, BootstrapCompletion, BootstrapState, BootstrapStatus};
 use drasi_lib::graph::{
-    BinaryEnvelopeCodec, BootstrapPreparation, ComponentId, ComputationBootstrapProvider,
-    InputBinding, InputEnvelope, PortId,
+    BinaryEnvelopeCodec, BootstrapPreparation, ComponentId, InputBinding, InputEnvelope, PortId,
+    SubscriberBootstrapProvider,
 };
 use drasi_plugin_abi::operation;
 use drasi_plugin_sdk::{bootstrap::Completed, wire, Scope};
@@ -15,7 +15,7 @@ use futures::StreamExt;
 use super::proxy::RemoteComponent;
 
 /// An existing provider, not an output snapshot or a fabricated source cursor.
-pub struct PluginBootstrapResource(pub Arc<dyn ComputationBootstrapProvider>);
+pub struct PluginBootstrapResource(pub Arc<dyn SubscriberBootstrapProvider>);
 
 type CleanupOperation = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 
@@ -382,7 +382,7 @@ impl BootstrapBinding {
 
     fn input_replay(
         &self,
-        provider: &dyn ComputationBootstrapProvider,
+        provider: &dyn SubscriberBootstrapProvider,
     ) -> anyhow::Result<Vec<InputEnvelope>> {
         let replay = provider.take_input_replay()?;
         anyhow::ensure!(

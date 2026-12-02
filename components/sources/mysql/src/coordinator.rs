@@ -26,7 +26,7 @@ use async_trait::async_trait;
 
 use drasi_contracts::{
     BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
-    BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot, SourceCatchUp,
+    BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId, SourceCatchUp,
     SourceProgressView, StreamId,
 };
 use drasi_mysql_common::replication::{
@@ -239,10 +239,7 @@ impl DurableBootstrapProvider for Provider {
     fn has_pending_snapshot(&self) -> Result<bool> {
         Ok(false)
     }
-    async fn snapshot(
-        &self,
-        state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         let state = state.context("MySQL bootstrap requires query-owned handover state")?;
         self.inner.snapshot_with_state(state).await
     }
@@ -278,10 +275,7 @@ impl DurableBootstrapProvider for CatchUpProvider {
     fn has_pending_snapshot(&self) -> Result<bool> {
         Ok(false)
     }
-    async fn snapshot(
-        &self,
-        _state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
     async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {

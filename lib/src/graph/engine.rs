@@ -393,7 +393,7 @@ pub enum GraphState {
     Completed,
     Cancelled,
     Failed,
-    /// Run dropped or stop failed: call `ComputationGraph::shutdown` to await hooks.
+    /// Run dropped or stop failed: call `Graph::shutdown` to await hooks.
     CleanupRequired,
 }
 
@@ -529,12 +529,12 @@ impl GraphSnapshot {
     }
 }
 
-enum Component {
+enum NodeObject {
     Source(Box<dyn EnvelopeSource>),
     Transformer(Box<dyn Transformer>),
     Sink(Box<dyn EnvelopeSink>),
-    Service(Box<dyn super::ComputationService>),
-    BootstrapProvider(Box<dyn super::ComputationBootstrapper>),
+    Service(Box<dyn super::Service>),
+    BootstrapProvider(Box<dyn super::BootstrapProvider>),
     Deferred {
         specification: Arc<ComponentSpecification>,
         factory: Arc<dyn ComponentFactory>,
@@ -542,7 +542,7 @@ enum Component {
     Unresolved(Arc<DesiredComponent>),
 }
 
-impl Component {
+impl NodeObject {
     /// A constructed component's own declared description; `None` for a
     /// component that is not constructed yet.
     pub(super) fn description(&self) -> Option<drasi_contracts::ComponentDescription> {
@@ -560,7 +560,7 @@ impl Component {
         !matches!(self, Self::Deferred { .. } | Self::Unresolved(_))
     }
 
-    fn constructed(&mut self) -> anyhow::Result<&mut dyn super::ComputationComponent> {
+    fn constructed(&mut self) -> anyhow::Result<&mut dyn super::Component> {
         match self {
             Self::Source(component) => Ok(component.as_mut()),
             Self::Transformer(component) => Ok(component.as_mut()),
@@ -727,7 +727,7 @@ impl Component {
         current: &super::ComponentSpecification,
         proposed: &super::ComponentSpecification,
     ) -> anyhow::Result<Option<super::Assessment>> {
-        let component: &dyn super::ComputationComponent = match self {
+        let component: &dyn super::Component = match self {
             Self::Source(component) => component.as_ref(),
             Self::Transformer(component) => component.as_ref(),
             Self::Sink(component) => component.as_ref(),
@@ -782,7 +782,7 @@ impl Component {
     #[cfg(feature = "test-support")]
     fn bind_query_test_support(
         &mut self,
-        inspector: &super::ComputationInspector,
+        inspector: &super::GraphInspector,
         generation: super::ComponentGeneration,
     ) {
         if let Self::Transformer(component) = self {
@@ -841,13 +841,13 @@ impl Component {
 /// are local descriptive IDs (there is no process-wide graph registry).
 /// One producer output cannot route to multiple input ports of the same component:
 /// independent queues would not preserve component-wide FIFO for that stream.
-pub struct ComputationGraphBuilder {
+pub struct GraphBuilder {
     feedback_shutdown: bool,
     id: Arc<str>,
     telemetry: crate::observability::TelemetryOptions,
     resolved_telemetry: Option<crate::observability::GraphTelemetry>,
     logging: Option<crate::observability::ComponentLogRuntime>,
-    components: Vec<(ComponentName, Component)>,
+    components: Vec<(ComponentName, NodeObject)>,
     edges: Vec<(EdgeDefinition, Box<dyn PipeProvider>)>,
     streams: Vec<(Endpoint, StreamId)>,
     requirements: PipeRequirements,
@@ -870,7 +870,7 @@ pub struct ComputationGraphBuilder {
     readiness_required: BTreeSet<ComponentId>,
 }
 
-impl ComputationGraphBuilder {
+impl GraphBuilder {
     /// Coordinate finite same-graph feedback before whole-graph stop.
     /// External admission is fenced first; future wakeups are not admitted.
     /// Unknown pipe-idle observations and feedback cycles that cannot progress
@@ -934,7 +934,7 @@ impl ComputationGraphBuilder {
     ) -> Self {
         self.components.push((
             name,
-            Component::Deferred {
+            NodeObject::Deferred {
                 specification: Arc::new(specification),
                 factory,
             },
@@ -1003,37 +1003,33 @@ impl ComputationGraphBuilder {
     }
 
     pub fn source(mut self, name: ComponentName, source: Box<dyn EnvelopeSource>) -> Self {
-        self.components.push((name, Component::Source(source)));
+        self.components.push((name, NodeObject::Source(source)));
         self
     }
 
     pub fn transformer(mut self, name: ComponentName, transformer: Box<dyn Transformer>) -> Self {
         self.components
-            .push((name, Component::Transformer(transformer)));
+            .push((name, NodeObject::Transformer(transformer)));
         self
     }
 
     pub fn sink(mut self, name: ComponentName, sink: Box<dyn EnvelopeSink>) -> Self {
-        self.components.push((name, Component::Sink(sink)));
+        self.components.push((name, NodeObject::Sink(sink)));
         self
     }
 
-    pub fn service(
-        mut self,
-        name: ComponentName,
-        service: Box<dyn super::ComputationService>,
-    ) -> Self {
-        self.components.push((name, Component::Service(service)));
+    pub fn service(mut self, name: ComponentName, service: Box<dyn super::Service>) -> Self {
+        self.components.push((name, NodeObject::Service(service)));
         self
     }
 
     pub fn bootstrap_provider(
         mut self,
         name: ComponentName,
-        provider: Box<dyn super::ComputationBootstrapper>,
+        provider: Box<dyn super::BootstrapProvider>,
     ) -> Self {
         self.components
-            .push((name, Component::BootstrapProvider(provider)));
+            .push((name, NodeObject::BootstrapProvider(provider)));
         self
     }
     pub fn connect(mut self, edge: EdgeDefinition, provider: Box<dyn PipeProvider>) -> Self {
@@ -1101,7 +1097,7 @@ impl ComputationGraphBuilder {
         self
     }
 
-    pub fn build(mut self) -> GraphResult<ComputationGraph> {
+    pub fn build(mut self) -> GraphResult<Graph> {
         validate_identifier("graph", &self.id)?;
         let telemetry = match self.resolved_telemetry.take() {
             Some(telemetry) => telemetry,
@@ -1191,8 +1187,8 @@ impl ComputationGraphBuilder {
                     name,
                     component.role(),
                     match component {
-                        Component::Deferred { specification, .. } => Some(specification),
-                        Component::Unresolved(definition) => match &definition.construction {
+                        NodeObject::Deferred { specification, .. } => Some(specification),
+                        NodeObject::Unresolved(definition) => match &definition.construction {
                             ComponentConstruction::Factory(specification) => Some(specification),
                             ComponentConstruction::External { .. } => None,
                         },
@@ -1211,7 +1207,7 @@ impl ComputationGraphBuilder {
                 });
             }
             validate_source_progress(component, &self.id)?;
-            if let Component::Deferred {
+            if let NodeObject::Deferred {
                 specification,
                 factory,
             } = component
@@ -1481,11 +1477,11 @@ impl ComputationGraphBuilder {
                 .components
                 .iter()
                 .filter_map(|(_, component)| match component {
-                    Component::Deferred { specification, .. } => Some((
+                    NodeObject::Deferred { specification, .. } => Some((
                         specification.descriptor.id().clone(),
                         specification.as_ref().clone(),
                     )),
-                    Component::Unresolved(definition) => match &definition.construction {
+                    NodeObject::Unresolved(definition) => match &definition.construction {
                         ComponentConstruction::Factory(specification) => {
                             Some((specification.descriptor.id().clone(), specification.clone()))
                         }
@@ -1498,8 +1494,8 @@ impl ComputationGraphBuilder {
                 .components
                 .iter()
                 .filter_map(|(_, component)| {
-                    if matches!(component, Component::Deferred { .. })
-                        || matches!(component, Component::Unresolved(definition)
+                    if matches!(component, NodeObject::Deferred { .. })
+                        || matches!(component, NodeObject::Unresolved(definition)
                             if matches!(definition.construction, ComponentConstruction::Factory(_)))
                     {
                         None
@@ -1531,7 +1527,7 @@ impl ComputationGraphBuilder {
             .components
             .iter()
             .filter_map(|(_, component)| {
-                if let Component::Deferred {
+                if let NodeObject::Deferred {
                     specification,
                     factory,
                 } = component
@@ -1592,16 +1588,13 @@ impl ComputationGraphBuilder {
             .lock()
             .expect("new metadata publication")
             .clear();
-        let graph = ComputationGraph {
+        let graph = Graph {
             feedback: self
                 .feedback_shutdown
                 .then(|| Arc::new(super::feedback::Activity::default())),
             execution_scope: snapshot.id.clone(),
             observability,
-            inspector: super::ComputationInspector::new(
-                desired.clone(),
-                Arc::new(observed.clone()),
-            ),
+            inspector: super::GraphInspector::new(desired.clone(), Arc::new(observed.clone())),
             next_edge: snapshot.edges.len(),
             next_binding_generation: 1,
             next_resource_generation: 2,
@@ -1736,7 +1729,7 @@ pub struct GraphControl {
     commands: controller::CommandSender,
     observed: watch::Receiver<Arc<ObservedGraph>>,
     desired: watch::Receiver<Arc<GraphSnapshot>>,
-    inspector: super::ComputationInspector,
+    inspector: super::GraphInspector,
     peers: Arc<super::ControlPlane>,
     registry: watch::Receiver<Arc<GraphRegistrySnapshot>>,
     rejected_additions: Arc<std::sync::Mutex<Vec<Arc<addition::RejectedAddition>>>>,
@@ -1842,7 +1835,7 @@ impl GraphControl {
         Ok(())
     }
 
-    pub fn inspector(&self) -> super::ComputationInspector {
+    pub fn inspector(&self) -> super::GraphInspector {
         self.inspector.clone()
     }
     pub fn cancel(&self) {
@@ -1879,7 +1872,7 @@ impl GraphControl {
 /// leases and join handles until `shutdown().await` completes cleanup. A panic
 /// quarantines the construction generation even after a successful stop.
 /// Components owning external workers must retain and join them in their hooks.
-pub struct ComputationGraph {
+pub struct Graph {
     feedback: Option<Arc<super::feedback::Activity>>,
     snapshot: GraphSnapshot,
     // Stable runtime indices survive compact desired snapshots and removals.
@@ -1907,7 +1900,7 @@ pub struct ComputationGraph {
     resource_constructors: BTreeMap<ResourceId, Arc<dyn ResourceConstructor>>,
     pending_resource_cleanup: BTreeMap<ResourceId, ResourceHandle>,
     registry: watch::Sender<Arc<GraphRegistrySnapshot>>,
-    inspector: super::ComputationInspector,
+    inspector: super::GraphInspector,
     execution_scope: Arc<str>,
     observability: crate::observability::RuntimeObservability,
     peers: Arc<super::ControlPlane>,
@@ -1930,7 +1923,7 @@ pub struct ComputationGraph {
     port_views: std::sync::Mutex<BTreeMap<ComponentId, Arc<port_progress::PortView>>>,
 }
 
-impl ComputationGraph {
+impl Graph {
     pub(crate) fn set_component_identity_policy(&mut self, allow_external: bool) {
         self.allow_external_component_ids = allow_external;
     }
@@ -1954,7 +1947,7 @@ impl ComputationGraph {
             let component = slot.take_unstarted();
             if !matches!(
                 component,
-                Component::Deferred { .. } | Component::Unresolved(_)
+                NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
             ) {
                 bindings.components.insert(
                     self.snapshot.external_bindings[component.descriptor().id()].clone(),
@@ -1974,11 +1967,11 @@ impl ComputationGraph {
     }
 }
 
-impl ComputationGraph {
+impl Graph {
     pub(crate) fn set_execution_scope(&mut self, scope: Arc<str>) {
         self.execution_scope = scope;
     }
-    pub fn inspector(&self) -> super::ComputationInspector {
+    pub fn inspector(&self) -> super::GraphInspector {
         self.inspector.clone()
     }
 
@@ -1986,8 +1979,8 @@ impl ComputationGraph {
         &self.observability.telemetry
     }
 
-    pub fn builder(id: impl Into<Arc<str>>) -> ComputationGraphBuilder {
-        ComputationGraphBuilder {
+    pub fn builder(id: impl Into<Arc<str>>) -> GraphBuilder {
+        GraphBuilder {
             feedback_shutdown: false,
             id: id.into(),
             telemetry: crate::observability::TelemetryOptions::default(),
@@ -2142,8 +2135,8 @@ impl ComputationGraph {
     /// objects for another run with fresh pipes. Call `dispose()` after the last run.
     ///
     /// ```compile_fail
-    /// # use drasi_lib::graph::ComputationGraph;
-    /// fn duplicate(graph: &mut ComputationGraph) {
+    /// # use drasi_lib::graph::Graph;
+    /// fn duplicate(graph: &mut Graph) {
     ///     let first = graph.start().unwrap();
     ///     let second = graph.start(); // cannot borrow graph twice
     ///     drop(first);
@@ -2419,7 +2412,7 @@ impl ComputationGraph {
 
 /// Caller-polled controller for graph-owned component tasks. Drop requests
 /// cancellation, but does not join tasks or claim that async stop hooks ran.
-/// See `ComputationGraph::shutdown`.
+/// See `Graph::shutdown`.
 #[must_use = "a computation run must be polled; await it to drive and clean up the graph"]
 pub struct GraphRun<'a> {
     future: Option<BoxFuture<'a, GraphResult<()>>>,
@@ -2427,7 +2420,7 @@ pub struct GraphRun<'a> {
     state: watch::Sender<GraphState>,
     finished: bool,
     observed: watch::Sender<Arc<ObservedGraph>>,
-    inspector: super::ComputationInspector,
+    inspector: super::GraphInspector,
     registry: watch::Sender<Arc<GraphRegistrySnapshot>>,
     tasks: Arc<controller::ExecutionTasks>,
 }
@@ -2684,7 +2677,7 @@ fn output_bindings(
 
 /// Supply an opted-in component with the graph's declared incoming bindings.
 async fn bind_inputs(
-    component: &mut Component,
+    component: &mut NodeObject,
     node: &NodeSnapshot,
     snapshot: &GraphSnapshot,
 ) -> GraphResult<()> {
@@ -2711,7 +2704,7 @@ async fn bind_inputs(
 }
 
 async fn bind_output_destinations(
-    component: &mut Component,
+    component: &mut NodeObject,
     node: &NodeSnapshot,
     outputs: &[Outgoing],
     snapshot: &GraphSnapshot,
@@ -2732,7 +2725,7 @@ async fn bind_output_destinations(
     }
     let bindings = bound_output_destinations(node, outputs, snapshot, resources)?;
     match component {
-        Component::Transformer(transformer) => transformer
+        NodeObject::Transformer(transformer) => transformer
             .bind_output_destinations(&bindings)
             .await
             .map_err(|error| component_error(node, "bind output destinations", error)),
@@ -2910,7 +2903,7 @@ fn emission_error(node: &NodeSnapshot, reason: impl Into<String>) -> GraphError 
     }
 }
 
-fn check_descriptor(component: &Component, node: &NodeSnapshot) -> GraphResult<()> {
+fn check_descriptor(component: &NodeObject, node: &NodeSnapshot) -> GraphResult<()> {
     if component.descriptor() != &node.descriptor || component.completion() != node.completion {
         return Err(emission_error(
             node,
@@ -2926,8 +2919,8 @@ fn check_descriptor(component: &Component, node: &NodeSnapshot) -> GraphResult<(
 /// A source's `source_progress` binding is its own port view, which the
 /// graph keeps from its subscribers; a source with admission keeps its
 /// progress in the admission journal instead.
-fn validate_source_progress(component: &Component, graph_id: &str) -> GraphResult<()> {
-    let Component::Source(source) = component else {
+fn validate_source_progress(component: &NodeObject, graph_id: &str) -> GraphResult<()> {
+    let NodeObject::Source(source) = component else {
         return Ok(());
     };
     let Some(progress) = source.recovery_progress() else {
@@ -2952,10 +2945,10 @@ fn validate_source_progress(component: &Component, graph_id: &str) -> GraphResul
 /// Erase a source's admission journal when the graph owns its channel
 /// resource (it holds the resource's cleanup). Borrowed journals are kept.
 async fn erase_owned_admission(
-    component: &Component,
+    component: &NodeObject,
     resources: &BTreeMap<ResourceId, ResourceHandle>,
 ) -> Result<(), super::PipeError> {
-    let Component::Source(source) = component else {
+    let NodeObject::Source(source) = component else {
         return Ok(());
     };
     let Some(admission) = source.admission() else {
@@ -3111,7 +3104,7 @@ impl NodeWorkBudget {
 }
 
 async fn run_admitted_source(
-    component: &Component,
+    component: &NodeObject,
     node: &NodeSnapshot,
     sequences: &mut BTreeMap<PortId, u64>,
     outputs: &[Outgoing],
@@ -3176,7 +3169,7 @@ async fn run_admitted_source(
 
 #[allow(clippy::too_many_arguments)]
 async fn run_node(
-    component: &mut Component,
+    component: &mut NodeObject,
     node: &NodeSnapshot,
     sequences: &mut BTreeMap<PortId, u64>,
     inputs: &mut [Incoming],
@@ -3193,7 +3186,7 @@ async fn run_node(
     let execution_scope =
         crate::observability::ExecutionScope::capture().with_context(ExecutionContext::default());
     validate_source_progress(component, routing.graph_id)?;
-    if matches!(component, Component::Sink(_)) {
+    if matches!(component, NodeObject::Sink(_)) {
         // Every sink retains its unacknowledged inputs on the instance lease,
         // so a failed delivery is retried in place across pause and resume.
         drop(startup_work.take());
@@ -3209,12 +3202,12 @@ async fn run_node(
         ))
         .await;
     }
-    if matches!(component, Component::BootstrapProvider(_)) {
+    if matches!(component, NodeObject::BootstrapProvider(_)) {
         drop(startup_work.take());
         cancelled(quiesce).await;
         return Ok(());
     }
-    if let Component::Service(service) = component {
+    if let NodeObject::Service(service) = component {
         tokio::select! {
             biased;
             _ = cancelled(quiesce) => {}
@@ -3223,10 +3216,10 @@ async fn run_node(
         return Ok(());
     }
     let wakeup = match &*component {
-        Component::Transformer(transformer) => transformer.wakeup_source(),
+        NodeObject::Transformer(transformer) => transformer.wakeup_source(),
         _ => None,
     };
-    if inputs.is_empty() && !matches!(component, Component::Source(_)) && wakeup.is_none() {
+    if inputs.is_empty() && !matches!(component, NodeObject::Source(_)) && wakeup.is_none() {
         drop(startup_work.take());
         cancelled(quiesce).await;
         return Ok(());
@@ -3237,7 +3230,7 @@ async fn run_node(
         .map(receive)
         .collect();
     let mut ready: Vec<&mut Incoming> = Vec::new();
-    if let Component::Source(source) = component {
+    if let NodeObject::Source(source) = component {
         if let Some(admission) = source.admission() {
             drop(startup_work.take());
             // Keep the opt-in journal future out of every fast node's state.
@@ -3261,7 +3254,7 @@ async fn run_node(
         let mut scheduled_work = startup_work.take();
         let mut processing_scope = execution_scope.clone();
         let mut emissions = match component {
-            Component::Source(source) => {
+            NodeObject::Source(source) => {
                 match tokio::select! {
                     biased;
                     _ = cancelled(quiesce) => return Ok(()),
@@ -3275,7 +3268,7 @@ async fn run_node(
                 }
             }
             _ => 'input_work: {
-                if let Component::Transformer(transformer) = component {
+                if let NodeObject::Transformer(transformer) = component {
                     if transformer.has_pending_emissions() {
                         if scheduled_work.is_none() {
                             scheduled_work =
@@ -3339,7 +3332,7 @@ async fn run_node(
                     };
                     if scheduled {
                         match component {
-                            Component::Transformer(transformer) => {
+                            NodeObject::Transformer(transformer) => {
                                 break 'input_work process_transformer(
                                     transformer.as_mut(),
                                     node,
@@ -3441,7 +3434,7 @@ async fn run_node(
                     }
                 }
                 match component {
-                    Component::Transformer(transformer) => {
+                    NodeObject::Transformer(transformer) => {
                         if transformer.observes_input(&input) {
                             let observation =
                                 crate::observability::ComponentObservations::current_or_disabled()
@@ -3492,11 +3485,11 @@ async fn run_node(
                                 .map_err(|source| component_error(node, "transform", source))?
                         }
                     }
-                    Component::Source(_)
-                    | Component::Sink(_)
-                    | Component::Service(_)
-                    | Component::BootstrapProvider(_) => unreachable!(),
-                    Component::Deferred { .. } | Component::Unresolved(_) => {
+                    NodeObject::Source(_)
+                    | NodeObject::Sink(_)
+                    | NodeObject::Service(_)
+                    | NodeObject::BootstrapProvider(_) => unreachable!(),
+                    NodeObject::Deferred { .. } | NodeObject::Unresolved(_) => {
                         return Err(topology("cannot process an unconstructed component"))
                     }
                 }
@@ -3507,7 +3500,7 @@ async fn run_node(
                 break;
             }
             check_descriptor(component, node)?;
-            if matches!(component, Component::Source(_)) {
+            if matches!(component, NodeObject::Source(_)) {
                 let emission = emissions.first().expect("source output");
                 let parent = crate::observability::ComponentObservations::current_or_disabled()
                     .telemetry()
@@ -3552,7 +3545,7 @@ async fn run_node(
                     _ = sends_released(quiesce, released_sends) => return Ok(()),
                 }
             }
-            if let Component::Transformer(transformer) = component {
+            if let NodeObject::Transformer(transformer) = component {
                 observe(
                     node,
                     crate::observability::ObservedOperation::Confirm,
@@ -3567,7 +3560,7 @@ async fn run_node(
                 .map_err(|source| component_error(node, "complete delivery", source))?;
             }
             let continuation = match component {
-                Component::Transformer(transformer) if transformer.has_pending_emissions() => {
+                NodeObject::Transformer(transformer) if transformer.has_pending_emissions() => {
                     if let Some(yield_node) = budget.checkpoint() {
                         yield_node.await;
                     }

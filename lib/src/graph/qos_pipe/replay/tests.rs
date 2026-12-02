@@ -5,7 +5,7 @@ use super::*;
 use crate::graph::Endpoint as GraphEndpoint;
 use drasi_core::{
     evaluation::context::QueryPartEvaluationContext,
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use std::{path::Path, time::Duration};
@@ -45,7 +45,7 @@ fn codec() -> EnvelopeCodec {
     codec
 }
 
-async fn resources(path: &Path) -> ComputationIndexes {
+async fn resources(path: &Path) -> IndexBundle {
     let channel_id = crate::test_helpers::component_id(297);
     crate::test_helpers::rocks_provider(path)
         .create_indexes("replay", &channel_id)
@@ -231,7 +231,7 @@ struct ReplaySource {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for ReplaySource {
+impl Component for ReplaySource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -258,7 +258,7 @@ struct ReplaySink {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for ReplaySink {
+impl Component for ReplaySink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -315,7 +315,7 @@ async fn graph_connected_replay_reuses_one_multicast_acceptance() {
     let resource = ResourceId::try_new("channel").unwrap();
     let first = Arc::new(StdMutex::new(Vec::new()));
     let second = Arc::new(StdMutex::new(Vec::new()));
-    let mut builder = ComputationGraph::builder("graph")
+    let mut builder = Graph::builder("graph")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -773,7 +773,7 @@ async fn replay_journal_identity_survives_reopen_and_older_receipts_are_rejected
     replay.version = 1;
     replay.identity = None;
     let bytes = Bytes::from(serde_json::to_vec(&metadata).unwrap());
-    let owner = ComputationTransaction::try_new(indexes).unwrap();
+    let owner = Transaction::try_new(indexes).unwrap();
     owner
         .run(async {
             checkpoint
@@ -804,7 +804,7 @@ async fn replay_journal_identity_survives_reopen_and_older_receipts_are_rejected
         .unwrap();
     assert_eq!(saved.sequence, 1);
     assert_eq!(saved.source_position, Some(bytes));
-    ComputationTransaction::try_new(indexes)
+    Transaction::try_new(indexes)
         .unwrap()
         .shutdown()
         .await
@@ -887,7 +887,7 @@ async fn replay_reconstruction_rejects_corrupt_receipts_without_modifying_storag
             _ => unreachable!(),
         }
         let corrupted = Bytes::from(serde_json::to_vec(&metadata).unwrap());
-        let transaction = ComputationTransaction::try_new(indexes).unwrap();
+        let transaction = Transaction::try_new(indexes).unwrap();
         transaction
             .run(async {
                 if let Some(record) = &corrupt_record {
@@ -937,7 +937,7 @@ async fn replay_reconstruction_rejects_corrupt_receipts_without_modifying_storag
                 .unwrap();
             assert_eq!(records[1].1, record);
         }
-        let owner = ComputationTransaction::try_new(indexes).unwrap();
+        let owner = Transaction::try_new(indexes).unwrap();
         owner.shutdown().await.unwrap();
     }
 }

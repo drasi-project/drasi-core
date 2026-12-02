@@ -63,7 +63,7 @@ impl OneEvent {
 }
 
 #[async_trait]
-impl ComputationComponent for OneEvent {
+impl Component for OneEvent {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -101,13 +101,13 @@ impl EnvelopeSource for OneEvent {
     }
 }
 
-fn graph(reaction: ApplicationReaction, source: OneEvent) -> ComputationGraphBuilder {
+fn graph(reaction: ApplicationReaction, source: OneEvent) -> GraphBuilder {
     let input = reaction.input();
     let output = Endpoint::new(
         source.descriptor.id().clone(),
         PortId::try_new("out").expect("output port"),
     );
-    ComputationGraph::builder("plugin-application-lifecycle")
+    Graph::builder("plugin-application-lifecycle")
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),

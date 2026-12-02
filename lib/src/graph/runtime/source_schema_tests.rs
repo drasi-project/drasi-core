@@ -56,7 +56,7 @@ struct PluginSource {
 }
 
 #[async_trait]
-impl ComputationComponent for PluginSource {
+impl Component for PluginSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -96,7 +96,7 @@ impl EnvelopeSource for PluginSource {
 struct Sink(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -169,9 +169,9 @@ fn source(
 
 async fn add(core: &DrasiLib, name: ComponentName, source: PluginSource) -> ComponentHandle {
     let id = source.descriptor.id().to_string();
-    let mut registry = core.computation_control().unwrap().subscribe_registry();
+    let mut registry = core.graph_control().unwrap().subscribe_registry();
     let handle = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(name.clone(), ConstructedComponent::source(Box::new(source)))
                 .auto_start(false)
                 .bind_stream(
@@ -214,7 +214,7 @@ async fn fixture() -> Fixture {
             .unwrap(),
     );
     let sink = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("sink").unwrap(),
                 ConstructedComponent::sink(Box::new(Sink(descriptor(
@@ -439,11 +439,7 @@ async fn stop_fences_reads() {
 
 async fn remove_fences_reads() {
     let fixture = fixture().await;
-    let publication = fixture
-        .core
-        .computation_control()
-        .unwrap()
-        .registry_snapshot();
+    let publication = fixture.core.graph_control().unwrap().registry_snapshot();
     let read = pending_read(&fixture).await;
     let report = bounded(apply_graph_topology(&fixture.core, |topology| {
         remove_definition(topology, fixture.handle.id());
@@ -485,7 +481,7 @@ async fn remove_fences_reads() {
 async fn replacement_fences_reads() {
     let fixture = fixture().await;
     let read = pending_read(&fixture).await;
-    let control = fixture.core.computation_control().unwrap();
+    let control = fixture.core.graph_control().unwrap();
     let publication = control.registry_snapshot();
     let report = bounded(apply_graph_topology(&fixture.core, |topology| {
         remove_definition(topology, fixture.handle.id());
@@ -642,7 +638,7 @@ async fn add_schema_probe(
     source: PluginSource,
 ) -> anyhow::Result<ComponentHandle> {
     let id = source.descriptor.id().to_string();
-    core.add_computation_component(
+    core.add_component(
         ComponentAddition::new(name, ConstructedComponent::source(Box::new(source)))
             .auto_start(false)
             .bind_stream(
@@ -659,7 +655,7 @@ async fn complete_schema_probe_creation(
     handle: &ComponentHandle,
 ) -> anyhow::Result<()> {
     let sink = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("schema-policy-sink")?,
                 ConstructedComponent::sink(Box::new(Sink(descriptor(
@@ -716,7 +712,7 @@ async fn preinitialized_schema_capture_remains_readable() {
             let handle =
                 schema_probe_bounded(add_schema_probe(&core, name.clone(), graph_source)).await??;
             schema_probe_bounded(probe.initializing.notified()).await?;
-            let captured = core.computation_control()?.registry_snapshot();
+            let captured = core.graph_control()?.registry_snapshot();
             let captured_observation = captured
                 .observed
                 .components
@@ -750,12 +746,12 @@ async fn preinitialized_schema_capture_remains_readable() {
             let current = handle.observed();
             let current_generation = handle.generation();
             let current_has_reader = core
-                .computation_control()?
+                .graph_control()?
                 .registry_snapshot()
                 .source_schema_reader(handle.id())?
                 .is_some();
             let captured_result = core
-                .computation_runtime
+                .graph_runtime
                 .ensure_source_schema_current(&captured, handle.id());
             let calls_after_reads = probe.calls.load(Ordering::Acquire);
             probe.release_initialization.notify_one();
@@ -859,8 +855,8 @@ async fn schema_missing_factory_remains_explicit() {
         .await
         .unwrap();
     let evidence: anyhow::Result<_> = async {
-        let blocked = schema_probe_bounded(core.add_computation_component(addition)).await??;
-        let mut registry = core.computation_control()?.subscribe_registry();
+        let blocked = schema_probe_bounded(core.add_component(addition)).await??;
+        let mut registry = core.graph_control()?.subscribe_registry();
         schema_probe_bounded(registry.wait_for(|publication| {
             publication
                 .observed
@@ -903,7 +899,7 @@ async fn schema_failed_initialization_retains_cause() {
         let failed =
             schema_probe_bounded(add_schema_probe(&core, failed_name.clone(), graph_source))
                 .await??;
-        let mut registry = core.computation_control()?.subscribe_registry();
+        let mut registry = core.graph_control()?.subscribe_registry();
         schema_probe_bounded(registry.wait_for(|publication| {
             publication
                 .observed
@@ -1062,9 +1058,9 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
             .await
             .unwrap();
         let evidence: anyhow::Result<_> = async {
-            let handle = schema_probe_bounded(core.add_computation_component(addition)).await??;
+            let handle = schema_probe_bounded(core.add_component(addition)).await??;
             schema_probe_bounded(probe.constructing.notified()).await?;
-            let control = core.computation_control()?;
+            let control = core.graph_control()?;
             let captured = control.registry_snapshot();
             let captured_observation = captured
                 .observed
@@ -1116,7 +1112,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
                 .source_schema_reader(handle.id())?
                 .is_some();
             let captured_result = core
-                .computation_runtime
+                .graph_runtime
                 .ensure_source_schema_current(&captured, handle.id());
             let calls_after_reads = probe.calls.load(Ordering::Acquire);
             probe.release_initialization.notify_one();
@@ -1240,7 +1236,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
     let release_capture = Arc::new(Notify::new());
     let observations = Arc::new(std::sync::Mutex::new(Vec::new()));
     *core
-        .computation_runtime
+        .graph_runtime
         .source_schema_capture_test
         .lock()
         .expect("source schema test hook lock") = Some(Arc::new(SourceSchemaCaptureTest {
@@ -1250,7 +1246,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
     }));
     let mut admitted = None;
     let evidence: anyhow::Result<Evidence> = async {
-        let control = core.computation_control()?;
+        let control = core.graph_control()?;
         tokio::time::timeout(
             Duration::from_secs(3),
             control.gate_source_schema_initial_creation_for_test(
@@ -1262,7 +1258,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
         .await??;
         let handle = tokio::time::timeout(
             Duration::from_secs(3),
-            core.add_computation_component(
+            core.add_component(
                 ComponentAddition::new(
                     name.clone(),
                     ConstructedComponent::source(Box::new(graph_source)),
@@ -1344,7 +1340,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
                 // A stream declaration alone does not bind the source's output.
                 // Connect only after the same-invocation capture evidence is complete.
                 let sink = core
-                    .add_computation_component(
+                    .add_component(
                         ComponentAddition::new(
                             ComponentName::try_new("schema-seam-sink")?,
                             ConstructedComponent::sink(Box::new(Sink(descriptor(

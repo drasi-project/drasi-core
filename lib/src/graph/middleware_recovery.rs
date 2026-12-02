@@ -21,7 +21,7 @@ use std::{
 
 use bytes::Bytes;
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationTransaction},
+    graph::{IndexBundle, Transaction},
     interface::{CheckpointKey, ElementIndex, IndexError, OutputPartition, SourceCheckpoint},
     middleware::SourceMiddlewarePipeline,
     models::SourceChange,
@@ -161,7 +161,7 @@ struct Recovered {
 /// Shared commit/replay ownership for durable middleware and transactional sequences.
 /// Existing middleware journal keys and record encodings remain readable.
 pub(super) struct TransformStore {
-    pub transaction: Arc<ComputationTransaction>,
+    pub transaction: Arc<Transaction>,
     pub bindings: Arc<super::output_bindings::OutputBindingState>,
     options: DurableMiddlewareOptions,
     scope: String,
@@ -188,7 +188,7 @@ impl TransformStore {
     }
 
     pub fn new(
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         definition: &MiddlewareTransformerDefinition,
         options: DurableMiddlewareOptions,
         scope: String,
@@ -231,7 +231,7 @@ impl TransformStore {
 
     #[allow(clippy::too_many_arguments)]
     pub fn configured(
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         id: ComponentId,
         output_stream: StreamId,
         options: DurableMiddlewareOptions,
@@ -258,7 +258,7 @@ impl TransformStore {
             codec.register_schema(schema)?;
         }
         Ok(Self {
-            transaction: Arc::new(ComputationTransaction::try_new(indexes)?),
+            transaction: Arc::new(Transaction::try_new(indexes)?),
             bindings: super::output_bindings::OutputBindingState::new(Arc::new(
                 std::sync::atomic::AtomicBool::new(false),
             )),

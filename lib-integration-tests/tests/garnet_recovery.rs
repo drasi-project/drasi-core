@@ -17,11 +17,11 @@
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::OutputPartition,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_garnet::provider::GarnetComputationProvider;
+use drasi_index_garnet::provider::GarnetGraphIndexProvider;
 use drasi_lib::graph::*;
 use drasi_lib::test_support::lifecycle_contexts;
 use std::sync::Arc;
@@ -57,9 +57,9 @@ fn input(sequence: u64) -> InputEnvelope {
 struct Bootstrap;
 
 #[async_trait]
-impl ComputationBootstrapProvider for Bootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
-        Ok(ComputationBootstrapSnapshot {
+impl SubscriberBootstrapProvider for Bootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(input(1).envelope)])),
             watermarks: vec![BootstrapWatermark {
                 producer: None,
@@ -77,7 +77,7 @@ type Query = drasi_host_sdk::plugins::PluginComponentProxy;
 /// A started persistent query from the continuous query plugin, bootstrapped
 /// from [`Bootstrap`], with its activation continuation completed.
 async fn query(
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     graph: &str,
     changed: bool,
     recovery: QueryRecoveryPolicy,
@@ -141,7 +141,7 @@ async fn results(query: &Query, after: Option<u64>) -> Result<QueryRecoveryView>
         .await?)
 }
 
-async fn exercise(provider: Arc<dyn ComputationIndexProvider>, graph: &str) -> Result<()> {
+async fn exercise(provider: Arc<dyn IndexProvider>, graph: &str) -> Result<()> {
     {
         let mut query = query(provider.clone(), graph, false, QueryRecoveryPolicy::Strict).await?;
         ensure!(transform(&mut query, 2).await?.len() == 1);
@@ -199,7 +199,7 @@ async fn exercise(provider: Arc<dyn ComputationIndexProvider>, graph: &str) -> R
 async fn declared_garnet_recovers_primary_output_and_separate_reset_markers() -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;
     let provider = Arc::new(
-        GarnetComputationProvider::new(redis.url(), false)
+        GarnetGraphIndexProvider::new(redis.url(), false)
             .with_durability(drasi_core::interface::StorageDurability::LOCAL_PROCESS_RESTART),
     );
     let result = exercise(provider, "declared-garnet").await;
@@ -212,7 +212,7 @@ async fn declared_garnet_recovers_primary_output_and_separate_reset_markers() ->
 async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<()> {
     let redis = shared_tests::redis_helpers::setup_redis().await;
     let result = async {
-        let provider = Arc::new(GarnetComputationProvider::new(redis.url(), false));
+        let provider = Arc::new(GarnetGraphIndexProvider::new(redis.url(), false));
         let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
             drasi_transformer_query::plugin()?,
         )?;

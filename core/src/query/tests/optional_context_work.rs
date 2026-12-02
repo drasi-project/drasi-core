@@ -86,7 +86,7 @@ async fn join_setup_failure_preserves_the_provider_error() {
         Arc::new(CachedElementIndex::new(failing.clone(), 32)),
         Arc::new(crate::graph::ScopedIndex::from_arc(
             failing,
-            Arc::new(crate::graph::ComputationIoScope::default()),
+            Arc::new(crate::graph::BlockingScope::default()),
         )),
     ];
 

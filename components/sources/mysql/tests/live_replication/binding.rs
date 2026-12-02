@@ -7,9 +7,9 @@ use crate::lifecycle_ctx;
 
 use super::*;
 use anyhow::Result;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use std::{path::Path, sync::Arc};
@@ -25,11 +25,11 @@ fn owner(graph: &str) -> Arc<QuerySourceProgress> {
 }
 
 fn resource(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     name: &str,
     role: ResourceRole,
     handle: ResourceHandle,
-) -> Result<ComputationGraphBuilder> {
+) -> Result<GraphBuilder> {
     let id = ResourceId::try_new(name)?;
     Ok(builder
         .declare_resource(ResourceSpecification {
@@ -41,8 +41,8 @@ fn resource(
         .provide_resource(id, handle)?)
 }
 
-fn indexes(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn indexes(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -73,7 +73,7 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
         let handle = ResourceHandle::new(
             ResourceRole::IndexBackend,
             Arc::new(drasi_lib::graph::QueryIndexProviderResource(Arc::new(
-                drasi_core::graph::InMemoryComputationProvider,
+                drasi_core::graph::InMemoryIndexProvider,
             ))),
         );
         let handle = match capabilities {
@@ -86,7 +86,7 @@ async fn replay_bound_to_volatile_progress_is_refused_at_binding() -> Result<()>
             vec![ResourceId::try_new("progress")?],
         );
         let builder = resource(
-            ComputationGraph::builder("plugin-mysql"),
+            Graph::builder("plugin-mysql"),
             "progress",
             ResourceRole::IndexBackend,
             handle,
@@ -149,7 +149,7 @@ async fn a_query_rejects_a_same_named_bootstrap_reader_substitute_before_databas
         graph_id: actual.graph_id().into(),
         id: actual.component_id().clone(),
         query: "MATCH (n:items) RETURN n.id AS id, n.value AS value".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream(&format!("{}/results", actual.component_id())),
         outbox_capacity: NonZeroUsize::new(20).expect("capacity"),
     };

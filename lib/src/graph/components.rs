@@ -24,7 +24,7 @@ impl ComponentBatch {
 
     pub fn builder() -> ComponentBatchBuilder {
         ComponentBatchBuilder {
-            inner: ComputationGraph::builder(Self::GRAPH_ID),
+            inner: Graph::builder(Self::GRAPH_ID),
         }
     }
 
@@ -38,7 +38,7 @@ impl ComponentBatch {
 
 /// Assemble components, resources and connections without starting their work.
 pub struct ComponentBatchBuilder {
-    inner: ComputationGraphBuilder,
+    inner: GraphBuilder,
 }
 
 impl ComponentBatchBuilder {
@@ -57,7 +57,7 @@ impl ComponentBatchBuilder {
         self
     }
 
-    pub fn service(mut self, name: ComponentName, service: Box<dyn ComputationService>) -> Self {
+    pub fn service(mut self, name: ComponentName, service: Box<dyn Service>) -> Self {
         self.inner = self.inner.service(name, service);
         self
     }

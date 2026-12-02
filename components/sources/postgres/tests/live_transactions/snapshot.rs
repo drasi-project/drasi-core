@@ -28,21 +28,18 @@ struct PausedSnapshot {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for PausedSnapshot {
+impl SubscriberBootstrapProvider for PausedSnapshot {
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.inner.prepare_with_state(state).await
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         anyhow::bail!("requires coordinated state")
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let snapshot = self.inner.snapshot_with_state(state).await?;
         self.prepared.notify_one();
         let release = self.release.clone();
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(
                 futures::stream::once(async move {
                     release.notified().await;
@@ -418,19 +415,16 @@ async fn oversized_snapshot_row_never_completes_and_restarts_after_limit_increas
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for CrashSnapshot {
+impl SubscriberBootstrapProvider for CrashSnapshot {
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.0.prepare_with_state(state).await
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         anyhow::bail!("requires coordinated state")
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let snapshot = self.0.snapshot_with_state(state).await?;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(snapshot.changes.enumerate().map(|(index, change)| {
                 if index == 1 {
                     // One row has already committed to the hidden initial state.
@@ -457,7 +451,7 @@ async fn postgres_snapshot_process_exit_helper() -> Result<()> {
     let path = std::env::var("DRASI_PG_TRANSACTION_PATH")?;
     let progress = progress();
     let (_source, bootstrap) = coordinated(config, progress.clone())?;
-    let bootstrap: Arc<dyn ComputationBootstrapProvider> = if point == "during" {
+    let bootstrap: Arc<dyn SubscriberBootstrapProvider> = if point == "during" {
         Arc::new(CrashSnapshot(bootstrap))
     } else {
         bootstrap

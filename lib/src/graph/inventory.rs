@@ -21,12 +21,12 @@ use std::{
 /// A registered root graph and the component ownership path to a nested graph.
 /// Names in separate graphs never alias, even when graph/component IDs repeat.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ComputationScope {
+pub struct GraphScope {
     pub root_graph: Arc<str>,
     pub owners: Vec<ComponentId>,
 }
 
-impl ComputationScope {
+impl GraphScope {
     pub fn root(graph: impl Into<Arc<str>>) -> Self {
         Self {
             root_graph: graph.into(),
@@ -50,21 +50,21 @@ impl ComputationScope {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScopedGraphEntityId {
-    pub scope: ComputationScope,
+    pub scope: GraphScope,
     pub entity: GraphEntityId,
 }
 
 #[derive(Debug, Clone)]
-pub struct ComputationScopeOwner {
+pub struct GraphScopeOwner {
     pub component: ScopedGraphEntityId,
     pub generation: ComponentGeneration,
 }
 
 #[derive(Debug, Clone)]
-pub struct ComputationScopeSnapshot {
+pub struct GraphScopeSnapshot {
     /// `None` denotes a graph registered directly with the DrasiLib instance.
-    pub owner: Option<ComputationScopeOwner>,
-    pub topology: ComputationTopology,
+    pub owner: Option<GraphScopeOwner>,
+    pub topology: GraphTopology,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,14 +79,14 @@ pub struct ScopedGraphEntityLink {
 /// Each scope is a coherent publication; this is not a transaction across graphs.
 /// No runtime handles, resolved credentials or construction recipes are retained.
 #[derive(Debug, Clone)]
-pub struct ComputationInventory {
+pub struct GraphInventory {
     pub instance_id: Arc<str>,
-    pub scopes: BTreeMap<ComputationScope, ComputationScopeSnapshot>,
+    pub scopes: BTreeMap<GraphScope, GraphScopeSnapshot>,
     /// Includes local topology links and exact host-known cross-scope references.
     pub links: BTreeSet<ScopedGraphEntityLink>,
 }
 
-impl ComputationInventory {
+impl GraphInventory {
     pub(crate) fn new(instance_id: impl Into<Arc<str>>) -> Self {
         Self {
             instance_id: instance_id.into(),
@@ -156,9 +156,9 @@ impl ComputationInventory {
 
     pub(crate) fn insert(
         &mut self,
-        scope: ComputationScope,
-        owner: Option<ComputationScopeOwner>,
-        topology: ComputationTopology,
+        scope: GraphScope,
+        owner: Option<GraphScopeOwner>,
+        topology: GraphTopology,
     ) -> GraphResult<()> {
         if self.scopes.contains_key(&scope) {
             return Err(GraphError::Topology {
@@ -172,7 +172,7 @@ impl ComputationInventory {
                 kind: link.kind.clone(),
             }));
         self.scopes
-            .insert(scope, ComputationScopeSnapshot { owner, topology });
+            .insert(scope, GraphScopeSnapshot { owner, topology });
         Ok(())
     }
 }

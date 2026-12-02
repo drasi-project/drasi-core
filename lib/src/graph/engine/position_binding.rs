@@ -22,7 +22,7 @@
 //! each path, and each path advances at its own rate; the producer's port
 //! view takes the oldest entry.
 
-use super::{ComputationGraph, GraphResult};
+use super::{Graph, GraphResult};
 use crate::graph::{
     recovery::ProcessingRecovery, ComponentId, ComponentRole, EdgeDefinition, ProducerBoundary,
     QuerySourceProgress, StreamId,
@@ -30,7 +30,7 @@ use crate::graph::{
 use std::{collections::BTreeSet, sync::Arc};
 
 /// A transformer that keeps no state and relays its inputs' progress.
-pub(super) fn is_stateless_relay(graph: &ComputationGraph, id: &ComponentId) -> GraphResult<bool> {
+pub(super) fn is_stateless_relay(graph: &Graph, id: &ComponentId) -> GraphResult<bool> {
     let Some(&index) = graph.ids.get(id) else {
         return Ok(false);
     };
@@ -49,7 +49,7 @@ pub(super) fn is_stateless_relay(graph: &ComputationGraph, id: &ComponentId) -> 
 }
 
 fn handled_progress(
-    graph: &ComputationGraph,
+    graph: &Graph,
     id: &ComponentId,
 ) -> GraphResult<Option<Arc<QuerySourceProgress>>> {
     let Some(&index) = graph.ids.get(id) else {
@@ -62,7 +62,7 @@ fn handled_progress(
 }
 
 /// The data stream an edge carries; `None` for a bootstrap or unbound port.
-fn data_stream(graph: &ComputationGraph, edge: &EdgeDefinition) -> Option<StreamId> {
+fn data_stream(graph: &Graph, edge: &EdgeDefinition) -> Option<StreamId> {
     if graph.snapshot.is_bootstrap_relationship(edge) {
         return None;
     }
@@ -76,7 +76,7 @@ fn data_stream(graph: &ComputationGraph, edge: &EdgeDefinition) -> Option<Stream
 /// Every producer that originates the progress `from` emits, with the streams
 /// between that producer and `from`'s own output.
 fn origins(
-    graph: &ComputationGraph,
+    graph: &Graph,
     from: &ComponentId,
     visited: &mut BTreeSet<ComponentId>,
 ) -> GraphResult<Vec<(ComponentId, Vec<StreamId>)>> {
@@ -105,7 +105,7 @@ fn origins(
 /// Every subscriber with handled input progress that `edge` reaches, with the
 /// streams from the edge's producer to that subscriber.
 fn owners(
-    graph: &ComputationGraph,
+    graph: &Graph,
     edge: &EdgeDefinition,
     stream: StreamId,
     path: Vec<StreamId>,
@@ -145,7 +145,7 @@ fn owners(
 /// its output to the edge's subscriber. Such an edge switches and filters by
 /// the producer's positions, and its subscriber keeps a path entry for it.
 pub(super) fn relay_route(
-    graph: &ComputationGraph,
+    graph: &Graph,
     edge: &EdgeDefinition,
 ) -> GraphResult<Option<super::edge_delivery::Route>> {
     if !is_stateless_relay(graph, &edge.from.component)? {
@@ -181,7 +181,7 @@ pub(super) fn relay_route(
     })
 }
 
-pub(super) fn bind_edge(graph: &ComputationGraph, edge: &EdgeDefinition) -> GraphResult<()> {
+pub(super) fn bind_edge(graph: &Graph, edge: &EdgeDefinition) -> GraphResult<()> {
     let Some(stream) = data_stream(graph, edge) else {
         return Ok(());
     };

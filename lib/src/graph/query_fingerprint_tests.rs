@@ -37,8 +37,8 @@ mod tests {
             id: ComponentId::try_new(config.id.as_str()).unwrap(),
             query: config.query.clone(),
             language: match config.query_language {
-                QueryLanguage::Cypher => ComputationQueryLanguage::Cypher,
-                QueryLanguage::GQL => ComputationQueryLanguage::Gql,
+                QueryLanguage::Cypher => GraphQueryLanguage::Cypher,
+                QueryLanguage::GQL => GraphQueryLanguage::Gql,
             },
             // Query identity is separate from its unchanged output binding.
             output_stream: StreamId::try_new("output").unwrap(),

@@ -9,9 +9,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{
-    BootstrapLabels, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
-};
+use drasi_contracts::{BootstrapLabels, BootstrapSnapshot, ComponentId, GraphChangeCodec};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
@@ -133,7 +131,7 @@ impl QuiescentBootstrapProvider for MockBootstrapProvider {
         )
     }
 
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let selected = self
             .labels
             .as_ref()
@@ -151,7 +149,7 @@ impl QuiescentBootstrapProvider for MockBootstrapProvider {
                     .map_err(anyhow::Error::from)
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(envelopes.into_iter().map(Ok))),
             watermarks: Vec::new(),
         })

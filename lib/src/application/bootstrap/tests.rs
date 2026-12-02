@@ -3,11 +3,11 @@
 
 use super::ApplicationBootstrapProvider;
 use crate::graph::{
-    ComponentId, ComputationBootstrapProvider, ComputationComponent, ComputationQueryLanguage,
-    ContinuousQueryDefinition, ContinuousQueryTransformer, GraphChangeCodec, StreamId,
+    Component, ComponentId, ContinuousQueryDefinition, ContinuousQueryTransformer,
+    GraphChangeCodec, GraphQueryLanguage, StreamId, SubscriberBootstrapProvider,
 };
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use std::{future::Future, num::NonZeroUsize, sync::Arc, time::Duration};
@@ -211,11 +211,11 @@ fn a_query_receives_the_application_snapshot() {
                 graph_id: "application-bootstrap-test".into(),
                 id: ComponentId::try_new("3107f144-36ab-55ef-8d78-c4789acfbf5e").unwrap(),
                 query: "MATCH (n:Person) RETURN n AS person".into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: StreamId::try_new("people/out").unwrap(),
                 outbox_capacity: NonZeroUsize::new(16).unwrap(),
             },
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )
         .await
         .unwrap()

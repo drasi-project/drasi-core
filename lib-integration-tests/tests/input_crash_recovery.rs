@@ -18,7 +18,7 @@ mod persistent_faults;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, OutboxPageLimits, OutboxWriter},
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
@@ -204,18 +204,18 @@ impl OutboxWriter for ArmingOutbox {
 }
 
 struct QueryProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     fault: Arc<Fault>,
     mode: u8,
 }
 
 #[async_trait]
-impl ComputationIndexProvider for QueryProvider {
+impl IndexProvider for QueryProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         id: &drasi_core::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = FaultProvider {
             inner: self.inner.clone(),
             fault: self.fault.clone(),
@@ -229,7 +229,7 @@ impl ComputationIndexProvider for QueryProvider {
             mode: self.mode,
         });
         let set = original.indexes();
-        let wrapped = ComputationIndexes::try_new(
+        let wrapped = IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -238,15 +238,15 @@ impl ComputationIndexProvider for QueryProvider {
                 session_control: set.session_control.clone(),
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .checkpoint_store()
                     .expect("actual checkpoints")
                     .clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(outbox, &domain)),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(outbox, &domain)),
+            Some(BundleResource::participating(
                 original
                     .live_results_writer()
                     .expect("actual projection")
@@ -300,7 +300,7 @@ fn output_evidence(envelope: &ChangeEnvelope) -> Result<Value> {
 }
 
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -326,7 +326,7 @@ impl EnvelopeSink for Capture {
 }
 
 struct Fixture {
-    graph: ComputationGraph,
+    graph: Graph,
     journal: Arc<QosChannel>,
     admission: Arc<SourceAdmission>,
     rows: Rows,
@@ -534,7 +534,7 @@ async fn fixture(
     let catalog = QueryResultsCatalog::new(GRAPH)?;
     let (sender, seen) = mpsc::channel(TOTAL as usize + 4);
     let journal_resource = ResourceId::try_new("journal")?;
-    let mut builder = ComputationGraph::builder(GRAPH)
+    let mut builder = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal_resource.clone(),
             role: ResourceRole::StateStore,

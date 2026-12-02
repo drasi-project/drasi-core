@@ -5,7 +5,7 @@ use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
     workers::{SnapshotRun, SnapshotWorker},
-    BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
+    BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec,
 };
 use drasi_core_types::models::{Element, SourceChange};
 use drasi_http_common::bootstrap::{
@@ -329,7 +329,7 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
         )
     }
 
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         ensure!(
             !self.shared.worker.is_owned().await,
@@ -405,7 +405,7 @@ impl QuiescentBootstrapProvider for HttpBootstrapProvider {
             shared: self.shared.clone(),
             cancel,
         };
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {

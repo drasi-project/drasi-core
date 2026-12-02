@@ -14,15 +14,15 @@
 
 #![cfg(test)]
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 struct UnavailableSource(ComponentDescriptor);
 #[async_trait]
-impl ComputationComponent for UnavailableSource {
+impl Component for UnavailableSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -52,8 +52,8 @@ impl EnvelopeSource for UnavailableSource {
     }
 }
 
-fn graph() -> ComputationGraph {
-    ComputationGraph::builder("export")
+fn graph() -> Graph {
+    Graph::builder("export")
         .source(
             ComponentName::try_new("source").expect("fixture name"),
             Box::new(UnavailableSource(descriptor(

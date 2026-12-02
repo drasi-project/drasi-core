@@ -79,7 +79,7 @@ transaction.
 
 ## Shared storage foundation
 
-Core now provides an opt-in `ComputationTransactionGroup`: one storage owner,
+Core now provides an opt-in `TransactionGroup`: one storage owner,
 one processor and up to 256 active journal members using the same actual
 transaction. Live and scheduled query hooks can return journal mutations to
 commit with processing. Rejected staging rolls back all participating writes;
@@ -237,7 +237,7 @@ let definition = TransactionTransformerDefinition {
 let transformer = TransactionTransformer::new(
     definition,
     registry,
-    provider, // Arc<dyn ComputationIndexProvider>
+    provider, // Arc<dyn IndexProvider>
 ).await?;
 ```
 

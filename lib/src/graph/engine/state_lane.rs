@@ -5,8 +5,7 @@
 //! another desired relationship, subscriber, or durable delivery obligation.
 
 use super::{
-    ComputationGraph, EdgeDefinition, EdgeSnapshot, Endpoint, GraphResult, GraphSnapshot,
-    NodeSnapshot,
+    EdgeDefinition, EdgeSnapshot, Endpoint, Graph, GraphResult, GraphSnapshot, NodeSnapshot,
 };
 use crate::graph::{
     BootstrapInputEdge, BootstrapOutputEdge, BootstrapPorts, BoundedPipeConfig, ComponentId,
@@ -22,7 +21,7 @@ pub(super) struct StateLane {
     file: Option<(NonZeroU64, Arc<Schema>)>,
 }
 
-pub(super) fn has_cut_reader(graph: &ComputationGraph, source: &Endpoint) -> bool {
+pub(super) fn has_cut_reader(graph: &Graph, source: &Endpoint) -> bool {
     graph
         .ids
         .get(&source.component)
@@ -100,7 +99,7 @@ impl StateLane {
     }
 
     pub(super) fn resolve(
-        runtime: &ComputationGraph,
+        runtime: &Graph,
         edge: &EdgeSnapshot,
         producer: &drasi_contracts::ComponentDescription,
         consumer: &drasi_contracts::ComponentDescription,

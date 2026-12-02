@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
 use drasi_lib::application::{
@@ -107,7 +107,7 @@ async fn scenario() -> Result<()> {
     )?;
     let reaction_input = reaction.input();
     let query_output = Endpoint::new(query_id.clone(), PortId::try_new("out")?);
-    let mut graph = ComputationGraph::builder("plugin-application-trio")
+    let mut graph = Graph::builder("plugin-application-trio")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,
@@ -118,7 +118,7 @@ async fn scenario() -> Result<()> {
             indexes,
             QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             ),
         )?
         .declare_resource(ResourceSpecification {

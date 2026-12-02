@@ -179,9 +179,8 @@ mod observation_tests {
                 entered: tokio::sync::Notify::new(),
             });
             let resources =
-                ComputationIndexes::try_new(memory_indexes(session), None, None, None, None)
-                    .unwrap();
-            let query = ComputationQuery::try_build_with_observer(
+                IndexBundle::try_new(memory_indexes(session), None, None, None, None).unwrap();
+            let query = QueryExecution::try_build_with_observer(
                 builder(),
                 resources,
                 Some(Arc::new(probe.clone())),
@@ -226,9 +225,8 @@ mod observation_tests {
             entered: tokio::sync::Notify::new(),
         });
         let resources =
-            ComputationIndexes::try_new(memory_indexes(session.clone()), None, None, None, None)
-                .unwrap();
-        let query = ComputationQuery::try_build_with_observer(
+            IndexBundle::try_new(memory_indexes(session.clone()), None, None, None, None).unwrap();
+        let query = QueryExecution::try_build_with_observer(
             builder(),
             resources,
             Some(Arc::new(probe.clone())),
@@ -280,13 +278,12 @@ impl SessionControl for RecordingSession {
 async fn result_hook_reuses_typed_results_before_commit_without_claiming_memory_atomicity() {
     let session = Arc::new(RecordingSession::default());
     let resources =
-        ComputationIndexes::try_new(memory_indexes(session.clone()), None, None, None, None)
-            .unwrap();
+        IndexBundle::try_new(memory_indexes(session.clone()), None, None, None, None).unwrap();
     assert!(matches!(
         resources.atomic_result_transaction(),
-        Err(ComputationQueryError::AtomicOutputUnsupported)
+        Err(QueryExecutionError::AtomicOutputUnsupported)
     ));
-    let query = ComputationQuery::try_build(builder(), resources)
+    let query = QueryExecution::try_build(builder(), resources)
         .await
         .unwrap();
     let mut observed = None;
@@ -310,9 +307,8 @@ async fn result_hook_reuses_typed_results_before_commit_without_claiming_memory_
 async fn non_atomic_hook_failure_is_visible_and_rolls_back_the_session() {
     let session = Arc::new(RecordingSession::default());
     let resources =
-        ComputationIndexes::try_new(memory_indexes(session.clone()), None, None, None, None)
-            .unwrap();
-    let query = ComputationQuery::try_build(builder(), resources)
+        IndexBundle::try_new(memory_indexes(session.clone()), None, None, None, None).unwrap();
+    let query = QueryExecution::try_build(builder(), resources)
         .await
         .unwrap();
     let result = query
@@ -322,7 +318,7 @@ async fn non_atomic_hook_failure_is_visible_and_rolls_back_the_session() {
         .await;
     assert!(matches!(
         result,
-        Err(ComputationQueryError::Index(IndexError::CorruptedData))
+        Err(QueryExecutionError::Index(IndexError::CorruptedData))
     ));
     // Memory writes are not rolled back; the graph must not infer atomicity.
     assert_eq!(*session.0.lock().unwrap(), ["begin", "rollback"]);
@@ -330,7 +326,7 @@ async fn non_atomic_hook_failure_is_visible_and_rolls_back_the_session() {
 
 #[tokio::test]
 async fn empty_future_queue_does_not_call_result_hook() {
-    let resources = ComputationIndexes::try_new(
+    let resources = IndexBundle::try_new(
         memory_indexes(Arc::new(NoOpSessionControl)),
         None,
         None,
@@ -338,7 +334,7 @@ async fn empty_future_queue_does_not_call_result_hook() {
         None,
     )
     .unwrap();
-    let query = ComputationQuery::try_build(builder(), resources)
+    let query = QueryExecution::try_build(builder(), resources)
         .await
         .unwrap();
     let result = query
@@ -356,8 +352,8 @@ fn domain_cannot_be_attached_to_an_unrelated_actual_session() {
     let actual = Arc::new(RecordingSession::default());
     let domain = TransactionDomain::new(claimed);
     assert!(matches!(
-        ComputationIndexes::try_new(memory_indexes(actual), Some(domain), None, None, None),
-        Err(ComputationQueryError::TransactionMismatch)
+        IndexBundle::try_new(memory_indexes(actual), Some(domain), None, None, None),
+        Err(QueryExecutionError::TransactionMismatch)
     ));
 }
 
@@ -367,7 +363,7 @@ async fn independent_checkpoint_preserves_progress_without_claiming_atomicity() 
         in_memory_index::in_memory_checkpoint_store::InMemoryCheckpointStore,
         interface::CheckpointStore,
     };
-    let declared = ComputationIndexes::try_new(
+    let declared = IndexBundle::try_new(
         memory_indexes(Arc::new(NoOpSessionControl)),
         None,
         None,
@@ -381,7 +377,7 @@ async fn independent_checkpoint_preserves_progress_without_claiming_atomicity() 
         declared.durability(),
         StorageDurability::LOCAL_PROCESS_RESTART
     );
-    let resources = InMemoryComputationProvider
+    let resources = InMemoryIndexProvider
         .create_indexes(
             "graph",
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
@@ -393,7 +389,7 @@ async fn independent_checkpoint_preserves_progress_without_claiming_atomicity() 
     assert!(resources.checkpoint_store().is_none());
     assert!(matches!(
         resources.atomic_result_transaction(),
-        Err(ComputationQueryError::AtomicOutputUnsupported)
+        Err(QueryExecutionError::AtomicOutputUnsupported)
     ));
 
     let configured: Arc<dyn CheckpointStore> = Arc::new(InMemoryCheckpointStore::new());
@@ -408,10 +404,10 @@ async fn independent_checkpoint_preserves_progress_without_claiming_atomicity() 
         )
         .await
         .unwrap();
-    let resources = ComputationIndexes::try_new(
+    let resources = IndexBundle::try_new(
         memory_indexes(Arc::new(NoOpSessionControl)),
         None,
-        Some(ComputationResource::independent(configured.clone())),
+        Some(BundleResource::independent(configured.clone())),
         None,
         None,
     )
@@ -422,7 +418,7 @@ async fn independent_checkpoint_preserves_progress_without_claiming_atomicity() 
     ));
     assert!(matches!(
         resources.atomic_result_transaction(),
-        Err(ComputationQueryError::AtomicOutputUnsupported)
+        Err(QueryExecutionError::AtomicOutputUnsupported)
     ));
     assert_eq!(
         resources
@@ -444,9 +440,8 @@ async fn independent_checkpoint_preserves_progress_without_claiming_atomicity() 
 async fn dropping_an_evaluation_fences_the_constructed_query_until_replacement() {
     let session = Arc::new(RecordingSession::default());
     let resources =
-        ComputationIndexes::try_new(memory_indexes(session.clone()), None, None, None, None)
-            .unwrap();
-    let query = ComputationQuery::try_build(builder(), resources)
+        IndexBundle::try_new(memory_indexes(session.clone()), None, None, None, None).unwrap();
+    let query = QueryExecution::try_build(builder(), resources)
         .await
         .unwrap();
     let entered = tokio::sync::Notify::new();
@@ -463,14 +458,14 @@ async fn dropping_an_evaluation_fences_the_constructed_query_until_replacement()
     }
     assert!(matches!(
         query.shutdown().await,
-        Err(ComputationQueryError::OperationInProgress)
+        Err(QueryExecutionError::OperationInProgress)
     ));
     drop(operation);
     assert!(query.recovery_required());
     assert_eq!(*session.0.lock().unwrap(), ["begin", "rollback"]);
     assert!(matches!(
         query.process_source_change(change()).await,
-        Err(ComputationQueryError::RecoveryRequired)
+        Err(QueryExecutionError::RecoveryRequired)
     ));
     assert_eq!(*session.0.lock().unwrap(), ["begin", "rollback"]);
 }
@@ -494,7 +489,7 @@ async fn rollback_failure_retains_both_errors_and_fences_the_query() {
         }
     }
 
-    let resources = ComputationIndexes::try_new(
+    let resources = IndexBundle::try_new(
         memory_indexes(Arc::new(FailingRollback)),
         None,
         None,
@@ -502,7 +497,7 @@ async fn rollback_failure_retains_both_errors_and_fences_the_query() {
         None,
     )
     .unwrap();
-    let query = ComputationQuery::try_build(builder(), resources)
+    let query = QueryExecution::try_build(builder(), resources)
         .await
         .unwrap();
     let error = query
@@ -511,18 +506,18 @@ async fn rollback_failure_retains_both_errors_and_fences_the_query() {
         })
         .await
         .expect_err("both failures must be returned");
-    let ComputationQueryError::Rollback { failure, rollback } = error else {
+    let QueryExecutionError::Rollback { failure, rollback } = error else {
         panic!("expected evaluation and rollback failures");
     };
     assert!(matches!(
         *failure,
-        ComputationQueryError::Index(IndexError::CorruptedData)
+        QueryExecutionError::Index(IndexError::CorruptedData)
     ));
     assert_eq!(rollback, IndexError::IOError);
     assert!(query.recovery_required());
 }
 
-fn transaction_resources(session: Arc<dyn SessionControl>) -> ComputationIndexes {
+fn transaction_resources(session: Arc<dyn SessionControl>) -> IndexBundle {
     use crate::in_memory_index::{
         in_memory_checkpoint_store::InMemoryCheckpointStore,
         in_memory_live_results_writer::InMemoryLiveResultsWriter,
@@ -530,18 +525,18 @@ fn transaction_resources(session: Arc<dyn SessionControl>) -> ComputationIndexes
     };
     let domain = TransactionDomain::new(session.clone());
     // No data writes: these fixtures exercise operation/cleanup ownership only.
-    ComputationIndexes::try_new(
+    IndexBundle::try_new(
         memory_indexes(session),
         Some(domain.clone()),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             Arc::new(InMemoryCheckpointStore::new()),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             Arc::new(InMemoryOutboxWriter::new()),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             Arc::new(InMemoryLiveResultsWriter::new()),
             &domain,
         )),
@@ -554,7 +549,7 @@ async fn transaction_group_retirement_blocks_writes_until_confirmed_resume() {
     let session = Arc::new(RecordingSession::default());
     let resources = transaction_resources(session.clone());
     let future_queue = resources.indexes().future_queue.clone();
-    let group = ComputationTransactionGroup::try_new(resources).unwrap();
+    let group = TransactionGroup::try_new(resources).unwrap();
     let journal = group.journal_transaction("journal").unwrap();
     let frozen = group.freeze_for_retirement().unwrap();
     assert!(frozen.contains(&journal));
@@ -597,7 +592,7 @@ async fn query_retirement_uses_actual_operation_owner_and_checks_scheduled_work(
     let session = Arc::new(RecordingSession::default());
     let resources = transaction_resources(session);
     let queue = resources.indexes().future_queue.clone();
-    let query = ComputationQuery::try_build(builder(), resources)
+    let query = QueryExecution::try_build(builder(), resources)
         .await
         .unwrap();
     let owner = query.retirement_owner().upgrade().unwrap();
@@ -634,8 +629,7 @@ async fn query_retirement_uses_actual_operation_owner_and_checks_scheduled_work(
 async fn transaction_group_unresolved_retirement_fences_waiters_and_retains_cleanup() {
     for retire in [false, true] {
         let session = Arc::new(RecordingSession::default());
-        let group =
-            ComputationTransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
+        let group = TransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
         let journal = group.journal_transaction("journal").unwrap();
         let frozen = group.freeze_for_retirement().unwrap();
         let mut waiting =
@@ -658,8 +652,7 @@ async fn transaction_group_unresolved_retirement_fences_waiters_and_retains_clea
 #[tokio::test(flavor = "current_thread")]
 async fn transaction_group_retirement_rejects_inflight_work_without_fencing_it() {
     let session = Arc::new(RecordingSession::default());
-    let group =
-        ComputationTransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
+    let group = TransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
     let journal = group.journal_transaction("journal").unwrap();
     let (release, wait) = tokio::sync::oneshot::channel();
     let mut operation = Box::pin(journal.run(async {
@@ -679,7 +672,7 @@ async fn transaction_group_retirement_rejects_inflight_work_without_fencing_it()
 #[tokio::test(flavor = "current_thread")]
 async fn transaction_group_shutdown_revokes_retirement_without_reopening_members() {
     let session = Arc::new(RecordingSession::default());
-    let group = ComputationTransactionGroup::try_new(transaction_resources(session)).unwrap();
+    let group = TransactionGroup::try_new(transaction_resources(session)).unwrap();
     let journal = group.journal_transaction("journal").unwrap();
     let frozen = group.freeze_for_retirement().unwrap();
     group.shutdown().await.unwrap();
@@ -696,11 +689,10 @@ async fn transaction_group_shutdown_revokes_retirement_without_reopening_members
 #[tokio::test(flavor = "current_thread")]
 async fn resource_transaction_cancellation_joins_provider_io_before_rollback() {
     let session = Arc::new(RecordingSession::default());
-    let work = Arc::new(ComputationIoScope::default());
-    let transaction = ComputationTransaction::try_new(
-        transaction_resources(session.clone()).with_cleanup(work.clone()),
-    )
-    .unwrap();
+    let work = Arc::new(BlockingScope::default());
+    let transaction =
+        Transaction::try_new(transaction_resources(session.clone()).with_cleanup(work.clone()))
+            .unwrap();
     let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let mut operation = Box::pin(transaction.run(async {
@@ -720,7 +712,7 @@ async fn resource_transaction_cancellation_joins_provider_io_before_rollback() {
     }
     assert!(matches!(
         transaction.shutdown().await,
-        Err(ComputationQueryError::OperationInProgress)
+        Err(QueryExecutionError::OperationInProgress)
     ));
     drop(operation);
     assert!(transaction.recovery_required());
@@ -734,7 +726,7 @@ async fn resource_transaction_cancellation_joins_provider_io_before_rollback() {
     assert_eq!(*session.0.lock().unwrap(), ["begin", "rollback"]);
     assert!(matches!(
         transaction.run(async { Ok(()) }).await,
-        Err(ComputationQueryError::RecoveryRequired)
+        Err(QueryExecutionError::RecoveryRequired)
     ));
 }
 
@@ -742,9 +734,8 @@ async fn resource_transaction_cancellation_joins_provider_io_before_rollback() {
 async fn resource_transaction_retirement_holds_operations_until_resolution() {
     for resolution in ["resume", "retire", "abandon"] {
         let session = Arc::new(RecordingSession::default());
-        let transaction = Arc::new(
-            ComputationTransaction::try_new(transaction_resources(session.clone())).unwrap(),
-        );
+        let transaction =
+            Arc::new(Transaction::try_new(transaction_resources(session.clone())).unwrap());
         let frozen = transaction.freeze_for_retirement().unwrap();
         let mut waiting = Box::pin(transaction.run(async { Ok(42) }));
         assert!(futures::poll!(&mut waiting).is_pending());
@@ -761,7 +752,7 @@ async fn resource_transaction_retirement_holds_operations_until_resolution() {
         } else {
             assert!(matches!(
                 waiting.await,
-                Err(ComputationQueryError::RecoveryRequired)
+                Err(QueryExecutionError::RecoveryRequired)
             ));
             assert!(session.0.lock().unwrap().is_empty());
             assert!(transaction.freeze_for_retirement().is_err());
@@ -775,7 +766,7 @@ async fn resource_transaction_retirement_holds_operations_until_resolution() {
 async fn resource_transaction_retirement_rejects_active_and_shared_owners() {
     let session = Arc::new(RecordingSession::default());
     let transaction =
-        Arc::new(ComputationTransaction::try_new(transaction_resources(session.clone())).unwrap());
+        Arc::new(Transaction::try_new(transaction_resources(session.clone())).unwrap());
     let (release, wait) = tokio::sync::oneshot::channel();
     let mut running = Box::pin(transaction.run(async {
         wait.await.unwrap();
@@ -784,7 +775,7 @@ async fn resource_transaction_retirement_rejects_active_and_shared_owners() {
     assert!(futures::poll!(&mut running).is_pending());
     assert!(matches!(
         transaction.freeze_for_retirement(),
-        Err(ComputationQueryError::OperationInProgress)
+        Err(QueryExecutionError::OperationInProgress)
     ));
     assert!(!transaction.recovery_required());
     release.send(()).unwrap();
@@ -792,11 +783,11 @@ async fn resource_transaction_retirement_rejects_active_and_shared_owners() {
     transaction.freeze_for_retirement().unwrap().resume();
     transaction.shutdown().await.unwrap();
 
-    let group = ComputationTransactionGroup::try_new(transaction_resources(session)).unwrap();
+    let group = TransactionGroup::try_new(transaction_resources(session)).unwrap();
     let member = Arc::new(group.journal_transaction("journal").unwrap());
     assert!(matches!(
         member.freeze_for_retirement(),
-        Err(ComputationQueryError::TransactionMismatch)
+        Err(QueryExecutionError::TransactionMismatch)
     ));
     assert!(!group.recovery_required());
     member.shutdown().await.unwrap();
@@ -806,14 +797,13 @@ async fn resource_transaction_retirement_rejects_active_and_shared_owners() {
 #[tokio::test(flavor = "current_thread")]
 async fn resource_transaction_shutdown_revokes_retirement_without_reopening_owner() {
     let session = Arc::new(RecordingSession::default());
-    let transaction =
-        Arc::new(ComputationTransaction::try_new(transaction_resources(session)).unwrap());
+    let transaction = Arc::new(Transaction::try_new(transaction_resources(session)).unwrap());
     let frozen = transaction.freeze_for_retirement().unwrap();
     transaction.shutdown().await.unwrap();
     frozen.resume();
     assert!(matches!(
         transaction.run(async { Ok(()) }).await,
-        Err(ComputationQueryError::RecoveryRequired)
+        Err(QueryExecutionError::RecoveryRequired)
     ));
     assert!(transaction.freeze_for_retirement().is_err());
     transaction.shutdown().await.unwrap();
@@ -822,14 +812,13 @@ async fn resource_transaction_shutdown_revokes_retirement_without_reopening_owne
 #[tokio::test]
 async fn resource_transaction_rolls_back_before_an_atomic_retry_without_an_evaluator() {
     let session = Arc::new(RecordingSession::default());
-    let transaction =
-        ComputationTransaction::try_new(transaction_resources(session.clone())).unwrap();
+    let transaction = Transaction::try_new(transaction_resources(session.clone())).unwrap();
     let result: Result<()> = transaction
         .run(async { Err(IndexError::IOError.into()) })
         .await;
     assert!(matches!(
         result,
-        Err(ComputationQueryError::Index(IndexError::IOError))
+        Err(QueryExecutionError::Index(IndexError::IOError))
     ));
     assert!(!transaction.recovery_required());
     assert_eq!(transaction.run(async { Ok(42) }).await.unwrap(), 42);
@@ -842,12 +831,12 @@ async fn resource_transaction_rolls_back_before_an_atomic_retry_without_an_evalu
 #[tokio::test]
 async fn transaction_group_members_share_one_session_but_not_their_lifetimes() {
     let session = Arc::new(RecordingSession::default());
-    let work = Arc::new(ComputationIoScope::default());
-    let group = ComputationTransactionGroup::try_new(
+    let work = Arc::new(BlockingScope::default());
+    let group = TransactionGroup::try_new(
         transaction_resources(session.clone()).with_cleanup(work.clone()),
     )
     .unwrap();
-    let processor = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     assert!(group.processor_indexes().is_err());
     let journal = group.journal_transaction("output").unwrap();
     assert!(group.journal_transaction("output").is_err());
@@ -876,7 +865,7 @@ async fn transaction_group_members_share_one_session_but_not_their_lifetimes() {
     processor.shutdown().await.unwrap();
     drop(processor);
     journal.run(async { Ok(()) }).await.unwrap();
-    let replacement = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let replacement = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     replacement.run(async { Ok(()) }).await.unwrap();
     replacement.shutdown().await.unwrap();
     journal.shutdown().await.unwrap();
@@ -892,12 +881,12 @@ async fn transaction_group_members_share_one_session_but_not_their_lifetimes() {
 #[tokio::test]
 async fn transaction_group_interruption_fences_siblings_and_retains_cleanup_ownership() {
     let session = Arc::new(RecordingSession::default());
-    let work = Arc::new(ComputationIoScope::default());
-    let group = ComputationTransactionGroup::try_new(
+    let work = Arc::new(BlockingScope::default());
+    let group = TransactionGroup::try_new(
         transaction_resources(session.clone()).with_cleanup(work.clone()),
     )
     .unwrap();
-    let processor = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     let journal = group.journal_transaction("output").unwrap();
     let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
@@ -921,7 +910,7 @@ async fn transaction_group_interruption_fences_siblings_and_retains_cleanup_owne
     assert!(journal.recovery_required());
     assert!(matches!(
         journal.run(async { Ok(()) }).await,
-        Err(ComputationQueryError::RecoveryRequired)
+        Err(QueryExecutionError::RecoveryRequired)
     ));
     assert!(group.processor_indexes().is_err());
     assert!(group.shutdown().await.is_err());
@@ -939,9 +928,8 @@ async fn transaction_group_interruption_fences_siblings_and_retains_cleanup_owne
 #[tokio::test(flavor = "current_thread")]
 async fn transaction_group_failure_wakes_storage_and_member_gate_waiters() {
     let session = Arc::new(RecordingSession::default());
-    let group =
-        ComputationTransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
-    let processor = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let group = TransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
+    let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     let journal = group.journal_transaction("output").unwrap();
     let entered = tokio::sync::Notify::new();
     let resume = tokio::sync::Notify::new();
@@ -982,25 +970,22 @@ async fn transaction_group_failure_wakes_storage_and_member_gate_waiters() {
     let (storage, member, inspection) =
         waiting.expect("group failure must wake every waiter before active processing finishes");
     assert!(storage.is_err());
-    assert!(matches!(
-        member,
-        Err(ComputationQueryError::RecoveryRequired)
-    ));
+    assert!(matches!(member, Err(QueryExecutionError::RecoveryRequired)));
     assert!(matches!(
         inspection,
-        Err(ComputationQueryError::RecoveryRequired)
+        Err(QueryExecutionError::RecoveryRequired)
     ));
 }
 
 #[tokio::test]
 async fn transaction_group_dropped_owner_preserves_member_cleanup() {
     let session = Arc::new(RecordingSession::default());
-    let work = Arc::new(ComputationIoScope::default());
-    let group = ComputationTransactionGroup::try_new(
+    let work = Arc::new(BlockingScope::default());
+    let group = TransactionGroup::try_new(
         transaction_resources(session.clone()).with_cleanup(work.clone()),
     )
     .unwrap();
-    let processor = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     let journal = group.journal_transaction("output").unwrap();
     let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
@@ -1037,9 +1022,8 @@ async fn transaction_group_dropped_owner_preserves_member_cleanup() {
 #[tokio::test]
 async fn transaction_group_atomic_rejection_does_not_fence_healthy_members() {
     let session = Arc::new(RecordingSession::default());
-    let group =
-        ComputationTransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
-    let processor = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let group = TransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
+    let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     let journal = group.journal_transaction("output").unwrap();
     let result: Result<()> = processor
         .run(async { Err(IndexError::IOError.into()) })
@@ -1058,7 +1042,7 @@ async fn transaction_group_atomic_rejection_does_not_fence_healthy_members() {
 
 #[tokio::test]
 async fn transaction_group_registration_is_bounded_and_cannot_wrap_an_existing_group() {
-    let resources = InMemoryComputationProvider
+    let resources = InMemoryIndexProvider
         .create_indexes(
             "graph",
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002e")
@@ -1067,17 +1051,16 @@ async fn transaction_group_registration_is_bounded_and_cannot_wrap_an_existing_g
         .await
         .unwrap();
     assert!(matches!(
-        ComputationTransactionGroup::try_new(resources),
-        Err(ComputationQueryError::AtomicOutputUnsupported)
+        TransactionGroup::try_new(resources),
+        Err(QueryExecutionError::AtomicOutputUnsupported)
     ));
-    let group = ComputationTransactionGroup::try_new(transaction_resources(Arc::new(
-        RecordingSession::default(),
-    )))
-    .unwrap();
+    let group =
+        TransactionGroup::try_new(transaction_resources(Arc::new(RecordingSession::default())))
+            .unwrap();
     let processor = group.processor_indexes().unwrap();
     assert!(matches!(
-        ComputationTransactionGroup::try_new(processor),
-        Err(ComputationQueryError::TransactionMismatch)
+        TransactionGroup::try_new(processor),
+        Err(QueryExecutionError::TransactionMismatch)
     ));
     for invalid in ["", "a b", "a\nb", &"x".repeat(257)] {
         assert!(group.journal_transaction(invalid).is_err());
@@ -1100,7 +1083,7 @@ async fn transaction_group_registration_is_bounded_and_cannot_wrap_an_existing_g
         assert!(journal.recovery_required());
         assert!(matches!(
             journal.run(async { Ok(()) }).await,
-            Err(ComputationQueryError::RecoveryRequired)
+            Err(QueryExecutionError::RecoveryRequired)
         ));
         journal.shutdown().await.unwrap();
     }
@@ -1123,7 +1106,7 @@ struct GroupMutationGate {
 }
 
 struct GroupMutationProbe {
-    target: std::sync::Weak<ComputationTransaction>,
+    target: std::sync::Weak<Transaction>,
     session: Arc<RecordingSession>,
     mode: GroupMutationMode,
     gate: Arc<GroupMutationGate>,
@@ -1172,25 +1155,22 @@ impl Drop for GroupMutationProbe {
 #[tokio::test]
 async fn transaction_group_staging_checks_actual_membership_and_exact_limits() {
     let session = Arc::new(RecordingSession::default());
-    let group =
-        ComputationTransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
-    let processor = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let group = TransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
+    let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     let journal = Arc::new(group.journal_transaction("output").unwrap());
-    let foreign_group = ComputationTransactionGroup::try_new(transaction_resources(Arc::new(
-        RecordingSession::default(),
-    )))
-    .unwrap();
+    let foreign_group =
+        TransactionGroup::try_new(transaction_resources(Arc::new(RecordingSession::default())))
+            .unwrap();
     let foreign = Arc::new(foreign_group.journal_transaction("output").unwrap());
     let gate = Arc::new(GroupMutationGate::default());
-    let mutation =
-        |target: &Arc<ComputationTransaction>, mode| -> Box<dyn TransactionGroupMutation> {
-            Box::new(GroupMutationProbe {
-                target: Arc::downgrade(target),
-                session: session.clone(),
-                mode,
-                gate: gate.clone(),
-            })
-        };
+    let mutation = |target: &Arc<Transaction>, mode| -> Box<dyn TransactionGroupMutation> {
+        Box::new(GroupMutationProbe {
+            target: Arc::downgrade(target),
+            session: session.clone(),
+            mode,
+            gate: gate.clone(),
+        })
+    };
     assert!(processor.shares_transaction_group(&journal));
     assert!(!processor.shares_transaction_group(&foreign));
     let error = processor
@@ -1199,12 +1179,12 @@ async fn transaction_group_staging_checks_actual_membership_and_exact_limits() {
         })
         .await
         .unwrap_err();
-    let ComputationQueryError::Index(IndexError::Other(cause)) = error else {
+    let QueryExecutionError::Index(IndexError::Other(cause)) = error else {
         panic!("expected a retained membership error: {error}");
     };
     assert!(matches!(
-        cause.downcast_ref::<ComputationQueryError>(),
-        Some(ComputationQueryError::TransactionMismatch)
+        cause.downcast_ref::<QueryExecutionError>(),
+        Some(QueryExecutionError::TransactionMismatch)
     ));
     assert_eq!(*session.0.lock().unwrap(), ["begin", "rollback"]);
     assert!(!group.recovery_required());
@@ -1251,10 +1231,8 @@ async fn transaction_group_staging_and_completion_have_distinct_failure_boundari
         GroupMutationMode::FailCompletion,
     ] {
         let session = Arc::new(RecordingSession::default());
-        let group =
-            ComputationTransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
-        let processor =
-            ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+        let group = TransactionGroup::try_new(transaction_resources(session.clone())).unwrap();
+        let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
         let journal = Arc::new(group.journal_transaction("output").unwrap());
         let gate = Arc::new(GroupMutationGate::default());
         let mutations: Vec<Box<dyn TransactionGroupMutation>> =

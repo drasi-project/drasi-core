@@ -17,10 +17,10 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
-use computation_support::*;
 use drasi_lib::{graph::*, DrasiLib};
+use graph_support::*;
 use std::{
     collections::{BTreeSet, HashMap},
     num::NonZeroUsize,
@@ -28,8 +28,8 @@ use std::{
     time::Duration,
 };
 
-fn graph() -> ComputationGraph {
-    ComputationGraph::builder("inspected")
+fn graph() -> Graph {
+    Graph::builder("inspected")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -133,9 +133,9 @@ async fn inspection_history_is_coherent_for_instance_components() {
         .await
         .expect("instance");
     drasi.add_components(components()).await.expect("register");
-    let inspector = drasi.inspect_computation_graph().expect("inspection");
+    let inspector = drasi.inspect_graph().expect("inspection");
     let before = inspector.snapshot().sequence;
-    let control = drasi.computation_control().unwrap();
+    let control = drasi.graph_control().unwrap();
     let revision = control.desired_snapshot().revision;
     apply_topology(&drasi, |topology| {
         topology
@@ -163,13 +163,13 @@ async fn inspection_history_is_coherent_for_instance_components() {
 }
 
 #[tokio::test]
-async fn computation_topology_is_queryable_as_typed_graph_changes() {
+async fn graph_topology_is_queryable_as_typed_graph_changes() {
     let target = graph();
     let expected = BTreeSet::from([component(77).to_string(), component(101).to_string()]);
     let rows = query_topology(
         target.inspector(),
         "inspection-query",
-        "MATCH (g:ComputationGraph)-[:HAS_COMPONENT]->(c:ComputationComponent) RETURN c.id AS id",
+        "MATCH (g:Graph)-[:HAS_COMPONENT]->(c:Component) RETURN c.id AS id",
         |rows| column(rows, "id") == expected,
     )
     .await;
@@ -188,7 +188,7 @@ async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit(
         .add_components(components().auto_start(false))
         .await
         .expect("register");
-    let control = drasi.computation_control().unwrap();
+    let control = drasi.graph_control().unwrap();
     apply_topology(&drasi, |topology| {
         let wanted = edge(&component(77), &component(101));
         let index = topology
@@ -204,7 +204,7 @@ async fn orphan_relationships_remain_queryable_and_history_eviction_is_explicit(
     let rows = query_topology(
         inspector.clone(),
         "orphan-inspection",
-        "MATCH (r:ComputationRelationship) RETURN r.binding AS binding",
+        "MATCH (r:Relationship) RETURN r.binding AS binding",
         |rows| !rows.is_empty(),
     )
     .await;
@@ -241,7 +241,7 @@ struct RowSink {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for RowSink {
+impl Component for RowSink {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -283,7 +283,7 @@ fn column(rows: &[Record], name: &str) -> BTreeSet<String> {
 /// Run `query` over the topology `inspector` describes, through the query
 /// plugin in a graph, until its result rows satisfy `done`.
 async fn query_topology(
-    inspector: ComputationInspector,
+    inspector: GraphInspector,
     graph_id: &str,
     query: &str,
     done: impl Fn(&[Record]) -> bool,
@@ -293,14 +293,14 @@ async fn query_topology(
         graph_id: graph_id.into(),
         id: component(46),
         query: query.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream("query"),
         outbox_capacity: NonZeroUsize::new(16).expect("capacity"),
     };
-    let builder = ComputationGraph::builder(graph_id)
+    let builder = Graph::builder(graph_id)
         .source(
             ComponentName::try_new("topology").expect("component name"),
-            Box::new(ComputationTopologySource::new(
+            Box::new(TopologySource::new(
                 component(733),
                 stream("topology"),
                 inspector,
@@ -335,7 +335,7 @@ async fn query_topology(
         builder,
         ComponentName::try_new("query").expect("component name"),
         &definition,
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
         QueryPublicationMode::Atomic,
     )
     .expect("query declaration")

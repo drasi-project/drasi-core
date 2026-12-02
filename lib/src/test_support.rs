@@ -24,7 +24,7 @@ use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex, Notify, OwnedMutexGuard};
 use crate::{
     error::{DrasiError, OperationSubject, Result},
     graph::{
-        ComponentGeneration, ComponentId, ComputationInspection, ComputationInspector, GraphError,
+        ComponentGeneration, ComponentId, GraphError, GraphInspection, GraphInspector,
         PublicationObserver, QueryPublicationMode,
     },
 };
@@ -194,7 +194,7 @@ impl QueryTestControl {
 
     pub(crate) fn observe_component(
         &self,
-        inspector: &ComputationInspector,
+        inspector: &GraphInspector,
         id: ComponentId,
         generation: ComponentGeneration,
     ) -> Arc<dyn PublicationObserver> {
@@ -280,7 +280,7 @@ struct FailureObserver {
 }
 
 impl PublicationObserver for FailureObserver {
-    fn publish(&self, previous: &ComputationInspection, current: &ComputationInspection) {
+    fn publish(&self, previous: &GraphInspection, current: &GraphInspection) {
         let Some(inner) = self.control.upgrade() else {
             return;
         };

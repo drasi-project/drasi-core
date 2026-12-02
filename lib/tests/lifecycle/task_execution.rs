@@ -6,7 +6,7 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{
     future::pending,
@@ -18,8 +18,8 @@ use std::{
 };
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use tokio::sync::{mpsc, Notify};
 
 fn named_component(name: &str) -> ComponentId {
@@ -96,7 +96,7 @@ async fn gated(gate: &Arc<Gate>) {
     gate.completed.fetch_add(1, Ordering::SeqCst);
 }
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
     start: Option<Arc<Gate>>,
     stop: Option<Arc<Gate>>,
@@ -104,7 +104,7 @@ struct Service {
     stops: Arc<AtomicUsize>,
 }
 
-impl Service {
+impl TestService {
     fn new(id: &drasi_core_types::ComponentId) -> Self {
         Self {
             descriptor: descriptor(id, &[], &[]),
@@ -117,7 +117,7 @@ impl Service {
 }
 
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -150,7 +150,7 @@ impl ComputationComponent for Service {
 }
 
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> anyhow::Result<()> {
         pending().await
     }
@@ -163,7 +163,7 @@ fn selection(id: &str) -> GraphSelection {
 async fn independent_start_and_stop() {
     for starting in [true, false] {
         let gate = Arc::new(Gate::default());
-        let mut held = Service::new(
+        let mut held = TestService::new(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f7")
                 .expect("fixture UUID"),
         );
@@ -172,13 +172,13 @@ async fn independent_start_and_stop() {
         } else {
             held.stop = Some(gate.clone());
         }
-        let healthy = Service::new(
+        let healthy = TestService::new(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                 .expect("fixture UUID"),
         );
         let healthy_starts = healthy.starts.clone();
         let healthy_stops = healthy.stops.clone();
-        let mut graph = ComputationGraph::builder("independent-lifecycle")
+        let mut graph = Graph::builder("independent-lifecycle")
             .fixture_service(Box::new(held))
             .fixture_service(Box::new(healthy))
             .build()
@@ -270,7 +270,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -333,7 +333,7 @@ impl ControlHandler for PanickingHandler {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -363,7 +363,7 @@ impl EnvelopeSink for Sink {
 
 async fn panic_is_local_and_retained() {
     for (control_panic, abi_panic) in [(false, false), (false, true), (true, false)] {
-        let mut builder = ComputationGraph::builder("panic-isolation");
+        let mut builder = Graph::builder("panic-isolation");
         let gate = Arc::new(Gate::default());
         let mut inputs = Vec::new();
         let mut received = Vec::new();
@@ -562,7 +562,7 @@ async fn independent_graceful_drain() {
     let (input, events) = mpsc::channel(4);
     let (output_tx, mut output_rx) = mpsc::channel(4);
     let gate = Arc::new(Gate::default());
-    let mut graph = ComputationGraph::builder("independent-drain")
+    let mut graph = Graph::builder("independent-drain")
         .fixture_source(Box::new(Source {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -585,7 +585,7 @@ async fn independent_graceful_drain() {
             gate: Some(gate.clone()),
             panic_control: false,
         }))
-        .fixture_service(Box::new(Service::new(
+        .fixture_service(Box::new(TestService::new(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                 .expect("fixture UUID"),
         )))
@@ -676,7 +676,7 @@ async fn paused_sink_settles_in_flight_handling_and_receives_nothing_until_resum
     let (input, events) = mpsc::channel(4);
     let (output_tx, mut output_rx) = mpsc::channel(4);
     let gate = Arc::new(Gate::default());
-    let mut graph = ComputationGraph::builder("paused-sink")
+    let mut graph = Graph::builder("paused-sink")
         .fixture_source(Box::new(Source {
             descriptor: descriptor(&source_id, &[], &["out"]),
             input: events,
@@ -775,12 +775,12 @@ async fn scoped_force_with_companion(idle_companion: bool) {
         ResourceHandle::new(ResourceRole::StateStore, Arc::new(0usize))
             .with_shared_identity(shared.clone())
     };
-    let healthy = Service::new(
+    let healthy = TestService::new(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
             .expect("fixture UUID"),
     );
     let healthy_starts = healthy.starts.clone();
-    let mut graph = ComputationGraph::builder("scoped-force")
+    let mut graph = Graph::builder("scoped-force")
         .fixture_source(Box::new(Source {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -803,7 +803,7 @@ async fn scoped_force_with_companion(idle_companion: bool) {
             gate: Some(gate.clone()),
             panic_control: false,
         }))
-        .fixture_service(Box::new(Service::new(
+        .fixture_service(Box::new(TestService::new(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f8")
                 .expect("fixture UUID"),
         )))
@@ -980,7 +980,7 @@ both_flavors!(
 async fn reverse_registration_empty_pipeline_drains() {
     let (_input, events) = mpsc::channel(1);
     let (output, _received) = mpsc::channel(1);
-    let mut graph = ComputationGraph::builder("reverse-registration")
+    let mut graph = Graph::builder("reverse-registration")
         .fixture_sink(Box::new(Sink {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
@@ -1065,14 +1065,14 @@ both_flavors!(
 
 async fn dropped_cleanup_keeps_the_actual_stop_task() {
     let gate = Arc::new(Gate::default());
-    let mut service = Service::new(
+    let mut service = TestService::new(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b0")
             .expect("fixture UUID"),
     );
     service.stop = Some(gate.clone());
     let starts = service.starts.clone();
     let stops = service.stops.clone();
-    let mut graph = ComputationGraph::builder("retained-cleanup")
+    let mut graph = Graph::builder("retained-cleanup")
         .fixture_service(Box::new(service))
         .build()
         .unwrap();
@@ -1118,17 +1118,17 @@ both_flavors!(
 
 async fn slow_cleanup_does_not_starve_independent_owners() {
     let gate = Arc::new(Gate::default());
-    let mut held = Service::new(
+    let mut held = TestService::new(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003f7")
             .expect("fixture UUID"),
     );
     held.stop = Some(gate.clone());
-    let healthy = Service::new(
+    let healthy = TestService::new(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
             .expect("fixture UUID"),
     );
     let healthy_stops = healthy.stops.clone();
-    let mut graph = ComputationGraph::builder("fair-cleanup")
+    let mut graph = Graph::builder("fair-cleanup")
         .cleanup_timeout(Duration::from_millis(30))
         .fixture_service(Box::new(held))
         .fixture_service(Box::new(healthy))
@@ -1182,7 +1182,7 @@ impl Drop for DestructorService {
     }
 }
 #[async_trait]
-impl ComputationComponent for DestructorService {
+impl Component for DestructorService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1211,7 +1211,7 @@ impl ComputationComponent for DestructorService {
     drasi_lib::passive_component_lifecycle!(@hook resume, ResumeContext);
 }
 #[async_trait]
-impl ComputationService for DestructorService {
+impl Service for DestructorService {
     async fn run(&mut self) -> anyhow::Result<()> {
         pending().await
     }
@@ -1220,7 +1220,7 @@ impl ComputationService for DestructorService {
 async fn synchronous_callbacks_and_retirement_are_contained() {
     let stops = Arc::new(AtomicUsize::new(0));
     let disposals = Arc::new(AtomicUsize::new(0));
-    let mut graph = ComputationGraph::builder("synchronous-faults")
+    let mut graph = Graph::builder("synchronous-faults")
         .fixture_service(Box::new(DestructorService {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c5")
@@ -1233,7 +1233,7 @@ async fn synchronous_callbacks_and_retirement_are_contained() {
             stops: stops.clone(),
             disposals: disposals.clone(),
         }))
-        .fixture_service(Box::new(Service::new(
+        .fixture_service(Box::new(TestService::new(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000314")
                 .expect("fixture UUID"),
         )))
@@ -1358,7 +1358,7 @@ fn cpu_parallel_probe() {
         let overlap = Arc::new(AtomicBool::new(false));
         let threads = Arc::new(Mutex::new(Vec::new()));
         let received: Received = Arc::default();
-        let mut builder = ComputationGraph::builder("cpu-parallel");
+        let mut builder = Graph::builder("cpu-parallel");
         for (source, transform, sink, value) in [("a", "ta", "sa", 7), ("b", "tb", "sb", 9)] {
             let source_id = named_component(source);
             let transform_id = named_component(transform);

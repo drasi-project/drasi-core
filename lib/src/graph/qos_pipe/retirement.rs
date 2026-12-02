@@ -5,7 +5,7 @@ use super::*;
 
 pub(crate) struct QosRetirement {
     channel: Arc<QosChannel>,
-    transaction: Option<drasi_core::graph::ComputationTransactionRetirement>,
+    transaction: Option<drasi_core::graph::TransactionRetirement>,
 }
 
 impl QosChannel {
@@ -72,7 +72,7 @@ impl Drop for QosRetirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_core::graph::ComputationIndexProvider;
+    use drasi_core::graph::IndexProvider;
 
     #[tokio::test(flavor = "current_thread")]
     async fn standalone_retirement_resolves_waiting_writers_and_receivers() {

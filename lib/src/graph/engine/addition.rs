@@ -913,7 +913,7 @@ impl GraphControl {
 }
 
 pub(super) fn insert(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     pending: &mut Option<ComponentAddition>,
 ) -> GraphResult<(usize, ComponentId, ComponentGeneration)> {
     let addition = pending.as_ref().expect("unprocessed addition");
@@ -1087,7 +1087,7 @@ pub(super) fn insert(
             .factories
             .get(&specification.implementation)
             .cloned()
-            .map(|factory| Component::Deferred {
+            .map(|factory| NodeObject::Deferred {
                 specification: Arc::new(specification.clone()),
                 factory,
             }),
@@ -1097,7 +1097,7 @@ pub(super) fn insert(
             .remove(binding)
             .map(|component| component.0),
     }
-    .unwrap_or_else(|| Component::Unresolved(Arc::new(addition.definition.clone())));
+    .unwrap_or_else(|| NodeObject::Unresolved(Arc::new(addition.definition.clone())));
     let node = NodeSnapshot {
         name: addition.definition.name.clone(),
         descriptor: addition.definition.descriptor.clone(),

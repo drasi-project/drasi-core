@@ -54,7 +54,7 @@ impl Member {
 }
 
 #[async_trait]
-impl ComputationComponent for Member {
+impl Component for Member {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -126,16 +126,16 @@ impl ComputationComponent for Member {
 }
 
 #[async_trait]
-impl ComputationService for Member {
+impl Service for Member {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
 }
 
-fn graph(calls: Arc<Calls>) -> (ComputationGraph, ComponentId) {
+fn graph(calls: Arc<Calls>) -> (Graph, ComponentId) {
     let member = Member::new(calls);
     let id = member.descriptor.id().clone();
-    let graph = ComputationGraph::builder("object-lifecycle")
+    let graph = Graph::builder("object-lifecycle")
         .service(
             ComponentName::try_new("member").expect("component lifecycle fixture"),
             Box::new(member),
@@ -377,7 +377,7 @@ fn initialization_timeout_disposes_the_retained_object_and_fences_start() {
             calls.block_initialize.store(true, Ordering::Release);
             let member = Member::new(calls.clone());
             let id = member.descriptor.id().clone();
-            let mut graph = ComputationGraph::builder("initialization-deadline")
+            let mut graph = Graph::builder("initialization-deadline")
                 .service(
                     ComponentName::try_new("member").expect("component lifecycle fixture"),
                     Box::new(member),

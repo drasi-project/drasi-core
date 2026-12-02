@@ -23,10 +23,9 @@ use drasi_core::{
         variable_value::VariableValue,
     },
     graph::{
-        AtomicResultTransaction, ComputationIndexProvider, ComputationIndexes, ComputationQuery,
-        ComputationQueryError, ComputationResource, ComputationTransaction,
-        ComputationTransactionGroup, TransactionDomain, TransactionGroupContext,
-        TransactionGroupMutation,
+        AtomicResultTransaction, BundleResource, IndexBundle, IndexProvider, QueryExecution,
+        QueryExecutionError, Transaction, TransactionDomain, TransactionGroup,
+        TransactionGroupContext, TransactionGroupMutation,
     },
     interface::{
         CheckpointStore, IndexBackendPlugin, IndexError, IndexSet, LiveResultsWriter, OutboxWriter,
@@ -36,7 +35,7 @@ use drasi_core::{
     query::QueryBuilder,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbIndexProvider, RocksDbMemoryBudget,
+    provider::RocksDbGraphIndexProvider, RocksDbIndexProvider, RocksDbMemoryBudget,
     RocksIndexOptions,
 };
 use drasi_query_cypher::CypherParser;
@@ -53,19 +52,19 @@ fn query_partition() -> drasi_core_types::OutputPartition {
     drasi_core_types::OutputPartition::Component(query_id())
 }
 
-#[path = "computation_result_transactions/source_transactions.rs"]
+#[path = "result_transactions/source_transactions.rs"]
 mod source_transactions;
 
 struct Fixture {
-    query: ComputationQuery,
+    query: QueryExecution,
     transaction: AtomicResultTransaction,
     checkpoint: Arc<dyn CheckpointStore>,
     outbox: Arc<dyn OutboxWriter>,
     live: Arc<dyn LiveResultsWriter>,
 }
 
-fn provider(path: &Path) -> RocksDbComputationProvider {
-    RocksDbComputationProvider::new(
+fn provider(path: &Path) -> RocksDbGraphIndexProvider {
+    RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -75,7 +74,7 @@ fn provider(path: &Path) -> RocksDbComputationProvider {
     )
 }
 
-async fn resources(path: &Path, graph: &str) -> ComputationIndexes {
+async fn resources(path: &Path, graph: &str) -> IndexBundle {
     provider(path)
         .create_indexes(
             graph,
@@ -136,7 +135,7 @@ enum GroupAppendOutcome {
 }
 
 struct GroupJournalAppend {
-    journal: std::sync::Weak<ComputationTransaction>,
+    journal: std::sync::Weak<Transaction>,
     visible: Arc<std::sync::atomic::AtomicUsize>,
     outcome: GroupAppendOutcome,
 }
@@ -182,9 +181,8 @@ impl TransactionGroupMutation for GroupJournalAppend {
 async fn shared_group_preserves_atomic_output_and_independent_member_lifetimes() {
     let directory = tempfile::tempdir().expect("directory");
     {
-        let group =
-            ComputationTransactionGroup::try_new(resources(directory.path(), "shared").await)
-                .expect("shared group");
+        let group = TransactionGroup::try_new(resources(directory.path(), "shared").await)
+            .expect("shared group");
         let journal = Arc::new(group.journal_transaction("output").expect("journal"));
         let visible = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let mutation = |outcome| -> Box<dyn TransactionGroupMutation> {
@@ -310,9 +308,8 @@ async fn shared_group_preserves_atomic_output_and_independent_member_lifetimes()
         journal.shutdown().await.expect("stop journal only");
         group.shutdown().await.expect("stop storage owner");
     }
-    let group =
-        ComputationTransactionGroup::try_new(resources(directory.path(), "shared").await).unwrap();
-    let reopened = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+    let group = TransactionGroup::try_new(resources(directory.path(), "shared").await).unwrap();
+    let reopened = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     let journal = group.journal_transaction("output").unwrap();
     assert_eq!(
         reopened
@@ -365,12 +362,10 @@ const GROUP_CRASH_AFTER: &str = "DRASI_TRANSACTION_GROUP_CRASH_AFTER";
 async fn shared_group_journals_survive_processor_clear_without_cross_member_eviction() {
     let directory = tempfile::tempdir().unwrap();
     {
-        let group = ComputationTransactionGroup::try_new(
-            resources(directory.path(), "group-namespaces").await,
-        )
-        .unwrap();
-        let processor =
-            ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+        let group =
+            TransactionGroup::try_new(resources(directory.path(), "group-namespaces").await)
+                .unwrap();
+        let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
         let first = group.journal_transaction("a").unwrap();
         let second = group.journal_transaction("a_b").unwrap();
         for (member, value) in [
@@ -505,7 +500,7 @@ async fn shared_group_journals_survive_processor_clear_without_cross_member_evic
             })
             .await
             .unwrap();
-        let failed: Result<(), ComputationQueryError> = first
+        let failed: Result<(), QueryExecutionError> = first
             .run(async {
                 assert_eq!(
                     output
@@ -591,9 +586,8 @@ async fn shared_group_journals_survive_processor_clear_without_cross_member_evic
         group.shutdown().await.unwrap();
     }
     let group =
-        ComputationTransactionGroup::try_new(resources(directory.path(), "group-namespaces").await)
-            .unwrap();
-    let processor = ComputationTransaction::try_new(group.processor_indexes().unwrap()).unwrap();
+        TransactionGroup::try_new(resources(directory.path(), "group-namespaces").await).unwrap();
+    let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     assert!(processor
         .resources()
         .outbox_writer()
@@ -651,8 +645,7 @@ async fn shared_group_journals_survive_processor_clear_without_cross_member_evic
 async fn shared_group_scheduled_output_rolls_back_and_preserves_source_provenance() {
     let directory = tempfile::tempdir().unwrap();
     let group =
-        ComputationTransactionGroup::try_new(resources(directory.path(), "group-future").await)
-            .unwrap();
+        TransactionGroup::try_new(resources(directory.path(), "group-future").await).unwrap();
     let journal = Arc::new(group.journal_transaction("output").unwrap());
     let visible = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let pipe = journal.resources().outbox_writer().unwrap();
@@ -675,7 +668,7 @@ async fn shared_group_scheduled_output_rolls_back_and_preserves_source_provenanc
                 panic!("another member's proof must not evaluate or call the hook")
             })
             .await,
-        Err(ComputationQueryError::TransactionMismatch)
+        Err(QueryExecutionError::TransactionMismatch)
     ));
     for outcome in [GroupAppendOutcome::Reject, GroupAppendOutcome::Commit] {
         let reject = matches!(outcome, GroupAppendOutcome::Reject);
@@ -698,7 +691,7 @@ async fn shared_group_scheduled_output_rolls_back_and_preserves_source_provenanc
         if reject {
             assert!(matches!(
                 result,
-                Err(ComputationQueryError::Index(IndexError::IOError))
+                Err(QueryExecutionError::Index(IndexError::IOError))
             ));
             assert!(!group.recovery_required());
             assert_empty_committed_output(&fixture).await;
@@ -777,8 +770,7 @@ async fn shared_group_crash_child() {
         "false" => GroupAppendOutcome::ExitBeforeCommit,
         value => panic!("invalid crash boundary: {value}"),
     };
-    let group =
-        ComputationTransactionGroup::try_new(resources(&directory, "group-crash").await).unwrap();
+    let group = TransactionGroup::try_new(resources(&directory, "group-crash").await).unwrap();
     let journal = Arc::new(group.journal_transaction("output").unwrap());
     let fixture = from_resources(
         group.processor_indexes().unwrap(),
@@ -837,8 +829,7 @@ async fn shared_group_recovers_atomic_output_after_process_exit() {
         let output = child.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(76), "{output:?}");
         let group =
-            ComputationTransactionGroup::try_new(resources(directory.path(), "group-crash").await)
-                .unwrap();
+            TransactionGroup::try_new(resources(directory.path(), "group-crash").await).unwrap();
         let journal = group.journal_transaction("output").unwrap();
         let fixture = from_resources(
             group.processor_indexes().unwrap(),
@@ -932,7 +923,7 @@ async fn fixture(path: &Path, graph: &str, query: &str) -> Fixture {
     from_resources(resources, query).await
 }
 
-async fn from_resources(resources: ComputationIndexes, query: &str) -> Fixture {
+async fn from_resources(resources: IndexBundle, query: &str) -> Fixture {
     let transaction = resources
         .atomic_result_transaction()
         .expect("complete computation transaction");
@@ -944,7 +935,7 @@ async fn from_resources(resources: ComputationIndexes, query: &str) -> Fixture {
         .clone();
     let functions = Arc::new(FunctionRegistry::new());
     functions.register_aggregation_functions();
-    let query = ComputationQuery::try_build(
+    let query = QueryExecution::try_build(
         QueryBuilder::new(query, Arc::new(CypherParser::new(functions.clone())))
             .with_function_registry(functions),
         resources,
@@ -978,14 +969,14 @@ impl SessionControl for FailingCommit {
 }
 
 fn rebind_resources(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     control: Arc<dyn SessionControl>,
     output_participates: bool,
-) -> ComputationIndexes {
+) -> IndexBundle {
     let domain = TransactionDomain::new(control.clone());
     let set = resources.indexes();
     let outbox = resources.outbox_writer().expect("outbox").clone();
-    ComputationIndexes::try_new(
+    IndexBundle::try_new(
         IndexSet {
             element_index: set.element_index.clone(),
             archive_index: set.archive_index.clone(),
@@ -994,16 +985,16 @@ fn rebind_resources(
             session_control: control,
         },
         Some(domain.clone()),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             resources.checkpoint_store().expect("checkpoint").clone(),
             &domain,
         )),
         Some(if output_participates {
-            ComputationResource::participating(outbox, &domain)
+            BundleResource::participating(outbox, &domain)
         } else {
-            ComputationResource::independent(outbox)
+            BundleResource::independent(outbox)
         }),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             resources.live_results_writer().expect("live").clone(),
             &domain,
         )),
@@ -1287,7 +1278,7 @@ async fn hook_failure_rolls_back_aggregate_indexes_and_every_output_resource() {
         .await;
     assert!(matches!(
         failed,
-        Err(ComputationQueryError::Index(IndexError::CorruptedData))
+        Err(QueryExecutionError::Index(IndexError::CorruptedData))
     ));
     assert_empty(&fixture).await;
     let results = fixture
@@ -1335,7 +1326,7 @@ async fn failed_commit_rolls_back_every_graph_resource() {
         .await;
     assert!(matches!(
         failed,
-        Err(ComputationQueryError::Index(IndexError::CorruptedData))
+        Err(QueryExecutionError::Index(IndexError::CorruptedData))
     ));
     assert_empty(&fixture).await;
     assert!(
@@ -1361,7 +1352,7 @@ async fn incomplete_writer_participation_cannot_produce_a_transaction_capability
     let incomplete = rebind_resources(&original, original.indexes().session_control.clone(), false);
     assert!(matches!(
         incomplete.atomic_result_transaction(),
-        Err(ComputationQueryError::AtomicOutputUnsupported)
+        Err(QueryExecutionError::AtomicOutputUnsupported)
     ));
 }
 
@@ -1442,7 +1433,7 @@ async fn cancelled_hook_rolls_back_output_and_rejects_unsafe_same_instance_retry
     assert!(fixture.query.recovery_required());
     assert!(matches!(
         fixture.query.process_source_change(person("alice")).await,
-        Err(ComputationQueryError::RecoveryRequired)
+        Err(QueryExecutionError::RecoveryRequired)
     ));
     assert!(fixture
         .outbox
@@ -1499,7 +1490,7 @@ async fn foreign_capability_is_rejected_before_evaluation_or_hook() {
         .await;
     assert!(matches!(
         rejected,
-        Err(ComputationQueryError::TransactionMismatch)
+        Err(QueryExecutionError::TransactionMismatch)
     ));
     assert!(!called);
     let result = first
@@ -1543,7 +1534,7 @@ async fn due_future_rollback_retains_source_provenance_and_replayable_work() {
         .await;
     assert!(matches!(
         failed,
-        Err(ComputationQueryError::Index(IndexError::CorruptedData))
+        Err(QueryExecutionError::Index(IndexError::CorruptedData))
     ));
     assert_empty(&fixture).await;
     assert_eq!(
@@ -2277,7 +2268,7 @@ async fn unversioned_outbox_namespaces_are_rejected_without_rewriting() {
 }
 
 #[tokio::test]
-async fn computation_and_core_queries_with_same_id_use_separate_persistent_storage() {
+async fn graph_and_core_queries_with_same_id_use_separate_persistent_storage() {
     let temp = tempfile::tempdir().expect("temp dir");
     let core_provider = RocksDbIndexProvider::new(temp.path(), false, false)
         .create_indexes(
@@ -2328,15 +2319,13 @@ async fn computation_and_core_queries_with_same_id_use_separate_persistent_stora
         .expect("core output")
         .is_empty());
     let default_scope = drasi_core_types::StorageScope::default();
-    let computation_scope = drasi_core_types::StorageScope::new("computation")
+    let graph_scope = drasi_core_types::StorageScope::new("computation")
         .nested(&drasi_core_types::StorageScope::new("graph"));
     let default_path = temp.path().join(default_scope.component_key(&query_id()));
-    let computation_path = temp
-        .path()
-        .join(computation_scope.component_key(&query_id()));
-    assert_ne!(default_path, computation_path);
+    let graph_path = temp.path().join(graph_scope.component_key(&query_id()));
+    assert_ne!(default_path, graph_path);
     assert!(default_path.is_dir());
-    assert!(computation_path.is_dir());
+    assert!(graph_path.is_dir());
 }
 
 struct CommitThenWait {
@@ -2392,7 +2381,7 @@ async fn cancelled_commit_requires_recovery_without_falsely_claiming_output_roll
         assert!(fixture.query.recovery_required());
         assert!(matches!(
             fixture.query.process_source_change(person("bob")).await,
-            Err(ComputationQueryError::RecoveryRequired)
+            Err(QueryExecutionError::RecoveryRequired)
         ));
         fixture
             .query

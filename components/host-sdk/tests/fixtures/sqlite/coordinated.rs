@@ -19,12 +19,12 @@ struct SnapshotGate {
 }
 
 struct GatedProvider {
-    inner: Arc<dyn ComputationBootstrapProvider>,
+    inner: Arc<dyn SubscriberBootstrapProvider>,
     gate: Option<Arc<SnapshotGate>>,
 }
 
 #[async_trait::async_trait]
-impl ComputationBootstrapProvider for GatedProvider {
+impl SubscriberBootstrapProvider for GatedProvider {
     fn freeze_for_retirement(&self) -> Result<Box<dyn BootstrapRetirement>> {
         self.inner.freeze_for_retirement()
     }
@@ -40,13 +40,10 @@ impl ComputationBootstrapProvider for GatedProvider {
     fn has_pending_snapshot(&self) -> Result<bool> {
         self.inner.has_pending_snapshot()
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let mut snapshot = self.inner.snapshot_with_state(state).await?;
         if let Some(gate) = &self.gate {
             let gate = gate.clone();
@@ -114,7 +111,7 @@ struct Graph {
     superseded: Superseded,
 }
 
-type Superseded = Arc<std::sync::Mutex<Vec<Arc<dyn ComputationBootstrapProvider>>>>;
+type Superseded = Arc<std::sync::Mutex<Vec<Arc<dyn SubscriberBootstrapProvider>>>>;
 
 /// A graph bootstrap provider node for the paired SQLite factory, connected
 /// to the source's bootstrap input. Each session resolves the coordinator the
@@ -213,7 +210,7 @@ impl ComponentFactory for PairedProviderNode {
             Ok(Arc::new(GatedProvider {
                 inner,
                 gate: gates.get(&origin).cloned(),
-            }) as Arc<dyn ComputationBootstrapProvider>)
+            }) as Arc<dyn SubscriberBootstrapProvider>)
         });
         let description = self
             .node
@@ -389,7 +386,7 @@ async fn graph_with_options(
         .clone();
     for name in &names {
         let indexes_id = format!("{name}-indexes");
-        let indexes: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+        let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
             indexes.join(name),
             RocksIndexOptions::new(
                 false,
@@ -544,7 +541,7 @@ async fn snapshot_live_restart() -> Result<()> {
                     "snapshot source startup (dynamic={dynamic}): {:?}",
                     opened
                         .core
-                        .computation_control()
+                        .graph_control()
                         .map(|control| control.observed())
                 )
             })??;
@@ -628,7 +625,7 @@ async fn snapshot_live_restart() -> Result<()> {
                     "snapshot restarted source startup (dynamic={dynamic}): {:?}",
                     restarted
                         .core
-                        .computation_control()
+                        .graph_control()
                         .map(|control| control.observed())
                 )
             })??;
@@ -1174,7 +1171,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
                     "strict incomplete startup (dynamic={dynamic}, cancel={cancel}): {:?}",
                     strict
                         .core
-                        .computation_control()
+                        .graph_control()
                         .map(|control| control.observed())
                 )
             });
@@ -1203,7 +1200,7 @@ async fn incomplete_initialization(cancel: bool) -> Result<()> {
                     "reconstructed source startup (dynamic={dynamic}, cancel={cancel}): {:?}",
                     recovered
                         .core
-                        .computation_control()
+                        .graph_control()
                         .map(|control| control.observed())
                 )
             })??;

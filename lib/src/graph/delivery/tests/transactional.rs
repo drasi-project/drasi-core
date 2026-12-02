@@ -391,10 +391,10 @@ async fn failed_state_rollback_preserves_both_causes_and_prevents_retries() -> a
         .deliver_transactional(&batch, &handler)
         .await
         .unwrap_err();
-    let Some(ComputationQueryError::Rollback { failure, rollback }) = error.downcast_ref() else {
+    let Some(QueryExecutionError::Rollback { failure, rollback }) = error.downcast_ref() else {
         panic!("rollback failure was lost: {error:#}");
     };
-    let ComputationQueryError::Index(IndexError::Other(cause)) = failure.as_ref() else {
+    let QueryExecutionError::Index(IndexError::Other(cause)) = failure.as_ref() else {
         panic!("handling failure was lost: {failure:?}");
     };
     let Some(DeliveryError::Handling { source, .. }) = cause.downcast_ref() else {
@@ -429,7 +429,7 @@ struct StatefulSink {
 }
 
 #[async_trait]
-impl ComputationComponent for StatefulSink {
+impl Component for StatefulSink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -532,7 +532,7 @@ async fn damaged_handling_modes_reject_before_state_mutation() -> anyhow::Result
         let metadata_key = delivery.metadata_key();
         delivery.shutdown().await?;
         drop(delivery);
-        let transaction = ComputationTransaction::try_new(indexes(path.path()).await)?;
+        let transaction = Transaction::try_new(indexes(path.path()).await)?;
         let outbox = transaction.resources().outbox_writer().expect("outbox");
         transaction
             .run(async {

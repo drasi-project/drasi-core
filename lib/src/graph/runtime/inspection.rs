@@ -95,10 +95,7 @@ impl Runtime {
         }
     }
 
-    pub(crate) async fn query_inspector(
-        &self,
-        id: &ComponentId,
-    ) -> anyhow::Result<ComputationInspector> {
+    pub(crate) async fn query_inspector(&self, id: &ComponentId) -> anyhow::Result<GraphInspector> {
         let publication = self.control()?.registry_snapshot();
         self.query_observation_at(&publication, id)?;
         self.inspector()
@@ -305,14 +302,14 @@ impl Runtime {
             .collect()
     }
 
-    pub(crate) async fn inventory(&self) -> anyhow::Result<ComputationInventory> {
+    pub(crate) async fn inventory(&self) -> anyhow::Result<GraphInventory> {
         let publication = self.control()?.registry_snapshot();
-        let root = ComputationScope::root(publication.desired.id.clone());
-        let mut inventory = ComputationInventory::new(self.config.id.as_str());
+        let root = GraphScope::root(publication.desired.id.clone());
+        let mut inventory = GraphInventory::new(self.config.id.as_str());
         inventory.insert(
             root.clone(),
             None,
-            ComputationTopology::new(&publication.desired, &publication.observed),
+            GraphTopology::new(&publication.desired, &publication.observed),
         )?;
         for id in self.query_declarations_at(&publication)?.into_keys() {
             if let Some(providers) = publication.desired.specifications[&id]
@@ -322,7 +319,7 @@ impl Runtime {
                 for provider in providers {
                     inventory.links.insert(ScopedGraphEntityLink {
                         from: root.entity(GraphEntityId::Resource(
-                            ComputationPipelineBuilder::index_resource_id(&id)?,
+                            PipelineBuilder::index_resource_id(&id)?,
                         )),
                         to: root.entity(GraphEntityId::Resource(provider.clone())),
                         kind: GraphEntityLinkKind::UsesResource,
@@ -901,7 +898,7 @@ impl Runtime {
             }
         }
         // Queries assembled outside the declared query path, such as by
-        // `computation_pipeline()`, are reported with their inputs too.
+        // `pipeline()`, are reported with their inputs too.
         let mut assembled = BTreeSet::new();
         for node in publication
             .desired

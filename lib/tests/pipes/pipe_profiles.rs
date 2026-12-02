@@ -17,7 +17,7 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -25,8 +25,8 @@ use std::sync::{
 };
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 #[tokio::test]
 async fn broadcast_retains_exact_capacity_and_reports_lag_without_faking_backpressure() {
@@ -316,7 +316,7 @@ struct DrainingSource {
 }
 
 #[async_trait]
-impl ComputationComponent for DrainingSource {
+impl Component for DrainingSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -360,7 +360,7 @@ struct PrimedSink {
 }
 
 #[async_trait]
-impl ComputationComponent for PrimedSink {
+impl Component for PrimedSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -408,7 +408,7 @@ async fn event_time_merge_orders_available_stream_heads_without_reordering_a_pro
     let completed = Arc::new(AtomicUsize::new(0));
     let ready = Arc::new(tokio::sync::Notify::new());
     let received = Received::default();
-    let mut builder = ComputationGraph::builder("event-time-merge")
+    let mut builder = Graph::builder("event-time-merge")
         .fixture_sink(Box::new(PrimedSink {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")

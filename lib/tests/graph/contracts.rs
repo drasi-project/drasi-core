@@ -897,7 +897,7 @@ impl Lifecycle {
 macro_rules! component_lifecycle {
     ($component:ty) => {
         #[async_trait]
-        impl ComputationComponent for $component {
+        impl Component for $component {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

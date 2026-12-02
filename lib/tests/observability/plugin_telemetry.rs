@@ -9,8 +9,8 @@ use std::{sync::Arc, time::Duration};
 
 const PROBE_ID: &str = "00000000-0000-4000-8000-000000000001";
 
-fn graph(recorder: &RecordingMetrics, instance: &str) -> anyhow::Result<ComputationGraph> {
-    Ok(ComputationGraph::builder("plugin-graph")
+fn graph(recorder: &RecordingMetrics, instance: &str) -> anyhow::Result<Graph> {
+    Ok(Graph::builder("plugin-graph")
         .with_telemetry(
             TelemetryOptions::new(
                 TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false),
@@ -24,11 +24,7 @@ fn graph(recorder: &RecordingMetrics, instance: &str) -> anyhow::Result<Computat
         .build()?)
 }
 
-fn binding(
-    graph: &ComputationGraph,
-    instance: &str,
-    generation: u64,
-) -> anyhow::Result<PluginTelemetry> {
+fn binding(graph: &Graph, instance: &str, generation: u64) -> anyhow::Result<PluginTelemetry> {
     Ok(graph.telemetry().plugin_binding(
         TelemetryScope::graph(instance, "plugin-graph")?.component(
             ComponentId::try_new(PROBE_ID)?,

@@ -11,7 +11,7 @@ mod view;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use anyhow::Context;
-use drasi_contracts::ComputationQueryLanguage as QueryLanguage;
+use drasi_contracts::GraphQueryLanguage as QueryLanguage;
 use drasi_contracts::{
     ComponentSemanticKind, ComponentUpdateMode, GraphChangeCodec, PortId, QueryDescription,
     QueryExecutionSettings, QueryRecoveryPolicy, StreamId,

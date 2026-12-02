@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::Utc;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationQuery},
+    graph::{IndexProvider, QueryExecution},
     interface::{IndexError, SourceCheckpoint},
 };
 use drasi_query_common::{
@@ -33,11 +33,11 @@ use drasi_query_common::QueryOutputOwner;
 
 use super::QueryExecutionSettings;
 use super::{
-    ComponentCreationError, ComponentDescriptor, ComponentFactory, ComputationBootstrapProvider,
-    ComputationComponent, ConstructedComponent, EnvelopeCodec, GraphChangeCodec,
-    ImplementationIdentity, InputEnvelope, OutputEnvelope, PortId, QueryChangeCodec, QueryOptions,
-    QueryOutputMetadata, QueryPublicationMode, QueryRecoveryError, QueryRecoveryPolicy, StreamId,
-    SystemMetadata, Transformer, WakeupSource,
+    Component, ComponentCreationError, ComponentDescriptor, ComponentFactory, ConstructedComponent,
+    EnvelopeCodec, GraphChangeCodec, ImplementationIdentity, InputEnvelope, OutputEnvelope, PortId,
+    QueryChangeCodec, QueryOptions, QueryOutputMetadata, QueryPublicationMode, QueryRecoveryError,
+    QueryRecoveryPolicy, StreamId, SubscriberBootstrapProvider, SystemMetadata, Transformer,
+    WakeupSource,
 };
 use super::{QuerySourceProgress, SourceProgressSnapshot};
 
@@ -132,15 +132,15 @@ pub struct ContinuousQueryTransformer {
     definition: ContinuousQueryDefinition,
     projector: super::ResultNodeProjector,
     descriptor: ComponentDescriptor,
-    provider: Arc<dyn ComputationIndexProvider>,
-    query: Option<ComputationQuery>,
+    provider: Arc<dyn IndexProvider>,
+    query: Option<QueryExecution>,
     recovery_contract: super::ComponentRecovery,
     results: QueryOutputOwner,
     output_reader: Arc<super::query_output::QueryOutputProvider>,
     codec: EnvelopeCodec,
     failure: Arc<AtomicBool>,
     options: QueryOptions,
-    bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     bootstrap_complete: AtomicBool,
     watermarks: Mutex<HashMap<drasi_core::interface::CheckpointKey, u64>>,
     input_producers:
@@ -184,21 +184,21 @@ pub struct ContinuousQueryTransformer {
     /// `bootstrap` is the graph-edge provider selected at the last start.
     graph_bootstrap: bool,
     /// Provider supplied at construction for inputs without bootstrap edges.
-    resource_bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    resource_bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     local_seed: bool,
 }
 
 impl ContinuousQueryTransformer {
     pub async fn new(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> anyhow::Result<Self> {
         Self::new_with_options(definition, provider, QueryOptions::default()).await
     }
 
     pub async fn new_with_options(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         options: QueryOptions,
     ) -> anyhow::Result<Self> {
         Self::new_configured(
@@ -213,7 +213,7 @@ impl ContinuousQueryTransformer {
 
     pub async fn new_configured(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         options: QueryOptions,
         execution: QueryExecutionSettings,
         middleware: Option<Arc<drasi_core::middleware::MiddlewareTypeRegistry>>,
@@ -222,7 +222,7 @@ impl ContinuousQueryTransformer {
     }
     async fn construct(
         definition: ContinuousQueryDefinition,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         options: QueryOptions,
         execution: QueryExecutionSettings,
         middleware: Option<Arc<drasi_core::middleware::MiddlewareTypeRegistry>>,
@@ -411,11 +411,8 @@ impl ContinuousQueryTransformer {
                     (&configuration.query_language, self.definition.language),
                     (
                         crate::config::QueryLanguage::Cypher,
-                        ComputationQueryLanguage::Cypher
-                    ) | (
-                        crate::config::QueryLanguage::GQL,
-                        ComputationQueryLanguage::Gql
-                    )
+                        GraphQueryLanguage::Cypher
+                    ) | (crate::config::QueryLanguage::GQL, GraphQueryLanguage::Gql)
                 )
                 && serde_json::to_value(QueryExecutionSettings::from_configuration(
                     &configuration
@@ -476,7 +473,7 @@ impl ContinuousQueryTransformer {
         if self.bootstrap_complete.load(Ordering::Acquire) {
             edges.mark_completed();
         }
-        let provider: Arc<dyn ComputationBootstrapProvider> = match &self.resource_bootstrap {
+        let provider: Arc<dyn SubscriberBootstrapProvider> = match &self.resource_bootstrap {
             None => edges,
             Some(resource) => Arc::new(super::CompositeBootstrapProvider::new(
                 self.recovery_scope.to_string(),
@@ -495,14 +492,14 @@ impl ContinuousQueryTransformer {
     }
 
     /// Use one component-wide seed instead of asking the connected inputs for state.
-    pub fn with_bootstrap(mut self, provider: Arc<dyn ComputationBootstrapProvider>) -> Self {
+    pub fn with_bootstrap(mut self, provider: Arc<dyn SubscriberBootstrapProvider>) -> Self {
         self.local_seed = true;
         self.with_input_bootstrap_resource(provider)
     }
 
     fn with_input_bootstrap_resource(
         mut self,
-        provider: Arc<dyn ComputationBootstrapProvider>,
+        provider: Arc<dyn SubscriberBootstrapProvider>,
     ) -> Self {
         self.api_view.take();
         self.resource_bootstrap = Some(provider.clone());
@@ -638,7 +635,7 @@ impl ContinuousQueryTransformer {
             &self.execution,
             self.middleware.clone(),
         )?;
-        let query = ComputationQuery::try_build(builder, resources).await?;
+        let query = QueryExecution::try_build(builder, resources).await?;
         let checkpoint = query.resources().checkpoint_store().cloned();
         self.query = Some(query);
         self.bind_query_observer(crate::observability::QueryPhase::Bootstrap, false)?;
@@ -693,7 +690,7 @@ impl ContinuousQueryTransformer {
         Ok(())
     }
 
-    fn query(&self) -> anyhow::Result<&ComputationQuery> {
+    fn query(&self) -> anyhow::Result<&QueryExecution> {
         self.query
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("query requires reconstruction"))
@@ -1311,7 +1308,7 @@ impl Drop for ContinuousQueryTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for ContinuousQueryTransformer {
+impl Component for ContinuousQueryTransformer {
     fn bind_bootstrap(&mut self, ports: super::BootstrapPorts) {
         self.snapshot_server.bind(ports.clone());
         self.bootstrap_ports = ports;
@@ -1338,7 +1335,7 @@ impl ComputationComponent for ContinuousQueryTransformer {
     #[cfg(feature = "test-support")]
     fn bind_query_test_support(
         &mut self,
-        inspector: &super::ComputationInspector,
+        inspector: &super::GraphInspector,
         generation: super::ComponentGeneration,
     ) {
         if let Some(control) = self
@@ -1436,8 +1433,8 @@ impl ComputationComponent for ContinuousQueryTransformer {
         let mut configuration = serde_json::json!({
             "query": self.definition.query,
             "language": match self.definition.language {
-                ComputationQueryLanguage::Cypher => "cypher",
-                ComputationQueryLanguage::Gql => "gql",
+                GraphQueryLanguage::Cypher => "cypher",
+                GraphQueryLanguage::Gql => "gql",
             },
             "stream": self.definition.output_stream,
             "outbox_capacity": self.definition.outbox_capacity,
@@ -1554,7 +1551,7 @@ impl ComputationComponent for ContinuousQueryTransformer {
             || self
                 .query
                 .as_ref()
-                .is_some_and(ComputationQuery::recovery_required)
+                .is_some_and(QueryExecution::recovery_required)
         {
             if let Some(query) = &self.query {
                 query.shutdown().await?;
@@ -1753,7 +1750,7 @@ impl Transformer for ContinuousQueryTransformer {
                 self.begin_non_atomic().await?;
                 let prepared = Mutex::new(None);
                 let owner = &*self;
-                let hook = |due: Arc<drasi_core::graph::ComputationFutureResult>| {
+                let hook = |due: Arc<drasi_core::graph::FutureResult>| {
                     let prepared = &prepared;
                     async move {
                         let sequence = QueryOperation::output_sequence(

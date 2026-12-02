@@ -75,7 +75,7 @@ struct TestTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for TestTransformer {
+impl PluginComponent for TestTransformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }

@@ -625,7 +625,7 @@ impl PluginComponentFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
         options: DeliveryOptions,
         inputs: Vec<InputBinding>,
     ) -> anyhow::Result<super::PluginConsumerProxy> {
@@ -643,7 +643,7 @@ impl PluginComponentFactory {
         &self,
         request: CreateRequest,
         mut bindings: Bindings,
-        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
         options: DeliveryOptions,
     ) -> anyhow::Result<super::PluginConsumerProxy> {
         let scope = request
@@ -739,7 +739,7 @@ impl PluginComponentFactory {
         id: ComponentId,
         configuration: serde_json::Value,
         scope: Scope,
-        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
     ) -> anyhow::Result<PluginComponentProxy> {
         self.create_component_with_processing_resource(
             id,

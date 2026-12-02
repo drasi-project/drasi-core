@@ -8,12 +8,12 @@ use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::Arc, time:
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{graph::*, DrasiLib};
 use tokio::sync::{mpsc, Semaphore};
@@ -23,8 +23,8 @@ const SINK: &str = "2aa60a0d-8a91-494f-aa5f-dd44ee08d5fc";
 const CLIENT: &str = "06ff2239-dcf0-4b6a-9790-a2bd716f1e2d";
 const INSTANCE: &str = "feedback-shutdown-repro";
 
-fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbComputationProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbGraphIndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -122,7 +122,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -198,7 +198,7 @@ struct ScheduledRelay {
 }
 
 #[async_trait]
-impl ComputationComponent for ScheduledRelay {
+impl Component for ScheduledRelay {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -234,7 +234,7 @@ impl Transformer for ScheduledRelay {
 }
 
 #[async_trait]
-impl ComputationComponent for AcknowledgingSink {
+impl Component for AcknowledgingSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -274,7 +274,7 @@ impl EnvelopeSink for AcknowledgingSink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -423,7 +423,7 @@ async fn scenario(
         .await
         .expect("initial admission");
     assert!(matches!(receive.recv().await, Some(Event::CallbackEntered)));
-    let control = core.computation_control().expect("graph control");
+    let control = core.graph_control().expect("graph control");
 
     let error = if stop_during_callback {
         let mut observed = control.subscribe_observed();
@@ -822,7 +822,7 @@ async fn full_journal_with_independent_consumer(batched: bool) {
         .await
         .expect("start callback");
     assert!(matches!(receive.recv().await, Some(Event::CallbackEntered)));
-    let control = core.computation_control().expect("control");
+    let control = core.graph_control().expect("control");
     let mut observed = control.subscribe_observed();
     let shutdown = core.shutdown();
     tokio::pin!(shutdown);

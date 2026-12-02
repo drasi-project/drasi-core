@@ -10,14 +10,14 @@ use drasi_bridge_common::{
     TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport,
 };
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::DrasiLib;
 use sha2::{Digest, Sha256};
@@ -328,7 +328,7 @@ struct AdmissionInput {
 }
 
 #[async_trait]
-impl ComputationComponent for AdmissionInput {
+impl Component for AdmissionInput {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -622,8 +622,8 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let provider: Arc<dyn ComputationIndexProvider> =
-            Arc::new(RocksDbComputationProvider::new(
+        let provider: Arc<dyn IndexProvider> =
+            Arc::new(RocksDbGraphIndexProvider::new(
                 directory.join("sender"),
                 RocksIndexOptions::new(
                     false,
@@ -718,7 +718,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             ensure!(
                 Instant::now() < deadline && proxy.0.try_wait()?.is_none(),
                 "proxy did not observe a committed receipt; sender={:?}; Linux={:?}; proxy={}; Linux log={}",
-                core.computation_control()?.observed(),
+                core.graph_control()?.observed(),
                 peer.status(),
                 std::fs::read_to_string(directory.join("proxy.log"))?,
                 std::fs::read_to_string(&peer.diagnostics)?
@@ -758,7 +758,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             ensure!(
                 Instant::now() < deadline,
                 "durable network handling did not finish: {:?}",
-                core.computation_control()?.observed()
+                core.graph_control()?.observed()
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -777,7 +777,7 @@ fn durable_tls_cross_os_faults_reopen_and_independent_peer_ownership() -> Result
             .await
             .is_err());
         }
-        let control_graph = core.computation_control()?;
+        let control_graph = core.graph_control()?;
         control_graph
             .quiesce_components(
                 control_graph.desired_snapshot().revision,

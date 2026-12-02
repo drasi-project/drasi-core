@@ -115,7 +115,7 @@ struct Provider {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for Provider {
+impl SubscriberBootstrapProvider for Provider {
     async fn prepare_with_state(
         &self,
         state: &dyn BootstrapState,
@@ -123,10 +123,10 @@ impl ComputationBootstrapProvider for Provider {
         state.write(Bytes::from_static(b"intent")).await?;
         Ok(BootstrapPreparation::Ready)
     }
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         let fail = self.fail;
         let n = self.rows;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: stream::iter((1..=n).map(move |i| {
                 anyhow::ensure!(!fail || i != n, "provider stopped mid-scan");
                 row(i)

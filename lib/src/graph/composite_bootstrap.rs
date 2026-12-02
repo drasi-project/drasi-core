@@ -20,8 +20,8 @@ use tokio::sync::{watch, Mutex as AsyncMutex};
 
 use super::{
     query_bootstrap::validate_bootstrap_state, BootstrapPreparation, BootstrapRetirement,
-    BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId, ComputationBootstrapProvider,
-    ComputationBootstrapSnapshot, ResourceCleanup, ResourceId, SourceProgressReader,
+    BootstrapSnapshot, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
+    ResourceCleanup, ResourceId, SourceProgressReader, SubscriberBootstrapProvider,
 };
 
 pub const MAX_COMPOSITE_BOOTSTRAP_PROVIDERS: usize = 32;
@@ -40,7 +40,7 @@ type SnapshotStream = Pin<Box<dyn Stream<Item = Result<ChangeEnvelope>> + Send>>
 
 struct Member {
     id: ResourceId,
-    provider: Arc<dyn ComputationBootstrapProvider>,
+    provider: Arc<dyn SubscriberBootstrapProvider>,
     reader: Option<SourceProgressReader>,
 }
 
@@ -215,7 +215,7 @@ impl CompositeBootstrapProvider {
         instance: impl Into<String>,
         graph: impl Into<String>,
         component: ComponentId,
-        providers: Vec<(ResourceId, Arc<dyn ComputationBootstrapProvider>)>,
+        providers: Vec<(ResourceId, Arc<dyn SubscriberBootstrapProvider>)>,
     ) -> Result<Self> {
         let instance = instance.into();
         let graph = graph.into();
@@ -450,7 +450,7 @@ impl CompositeBootstrapProvider {
     async fn snapshot_operation(
         &self,
         parent: Option<StateScope<'_>>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    ) -> Result<BootstrapSnapshot> {
         let _operation = self.control.operation.lock().await;
         self.available()?;
         self.validate_children()?;
@@ -493,7 +493,7 @@ impl CompositeBootstrapProvider {
         };
         run.phase.store(STREAMING, Ordering::Release);
         operation.complete = true;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(Cursor { run }),
             watermarks,
         })
@@ -602,7 +602,7 @@ impl Drop for Cursor {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for CompositeBootstrapProvider {
+impl SubscriberBootstrapProvider for CompositeBootstrapProvider {
     fn bind_bootstrap_trace(&self, trace: crate::observability::BootstrapTrace) -> Result<()> {
         for member in &self.members {
             member.provider.bind_bootstrap_trace(trace.clone())?;
@@ -649,20 +649,14 @@ impl ComputationBootstrapProvider for CompositeBootstrapProvider {
             }
         }
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.snapshot_operation(None).await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         self.snapshot_operation(Some(StateScope::Borrowed(state)))
             .await
     }
-    async fn open_snapshot(
-        &self,
-        state: Arc<dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn open_snapshot(&self, state: Arc<dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         self.snapshot_operation(Some(StateScope::Scan(state))).await
     }
     async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {
@@ -845,7 +839,7 @@ impl Drop for Retirement {
 #[async_trait]
 impl ResourceCleanup for CompositeBootstrapProvider {
     async fn shutdown(&self) -> Result<()> {
-        <Self as ComputationBootstrapProvider>::stop(self).await
+        <Self as SubscriberBootstrapProvider>::stop(self).await
     }
 }
 

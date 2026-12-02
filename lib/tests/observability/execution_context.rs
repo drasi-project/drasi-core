@@ -3,10 +3,9 @@
 
 #![cfg(test)]
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::{
     graph::*,
     observability::{
@@ -14,6 +13,7 @@ use drasi_lib::{
         TelemetryOptions, TelemetryProfile, TelemetrySettings, TraceContextV1,
     },
 };
+use graph_support::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;
 use tracing_subscriber::prelude::*;
@@ -244,7 +244,7 @@ struct Probe {
 }
 
 #[async_trait]
-impl ComputationComponent for Probe {
+impl Component for Probe {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -289,7 +289,7 @@ async fn graph_scenario(instance: &str, seed: u8) {
     let sibling = Received::default();
     let graph_id = format!("graph-{instance}");
     let runtime_instance = graph_id.clone();
-    let mut graph = ComputationGraph::builder(graph_id.clone())
+    let mut graph = Graph::builder(graph_id.clone())
         .with_component_logging(logging.clone())
         .with_telemetry(
             TelemetryOptions::new(

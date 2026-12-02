@@ -270,8 +270,8 @@ impl DurableBootstrapProvider for LiveStartProvider {
     async fn snapshot(
         &self,
         _state: Option<&dyn drasi_contracts::BootstrapState>,
-    ) -> anyhow::Result<drasi_contracts::ComputationBootstrapSnapshot> {
-        Ok(drasi_contracts::ComputationBootstrapSnapshot {
+    ) -> anyhow::Result<drasi_contracts::BootstrapSnapshot> {
+        Ok(drasi_contracts::BootstrapSnapshot {
             changes: Box::pin(futures::stream::empty()),
             watermarks: Vec::new(),
         })

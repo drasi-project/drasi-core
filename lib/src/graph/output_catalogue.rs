@@ -15,7 +15,7 @@
 //! Generic discovery and reading of source, query and transformer outputs.
 //!
 //! The catalogue owns nothing. It resolves the providers that components
-//! registered per output port (see [`ComputationComponent::output_readers`]),
+//! registered per output port (see [`Component::output_readers`]),
 //! as captured from the graph's coherent registry publication. Handles carry
 //! the graph run, component generation and reader epoch they resolved; every read re-checks
 //! them against the current publication, so a stopped, restarted or replaced

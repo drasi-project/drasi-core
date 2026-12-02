@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
+use drasi_core::{graph::IndexProvider, interface::FailureMode};
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::{self as sdk};
@@ -123,7 +123,7 @@ struct Sink {
     seen: Arc<Mutex<Vec<u64>>>,
 }
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -180,7 +180,7 @@ fn only_declared_admission_grants_its_resource() -> Result<()> {
 async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = Arc::new(
-        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
             directory.path(),
             drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
@@ -223,7 +223,7 @@ async fn admission_uses_graph_commit_and_revokes_retained_callbacks() -> Result<
     spec.dependencies
         .insert(Arc::from("admission"), vec![resource.clone()]);
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let mut graph = ComputationGraph::builder("graph")
+    let mut graph = Graph::builder("graph")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,

@@ -23,7 +23,7 @@ use rocksdb::{Direction, IteratorMode};
 
 use crate::{live_results::LIVE_RESULTS_CF, outbox::OUTBOX_CF, IndexDb, RocksDbSessionState};
 
-use drasi_core::graph::ComputationIoScope as BlockingScope;
+use drasi_core::graph::BlockingScope;
 
 fn prefix(storage_key: &str) -> Result<Vec<u8>, IndexError> {
     if storage_key.is_empty() || storage_key.contains('\0') {
@@ -73,13 +73,13 @@ fn rows(
     Ok(result)
 }
 
-pub(super) struct ComputationOutboxWriter {
+pub(super) struct ScopedOutboxWriter {
     db: Arc<IndexDb>,
     session: Arc<RocksDbSessionState>,
     work: Arc<BlockingScope>,
 }
 
-impl ComputationOutboxWriter {
+impl ScopedOutboxWriter {
     pub(super) fn new(
         db: Arc<IndexDb>,
         session: Arc<RocksDbSessionState>,
@@ -90,7 +90,7 @@ impl ComputationOutboxWriter {
 }
 
 #[async_trait]
-impl OutboxWriter for ComputationOutboxWriter {
+impl OutboxWriter for ScopedOutboxWriter {
     async fn read_page(
         &self,
         query_id: &OutputPartition,
@@ -239,13 +239,13 @@ impl OutboxWriter for ComputationOutboxWriter {
     }
 }
 
-pub(super) struct ComputationLiveResultsWriter {
+pub(super) struct ScopedLiveResultsWriter {
     db: Arc<IndexDb>,
     session: Arc<RocksDbSessionState>,
     work: Arc<BlockingScope>,
 }
 
-impl ComputationLiveResultsWriter {
+impl ScopedLiveResultsWriter {
     pub(super) fn new(
         db: Arc<IndexDb>,
         session: Arc<RocksDbSessionState>,
@@ -256,7 +256,7 @@ impl ComputationLiveResultsWriter {
 }
 
 #[async_trait]
-impl LiveResultsWriter for ComputationLiveResultsWriter {
+impl LiveResultsWriter for ScopedLiveResultsWriter {
     async fn apply_mutations(
         &self,
         query_id: &ComponentId,

@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -17,7 +17,7 @@ struct Burst {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for Burst {
+impl Component for Burst {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -48,7 +48,7 @@ struct Capture {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -122,7 +122,7 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
     let (output, mut received) = tokio::sync::mpsc::channel(8);
     let source_output = Endpoint::new(source_id.clone(), PortId::try_new("out")?);
     let query_output = Endpoint::new(query_id.clone(), PortId::try_new("out")?);
-    let mut graph = ComputationGraph::builder("order")
+    let mut graph = Graph::builder("order")
         .declare_resource(ResourceSpecification {
             id: queue_id.clone(),
             role: ResourceRole::Pipe,
@@ -140,7 +140,7 @@ async fn backwards_timestamps_do_not_skip_unprocessed_source_changes() -> Result
             indexes,
             QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             ),
         )?
         .declare_resource(ResourceSpecification {

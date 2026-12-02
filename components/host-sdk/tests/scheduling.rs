@@ -20,10 +20,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::PhysicalClock;
 use drasi_core::{
-    graph::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, ComputationTransaction,
-        TransactionDomain,
-    },
+    graph::{BundleResource, IndexBundle, IndexProvider, Transaction, TransactionDomain},
     interface::{
         FutureQueue, IndexError, IndexSet, OutboxPageLimits, SessionControl, StorageDurability,
     },
@@ -33,7 +30,7 @@ use drasi_host_sdk::plugins::{
     self, PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginProcessingResource,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use futures::FutureExt;
@@ -111,8 +108,8 @@ fn factory(loaded: bool) -> Result<Arc<PluginComponentFactory>> {
         .context("missing real non-query scheduling factory")
 }
 
-fn provider(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -124,7 +121,7 @@ fn provider(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
 
 async fn create(
     loaded: bool,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     clock: Arc<Clock>,
     fail_input: bool,
     fail_due: bool,
@@ -232,7 +229,7 @@ struct Stored {
 }
 
 async fn stored(path: &Path) -> Result<Stored> {
-    let owner = ComputationTransaction::try_new(
+    let owner = Transaction::try_new(
         provider(path)?
             .create_indexes(GRAPH, &component_id()?)
             .await?,
@@ -407,7 +404,7 @@ struct CommitSignals {
 }
 
 struct ObservedProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     signals: Arc<CommitSignals>,
 }
 
@@ -490,14 +487,14 @@ async fn commit_boundary(loaded: bool) -> Result<()> {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for ObservedProvider {
+impl IndexProvider for ObservedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
-        let build = || -> Result<ComputationIndexes> {
+        let build = || -> Result<IndexBundle> {
             let indexes = original.indexes();
             let control: Arc<dyn SessionControl> = Arc::new(ObservedSession {
                 inner: indexes.session_control.clone(),
@@ -505,7 +502,7 @@ impl ComputationIndexProvider for ObservedProvider {
                 signals: self.signals.clone(),
             });
             let domain = TransactionDomain::new(control.clone());
-            Ok(ComputationIndexes::try_new(
+            Ok(IndexBundle::try_new(
                 IndexSet {
                     element_index: indexes.element_index.clone(),
                     archive_index: indexes.archive_index.clone(),
@@ -514,15 +511,15 @@ impl ComputationIndexProvider for ObservedProvider {
                     session_control: control,
                 },
                 Some(domain.clone()),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     original.checkpoint_store().context("checkpoints")?.clone(),
                     &domain,
                 )),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     original.outbox_writer().context("outbox")?.clone(),
                     &domain,
                 )),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     original.live_results_writer().context("rows")?.clone(),
                     &domain,
                 )),
@@ -545,7 +542,7 @@ struct Source {
     envelope: Option<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -569,7 +566,7 @@ struct Capture {
     outputs: mpsc::UnboundedSender<OutputEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -621,7 +618,7 @@ async fn automatic_graph(loaded: bool) -> Result<()> {
         .insert("processing".into(), vec![resource.clone()]);
     let original = input("one", "request", 7, 1)?;
     let (outputs, mut received) = mpsc::unbounded_channel();
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,

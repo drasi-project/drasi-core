@@ -18,14 +18,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;
-use drasi_core::{graph::ComputationIndexProvider, interface::StorageDurability};
+use drasi_core::{graph::IndexProvider, interface::StorageDurability};
 use drasi_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, IndexProviderFactory, IndexProviderRequest,
     PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
 };
 use serde_json::Value;
 
-use super::GarnetComputationProvider;
+use super::GarnetGraphIndexProvider;
 
 /// The provider kind.
 pub const GARNET_INDEXES: &str = "drasi.garnet/indexes";
@@ -70,7 +70,7 @@ fn configuration() -> anyhow::Result<ConfigDefinition> {
     ])
 }
 
-/// Creates [`GarnetComputationProvider`]s.
+/// Creates [`GarnetGraphIndexProvider`]s.
 pub struct GarnetIndexFactory;
 
 fn settings(configuration: &Value) -> anyhow::Result<(String, bool, StorageDurability)> {
@@ -115,10 +115,10 @@ impl IndexProviderFactory for GarnetIndexFactory {
     async fn create(
         &self,
         request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn ComputationIndexProvider>> {
+    ) -> anyhow::Result<Arc<dyn IndexProvider>> {
         let (connection, archive, durability) = settings(&request.request.configuration)?;
         Ok(Arc::new(
-            GarnetComputationProvider::new(connection, archive).with_durability(durability),
+            GarnetGraphIndexProvider::new(connection, archive).with_durability(durability),
         ))
     }
 }

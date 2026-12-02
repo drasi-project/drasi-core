@@ -462,7 +462,7 @@ No opaque provider object is inferred from its type or serialized as a pointer.
 Plugin factories come from libraries loaded or linked through the Host SDK; a
 library of any other ABI is rejected.
 
-Single recipe declarations use `add_computation_component`; preconstructed
+Single recipe declarations use `add_component`; preconstructed
 objects use `ComponentBatch`.
 `GraphConfigurationSnapshot::reconstructible_topology()` exports explicit
 component/resource/pipe recipes and preserves secret references, rejecting opaque

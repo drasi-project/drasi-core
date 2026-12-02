@@ -253,7 +253,7 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
         state.error.is_none() && state.resource_errors.is_empty(),
         "reconciliation failed: {state:?}"
     );
-    for (id, component) in core.computation_control()?.observed().components.iter() {
+    for (id, component) in core.graph_control()?.observed().components.iter() {
         anyhow::ensure!(
             component.failure.is_none(),
             "component {id} failed: {:?}",
@@ -266,7 +266,7 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
 struct PluginService(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for PluginService {
+impl Component for PluginService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -283,7 +283,7 @@ impl ComputationComponent for PluginService {
 }
 
 #[async_trait]
-impl ComputationService for PluginService {
+impl Service for PluginService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }

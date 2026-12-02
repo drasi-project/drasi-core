@@ -3,8 +3,8 @@
 
 use super::*;
 use drasi_contracts::{
-    ComputationQueryLanguage, GraphProducerIdentity, GraphProducerProgress, OutputCursor,
-    OutputEnvelope, OutputReplay, OutputSnapshot, PortId, QueryChangeCodec, QueryDescription,
+    GraphProducerIdentity, GraphProducerProgress, GraphQueryLanguage, OutputCursor, OutputEnvelope,
+    OutputReplay, OutputSnapshot, PortId, QueryChangeCodec, QueryDescription,
     QueryExecutionSettings, QueryOutputMetadata, QueryRecoveryIdentity, StreamId, SystemMetadata,
 };
 use std::{
@@ -68,7 +68,7 @@ fn reader(observations: bool) -> anyhow::Result<(ComponentId, Arc<Reader>)> {
         graph_id: "graph".into(),
         id: id.clone(),
         query: "MATCH (n) RETURN n".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream.clone(),
         outbox_capacity: NonZeroUsize::new(8).expect("positive capacity"),
     };

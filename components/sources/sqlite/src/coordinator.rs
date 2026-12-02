@@ -22,9 +22,8 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::{
-    BootstrapLabels, BootstrapPreparation, BootstrapProtocol, BootstrapState, BootstrapWatermark,
-    ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, SourceCatchUp, SourceProgressView,
-    StreamId,
+    BootstrapLabels, BootstrapPreparation, BootstrapProtocol, BootstrapSnapshot, BootstrapState,
+    BootstrapWatermark, ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::{
     Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
@@ -342,10 +341,7 @@ impl DurableBootstrapProvider for Provider {
     fn has_pending_snapshot(&self) -> Result<bool> {
         Ok(false)
     }
-    async fn snapshot(
-        &self,
-        state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         let state =
             state.context("SQLite paired bootstrap requires its actual query-owned state")?;
         self.ensure_source_owner()?;
@@ -356,7 +352,7 @@ impl DurableBootstrapProvider for Provider {
                     reader,
                     |mut reader| async move { Ok(reader.next().await?.map(|change| (change, reader))) },
                 ));
-            return Ok(ComputationBootstrapSnapshot {
+            return Ok(BootstrapSnapshot {
                 changes,
                 watermarks: Vec::new(),
             });
@@ -368,7 +364,7 @@ impl DurableBootstrapProvider for Provider {
                 Ok(reader.next().await?.map(|change| (change, reader)))
             }),
         );
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes,
             watermarks: Vec::new(),
         })

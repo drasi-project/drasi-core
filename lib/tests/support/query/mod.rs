@@ -10,13 +10,12 @@ pub mod plugin_query;
 
 use std::sync::{Arc, OnceLock};
 
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::graph::{
-    ComponentFactory, ComponentName, ComponentSpecification, ComputationGraphBuilder,
-    ContinuousQueryDefinition, FactoryRegistry, GraphResult, ImplementationIdentity,
-    QueryIndexProviderResource, QueryPublicationMode, ResourceId, ResourceOwnership, ResourceRole,
-    ResourceSpecification,
+    ComponentFactory, ComponentName, ComponentSpecification, ContinuousQueryDefinition,
+    FactoryRegistry, GraphBuilder, GraphResult, ImplementationIdentity, QueryIndexProviderResource,
+    QueryPublicationMode, ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification,
 };
 
 fn plugin() -> &'static Arc<PluginLibrary> {
@@ -69,8 +68,8 @@ pub fn query_specification(
                 "query": definition.query,
                 "stream": definition.output_stream.as_str(),
                 "language": match definition.language {
-                    drasi_lib::graph::ComputationQueryLanguage::Cypher => "cypher",
-                    drasi_lib::graph::ComputationQueryLanguage::Gql => "gql",
+                    drasi_lib::graph::GraphQueryLanguage::Cypher => "cypher",
+                    drasi_lib::graph::GraphQueryLanguage::Gql => "gql",
                 },
                 "outbox_capacity": definition.outbox_capacity.get(),
                 "publication": match publication {
@@ -88,12 +87,12 @@ pub fn query_specification(
 /// provider as the query's `indexes` resource. The query's output stream is
 /// bound to its `out` port.
 pub fn add_query(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     name: ComponentName,
     definition: &ContinuousQueryDefinition,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     publication: QueryPublicationMode,
-) -> GraphResult<ComputationGraphBuilder> {
+) -> GraphResult<GraphBuilder> {
     let indexes = ResourceId::try_new(format!("query-indexes/{}", definition.id))?;
     let mut specification = query_specification(definition, publication)?;
     specification

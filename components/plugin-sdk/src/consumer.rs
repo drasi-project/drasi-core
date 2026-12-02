@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::PluginComponent as ComputationComponent;
+use crate::PluginComponent;
 use crate::{abi, transport::Failure, wire, Component, HostTransactionContext};
 use async_trait::async_trait;
 use drasi_contracts::{
@@ -48,13 +48,13 @@ pub struct FactoryConsumer {
     pub mode: Option<ConsumerMode>,
 }
 
-pub trait PluginConsumer: ComputationComponent + DeliveryHandler {}
-impl<T: ComputationComponent + DeliveryHandler> PluginConsumer for T {}
+pub trait PluginConsumer: PluginComponent + DeliveryHandler {}
+impl<T: PluginComponent + DeliveryHandler> PluginConsumer for T {}
 
 /// Only the borrowed host context may hold commit-sensitive business state.
 /// No independent writes, external effects, workers or commit operation.
 #[async_trait]
-pub trait PluginTransactionalConsumer: ComputationComponent {
+pub trait PluginTransactionalConsumer: PluginComponent {
     async fn handle(
         &self,
         item: DeliveryItem<'_>,

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::{ComponentBatch, ComputationInfo};
+use super::{ComponentBatch, GraphInfo};
 use crate::error::OperationSubject;
 use crate::{ComponentId, ComponentName, DrasiError, DrasiLib, Result};
 
@@ -35,16 +35,16 @@ impl DrasiLib {
     /// Resolve a current name without interpreting UUID-shaped names as IDs.
     pub fn component_by_name(&self, name: &ComponentName) -> Result<super::ComponentHandle> {
         let handle = self
-            .computation_control()?
+            .graph_control()?
             .component_handle_by_name(name)
             .map_err(anyhow::Error::from)?;
-        let current = self.computation_runtime.component_handle(handle.id())?;
+        let current = self.graph_runtime.component_handle(handle.id())?;
         if current.generation() != handle.generation() {
             return Err(DrasiError::from(anyhow::Error::from(
                 super::GraphError::StaleGeneration,
             )));
         }
-        self.computation_runtime
+        self.graph_runtime
             .public_handle(current)
             .map_err(Into::into)
     }
@@ -55,7 +55,7 @@ impl DrasiLib {
         id: &ComponentId,
         name: ComponentName,
     ) -> Result<()> {
-        self.computation_runtime
+        self.graph_runtime
             .rename_owned(id.clone(), name)
             .await
             .map_err(Into::into)
@@ -71,7 +71,7 @@ impl DrasiLib {
     }
 
     /// Accept one factory definition, then construct it with its assigned UUID.
-    pub async fn create_computation_component(
+    pub async fn create_component(
         &self,
         definition: crate::management::ComponentDefinition,
     ) -> Result<super::ComponentHandle> {
@@ -121,21 +121,15 @@ impl DrasiLib {
     /// processing. Concurrent reconfiguration is detected and retried; status
     /// updates do not invalidate the captured configuration. Unresolved
     /// configuration changes report an error rather than returning mixed state.
-    pub async fn snapshot_computation_configuration(
-        &self,
-    ) -> Result<InstanceConfigurationSnapshot> {
+    pub async fn snapshot_graph_configuration(&self) -> Result<InstanceConfigurationSnapshot> {
         use super::GraphSelection;
         use std::collections::BTreeSet;
 
         self.state_guard.require_initialized()?;
-        let control = self.computation_control()?;
+        let control = self.graph_control()?;
         for _ in 0..3 {
             let root = control.registry_snapshot();
-            let instance = match self
-                .computation_runtime
-                .configuration_snapshot_at(&root)
-                .await
-            {
+            let instance = match self.graph_runtime.configuration_snapshot_at(&root).await {
                 Ok(instance) => instance,
                 Err(error) if !root.same_configuration_as(&control.registry_snapshot()) => {
                     log::debug!(
@@ -146,11 +140,7 @@ impl DrasiLib {
                 Err(error) => return Err(DrasiError::from(error)),
             };
             let mut query_members = BTreeSet::new();
-            for id in self
-                .computation_runtime
-                .query_declarations_at(&root)?
-                .keys()
-            {
+            for id in self.graph_runtime.query_declarations_at(&root)?.keys() {
                 query_members
                     .extend(super::runtime::graph_query::query_members(&root, id).into_keys());
             }
@@ -176,7 +166,7 @@ impl DrasiLib {
                 .cloned()
                 .collect();
             let infrastructure = self
-                .computation_runtime
+                .graph_runtime
                 .infrastructure_resources(&root, &declared)?;
             let graph_resources: Vec<_> = root
                 .desired
@@ -242,9 +232,9 @@ impl DrasiLib {
     }
 
     /// Access the instance controller for explicit port connections and inspection.
-    pub fn computation_control(&self) -> Result<super::GraphControl> {
+    pub fn graph_control(&self) -> Result<super::GraphControl> {
         self.state_guard.require_initialized()?;
-        self.computation_runtime
+        self.graph_runtime
             .public_control()
             .map_err(DrasiError::from)
     }
@@ -252,14 +242,14 @@ impl DrasiLib {
     /// Generic discovery and reading of the optional snapshot/replay providers
     /// that source, query and transformer outputs actually registered.
     pub fn output_catalogue(&self) -> Result<super::OutputCatalogue> {
-        Ok(super::OutputCatalogue::new(self.computation_control()?))
+        Ok(super::OutputCatalogue::new(self.graph_control()?))
     }
 
     pub fn component_by_id(&self, id: &ComponentId) -> Result<super::ComponentHandle> {
         self.state_guard.require_initialized()?;
-        self.computation_runtime
+        self.graph_runtime
             .component_handle(id)
-            .and_then(|handle| self.computation_runtime.public_handle(handle))
+            .and_then(|handle| self.graph_runtime.public_handle(handle))
             .map_err(|error| {
                 DrasiError::operation_failed(
                     "component",
@@ -274,9 +264,9 @@ impl DrasiLib {
     /// Inspect the instance's single ComputationGraph and host-known shared
     /// dependencies from one coherent publication. Private plugin internals
     /// are not inferred.
-    pub async fn inspect_computation_inventory(&self) -> Result<super::ComputationInventory> {
+    pub async fn inspect_inventory(&self) -> Result<super::GraphInventory> {
         self.state_guard.require_initialized()?;
-        self.computation_runtime
+        self.graph_runtime
             .inventory()
             .await
             .map_err(DrasiError::from)
@@ -285,36 +275,36 @@ impl DrasiLib {
     /// Inspect a query's internal graph, including its concrete index,
     /// bootstrap and pipe resources. An unrealized query exposes its parent
     /// declaration so its construction failure remains inspectable.
-    pub async fn inspect_query_computation_by_id(
+    pub async fn inspect_query_graph_by_id(
         &self,
         id: &ComponentId,
-    ) -> Result<super::ComputationInspector> {
+    ) -> Result<super::GraphInspector> {
         self.state_guard.require_initialized()?;
-        self.computation_runtime
+        self.graph_runtime
             .query_inspector(id)
             .await
             .map_err(|error| {
                 DrasiError::operation_failed(
                     "query",
                     OperationSubject::Id(id.clone()),
-                    "inspect_computation",
+                    "inspect_query_graph",
                     error.to_string(),
                 )
                 .with_cause(error)
             })
     }
 
-    pub async fn inspect_query_computation_by_name(
+    pub async fn inspect_query_graph_by_name(
         &self,
         name: &ComponentName,
-    ) -> Result<super::ComputationInspector> {
+    ) -> Result<super::GraphInspector> {
         let id = self.resolve_component_name(name, "query")?;
-        self.inspect_query_computation_by_id(&id).await
+        self.inspect_query_graph_by_id(&id).await
     }
 
     /// Add an owned component or factory declaration using the same node-first
     /// controller used by ordinary source, query and reaction additions.
-    pub async fn add_computation_component(
+    pub async fn add_component(
         &self,
         addition: super::ComponentAddition,
     ) -> Result<super::ComponentHandle> {
@@ -340,7 +330,7 @@ impl DrasiLib {
         name: super::ComponentName,
         transformer: impl super::Transformer + 'static,
     ) -> Result<super::ComponentHandle> {
-        self.add_computation_component(super::ComponentAddition::new(
+        self.add_component(super::ComponentAddition::new(
             name,
             super::ConstructedComponent::transformer(Box::new(transformer)),
         ))
@@ -367,20 +357,20 @@ impl DrasiLib {
                 "cannot register a query factory after shutdown",
             ));
         }
-        self.computation_runtime
+        self.graph_runtime
             .register_query_factory(factory)
             .map_err(|error| DrasiError::invalid_config(error.to_string()).with_cause(error))
     }
 
     pub fn query_factory_implementation(&self) -> Option<super::ImplementationIdentity> {
-        self.computation_runtime
+        self.graph_runtime
             .query_factory()
             .map(|factory| factory.descriptor().implementation.clone())
     }
 
-    pub fn computation_pipeline(&self) -> Result<super::ComputationPipelineBuilder> {
+    pub fn pipeline(&self) -> Result<super::PipelineBuilder> {
         self.state_guard.require_initialized()?;
-        super::ComputationPipelineBuilder::new(
+        super::PipelineBuilder::new(
             super::components::INSTANCE_GRAPH_ID,
             std::sync::Arc::from(self.config.id.as_str()),
             self.middleware_registry.clone(),
@@ -389,14 +379,14 @@ impl DrasiLib {
             self.config.global_priority_queue_capacity.unwrap_or(10_000),
             self.config.global_dispatch_buffer_capacity.unwrap_or(1_000),
         )
-        .map(|builder| match self.computation_runtime.query_factory() {
+        .map(|builder| match self.graph_runtime.query_factory() {
             Some(factory) => builder.query_factory(factory),
             None => builder,
         })
         .map_err(|error| DrasiError::invalid_config(error.to_string()).with_cause(error))
     }
     pub(crate) async fn start_parallel_components(&self) -> anyhow::Result<()> {
-        let runtime = &self.computation_runtime;
+        let runtime = &self.graph_runtime;
         let mut failures = Vec::new();
         if let Err(error) = runtime.start_queries().await {
             failures.push(error.context("queries"));
@@ -427,8 +417,8 @@ impl DrasiLib {
         }
         Ok(())
     }
-    pub fn inspect_computation_graph(&self) -> Result<super::ComputationInspector> {
-        Ok(self.computation_control()?.inspector())
+    pub fn inspect_graph(&self) -> Result<super::GraphInspector> {
+        Ok(self.graph_control()?.inspector())
     }
     /// Read and subscribe to the instance's component log registry.
     ///
@@ -437,7 +427,7 @@ impl DrasiLib {
     /// remain accepted, including Query for transformers/services and Reaction
     /// for sinks, but returned messages report the actual role.
     /// A category unrelated to the component is rejected.
-    pub async fn subscribe_computation_logs_by_id(
+    pub async fn subscribe_component_logs_by_id(
         &self,
         component_type: impl Into<crate::observability::ComponentLogType>,
         component_id: &ComponentId,
@@ -446,9 +436,9 @@ impl DrasiLib {
         tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
     )> {
         self.component_by_id(component_id)?;
-        let publication = self.computation_control()?.registry_snapshot();
+        let publication = self.graph_control()?.registry_snapshot();
         let key = self
-            .computation_runtime
+            .graph_runtime
             .component_log_key(&publication, component_id)?;
         let requested = component_type.into();
         if requested != key.component_type
@@ -463,7 +453,7 @@ impl DrasiLib {
         Ok(self.log_registry.subscribe_by_key(&key).await)
     }
 
-    pub async fn subscribe_computation_logs_by_name(
+    pub async fn subscribe_component_logs_by_name(
         &self,
         component_type: impl Into<crate::observability::ComponentLogType>,
         name: &ComponentName,
@@ -472,10 +462,10 @@ impl DrasiLib {
         tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
     )> {
         let id = self.resolve_any_component_name(name)?;
-        self.subscribe_computation_logs_by_id(component_type, &id)
+        self.subscribe_component_logs_by_id(component_type, &id)
             .await
     }
-    pub async fn computation_info(&self) -> Result<ComputationInfo> {
+    pub async fn graph_info(&self) -> Result<GraphInfo> {
         self.state_guard.require_initialized()?;
         Ok(self.instance_graph.get().await?.info())
     }

@@ -4,7 +4,7 @@
 use super::*;
 use crate::durable::destinations::{codec, held_indexes, CommitGate};
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationTransaction},
+    graph::{IndexBundle, Transaction},
     interface::{FailureMode, IndexError, OutboxPageLimits, StorageDurability},
 };
 use std::sync::atomic::Ordering;
@@ -56,17 +56,17 @@ impl Middle {
 }
 
 struct HeldProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     gate: Arc<CommitGate>,
 }
 
 #[async_trait]
-impl ComputationIndexProvider for HeldProvider {
+impl IndexProvider for HeldProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         held_indexes(
             self.inner.create_indexes(graph, component).await?,
             Some(self.gate.clone()),
@@ -79,7 +79,7 @@ impl ComputationIndexProvider for HeldProvider {
     fn durability(&self) -> StorageDurability {
         self.inner.durability()
     }
-    fn provider_dependency(&self) -> Option<&Arc<dyn ComputationIndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
         Some(&self.inner)
     }
 }
@@ -147,7 +147,7 @@ async fn branches(
         let changed = Arc::new(Notify::new());
         let sink = graph
             .core
-            .add_computation_component(
+            .add_component(
                 ComponentAddition::new(
                     ComponentName::try_new(name.clone())?,
                     ConstructedComponent::sink(Box::new(Sink {
@@ -216,7 +216,7 @@ async fn rebuild_exit_child() -> Result<()> {
         checkpoint: (!fanout).then(|| (metadata_checkpoint("\0transformer:emission:v1"), 1)),
         ..Default::default()
     });
-    let mut indexes: Arc<dyn ComputationIndexProvider> = provider(&root.join("middle"))?;
+    let mut indexes: Arc<dyn IndexProvider> = provider(&root.join("middle"))?;
     if !fanout {
         indexes = Arc::new(HeldProvider {
             inner: indexes,
@@ -305,7 +305,7 @@ async fn recovery(phase: &str, middle_kind: Middle) -> Result<()> {
         serde_json::from_slice(&std::fs::read(root.path().join("installed-cut.json"))?)?;
     let partition =
         drasi_core_types::OutputPartition::Component(cut.producer().component_id().clone());
-    let owner = ComputationTransaction::try_new(
+    let owner = Transaction::try_new(
         provider(&root.path().join("middle"))?
             .create_indexes(cut.producer().graph_id(), cut.producer().component_id())
             .await?,

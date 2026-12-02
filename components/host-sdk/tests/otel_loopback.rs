@@ -313,8 +313,8 @@ mod durable {
 
     use super::*;
     use async_trait::async_trait;
-    use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
-    use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+    use drasi_core::{graph::IndexProvider, interface::FailureMode};
+    use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
     use std::{num::NonZeroUsize, sync::Mutex};
 
     const SINK_ID: &str = "8f0d0c1e-5a43-5b7e-9e0a-0c6b9e4a1d27";
@@ -324,7 +324,7 @@ mod durable {
         seen: Arc<Mutex<Vec<SourceChange>>>,
     }
     #[async_trait]
-    impl ComputationComponent for Capture {
+    impl Component for Capture {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -363,7 +363,7 @@ mod durable {
     }
 
     async fn channel(path: &Path) -> Result<Arc<QosChannel>> {
-        let provider = RocksDbComputationProvider::new(
+        let provider = RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(false, false, Default::default()),
         );
@@ -397,7 +397,7 @@ mod durable {
         channel: &Arc<QosChannel>,
         port: u16,
         seen: Arc<Mutex<Vec<SourceChange>>>,
-    ) -> Result<ComputationGraph> {
+    ) -> Result<Graph> {
         let plugin = plugin()?;
         let factory = plugin.factories()[0].clone();
         let mut specification = factory.specification(
@@ -414,7 +414,7 @@ mod durable {
             .insert("admission".into(), vec![resource.clone()]);
         let source = Endpoint::new(ComponentId::try_new(SOURCE_ID)?, PortId::try_new("out")?);
         let target = Endpoint::new(ComponentId::try_new(SINK_ID)?, PortId::try_new("in")?);
-        Ok(ComputationGraph::builder("otel-durable")
+        Ok(Graph::builder("otel-durable")
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
                 role: ResourceRole::StateStore,

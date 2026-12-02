@@ -9,13 +9,13 @@
 //! and writes through the source's authenticated REST API.
 
 use anyhow::{Context, Result};
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::{
     PluginBootstrapFactory, PluginComponentFactory, PluginComponentProxy, PluginLibrary,
     PluginServices,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
@@ -201,15 +201,14 @@ impl Query {
     }
 
     fn create(&self) -> Result<PluginComponentProxy> {
-        let provider: Arc<dyn ComputationIndexProvider> =
-            Arc::new(RocksDbComputationProvider::new(
-                &self.path,
-                RocksIndexOptions::new(
-                    false,
-                    false,
-                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-                ),
-            ));
+        let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+            &self.path,
+            RocksIndexOptions::new(
+                false,
+                false,
+                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+            ),
+        ));
         query_factory()?.create_component_with_processing_resource(
             self.owner.component_id().clone(),
             self.configuration.clone(),
@@ -220,10 +219,7 @@ impl Query {
     }
 
     /// Reconstruct the query to initialize from `provider`.
-    pub(crate) fn with_bootstrap(
-        mut self,
-        provider: Arc<dyn ComputationBootstrapProvider>,
-    ) -> Self {
+    pub(crate) fn with_bootstrap(mut self, provider: Arc<dyn SubscriberBootstrapProvider>) -> Self {
         // The actual progress owner admits one constructed query at a time.
         drop(self.proxy.take());
         self.configuration["bootstrap"] = json!(true);

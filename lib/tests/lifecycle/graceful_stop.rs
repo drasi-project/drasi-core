@@ -7,12 +7,12 @@ use crate::support as fixture_support;
 use crate::support::query as query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_core_types::ComponentName;
 use drasi_lib::{graph::*, DrasiLib};
+use graph_support::*;
 use std::{
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -27,7 +27,7 @@ struct Source {
     input: mpsc::Receiver<OutputEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -64,7 +64,7 @@ struct Sink {
     output: mpsc::Sender<u64>,
 }
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -163,7 +163,7 @@ async fn in_flight_stop(single: bool) {
     drasi.start().await.unwrap();
     input.send(output_event(1)).await.unwrap();
     gate.entered.notified().await;
-    let control = drasi.computation_control().unwrap();
+    let control = drasi.graph_control().unwrap();
     let mut observed = control.subscribe_observed();
     let sink = drasi
         .component_by_name(
@@ -239,7 +239,7 @@ async fn graceful_deadline_refuses_stop_without_aborting_the_in_flight_handler()
     let gate = Arc::new(Gate::default());
     let (input, events) = mpsc::channel(2);
     let (output, mut received) = mpsc::channel(2);
-    let mut graph = ComputationGraph::builder("stop-timeout")
+    let mut graph = Graph::builder("stop-timeout")
         .cleanup_timeout(Duration::from_millis(50))
         .fixture_source(Box::new(Source {
             descriptor: descriptor(
@@ -321,22 +321,22 @@ mod durable {
     use super::*;
     use drasi_core::{
         evaluation::functions::FunctionRegistry,
-        graph::{ComputationIndexProvider, ComputationQuery},
+        graph::{IndexProvider, QueryExecution},
         query::QueryBuilder,
     };
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use drasi_query_cypher::CypherParser;
 
     struct Continuation {
         descriptor: ComponentDescriptor,
         gate: Arc<Gate>,
-        query: ComputationQuery,
+        query: QueryExecution,
         pending: bool,
     }
     #[async_trait]
-    impl ComputationComponent for Continuation {
+    impl Component for Continuation {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -412,7 +412,7 @@ mod durable {
     #[tokio::test]
     async fn stop_cannot_cancel_a_durable_continuation_between_output_and_its_checkpoint_commit() {
         let temp = tempfile::tempdir().unwrap();
-        let provider = Arc::new(RocksDbComputationProvider::new(
+        let provider = Arc::new(RocksDbGraphIndexProvider::new(
             temp.path(),
             RocksIndexOptions::new(
                 false,
@@ -421,7 +421,7 @@ mod durable {
             ),
         ));
         let functions = Arc::new(FunctionRegistry::new());
-        let query = ComputationQuery::try_build(
+        let query = QueryExecution::try_build(
             QueryBuilder::new(
                 "MATCH (n:Item) RETURN n",
                 Arc::new(CypherParser::new(functions.clone())),
@@ -438,7 +438,7 @@ mod durable {
         let received = Received::default();
         let (sender, events) = mpsc::channel(2);
         sender.send(output_event(1)).await.unwrap();
-        let mut graph = ComputationGraph::builder("durable-drain")
+        let mut graph = Graph::builder("durable-drain")
             .fixture_source(Box::new(Source {
                 descriptor: descriptor(&component(77), &[], &["out"]),
                 input: events,

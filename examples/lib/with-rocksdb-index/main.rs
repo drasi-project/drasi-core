@@ -57,7 +57,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_core::interface::FailureMode;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -182,7 +182,7 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
+async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn IndexProvider>> {
     let rocksdb = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
     let entry = rocksdb
         .index_providers()
@@ -210,7 +210,7 @@ async fn rocksdb_provider(root: &Path) -> Result<Arc<dyn ComputationIndexProvide
 fn components(
     factories: &FactoryRegistry,
     query_factory: Arc<dyn ComponentFactory>,
-    indexes: &Arc<dyn ComputationIndexProvider>,
+    indexes: &Arc<dyn IndexProvider>,
     journal: &Arc<QosChannel>,
 ) -> Result<ComponentBatch> {
     let source_id = ComponentId::try_new(SOURCE_ID)?;

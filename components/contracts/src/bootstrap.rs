@@ -89,7 +89,7 @@ pub fn validate_bootstrap_watermark(
     Ok(())
 }
 
-pub struct ComputationBootstrapSnapshot {
+pub struct BootstrapSnapshot {
     pub changes: Pin<Box<dyn Stream<Item = anyhow::Result<ChangeEnvelope>> + Send>>,
     pub watermarks: Vec<BootstrapWatermark>,
 }

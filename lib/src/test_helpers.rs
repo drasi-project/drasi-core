@@ -69,9 +69,9 @@ pub(crate) async fn eventually(what: &str, mut condition: impl FnMut() -> bool) 
 /// A RocksDB computation index provider at `path` with a bounded memory budget.
 pub(crate) fn rocks_provider(
     path: impl Into<std::path::PathBuf>,
-) -> std::sync::Arc<drasi_index_rocksdb::provider::RocksDbComputationProvider> {
+) -> std::sync::Arc<drasi_index_rocksdb::provider::RocksDbGraphIndexProvider> {
     std::sync::Arc::new(
-        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
             path,
             drasi_index_rocksdb::RocksIndexOptions::new(
                 false,

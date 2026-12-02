@@ -34,8 +34,8 @@ use crate::{
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
-    BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId,
-    ComputationBootstrapSnapshot, SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
+    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ChangeEnvelope,
+    ComponentId, SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
 use drasi_postgres_common::{
@@ -447,17 +447,14 @@ impl DurableBootstrapProvider for PostgresCatchUp {
 
     /// The changes after the subscriber's position, up to the live source's
     /// furthest emission.
-    async fn snapshot(
-        &self,
-        _state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         let session = Self::lock(&self.session)
             .take()
             .context("PostgreSQL catch-up was not prepared")?;
         let mut reader = match session {
             Session::Current => {
                 *Self::lock(&self.watermark) = Some(self.unchanged());
-                return Ok(ComputationBootstrapSnapshot {
+                return Ok(BootstrapSnapshot {
                     changes: Box::pin(futures::stream::empty()),
                     watermarks: Vec::new(),
                 });
@@ -470,7 +467,7 @@ impl DurableBootstrapProvider for PostgresCatchUp {
         )
         .await
         .context("PostgreSQL catch-up start timed out")??;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {

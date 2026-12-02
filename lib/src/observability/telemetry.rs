@@ -497,7 +497,7 @@ impl GraphTelemetry {
             metadata.is_span()
                 && ((metadata.target() == TELEMETRY_TARGET && policy.allows_span(metadata.name()))
                     || (metadata.target() != TELEMETRY_TARGET
-                        && metadata.name() != "computation_component"
+                        && metadata.name() != "graph_component"
                         && policy.tracing_enabled()
                         && ExecutionScope::current_plugin_telemetry()
                             .is_some_and(|binding| binding.config().tracing)))

@@ -24,7 +24,7 @@ use drasi_core::{
 };
 use drasi_host_sdk::plugins;
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use serde_json::json;
@@ -119,7 +119,7 @@ async fn run_query() -> Result<()> {
             graph_id: "query-test".into(),
             generation: 1,
         },
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.start(&crate::hooks::start_ctx()).await?;
@@ -180,7 +180,7 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -238,7 +238,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -326,7 +326,7 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -399,7 +399,7 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -473,7 +473,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -554,7 +554,7 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
         .find(|factory| factory.metadata().implementation.name.as_ref() == "drasi.query/indexed")
         .context("indexed query factory missing")?;
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -659,7 +659,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -687,7 +687,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -776,8 +776,8 @@ async fn graph_query(
     specification
         .dependencies
         .insert("processing".into(), vec![resource.clone()]);
-    let provider: Arc<dyn drasi_core::graph::ComputationIndexProvider> = if persistent {
-        Arc::new(RocksDbComputationProvider::new(
+    let provider: Arc<dyn drasi_core::graph::IndexProvider> = if persistent {
+        Arc::new(RocksDbGraphIndexProvider::new(
             directory.path(),
             RocksIndexOptions::new(
                 false,
@@ -786,9 +786,9 @@ async fn graph_query(
             ),
         ))
     } else {
-        Arc::new(drasi_core::graph::InMemoryComputationProvider)
+        Arc::new(drasi_core::graph::InMemoryIndexProvider)
     };
-    let builder = ComputationGraph::builder("plugin-query")
+    let builder = Graph::builder("plugin-query")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,

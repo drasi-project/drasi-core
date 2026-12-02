@@ -4,7 +4,7 @@
 //! Provider plugins through the Host: loading and listing (static and
 //! dynamic), `secretStore` and `indexes` recipes, host instances and the
 //! failure rules. Identity recipes and credentials are covered by the
-//! identity tests of the computation module.
+//! identity tests of the plugins module.
 
 use std::{
     collections::BTreeMap,

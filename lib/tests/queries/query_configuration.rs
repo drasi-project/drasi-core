@@ -21,7 +21,7 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, InMemoryComputationProvider},
+    graph::{InMemoryIndexProvider, IndexBundle, IndexProvider},
     interface::{
         ElementIndex, IndexError, MiddlewareError, MiddlewareSetupError, SourceMiddleware,
         SourceMiddlewareFactory,
@@ -140,7 +140,7 @@ fn definition(config: &drasi_lib::config::AssignedQueryConfig) -> ContinuousQuer
         graph_id: "configured".into(),
         id: config.id.clone(),
         query: config.query.clone(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("joined/out").expect("stream"),
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     }
@@ -213,7 +213,7 @@ fn query_factory(calls: Option<Arc<AtomicUsize>>) -> Arc<dyn ComponentFactory> {
 
 fn bindings(
     factory: Arc<dyn ComponentFactory>,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     settings: &QueryExecutionSettings,
 ) -> plugin_query::Bindings {
     plugin_query::Bindings::default()
@@ -230,7 +230,7 @@ struct Feed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -258,7 +258,7 @@ struct Collect {
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collect {
+impl Component for Collect {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -304,9 +304,9 @@ fn joined_graph(
     orders: Vec<InputEnvelope>,
     customers: Vec<InputEnvelope>,
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
-) -> anyhow::Result<ComputationGraphBuilder> {
+) -> anyhow::Result<GraphBuilder> {
     let endpoint = |id: ComponentId, port: &str| Endpoint::new(id, PortId::try_new(port).unwrap());
-    let mut builder = ComputationGraph::builder("configured");
+    let mut builder = Graph::builder("configured");
     for (id, name, inputs) in [
         (fixture_support::component_id(1), "orders", orders),
         (fixture_support::component_id(2), "customers", customers),
@@ -385,7 +385,7 @@ async fn query_executes_synthetic_joins_and_the_configured_source_middleware_pip
         &config,
         bindings(
             query_factory(Some(calls.clone())),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
             &settings,
         ),
         vec![order()],
@@ -411,16 +411,14 @@ async fn query_executes_synthetic_joins_and_the_configured_source_middleware_pip
 
 struct CountingProvider(Arc<AtomicUsize>);
 #[async_trait]
-impl ComputationIndexProvider for CountingProvider {
+impl IndexProvider for CountingProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         query: &drasi_core_types::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        InMemoryComputationProvider
-            .create_indexes(graph, query)
-            .await
+        InMemoryIndexProvider.create_indexes(graph, query).await
     }
     fn is_volatile(&self) -> bool {
         true
@@ -475,10 +473,10 @@ async fn invalid_middleware_is_rejected_before_constructing_query_resources() {
 #[tokio::test]
 async fn recovery_detects_changed_join_or_middleware_configuration() {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let temp = tempfile::tempdir().expect("temp");
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         temp.path(),
         RocksIndexOptions::new(
             false,

@@ -30,7 +30,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 use drasi_core_types::{ComponentId, StorageScope};
@@ -40,17 +40,17 @@ use crate::{
     result_index::RocksDbResultIndex, RocksDbSessionState, RocksIndexOptions,
 };
 
-use checkpoint::ComputationCheckpointStore;
-use drasi_core::graph::{ComputationIoScope as BlockingScope, ScopedIndex};
-use output::{ComputationLiveResultsWriter, ComputationOutboxWriter};
-use session::ComputationSession;
+use checkpoint::ScopedCheckpointStore;
+use drasi_core::graph::{BlockingScope, ScopedIndex};
+use output::{ScopedLiveResultsWriter, ScopedOutboxWriter};
+use session::ScopedSession;
 
-pub struct RocksDbComputationProvider {
+pub struct RocksDbGraphIndexProvider {
     path: PathBuf,
     options: RocksIndexOptions,
 }
 
-impl RocksDbComputationProvider {
+impl RocksDbGraphIndexProvider {
     pub fn new(path: impl Into<PathBuf>, options: RocksIndexOptions) -> Self {
         Self {
             path: path.into(),
@@ -74,12 +74,12 @@ fn validate_graph_scope(id: &str) -> Result<(), IndexError> {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for RocksDbComputationProvider {
+impl IndexProvider for RocksDbGraphIndexProvider {
     async fn create_indexes(
         &self,
         graph_id: &str,
         query_id: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         validate_graph_scope(graph_id)?;
         let scope = StorageScope::new("computation").nested(&StorageScope::new(graph_id));
         let path = self.path.to_str().ok_or_else(|| {
@@ -94,7 +94,7 @@ impl ComputationIndexProvider for RocksDbComputationProvider {
             self.options.sync_writes(),
         ));
         let work = Arc::new(BlockingScope::default());
-        let owner = Arc::new(ComputationSession {
+        let owner = Arc::new(ScopedSession {
             state: session.clone(),
             work: work.clone(),
         });
@@ -112,7 +112,7 @@ impl ComputationIndexProvider for RocksDbComputationProvider {
             RocksDbFutureQueue::new(db.clone(), session.clone(), self.options.clone()),
             work.clone(),
         ));
-        let resources = ComputationIndexes::try_new(
+        let resources = IndexBundle::try_new(
             IndexSet {
                 element_index: elements.clone(),
                 archive_index: elements,
@@ -121,24 +121,24 @@ impl ComputationIndexProvider for RocksDbComputationProvider {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
-                Arc::new(ComputationCheckpointStore::new(
+            Some(BundleResource::participating(
+                Arc::new(ScopedCheckpointStore::new(
                     db.clone(),
                     session.clone(),
                     work.clone(),
                 )),
                 &domain,
             )),
-            Some(ComputationResource::participating(
-                Arc::new(ComputationOutboxWriter::new(
+            Some(BundleResource::participating(
+                Arc::new(ScopedOutboxWriter::new(
                     db.clone(),
                     session.clone(),
                     work.clone(),
                 )),
                 &domain,
             )),
-            Some(ComputationResource::participating(
-                Arc::new(ComputationLiveResultsWriter::new(db, session, work)),
+            Some(BundleResource::participating(
+                Arc::new(ScopedLiveResultsWriter::new(db, session, work)),
                 &domain,
             )),
         )

@@ -5,8 +5,8 @@ use std::num::NonZeroUsize;
 
 use bytes::Bytes;
 use drasi_contracts::{
-    ComponentDescriptor, ComponentId, ComponentSemanticKind, ComputationQueryLanguage,
-    GraphChangeCodec, OutputProgress, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    ComponentDescriptor, ComponentId, ComponentSemanticKind, GraphChangeCodec, GraphQueryLanguage,
+    OutputProgress, PipeRequirements, PortDescriptor, PortDirection, PortId,
     QueryExecutionSettings, ResultNodeProjector, StreamId,
 };
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ pub struct ContinuousQueryDefinition {
     pub graph_id: String,
     pub id: ComponentId,
     pub query: String,
-    pub language: ComputationQueryLanguage,
+    pub language: GraphQueryLanguage,
     pub output_stream: StreamId,
     pub outbox_capacity: NonZeroUsize,
 }

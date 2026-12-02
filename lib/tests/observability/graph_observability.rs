@@ -3,12 +3,11 @@
 
 #![cfg(test)]
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
 
 use crate::support::metrics as recording_metrics;
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::{
     graph::*,
     observability::{
@@ -17,6 +16,7 @@ use drasi_lib::{
     },
     ComponentName,
 };
+use graph_support::*;
 use recording_metrics::RecordingMetrics;
 use std::{
     collections::BTreeMap,
@@ -34,12 +34,12 @@ use tracing_subscriber::{layer::Context, prelude::*, registry::LookupSpan, Layer
 #[tokio::test]
 async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() {
     use drasi_core::{
-        graph::InMemoryComputationProvider,
+        graph::InMemoryIndexProvider,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     struct Source(ComponentDescriptor, Option<OutputEnvelope>);
     #[async_trait]
-    impl ComputationComponent for Source {
+    impl Component for Source {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -56,7 +56,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
     }
     struct Sink(ComponentDescriptor);
     #[async_trait]
-    impl ComputationComponent for Sink {
+    impl Component for Sink {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -81,7 +81,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
         graph_id: "query-boundaries".into(),
         id: id("query"),
         query: "MATCH (n:Person) RETURN n.name AS name".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream("query"),
         outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
     };
@@ -104,7 +104,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
     )
     .unwrap();
     async {
-        let builder = ComputationGraph::builder("query-boundaries")
+        let builder = Graph::builder("query-boundaries")
             .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
             .source(
                 name("source"),
@@ -150,7 +150,7 @@ async fn directly_constructed_query_uses_real_evaluator_and_commit_boundaries() 
             builder,
             name("query"),
             &definition,
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
             QueryPublicationMode::Atomic,
         )
         .unwrap()
@@ -230,7 +230,7 @@ async fn processing_failure_and_cancellation_have_one_local_outcome() {
         cancel: bool,
     }
     #[async_trait]
-    impl ComputationComponent for Pending {
+    impl Component for Pending {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -255,7 +255,7 @@ async fn processing_failure_and_cancellation_have_one_local_outcome() {
         let spans = RecordingSpans::default();
         let entered = Arc::new(tokio::sync::Notify::new());
         async {
-            let mut graph = ComputationGraph::builder("interrupted")
+            let mut graph = Graph::builder("interrupted")
                 .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
                 .source(
                     name("source"),
@@ -366,7 +366,7 @@ async fn readiness_updates_synchronously_and_idle_service_stays_up() {
         started: Arc<tokio::sync::Notify>,
     }
     #[async_trait]
-    impl ComputationComponent for ReadyService {
+    impl Component for ReadyService {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -396,7 +396,7 @@ async fn readiness_updates_synchronously_and_idle_service_stays_up() {
         }
     }
     #[async_trait]
-    impl ComputationService for ReadyService {
+    impl Service for ReadyService {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
@@ -404,7 +404,7 @@ async fn readiness_updates_synchronously_and_idle_service_stays_up() {
     let metrics = RecordingMetrics::default();
     let binding = Arc::new(Mutex::new(None));
     let started = Arc::new(tokio::sync::Notify::new());
-    let mut graph = ComputationGraph::builder("readiness")
+    let mut graph = Graph::builder("readiness")
         .with_telemetry(settings(TelemetryProfile::Basic, false, &metrics))
         .service(
             name("service"),
@@ -489,7 +489,7 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
         RetentionPolicy::Backpressure,
     ));
     async {
-        let mut graph = ComputationGraph::builder("acknowledgements")
+        let mut graph = Graph::builder("acknowledgements")
             .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
@@ -561,9 +561,9 @@ async fn supported_acknowledgements_record_physical_queue_and_input_identity() {
 
 #[tokio::test]
 async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_output() {
-    use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
+    use drasi_core::{graph::IndexProvider, interface::FailureMode};
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::num::NonZeroUsize;
     struct Admitted {
@@ -571,7 +571,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
         admission: Arc<SourceAdmission>,
     }
     #[async_trait]
-    impl ComputationComponent for Admitted {
+    impl Component for Admitted {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -590,7 +590,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
         }
     }
     let directory = tempfile::TempDir::new().unwrap();
-    let provider = RocksDbComputationProvider::new(
+    let provider = RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -637,7 +637,7 @@ async fn admitted_publication_attempts_and_retries_do_not_duplicate_physical_out
     let metrics = RecordingMetrics::default();
     let spans = RecordingSpans::default();
     async {
-        let mut graph = ComputationGraph::builder("admission-observations")
+        let mut graph = Graph::builder("admission-observations")
             .with_telemetry(settings(TelemetryProfile::Debug, true, &metrics))
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
@@ -851,7 +851,7 @@ struct Burst {
 }
 
 #[async_trait]
-impl ComputationComponent for Burst {
+impl Component for Burst {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -893,7 +893,7 @@ async fn burst_case(count: usize, continuation: bool, tracing: bool) {
     let spans = RecordingSpans::default();
     let collected = Arc::new(Mutex::new(Vec::new()));
     async {
-        let mut graph = ComputationGraph::builder("burst")
+        let mut graph = Graph::builder("burst")
             .with_telemetry(settings(TelemetryProfile::Debug, tracing, &metrics))
             .source(
                 name("source"),
@@ -1056,7 +1056,7 @@ async fn off_has_no_production_series_or_operation_spans() {
     let metrics = RecordingMetrics::default();
     let spans = RecordingSpans::default();
     async {
-        let mut graph = ComputationGraph::builder("off")
+        let mut graph = Graph::builder("off")
             .with_telemetry(settings(TelemetryProfile::Off, true, &metrics))
             .source(
                 name("source"),
@@ -1103,7 +1103,7 @@ async fn retained_and_multicast_backlog_counts_physical_records_not_subscribers_
     .unwrap();
     let received = Arc::new(Mutex::new(Vec::new()));
     let resource = ResourceId::try_new("physical-channel").unwrap();
-    let mut graph = ComputationGraph::builder("multicast")
+    let mut graph = Graph::builder("multicast")
         .with_telemetry(telemetry)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
@@ -1180,7 +1180,7 @@ async fn retained_and_multicast_backlog_counts_physical_records_not_subscribers_
 struct IdleSource(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for IdleSource {
+impl Component for IdleSource {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -1197,8 +1197,8 @@ impl EnvelopeSource for IdleSource {
     }
 }
 
-fn named_pipeline(metrics: &RecordingMetrics) -> ComputationGraph {
-    ComputationGraph::builder("names")
+fn named_pipeline(metrics: &RecordingMetrics) -> Graph {
+    Graph::builder("names")
         .with_telemetry(settings(TelemetryProfile::Basic, false, metrics))
         .source(
             name("source"),
@@ -1330,7 +1330,7 @@ async fn queue_edge_info_names_both_ends_of_each_bound_edge() {
     })
     .unwrap();
     let resource = ResourceId::try_new("physical-channel").unwrap();
-    let mut graph = ComputationGraph::builder("multicast-edges")
+    let mut graph = Graph::builder("multicast-edges")
         .with_telemetry(telemetry)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
@@ -1458,7 +1458,7 @@ async fn queue_edge_info_reports_each_producer_of_a_shared_input_queue() {
         source_id: None,
         drop_when_full: false,
     };
-    let mut graph = ComputationGraph::builder("fan-in")
+    let mut graph = Graph::builder("fan-in")
         .with_telemetry(settings(TelemetryProfile::Basic, false, &metrics))
         .declare_resource(ResourceSpecification {
             id: queue.clone(),

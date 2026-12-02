@@ -4,7 +4,7 @@
 use super::retained_recovery::{deliver, replay, sink};
 use super::*;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationTransaction},
+    graph::{IndexProvider, Transaction},
     interface::RowMutation,
 };
 use drasi_host_sdk::plugins::PluginBootstrapResource;
@@ -20,7 +20,7 @@ enum Damage {
 
 fn query(
     database: &Path,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     generation: u64,
     non_atomic: bool,
     recovery: &str,
@@ -85,17 +85,16 @@ async fn corrupted_state_recovery() -> Result<()> {
             let directory = tempfile::tempdir()?;
             let database = directory.path().join("source.sqlite");
             crate::bootstrap::provider::create_database(&database)?;
-            let (provider, primary, outbox): (Arc<dyn ComputationIndexProvider>, _, _) =
-                if non_atomic {
-                    let provider = Arc::new(super::non_atomic_store::SplitOutputProvider::new(
-                        &directory.path().join("state"),
-                    )?);
-                    let (primary, outbox) = provider.storage_providers();
-                    (provider, primary, outbox)
-                } else {
-                    let provider = provider(&directory.path().join("state"))?;
-                    (provider.clone(), provider.clone(), provider)
-                };
+            let (provider, primary, outbox): (Arc<dyn IndexProvider>, _, _) = if non_atomic {
+                let provider = Arc::new(super::non_atomic_store::SplitOutputProvider::new(
+                    &directory.path().join("state"),
+                )?);
+                let (primary, outbox) = provider.storage_providers();
+                (provider, primary, outbox)
+            } else {
+                let provider = provider(&directory.path().join("state"))?;
+                (provider.clone(), provider.clone(), provider)
+            };
             let mut original = query(&database, provider.clone(), 1, non_atomic, "strict")?;
             original.initialize(&crate::hooks::initialize_ctx()).await?;
             original.start(&crate::hooks::start_ctx()).await?;
@@ -130,9 +129,8 @@ async fn corrupted_state_recovery() -> Result<()> {
             original.stop(&crate::hooks::stop_ctx()).await?;
             drop(original);
 
-            let owner = ComputationTransaction::try_new(
-                primary.create_indexes(GRAPH, &component_id()?).await?,
-            )?;
+            let owner =
+                Transaction::try_new(primary.create_indexes(GRAPH, &component_id()?).await?)?;
             let codec = drasi_plugin_sdk::wire::codec(&[GraphChangeCodec::schema()])?;
             let mut foreign = output
                 .last()
@@ -180,9 +178,8 @@ async fn corrupted_state_recovery() -> Result<()> {
                 .await?;
             owner.shutdown().await?;
             drop(owner);
-            let owner = ComputationTransaction::try_new(
-                outbox.create_indexes(GRAPH, &component_id()?).await?,
-            )?;
+            let owner =
+                Transaction::try_new(outbox.create_indexes(GRAPH, &component_id()?).await?)?;
             let damaged_partition = output_partition()?;
             owner
                 .run(async {
@@ -238,9 +235,8 @@ async fn corrupted_state_recovery() -> Result<()> {
                 assert!(format!("{error:#}").contains("different producer"));
                 repaired.stop(&crate::hooks::stop_ctx()).await?;
                 drop(repaired);
-                let owner = ComputationTransaction::try_new(
-                    primary.create_indexes(GRAPH, &component_id()?).await?,
-                )?;
+                let owner =
+                    Transaction::try_new(primary.create_indexes(GRAPH, &component_id()?).await?)?;
                 assert_eq!(
                     owner
                         .resources()
@@ -252,9 +248,8 @@ async fn corrupted_state_recovery() -> Result<()> {
                 );
                 owner.shutdown().await?;
                 drop(owner);
-                let owner = ComputationTransaction::try_new(
-                    outbox.create_indexes(GRAPH, &component_id()?).await?,
-                )?;
+                let owner =
+                    Transaction::try_new(outbox.create_indexes(GRAPH, &component_id()?).await?)?;
                 let retained = owner
                     .resources()
                     .outbox_writer()

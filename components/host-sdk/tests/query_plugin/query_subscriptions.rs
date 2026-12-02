@@ -73,7 +73,7 @@ async fn subscription_and_restart() -> Result<()> {
         let (_directory, graph) = fixture(mode, 64).await?;
         let exercise = async {
             graph.start().await?;
-            let control = graph.core.computation_control()?;
+            let control = graph.core.graph_control()?;
             let before = control
                 .observed()
                 .components

@@ -14,7 +14,7 @@ struct ReleasedSource {
 }
 
 #[async_trait]
-impl ComputationComponent for ReleasedSource {
+impl Component for ReleasedSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -64,7 +64,7 @@ struct HeldSink {
 }
 
 #[async_trait]
-impl ComputationComponent for HeldSink {
+impl Component for HeldSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -95,7 +95,7 @@ impl EnvelopeSink for HeldSink {
 }
 
 struct SharedFixture {
-    graph: ComputationGraph,
+    graph: Graph,
     _group: Arc<SharedStorageGroup>,
     channels: [Arc<QosChannel>; 2],
     seen: [Arc<Mutex<Vec<ChangeEnvelope>>>; 2],
@@ -155,7 +155,7 @@ impl SharedFixture {
             .context("missing shared progress owner")?;
         let storage = ResourceId::try_new("shared")?;
         let finish = Arc::new(Notify::new());
-        let mut graph = ComputationGraph::builder(GRAPH)
+        let mut graph = Graph::builder(GRAPH)
             .declare_resource(ResourceSpecification {
                 id: storage.clone(),
                 role: ResourceRole::IndexBackend,

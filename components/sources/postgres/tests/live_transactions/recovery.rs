@@ -514,7 +514,7 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
             .build()
             .await?;
         let _ = core.start().await;
-        let node = core.computation_control()?.observed().components[&component_id(77)].clone();
+        let node = core.graph_control()?.observed().components[&component_id(77)].clone();
         if refused {
             let failure = node.failure.context("binding failure")?;
             assert_eq!(failure.phase, FailurePhase::Binding, "{implementation}");

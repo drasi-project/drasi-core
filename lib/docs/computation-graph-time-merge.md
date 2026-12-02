@@ -92,7 +92,7 @@ schemas still use the object-based constructors.
 `definition.specification(Some(storage_id))` describes a durable merger using
 an actual `SourceTimeMergeStorage` resource. Both retain the complete definition;
 the graph and component IDs must match their real owners. For a `DrasiLib`
-instance, use `core.computation_info().await?.id` as the definition's graph ID.
+instance, use `core.graph_info().await?.id` as the definition's graph ID.
 No component or storage is opened while describing the specification.
 
 ```rust,ignore
@@ -104,7 +104,7 @@ let mut addition = ComponentAddition::from_specification(specification, factory)
 if let Some(stream) = &definition.late_output_stream {
     addition = addition.bind_stream(PortId::try_new("late")?, stream.clone());
 }
-let handle = core.add_computation_component(addition).await?;
+let handle = core.add_component(addition).await?;
 ```
 
 Connect the declared producer streams to `in` and the outputs to their consumers.

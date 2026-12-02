@@ -71,8 +71,8 @@ fn factory() -> Result<Arc<PluginComponentFactory>> {
         .context("indexed query factory missing")
 }
 
-fn provider(path: &Path) -> Result<Arc<RocksDbComputationProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &Path) -> Result<Arc<RocksDbGraphIndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -443,7 +443,7 @@ async fn indexed_persistence_rejects_unqualified_storage() -> Result<()> {
         component_id()?,
         json!({"query":QUERY}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     assert!(query.start(&crate::hooks::start_ctx()).await.is_err());
@@ -514,7 +514,7 @@ async fn process_exit_and_graph_replay() -> Result<()> {
     let input_port = PortId::try_new("in")?;
     let received = Arc::new(Mutex::new(Vec::new()));
     let notification = Arc::new(Notify::new());
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,

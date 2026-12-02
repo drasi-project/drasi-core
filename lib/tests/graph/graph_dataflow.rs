@@ -17,7 +17,7 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -26,8 +26,8 @@ use std::sync::{
 
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 fn named_component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {
@@ -65,7 +65,7 @@ macro_rules! both_tokio_flavors {
     };
 }
 
-async fn complete(graph: &mut ComputationGraph) {
+async fn complete(graph: &mut Graph) {
     let run = graph.start().expect("graph starts");
     let control = run.control();
     run.await.expect("finite graph drains");
@@ -117,7 +117,7 @@ async fn direct_scenario() {
         ),
     ];
     let received = Received::default();
-    let mut graph = ComputationGraph::builder("plugin-direct")
+    let mut graph = Graph::builder("plugin-direct")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -205,7 +205,7 @@ async fn annotation_history_scenario() {
             ))])
         },
     );
-    let mut graph = ComputationGraph::builder("annotation-history")
+    let mut graph = Graph::builder("annotation-history")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -367,7 +367,7 @@ async fn chain_scenario() {
         },
     );
     let received = Received::default();
-    let mut graph = ComputationGraph::builder("plugin-chain")
+    let mut graph = Graph::builder("plugin-chain")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -506,7 +506,7 @@ async fn cardinality_scenario() {
             },
         );
         let received = Received::default();
-        let mut graph = ComputationGraph::builder("cardinality")
+        let mut graph = Graph::builder("cardinality")
             .fixture_source(Box::new(FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -600,7 +600,7 @@ async fn fanout_scenario() {
     );
     let left = Received::default();
     let right = Received::default();
-    let mut builder = ComputationGraph::builder("fanout")
+    let mut builder = Graph::builder("fanout")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -690,7 +690,7 @@ both_tokio_flavors!(fanout_branch_isolation, fanout_scenario);
 
 async fn mixed_multilevel_fanout_scenario() {
     const INPUTS: u16 = 32;
-    let mut builder = ComputationGraph::builder("mixed-multilevel-fanout")
+    let mut builder = Graph::builder("mixed-multilevel-fanout")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -812,14 +812,13 @@ async fn fanin_scenario() {
         } else {
             &["in"]
         };
-        let mut builder =
-            ComputationGraph::builder("fanin").fixture_sink(Box::new(CollectSink::new(
-                drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
-                    .expect("fixture UUID"),
-                "sink",
-                inputs,
-                received.clone(),
-            )));
+        let mut builder = Graph::builder("fanin").fixture_sink(Box::new(CollectSink::new(
+            drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
+                .expect("fixture UUID"),
+            "sink",
+            inputs,
+            received.clone(),
+        )));
         for (producer, base) in [("left", 10), ("right", 20)] {
             let producer_id = named_component(producer);
             let outputs = [(0, 30), (2, 30), (7, 10), (8, 20)]
@@ -1017,7 +1016,7 @@ async fn invalid_source_scenario() {
         outputs.push(invalid_emission("source", fault, &input));
         let sends = Arc::new(AtomicUsize::new(0));
         let received = Received::default();
-        let mut graph = ComputationGraph::builder("invalid-source")
+        let mut graph = Graph::builder("invalid-source")
             .fixture_source(Box::new(FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -1116,7 +1115,7 @@ async fn invalid_transform_scenario() {
         );
         let sends = Arc::new(AtomicUsize::new(0));
         let received = Received::default();
-        let mut graph = ComputationGraph::builder("invalid-transform-batch")
+        let mut graph = Graph::builder("invalid-transform-batch")
             .fixture_source(Box::new(FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),

@@ -730,7 +730,7 @@ impl Switches {
     }
 }
 
-impl super::ComputationGraph {
+impl super::Graph {
     fn edge_switches(&self) -> MutexGuard<'_, Switches> {
         self.edge_switches
             .lock()

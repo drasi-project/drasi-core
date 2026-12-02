@@ -360,7 +360,7 @@ struct Defaults {
 }
 
 #[async_trait]
-impl ComputationComponent for Defaults {
+impl PluginComponent for Defaults {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -409,7 +409,7 @@ struct Worker {
 }
 
 #[async_trait]
-impl ComputationComponent for Probe {
+impl PluginComponent for Probe {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -624,7 +624,7 @@ impl DeliveryHandler for Probe {
 }
 
 #[async_trait]
-impl ComputationService for Probe {
+impl PluginService for Probe {
     async fn run(&mut self) -> anyhow::Result<()> {
         self.state.call("run").await
     }

@@ -414,7 +414,7 @@ impl IndexProviderEntry {
     pub async fn create(
         &self,
         request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
+    ) -> anyhow::Result<Arc<dyn drasi_core::graph::IndexProvider>> {
         self.validate(request)?;
         self.factory.create(request).await
     }

@@ -13,8 +13,8 @@ use std::{
 };
 
 use crate::graph::{
-    ComponentDescriptor, ComponentId, ComponentPanic, ComponentSemanticKind, ComputationComponent,
-    Endpoint, EnvelopeSink, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    Component, ComponentDescriptor, ComponentId, ComponentPanic, ComponentSemanticKind, Endpoint,
+    EnvelopeSink, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
     SchemaDescriptor, SinkCompletion, StartContext, StopContext,
 };
 use anyhow::{Context, Result};
@@ -94,11 +94,11 @@ enum Delivery {
 ///         NonZeroUsize::new(64).unwrap(),
 ///     )?;
 ///     let input = reaction.input();
-///     let component = drasi.add_computation_component(ComponentAddition::new(
+///     let component = drasi.add_component(ComponentAddition::new(
 ///         ComponentName::try_new("application")?,
 ///         ConstructedComponent::sink(Box::new(reaction)),
 ///     )).await?;
-///     let report = drasi.computation_control()?.connect(
+///     let report = drasi.graph_control()?.connect(
 ///         EdgeDefinition::new(query_output, input),
 ///         Box::new(BoundedPipeConfig { capacity: 64 }),
 ///         RelationshipPolicy::default(),
@@ -243,7 +243,7 @@ async fn finish_callback(callback: &mut Callback) -> Result<()> {
 }
 
 #[async_trait]
-impl ComputationComponent for ApplicationReaction {
+impl Component for ApplicationReaction {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }

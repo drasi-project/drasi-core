@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::graph::{
-    ComponentDescriptor, ComponentRecovery, ComputationGraph, EdgeDefinition, Endpoint,
-    EnvelopeSink, GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
+    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeSink, Graph,
+    GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
     InputPositionComparator, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
     PortId, RelationshipPolicy, SinkCompletion, SourceProgressKey, StreamId, SystemMetadata,
     Transformer,
@@ -461,7 +461,7 @@ impl Collect {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Collect {
+impl crate::graph::Component for Collect {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -532,7 +532,7 @@ impl Relay {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Relay {
+impl crate::graph::Component for Relay {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -583,8 +583,8 @@ fn positions(range: std::ops::RangeInclusive<u64>) -> Vec<u64> {
     range.collect()
 }
 
-fn builder(log: &Arc<ReplayLog>) -> crate::graph::ComputationGraphBuilder {
-    ComputationGraph::builder(GRAPH)
+fn builder(log: &Arc<ReplayLog>) -> crate::graph::GraphBuilder {
+    Graph::builder(GRAPH)
         .source(
             name("source"),
             Box::new(ReplayableSource::new(
@@ -597,7 +597,7 @@ fn builder(log: &Arc<ReplayLog>) -> crate::graph::ComputationGraphBuilder {
 }
 
 /// The source fanned out over capacity-2 bounded edges to two sinks.
-fn fanout(log: &Arc<ReplayLog>, first: Collect, second: Collect) -> ComputationGraph {
+fn fanout(log: &Arc<ReplayLog>, first: Collect, second: Collect) -> Graph {
     builder(log)
         .sink(name("first"), Box::new(first))
         .sink(name("second"), Box::new(second))
@@ -851,7 +851,7 @@ async fn a_subscriber_added_after_its_producer_started_gets_the_ordering_rule() 
     let first = Received::default();
     let source = ReplayableSource::new(id(SOURCE), stream("source/out"), log.clone());
     let rule = source.policy();
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .source(name("source"), Box::new(source))
         .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
         .sink(name("first"), Box::new(Collect::new(FIRST, &first, None)))

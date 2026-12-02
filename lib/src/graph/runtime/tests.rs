@@ -59,7 +59,7 @@ struct PluginService {
 }
 
 #[async_trait]
-impl ComputationComponent for PluginService {
+impl Component for PluginService {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -78,7 +78,7 @@ impl ComputationComponent for PluginService {
 }
 
 #[async_trait]
-impl ComputationService for PluginService {
+impl Service for PluginService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -88,7 +88,7 @@ struct PluginServiceFactory {
     descriptor: FactoryDescriptor,
     starts: Arc<AtomicUsize>,
     stops: Arc<AtomicUsize>,
-    index_providers: Vec<Arc<dyn drasi_core::graph::ComputationIndexProvider>>,
+    index_providers: Vec<Arc<dyn drasi_core::graph::IndexProvider>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -146,7 +146,7 @@ struct UnboundPluginSource {
 }
 
 #[async_trait]
-impl ComputationComponent for UnboundPluginSource {
+impl Component for UnboundPluginSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -230,7 +230,7 @@ async fn graph_registry_is_authoritative_for_owned_components() {
             .await
             .unwrap();
     }
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     assert!(runtime
         .control()
         .unwrap()
@@ -316,7 +316,7 @@ async fn graph_registry_is_authoritative_for_owned_components() {
 }
 
 #[tokio::test]
-async fn public_operations_share_the_single_computation_runtime() {
+async fn public_operations_share_the_single_graph_runtime() {
     use futures::StreamExt;
     let core = builder()
         .with_graph_source("source")
@@ -342,7 +342,7 @@ async fn public_operations_share_the_single_computation_runtime() {
             .unwrap();
     }
     assert_eq!(
-        core.inspect_computation_inventory()
+        core.inspect_inventory()
             .await
             .unwrap()
             .scopes
@@ -528,7 +528,7 @@ async fn query_manager_is_a_shared_graph_backed_facade() {
     let clone = core.clone();
     assert!(std::ptr::eq(core.query_manager(), clone.query_manager()));
     assert_eq!(
-        core.inspect_computation_inventory()
+        core.inspect_inventory()
             .await
             .unwrap()
             .scopes
@@ -629,7 +629,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
 #[tokio::test]
 async fn detached_snapshot_cannot_veto_a_graph_addition() {
     let core = builder().build().await.unwrap();
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     let mut detached = core.get_graph().await.expect("graph snapshot");
     detached.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_helpers::component_id(998)),
@@ -774,7 +774,7 @@ async fn replacement_preserves_declared_autostart_without_starting_a_stopped_ins
         )
         .unwrap();
     assert!(
-        core.computation_control()
+        core.graph_control()
             .unwrap()
             .desired_snapshot()
             .lifecycle_policies[source.id()]
@@ -803,7 +803,7 @@ async fn subscriptions_are_declared_with_nodes_and_enforce_graph_removal_policy(
         ))
         .await
         .unwrap();
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     let later = crate::ComponentName::try_new("later").unwrap();
     assert_waiting_for(&core, &query, &later).await;
     assert_eq!(
@@ -1023,7 +1023,7 @@ fn graph_source_fixture(name: &str, auto_start: bool) -> ControlledSourceFixture
     fixture
 }
 #[async_trait]
-impl ComputationComponent for ControlledSource {
+impl Component for ControlledSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1179,7 +1179,7 @@ async fn component_handle(
     kind: &'static str,
 ) -> ComponentHandle {
     let handle = core.component_by_name(name).unwrap();
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     let control = runtime.control().unwrap();
     runtime
         .component_observation_at(&control.registry_snapshot(), handle.id(), kind)
@@ -1246,7 +1246,7 @@ async fn assert_waiting_for(
     handle: &ComponentHandle,
     dependency: &crate::ComponentName,
 ) {
-    let mut changes = core.computation_control().unwrap().subscribe_registry();
+    let mut changes = core.graph_control().unwrap().subscribe_registry();
     tokio::time::timeout(
         Duration::from_secs(3),
         changes.wait_for(|snapshot| {
@@ -1307,7 +1307,7 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
         .unwrap(),
         ComponentStatus::Error
     );
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     let snapshot = runtime.inspector().unwrap().snapshot();
     assert_eq!(
         snapshot.desired.specifications[handle.id()]
@@ -1317,7 +1317,7 @@ async fn invalid_query_addition_retains_the_original_declared_configuration() {
             serde_json::to_value(invalid.with_assigned_id(handle.id().clone())).unwrap()
         )),
     );
-    let declared = core.computation_runtime.query(handle.id()).await.unwrap();
+    let declared = core.graph_runtime.query(handle.id()).await.unwrap();
     assert_eq!(
         declared.inspector().snapshot().desired.id,
         snapshot.desired.id
@@ -1446,7 +1446,7 @@ async fn builder_query_validation_failures_remain_on_declared_nodes() {
     .unwrap_or_else(|error| {
         panic!(
             "valid query stalled: {error}; graph={:?}",
-            core.computation_control().unwrap().observed()
+            core.graph_control().unwrap().observed()
         )
     });
     core.shutdown().await.unwrap();
@@ -1751,7 +1751,7 @@ async fn replacement_cancels_pending_creation_and_fences_existing_waiters() {
     control.pending_initialize.store(true, Ordering::Release);
     let old = core.add_component_fixture(source).await.unwrap();
     let old_owned = core
-        .computation_control()
+        .graph_control()
         .unwrap()
         .management_control()
         .component_handle_by_id(old.id())
@@ -1845,7 +1845,7 @@ async fn duplicate_additions_are_rejected_without_replacing_the_declared_node() 
         ))
         .await
         .unwrap();
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     let revision = runtime.inspector().unwrap().snapshot().desired.revision;
     assert!(core
         .add_query(config(
@@ -1906,10 +1906,8 @@ async fn rejected_query_errors_retain_graph_owned_cleanup() {
 
 #[tokio::test]
 async fn configured_index_providers_are_borrowed_resources_with_the_original_handles() {
-    let primary: Arc<dyn drasi_core::graph::ComputationIndexProvider> =
-        Arc::new(DeferredPersistentProvider);
-    let secondary: Arc<dyn drasi_core::graph::ComputationIndexProvider> =
-        Arc::new(DeferredPersistentProvider);
+    let primary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
+    let secondary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
     let core = builder()
         .with_allow_external_component_ids(true)
         .with_default_index_provider("primary", primary.clone())
@@ -1917,7 +1915,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
         .build()
         .await
         .unwrap();
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     let snapshot = control.inspector().snapshot();
     let mut resources = Vec::new();
     for name in ["primary", "archive / secondary"] {
@@ -1977,7 +1975,7 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
         configuration: BTreeMap::new(),
         dependencies: BTreeMap::from([(Arc::from("indexes"), resources)]),
     };
-    core.add_computation_component(
+    core.add_component(
         ComponentAddition::from_specification(
             ComponentName::try_new("inventory-probe").unwrap(),
             spec,
@@ -1995,10 +1993,8 @@ async fn configured_index_providers_are_borrowed_resources_with_the_original_han
 
 #[tokio::test]
 async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfiguration() {
-    let primary: Arc<dyn drasi_core::graph::ComputationIndexProvider> =
-        Arc::new(DeferredPersistentProvider);
-    let secondary: Arc<dyn drasi_core::graph::ComputationIndexProvider> =
-        Arc::new(DeferredPersistentProvider);
+    let primary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
+    let secondary: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(DeferredPersistentProvider);
     let core = builder()
         .with_default_index_provider("primary", primary.clone())
         .with_index_provider("alias", primary.clone())
@@ -2016,7 +2012,7 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         )
         .unwrap();
     query.wait_created().await.unwrap();
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     let primary_id = index_resource_id("alias").unwrap();
     let secondary_id = index_resource_id("secondary").unwrap();
     let publication = control.registry_snapshot();
@@ -2071,7 +2067,7 @@ async fn index_aliases_share_one_node_and_query_dependencies_follow_reconfigurat
         control.desired_snapshot().specifications[query.id()].dependencies["backend"],
         vec![primary_id.clone()]
     );
-    core.computation_runtime
+    core.graph_runtime
         .remove_owned(query.id(), "query", false)
         .await
         .unwrap();
@@ -2173,12 +2169,9 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
         &drasi_core_types::ComponentName::try_new("missing").expect("fixture component name"),
     )
     .await;
-    let inventory = core.inspect_computation_inventory().await.unwrap();
-    let root = ComputationScope::root("__drasi_lib_runtime__");
-    let independent = independent_core
-        .inspect_computation_inventory()
-        .await
-        .unwrap();
+    let inventory = core.inspect_inventory().await.unwrap();
+    let root = GraphScope::root("__drasi_lib_runtime__");
+    let independent = independent_core.inspect_inventory().await.unwrap();
     assert_ne!(inventory.instance_id, independent.instance_id);
     assert_eq!(inventory.scopes.len(), 1);
     assert_eq!(independent.scopes.len(), 1);
@@ -2224,18 +2217,18 @@ async fn inventory_includes_all_scopes_without_aliasing_names_or_retaining_remov
         index_resource_id("primary").unwrap(),
     ));
     let nested_provider = root.entity(GraphEntityId::Resource(
-        ComputationPipelineBuilder::index_resource_id(&query_id).unwrap(),
+        PipelineBuilder::index_resource_id(&query_id).unwrap(),
     ));
     assert!(inventory
         .dependencies(&nested_provider)
         .any(|link| link.to == provider));
     assert!(inventory.links.iter().all(|link| link.from != link.to));
     // This inventory fixture retains processing state when withdrawing its definition.
-    core.computation_runtime
+    core.graph_runtime
         .remove_owned(&query_id, "query", false)
         .await
         .unwrap();
-    let after = core.inspect_computation_inventory().await.unwrap();
+    let after = core.inspect_inventory().await.unwrap();
     assert_eq!(after.scopes.len(), 1);
     assert!(!after.scopes[&root]
         .topology
@@ -2285,7 +2278,7 @@ async fn instance_root_identity_is_rejected_by_admission_with_cleanup_ownership(
     assert_eq!(source_control.initializations.load(Ordering::Acquire), 0);
     assert!(core.get_source_status_by_id(&id).await.is_err());
     assert!(core
-        .computation_control()
+        .graph_control()
         .unwrap()
         .inspector()
         .snapshot()
@@ -2307,7 +2300,7 @@ async fn auto_start_is_requested_only_for_a_running_instance_and_failures_stay_o
     let source = core.add_component_fixture(source).await.unwrap();
     source.wait_created().await.unwrap();
     assert_eq!(control.starts.load(Ordering::Acquire), 0);
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     assert_eq!(
         core.get_source_status_by_name(
             &drasi_core_types::ComponentName::try_new("source").expect("fixture component name")
@@ -2361,7 +2354,7 @@ async fn components_share_instance_lifecycle_without_starting_manual_components(
         let starts = Arc::new(AtomicUsize::new(0));
         let stops = Arc::new(AtomicUsize::new(0));
         let handle = core
-            .add_computation_component(
+            .add_component(
                 ComponentAddition::new(
                     ComponentName::try_new(id).unwrap(),
                     ConstructedComponent::service(Box::new(PluginService {
@@ -2400,7 +2393,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
         .build()
         .await
         .unwrap();
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     let starts = Arc::new(AtomicUsize::new(0));
     let factory = Arc::new(PluginServiceFactory {
         descriptor: FactoryDescriptor {
@@ -2433,7 +2426,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
             )]),
             dependencies: BTreeMap::new(),
         };
-        core.add_computation_component(
+        core.add_component(
             ComponentAddition::from_specification(
                 ComponentName::try_new(id).unwrap(),
                 spec,
@@ -2445,7 +2438,7 @@ async fn startup_starts_an_unconnected_source_and_reports_only_real_failures() {
         .unwrap();
     }
     let unconnected = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("plugin-unconnected").unwrap(),
                 ConstructedComponent::source(Box::new(UnboundPluginSource {
@@ -3227,14 +3220,14 @@ async fn service_logs_use_the_standard_instance_and_component_keys() {
 
 struct DeferredPersistentProvider;
 #[async_trait]
-impl drasi_core::graph::ComputationIndexProvider for DeferredPersistentProvider {
+impl drasi_core::graph::IndexProvider for DeferredPersistentProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, drasi_core::interface::IndexError>
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, drasi_core::interface::IndexError>
     {
-        drasi_core::graph::InMemoryComputationProvider
+        drasi_core::graph::InMemoryIndexProvider
             .create_indexes(graph, component)
             .await
     }
@@ -3280,7 +3273,7 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
             status: ComponentStatus::Error
         })
     ));
-    let _runtime = core.computation_runtime.as_ref();
+    let _runtime = core.graph_runtime.as_ref();
     let handle = core
         .component_by_name(
             &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -3342,7 +3335,7 @@ async fn quiescing_a_query_pauses_its_independently_driven_graph() {
         .unwrap();
     assert_eq!(first.envelope.changes().operations().len(), 1);
 
-    let runtime = core.computation_runtime.as_ref();
+    let runtime = core.graph_runtime.as_ref();
     let control = runtime.control().unwrap();
     let query = component_handle(
         &core,
@@ -3367,7 +3360,7 @@ async fn quiescing_a_query_pauses_its_independently_driven_graph() {
         "a quiesced configured query must not keep evaluating on its nested driver"
     );
     query.start().await.unwrap();
-    let instance = core.computation_runtime.query(query.id()).await.unwrap();
+    let instance = core.graph_runtime.query(query.id()).await.unwrap();
     let result = tokio::time::timeout(Duration::from_secs(2), output.recv())
         .await
         .unwrap_or_else(|error| {

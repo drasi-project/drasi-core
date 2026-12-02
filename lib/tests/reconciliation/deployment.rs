@@ -17,7 +17,7 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{
     collections::BTreeMap,
@@ -28,8 +28,8 @@ use std::{
 };
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 struct SourceFactory {
     descriptor: FactoryDescriptor,
@@ -111,13 +111,10 @@ impl ComponentFactory for SourceFactory {
     }
 }
 
-fn graph_builder(
-    spec: ComponentSpecification,
-    factory: Arc<dyn ComponentFactory>,
-) -> ComputationGraphBuilder {
+fn graph_builder(spec: ComponentSpecification, factory: Arc<dyn ComponentFactory>) -> GraphBuilder {
     let id = spec.descriptor.id().clone();
     let name = fixture_support::component_name();
-    ComputationGraph::builder("declarative")
+    Graph::builder("declarative")
         .component(name, spec, factory)
         .fixture_sink(Box::new(CollectSink::new(
             drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-000000000065")

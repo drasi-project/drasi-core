@@ -298,22 +298,22 @@ pub(crate) fn operation_failure_disposition(error: &anyhow::Error) -> FailureDis
         if let Some(error) = cause.downcast_ref::<super::PipeError>() {
             return pipe_failure_disposition(error);
         }
-        if let Some(error) = cause.downcast_ref::<drasi_core::graph::ComputationQueryError>() {
-            use drasi_core::graph::ComputationQueryError;
+        if let Some(error) = cause.downcast_ref::<drasi_core::graph::QueryExecutionError>() {
+            use drasi_core::graph::QueryExecutionError;
             match error {
-                ComputationQueryError::Rollback { .. }
-                | ComputationQueryError::RecoveryRequired
-                | ComputationQueryError::TransactionMismatch
-                | ComputationQueryError::AtomicOutputUnsupported => {
+                QueryExecutionError::Rollback { .. }
+                | QueryExecutionError::RecoveryRequired
+                | QueryExecutionError::TransactionMismatch
+                | QueryExecutionError::AtomicOutputUnsupported => {
                     return FailureDisposition::Terminal
                 }
-                ComputationQueryError::OperationInProgress => return FailureDisposition::Retryable,
-                ComputationQueryError::Index(error) => {
+                QueryExecutionError::OperationInProgress => return FailureDisposition::Retryable,
+                QueryExecutionError::Index(error) => {
                     if let Some(disposition) = index_failure_disposition(error) {
                         return disposition;
                     }
                 }
-                ComputationQueryError::Build(_) | ComputationQueryError::Evaluation(_) => {}
+                QueryExecutionError::Build(_) | QueryExecutionError::Evaluation(_) => {}
             }
         }
         if cause.is::<super::DeliveryError>() {
@@ -1168,7 +1168,7 @@ mod tests {
     #[test]
     fn io_failures_and_corruption_do_not_share_a_retry_policy() {
         use drasi_core::{
-            evaluation::EvaluationError, graph::ComputationQueryError, interface::IndexError,
+            evaluation::EvaluationError, graph::QueryExecutionError, interface::IndexError,
         };
         for evaluation in [false, true] {
             for (cause, expected) in [
@@ -1177,9 +1177,9 @@ mod tests {
                 (IndexError::NotSupported, FailureDisposition::Terminal),
             ] {
                 let cause = if evaluation {
-                    ComputationQueryError::Evaluation(EvaluationError::IndexError(cause))
+                    QueryExecutionError::Evaluation(EvaluationError::IndexError(cause))
                 } else {
-                    ComputationQueryError::Index(cause)
+                    QueryExecutionError::Index(cause)
                 };
                 let cause = anyhow::Error::new(cause)
                     .context("evaluating input")
@@ -1196,10 +1196,10 @@ mod tests {
 
     #[test]
     fn structural_failure_policy_precedes_nested_transient_causes() {
-        use drasi_core::{graph::ComputationQueryError, interface::IndexError};
+        use drasi_core::{graph::QueryExecutionError, interface::IndexError};
         let errors = [
-            anyhow::Error::new(ComputationQueryError::Rollback {
-                failure: Box::new(ComputationQueryError::Index(IndexError::IOError)),
+            anyhow::Error::new(QueryExecutionError::Rollback {
+                failure: Box::new(QueryExecutionError::Index(IndexError::IOError)),
                 rollback: IndexError::IOError,
             }),
             anyhow::Error::new(super::super::PipeError::AcceptanceUnknown {

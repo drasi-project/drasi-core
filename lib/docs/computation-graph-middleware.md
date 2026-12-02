@@ -125,7 +125,7 @@ let endpoint = |component: &str, port: &str| -> anyhow::Result<Endpoint> {
     ))
 };
 
-let mut graph = ComputationGraph::builder("normalization")
+let mut graph = Graph::builder("normalization")
     .source(producer_a)
     .source(producer_b)
     .transformer(Box::new(transformer))
@@ -200,7 +200,7 @@ the middleware's order, including child changes before their parent.
 
 ## Durable state and delivery
 
-Use `new_durable` with a persistent `ComputationIndexProvider`. The provider must
+Use `new_durable` with a persistent `IndexProvider`. The provider must
 commit element changes, input progress and saved outputs together. An in-memory,
 incomplete or non-atomic provider is rejected; there is no fallback to memory.
 
@@ -213,7 +213,7 @@ use drasi_lib::graph::DurableMiddlewareOptions;
 let transformer = MiddlewareTransformer::new_durable(
     definition,
     drasi.middleware_registry(),
-    provider, // Arc<dyn ComputationIndexProvider> backed by persistent storage
+    provider, // Arc<dyn IndexProvider> backed by persistent storage
     DurableMiddlewareOptions {
         graph_id: "normalization".into(),
         outbox_capacity: NonZeroUsize::new(1024).expect("positive capacity"),
@@ -221,7 +221,7 @@ let transformer = MiddlewareTransformer::new_durable(
 ).await?;
 ```
 
-Any persistent `ComputationIndexProvider`, such as the RocksDB index
+Any persistent `IndexProvider`, such as the RocksDB index
 provider, can be supplied. Use an isolated provider scope for each logical
 graph; the middleware exclusively owns its returned index bundle.
 
@@ -271,7 +271,7 @@ When calling the transformer directly instead of through the graph, drain
 `delivery_completed(&outputs)` only after **all** branches accept durably.
 The graph driver performs these steps automatically.
 
-The [durability tests](../../lib-integration-tests/tests/computation_middleware_durability.rs)
+The [durability tests](../../lib-integration-tests/tests/middleware_durability.rs)
 show real storage reopening and Unwind cleanup. The
 [recovery tests](../tests/computation_middleware_recovery.rs) include complete
 durable graph construction, fanout, source replay and injected storage failures.
@@ -340,7 +340,7 @@ cargo test --locked -p drasi-lib --features test-support \
 cargo test --locked -p drasi-lib --test computation_middleware_recovery
 
 cargo test --locked -p lib-integration-tests \
-  --test computation_middleware_durability
+  --test middleware_durability
 ```
 
 The tests use the middleware crate's decoder, map, parse_json, promote,

@@ -99,7 +99,7 @@ async fn graph_mode(
     .component(name("procedures"), sink, sink_factory)
     .bind_stream(endpoint("source", "out"), stream("changes"));
     // The consumer sink requires persistent producer identities.
-    let indexes: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path().join("queries"),
         RocksIndexOptions::new(
             false,
@@ -127,7 +127,7 @@ async fn graph_mode(
                 configuration["labels"] = json!(labels);
             }
             bootstrap = Some(bootstrap_provider(factory, id(label), configuration, None)?
-                as Arc<dyn ComputationBootstrapProvider>);
+                as Arc<dyn SubscriberBootstrapProvider>);
         }
         let (query, results) = plugin_query(
             &definition,

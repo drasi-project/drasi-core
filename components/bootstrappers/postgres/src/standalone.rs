@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use drasi_contracts::{
     lifecycle::CancellationToken,
     workers::{SnapshotRun, SnapshotWorker},
-    BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
+    BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec,
     SecretString, StreamId, TableKey,
 };
 use drasi_core_types::models::{
@@ -372,7 +372,7 @@ impl QuiescentBootstrapProvider for PostgresBootstrapProvider {
         )
     }
 
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
             !self.shared.worker.is_owned().await,
@@ -396,7 +396,7 @@ impl QuiescentBootstrapProvider for PostgresBootstrapProvider {
             shared: self.shared.clone(),
             run,
         };
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(
                 stream,
                 |mut stream| async move {

@@ -7,10 +7,10 @@
 mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
 use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
@@ -63,7 +63,7 @@ struct Capture {
     sender: mpsc::Sender<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -313,10 +313,10 @@ fn query_factory() -> Arc<dyn ComponentFactory> {
 /// transactions and initialized from `bootstrap`.
 fn plugin_query(
     definition: &ContinuousQueryDefinition,
-    indexes: Arc<dyn ComputationIndexProvider>,
+    indexes: Arc<dyn IndexProvider>,
     owner: Option<Arc<QuerySourceProgress>>,
     transactions: Option<SourceTransactionLimits>,
-    bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
 ) -> Result<(plugins::PluginComponentProxy, QueryRows)> {
     plugin_query_bootstrapped(definition, indexes, owner, transactions, bootstrap, false)
 }
@@ -326,10 +326,10 @@ fn plugin_query(
 /// input) instead of a bound provider, so it can also catch up.
 fn plugin_query_bootstrapped(
     definition: &ContinuousQueryDefinition,
-    indexes: Arc<dyn ComputationIndexProvider>,
+    indexes: Arc<dyn IndexProvider>,
     owner: Option<Arc<QuerySourceProgress>>,
     transactions: Option<SourceTransactionLimits>,
-    bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     graph_bootstrap: bool,
 ) -> Result<(plugins::PluginComponentProxy, QueryRows)> {
     let mut configuration = json!({
@@ -375,7 +375,7 @@ fn query_definition(label: &str) -> ContinuousQueryDefinition {
         graph_id: ComponentBatch::GRAPH_ID.into(),
         id: id(label),
         query: "MATCH (n:items) RETURN n.id AS id,n.value AS value".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: output_stream(label),
         outbox_capacity: NonZeroUsize::new(32).expect("outbox"),
     }
@@ -551,7 +551,7 @@ async fn tracked_graph(
             ),
             Box::new(BoundedPipeConfig { capacity: 8 }),
         );
-    let indexes: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -606,7 +606,7 @@ async fn transactions(dynamic: bool) -> Result<()> {
     let mut committed = Vec::new();
     let mut transports = Vec::new();
     let proof = async {
-        let inspector = graph.core.inspect_computation_graph()?;
+        let inspector = graph.core.inspect_graph()?;
         tokio::time::timeout(Duration::from_secs(30), graph.core.start())
             .await
             .with_context(|| {
@@ -915,7 +915,7 @@ async fn untracked(dynamic: bool, transactions: bool) -> Result<()> {
             .component(name("procedures"), sink, sink_factory.clone())
             .bind_stream(endpoint("source", "out"), stream("changes"));
     // The consumer sink requires persistent producer identities.
-    let indexes: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let indexes: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         path.path().join("queries"),
         RocksIndexOptions::new(
             false,

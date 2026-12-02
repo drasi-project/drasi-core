@@ -9,7 +9,7 @@ mod scenarios;
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_host_sdk::plugins::{PluginComponentFactory, PluginLibrary};
 use drasi_lib::application::ApplicationReaction;
 use drasi_lib::{
@@ -361,7 +361,7 @@ async fn run(
                 indexes,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 ),
             )?;
         batch = batch
@@ -543,7 +543,7 @@ async fn run(
         println!("DASHBOARD http://127.0.0.1:{dashboard_port}/ scenario={} sampling={}", lab.config.scenario, lab.config.sampling);
         println!("METRICS http://127.0.0.1:{dashboard_port}/metrics");
         println!("LOGS http://127.0.0.1:{dashboard_port}/logs");
-        let control = core.computation_control()?;
+        let control = core.graph_control()?;
         let mut observed = control.subscribe_observed();
         tokio::select! {
             stopped = tokio::signal::ctrl_c() => stopped.context("wait for Ctrl-C")?,

@@ -5,14 +5,14 @@ use crate::support as fixture_support;
 use fixture_support::lifecycle_contexts;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
 
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 mod recovery;
 
@@ -573,7 +573,7 @@ async fn finite_graph() {
     let merger = SourceTimeMergeTransformer::new(config, schema()).expect("valid merger");
     let observation = merger.subscribe();
     let received = Received::default();
-    let mut graph = ComputationGraph::builder("merge-test")
+    let mut graph = Graph::builder("merge-test")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c9")
                 .expect("fixture UUID"),
@@ -683,7 +683,7 @@ async fn finite_sources_drain_timer_on_multi_thread() {
 #[tokio::test(start_paused = true)]
 async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() {
     use drasi_core::{
-        graph::InMemoryComputationProvider,
+        graph::InMemoryIndexProvider,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     use drasi_lib::channels::{SourceEvent, SourceEventWrapper};
@@ -731,13 +731,13 @@ async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() 
         graph_id: "merge-test".into(),
         id: component(46),
         query: "MATCH (n:Item) RETURN n.value AS value".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream("query"),
         outbox_capacity: size(8),
     };
     let expected = outputs.len();
     let (sender, mut received) = tokio::sync::mpsc::channel(expected);
-    let builder = ComputationGraph::builder("merge-test")
+    let builder = Graph::builder("merge-test")
         .source(
             ComponentName::try_new("merged").unwrap(),
             Box::new(QuietSource {
@@ -791,7 +791,7 @@ async fn downstream_query_uses_merger_progress_not_reordered_source_sequences() 
         builder,
         ComponentName::try_new("query").unwrap(),
         &definition,
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         QueryPublicationMode::Atomic,
     )
     .unwrap()
@@ -819,7 +819,7 @@ struct ForwardSink {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for ForwardSink {
+impl Component for ForwardSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -846,7 +846,7 @@ struct QuietSource {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for QuietSource {
+impl Component for QuietSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -872,7 +872,7 @@ struct BlockedSink {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for BlockedSink {
+impl Component for BlockedSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -899,7 +899,7 @@ async fn quiet_graph_cancellation() {
     let merger = SourceTimeMergeTransformer::new(config, schema()).expect("valid merger");
     let mut observation = merger.subscribe();
     let entered = Arc::new(tokio::sync::Notify::new());
-    let mut graph = ComputationGraph::builder("merge-test")
+    let mut graph = Graph::builder("merge-test")
         .fixture_source(Box::new(QuietSource {
             descriptor: descriptor(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001c9")

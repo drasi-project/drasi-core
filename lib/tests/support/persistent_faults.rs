@@ -3,11 +3,11 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use std::{
     path::Path,
@@ -17,8 +17,8 @@ use std::{
     },
 };
 
-pub fn provider(path: &Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+pub fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -84,17 +84,17 @@ impl SessionControl for FaultSession {
 }
 
 pub struct FaultProvider {
-    pub inner: Arc<dyn ComputationIndexProvider>,
+    pub inner: Arc<dyn IndexProvider>,
     pub fault: Arc<Fault>,
 }
 
 #[async_trait]
-impl ComputationIndexProvider for FaultProvider {
+impl IndexProvider for FaultProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         id: &drasi_core_types::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, id).await?;
         let set = original.indexes();
         let session: Arc<dyn SessionControl> = Arc::new(FaultSession {
@@ -102,7 +102,7 @@ impl ComputationIndexProvider for FaultProvider {
             fault: self.fault.clone(),
         });
         let domain = TransactionDomain::new(session.clone());
-        let indexes = ComputationIndexes::try_new(
+        let indexes = IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -111,15 +111,15 @@ impl ComputationIndexProvider for FaultProvider {
                 session_control: session,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.checkpoint_store().expect("checkpoint").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.live_results_writer().expect("projection").clone(),
                 &domain,
             )),

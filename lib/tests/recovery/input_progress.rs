@@ -4,13 +4,13 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 fn named_component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {
@@ -43,7 +43,7 @@ struct Tracked<T> {
 }
 
 #[async_trait]
-impl<T: ComputationComponent> ComputationComponent for Tracked<T> {
+impl<T: Component> Component for Tracked<T> {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -161,7 +161,7 @@ struct BatchSink {
 }
 
 #[async_trait]
-impl ComputationComponent for BatchSink {
+impl Component for BatchSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -233,7 +233,7 @@ async fn fanout(batched: bool) -> Result<()> {
     )
     .with_output_progress(OutputProgress::Origin);
     assert_eq!(transformer.descriptor().semantic_kind(), None);
-    let mut builder = ComputationGraph::builder(GRAPH)
+    let mut builder = Graph::builder(GRAPH)
         .fixture_source(Box::new(Tracked {
             inner: FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -431,7 +431,7 @@ struct Continued {
 }
 
 #[async_trait]
-impl ComputationComponent for Continued {
+impl Component for Continued {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -483,7 +483,7 @@ async fn handled_progress_waits_for_every_output_and_continuation_callback() -> 
     let (completed, mut completion) = mpsc::channel(2);
     let release = Arc::new(Notify::new());
     let received = Received::default();
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -589,7 +589,7 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
             component_owned: bool,
         }
         #[async_trait]
-        impl ComputationComponent for InvalidSink {
+        impl Component for InvalidSink {
             fn description(&self) -> drasi_lib::graph::ComponentDescription {
                 drasi_lib::graph::ComponentDescription::undeclared()
             }
@@ -637,7 +637,7 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
                 panic!("invalid input")
             }
         }
-        assert!(ComputationGraph::builder(GRAPH)
+        assert!(Graph::builder(GRAPH)
             .fixture_sink(Box::new(InvalidSink {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000065")
@@ -653,7 +653,7 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
             .is_err());
     }
 
-    assert!(ComputationGraph::builder(GRAPH)
+    assert!(Graph::builder(GRAPH)
         .fixture_source(Box::new(Tracked {
             inner: FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -665,7 +665,7 @@ fn invalid_volatile_input_roles_scopes_and_double_publication_are_rejected() {
         .build()
         .is_err());
     let foreign = Arc::new(QuerySourceProgress::new("foreign", component(101)).expect("foreign"));
-    assert!(ComputationGraph::builder(GRAPH)
+    assert!(Graph::builder(GRAPH)
         .fixture_sink(Box::new(Tracked {
             inner: CollectSink::new(
                 named_component("sink"),
@@ -687,7 +687,7 @@ struct InterruptedSink {
 }
 
 #[async_trait]
-impl ComputationComponent for InterruptedSink {
+impl Component for InterruptedSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -731,7 +731,7 @@ async fn interrupted(fail: bool) -> Result<()> {
     let (entered, mut events) = mpsc::channel(2);
     let processing = Arc::new(Notify::new());
     let stopping = Arc::new(Notify::new());
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -830,7 +830,7 @@ async fn failed_and_cancelled_handlers_fence_progress_until_owned_cleanup_multi_
 mod query_row_provenance {
     use super::*;
     use drasi_core::{
-        graph::InMemoryComputationProvider,
+        graph::InMemoryIndexProvider,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
 
@@ -870,7 +870,7 @@ mod query_row_provenance {
     macro_rules! lifecycle {
         ($type:ty) => {
             #[async_trait]
-            impl ComputationComponent for $type {
+            impl Component for $type {
                 fn description(&self) -> drasi_lib::graph::ComponentDescription {
                     drasi_lib::graph::ComponentDescription::undeclared()
                 }
@@ -884,7 +884,7 @@ mod query_row_provenance {
     lifecycle!(Source);
     lifecycle!(Sink);
     #[async_trait]
-    impl ComputationComponent for Expand {
+    impl Component for Expand {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -978,7 +978,7 @@ mod query_row_provenance {
             None,
         )?;
         let received = Received::default();
-        let builder = ComputationGraph::builder(GRAPH)
+        let builder = Graph::builder(GRAPH)
             .fixture_source(Box::new(Source {
                 descriptor: ComponentDescriptor::try_new(
                     component(45),
@@ -1020,11 +1020,11 @@ mod query_row_provenance {
                 graph_id: GRAPH.into(),
                 id: component(46),
                 query: "MATCH (n:Item) RETURN n.value AS value".into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: stream("query"),
                 outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
             },
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
             QueryPublicationMode::Atomic,
         )?
         .build()?;
@@ -1055,7 +1055,7 @@ mod query_row_provenance {
         ] {
             let received = Received::default();
             let owner = progress("sink");
-            let mut builder = ComputationGraph::builder(GRAPH)
+            let mut builder = Graph::builder(GRAPH)
                 .fixture_source(Box::new(Source {
                     descriptor: descriptor("source", false, true),
                     outputs: if expand {
@@ -1157,7 +1157,7 @@ mod query_row_provenance {
         positions: Arc<InputPositionPolicy>,
     }
     #[async_trait]
-    impl ComputationComponent for PositionedSource {
+    impl Component for PositionedSource {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -1180,7 +1180,7 @@ mod query_row_provenance {
         sequence: u64,
     }
     #[async_trait]
-    impl ComputationComponent for Relay {
+    impl Component for Relay {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -1258,7 +1258,7 @@ mod query_row_provenance {
         for batching in [false, true] {
             let received = Received::default();
             let owner = progress("sink");
-            let mut graph = ComputationGraph::builder(GRAPH)
+            let mut graph = Graph::builder(GRAPH)
                 .fixture_source(Box::new(PositionedSource {
                     descriptor: graph_descriptor("source", false, true),
                     outputs: vec![output(event.clone()), output(event.reemit(2)?)].into(),

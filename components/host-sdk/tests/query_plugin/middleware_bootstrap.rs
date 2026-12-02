@@ -90,7 +90,7 @@ async fn transformed_bootstrap(
         ComponentId::try_new("3a11845b-6b1d-5d8c-bb88-0d719e15667a")?,
         configuration,
         scope.clone(),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     mapper.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bootstrap.clone())))?;
     assert_ne!(
@@ -98,7 +98,7 @@ async fn transformed_bootstrap(
         Some(ComponentSemanticKind::Query)
     );
     let mapper = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new("mapper").expect("fixture component name"),
                 ConstructedComponent::transformer(Box::new(mapper)),
@@ -111,7 +111,7 @@ async fn transformed_bootstrap(
     let port = listener.local_addr()?.port();
     drop(listener);
     let source = core
-        .add_computation_component(
+        .add_component(
             source(&database, port)?
                 .auto_start(false)
                 .bind_stream(PortId::try_new("out")?, StreamId::try_new("sqlite/out")?),
@@ -120,7 +120,7 @@ async fn transformed_bootstrap(
     let received = Arc::new(Mutex::new(Vec::new()));
     let changed = Arc::new(Notify::new());
     let sink = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new("results")
                     .expect("fixture component name"),

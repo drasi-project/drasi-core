@@ -23,8 +23,8 @@ async fn semantics() -> Result<()> {
             .context("indexed factory")?;
         for persistent in [false, true] {
             for case in [
-                cases::disconnected(ComputationQueryLanguage::Cypher)?,
-                cases::disconnected(ComputationQueryLanguage::Gql)?,
+                cases::disconnected(GraphQueryLanguage::Cypher)?,
+                cases::disconnected(GraphQueryLanguage::Gql)?,
                 cases::optional_list()?,
                 cases::assignment_maps()?,
                 cases::numeric_count()?,
@@ -37,14 +37,14 @@ async fn semantics() -> Result<()> {
                 let mut config = serde_json::to_value(case.execution())?;
                 config["query"] = json!(definition.query);
                 config["language"] = json!(match definition.language {
-                    ComputationQueryLanguage::Cypher => "cypher",
-                    ComputationQueryLanguage::Gql => "gql",
+                    GraphQueryLanguage::Cypher => "cypher",
+                    GraphQueryLanguage::Gql => "gql",
                 });
                 config["stream"] = json!(definition.output_stream);
                 config["outboxCapacity"] = json!(8);
                 config["volatile"] = json!(!persistent);
-                let provider: Arc<dyn drasi_core::graph::ComputationIndexProvider> = if persistent {
-                    Arc::new(RocksDbComputationProvider::new(
+                let provider: Arc<dyn drasi_core::graph::IndexProvider> = if persistent {
+                    Arc::new(RocksDbGraphIndexProvider::new(
                         directory.path(),
                         RocksIndexOptions::new(
                             false,
@@ -53,7 +53,7 @@ async fn semantics() -> Result<()> {
                         ),
                     ))
                 } else {
-                    Arc::new(drasi_core::graph::InMemoryComputationProvider)
+                    Arc::new(drasi_core::graph::InMemoryIndexProvider)
                 };
                 let mut query = factory.create_component_with_processing(
                     definition.id,

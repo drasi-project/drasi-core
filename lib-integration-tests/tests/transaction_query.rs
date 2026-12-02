@@ -16,16 +16,16 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
     evaluation::variable_value::VariableValue,
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
-use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
 
-#[path = "computation_transaction_query/reliability.rs"]
+#[path = "transaction_query/reliability.rs"]
 mod reliability;
 
-fn provider(root: &Path) -> Arc<dyn ComputationIndexProvider> {
+fn provider(root: &Path) -> Arc<dyn IndexProvider> {
     lib_integration_tests::rocksdb_indexes(root)
 }
 
@@ -189,7 +189,7 @@ struct Sink {
     journal: PathBuf,
 }
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -222,7 +222,7 @@ async fn sink(
     root: &Path,
     name: &str,
     id: &ComponentId,
-    store: &dyn ComputationIndexProvider,
+    store: &dyn IndexProvider,
 ) -> Result<CheckpointedSink> {
     let sink = Sink {
         descriptor: ComponentDescriptor::try_new(
@@ -332,7 +332,7 @@ async fn query_handoff_worker() -> Result<()> {
         .complete(HandlingOutcome::Handled)
         .await?;
     assert_eq!(total(&query).await?, 1);
-    let store = RocksDbComputationProvider::new(
+    let store = RocksDbGraphIndexProvider::new(
         root.join("consumers"),
         RocksIndexOptions::new(false, false, Default::default()),
     );

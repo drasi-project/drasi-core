@@ -13,7 +13,7 @@ use std::{
 };
 use tokio::sync::Notify;
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
     starts: Arc<AtomicUsize>,
     stops: Arc<AtomicUsize>,
@@ -31,7 +31,7 @@ impl Drop for Running {
 }
 
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -56,7 +56,7 @@ impl ComputationComponent for Service {
 }
 
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> anyhow::Result<()> {
         self.running.fetch_add(1, Ordering::SeqCst);
         let _running = Running(self.running.clone());
@@ -69,7 +69,7 @@ impl ComputationService for Service {
 }
 
 #[async_trait]
-impl EnvelopeSource for Service {
+impl EnvelopeSource for TestService {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         self.run().await?;
         Ok(None)
@@ -77,7 +77,7 @@ impl EnvelopeSource for Service {
 }
 
 #[async_trait]
-impl EnvelopeSink for Service {
+impl EnvelopeSink for TestService {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }
@@ -86,8 +86,8 @@ impl EnvelopeSink for Service {
     }
 }
 
-fn service() -> Service {
-    Service {
+fn service() -> TestService {
+    TestService {
         descriptor: ComponentDescriptor::try_new(crate::test_helpers::component_id(432), vec![])
             .unwrap(),
         starts: Arc::new(AtomicUsize::new(0)),
@@ -99,7 +99,7 @@ fn service() -> Service {
     }
 }
 
-async fn instance(component: Service) -> DrasiLib {
+async fn instance(component: TestService) -> DrasiLib {
     DrasiLib::builder()
         .with_allow_external_component_ids(true)
         .with_query_factory(crate::graph::test_query_factory())
@@ -119,7 +119,7 @@ async fn instance(component: Service) -> DrasiLib {
 }
 
 fn group(core: &DrasiLib, ids: &[&str]) -> ComponentHandle {
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     let members: BTreeMap<_, _> = ids
         .iter()
         .map(|id| {
@@ -188,7 +188,7 @@ async fn root_quiescence_preserves_component_instances() {
     let handle = group(&core, &["service"]);
     handle.start().await.unwrap();
     wait_count(&running, 1).await;
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     for _ in 0..2 {
         control
             .quiesce_components(

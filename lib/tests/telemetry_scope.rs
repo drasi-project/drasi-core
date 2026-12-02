@@ -4,9 +4,9 @@
 // Its own test program: the test installs the process-wide tracing subscriber,
 // which another test of a shared program has already set when libtest runs the
 // program in one process.
-#[path = "support/computation.rs"]
-mod computation_support;
-use computation_support::component;
+#[path = "support/graph_fixtures.rs"]
+mod graph_support;
+use graph_support::component;
 
 use async_trait::async_trait;
 use drasi_lib::{
@@ -40,7 +40,7 @@ fn name(label: &str) -> drasi_lib::ComponentName {
 }
 
 #[async_trait]
-impl ComputationComponent for Probe {
+impl Component for Probe {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.0
     }
@@ -54,7 +54,7 @@ impl ComputationComponent for Probe {
 }
 
 #[async_trait]
-impl ComputationService for Probe {
+impl Service for Probe {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -80,7 +80,7 @@ impl ProbeFactory {
     }
 
     fn batch(self: &Arc<Self>, label: &str, id: u128) -> ComponentBatch {
-        ComputationGraph::builder("__drasi_lib_runtime__")
+        Graph::builder("__drasi_lib_runtime__")
             .with_telemetry(
                 TelemetryOptions::new(
                     TelemetrySettings::new(TelemetryProfile::Debug).with_metrics(false),

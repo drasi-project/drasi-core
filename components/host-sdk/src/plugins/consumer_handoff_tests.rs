@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 
@@ -55,16 +55,16 @@ impl SessionControl for FaultControl {
     }
 }
 struct FaultProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     boundary: Arc<Boundary>,
 }
 #[async_trait]
-impl ComputationIndexProvider for FaultProvider {
+impl IndexProvider for FaultProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
         let control: Arc<dyn SessionControl> = Arc::new(FaultControl {
             inner: original.indexes().session_control.clone(),
@@ -72,7 +72,7 @@ impl ComputationIndexProvider for FaultProvider {
         });
         let domain = TransactionDomain::new(control.clone());
         let set = original.indexes();
-        Ok(ComputationIndexes::try_new(
+        Ok(IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -81,15 +81,15 @@ impl ComputationIndexProvider for FaultProvider {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.checkpoint_store().unwrap().clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().unwrap().clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.live_results_writer().unwrap().clone(),
                 &domain,
             )),
@@ -361,7 +361,7 @@ struct HandedSource {
     inputs: tokio::sync::mpsc::Receiver<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for HandedSource {
+impl Component for HandedSource {
     /// Its batch carries a restart-stable producer identity.
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::new(drasi_lib::graph::ProgressPersistence::Durable)
@@ -458,7 +458,7 @@ async fn storage_failure_case(
         .dependencies
         .insert("consumer".into(), vec![resource.clone()]);
     let (send, inputs) = tokio::sync::mpsc::channel(1);
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::IndexBackend,

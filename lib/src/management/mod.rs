@@ -162,13 +162,11 @@ impl Default for DesiredInstance {
             version: DESIRED_INSTANCE_VERSION,
             retirement: None,
             queries: Vec::new(),
-            topology: crate::graph::ComputationGraph::empty(
-                crate::graph::components::INSTANCE_GRAPH_ID,
-            )
-            .expect("instance graph identity")
-            .snapshot()
-            .select(crate::graph::GraphSelection::All)
-            .expect("empty component definition"),
+            topology: crate::graph::Graph::empty(crate::graph::components::INSTANCE_GRAPH_ID)
+                .expect("instance graph identity")
+                .snapshot()
+                .select(crate::graph::GraphSelection::All)
+                .expect("empty component definition"),
         }
         .normalized()
         .expect("empty managed component definition")
@@ -360,7 +358,7 @@ impl crate::DrasiLib {
         removal: ComponentRemoval,
     ) -> crate::Result<AcceptanceReceipt> {
         self.state_guard.require_initialized()?;
-        self.computation_runtime
+        self.graph_runtime
             .remove_requested(id, removal)
             .await
             .map_err(Into::into)
@@ -485,7 +483,7 @@ impl crate::DrasiLib {
         if let Some(management) = self.management.get() {
             management.register(factory).await.map_err(Into::into)
         } else {
-            self.computation_control()?
+            self.graph_control()?
                 .register_factory(factory)
                 .await
                 .map_err(|error| crate::DrasiError::Internal(error.into()))

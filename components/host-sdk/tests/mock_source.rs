@@ -143,7 +143,7 @@ async fn loaded_sensor_mesh_generates_through_the_lifecycle() -> Result<()> {
         .await?;
     source.start(&StartContext::new(scope("start"))).await?;
     // Schema reads are served by an active source.
-    let schema = ComputationComponent::source_schema_reader(&source)
+    let schema = Component::source_schema_reader(&source)
         .context("schema reader")?
         .describe_schema()
         .await?

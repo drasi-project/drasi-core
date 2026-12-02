@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_contracts::{QueryJoinConfig, QueryJoinKeyConfig};
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_host_sdk::plugins::PluginComponentFactory;
 
 const JOIN_QUERY: &str = "MATCH (o:orders)-[:PLACED_BY]->(c:customers) RETURN o.id AS order_id, o.amount AS amount, c.name AS customer";
@@ -73,7 +73,7 @@ fn rows(snapshot: &OutputSnapshot) -> Result<Vec<serde_json::Value>> {
     Ok(rows)
 }
 
-async fn component_rows(component: &dyn ComputationComponent) -> Result<Vec<serde_json::Value>> {
+async fn component_rows(component: &dyn Component) -> Result<Vec<serde_json::Value>> {
     let readers = component.output_readers();
     let snapshot = readers
         .ports()
@@ -95,7 +95,7 @@ async fn joins_rows() -> Result<()> {
                 "volatile": true, "joins": joins,
             }),
             scope(1),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )?;
         query.initialize(&crate::hooks::initialize_ctx()).await?;
         query.start(&crate::hooks::start_ctx()).await?;
@@ -436,7 +436,7 @@ async fn synthetic_join_file_provider_uses_the_same_core_builder() -> Result<()>
         component_id()?,
         json!({"query":JOIN_QUERY, "volatile":true, "bootstrap":true, "joins":join_settings()}),
         scope(1),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_bootstrap(
@@ -559,7 +559,7 @@ fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Resul
                 component_id()?,
                 json!({"query":JOIN_QUERY, "volatile":true, "joins":joins}),
                 scope(1),
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             )
             .is_err());
     }

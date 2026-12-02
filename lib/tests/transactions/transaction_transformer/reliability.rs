@@ -91,7 +91,7 @@ struct Source {
     transport: u64,
 }
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -146,7 +146,7 @@ async fn draining_replacement() -> TestResult<()> {
         let probe = Arc::new(Probe::default());
         let registry = registry(probe.clone());
         let counts = Arc::new(Counts::default());
-        let provider: Arc<dyn ComputationIndexProvider> = Arc::new(CountProvider {
+        let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
             inner: provider(directory.path()),
             counts: counts.clone(),
         });
@@ -207,7 +207,7 @@ async fn draining_replacement() -> TestResult<()> {
         }
         let output = Arc::new(Mutex::new(Vec::new()));
         let (send, receive) = tokio::sync::mpsc::channel(4);
-        let mut graph = ComputationGraph::builder("transactions")
+        let mut graph = Graph::builder("transactions")
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
                 role: ResourceRole::IndexBackend,

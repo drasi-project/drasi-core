@@ -65,7 +65,7 @@ use crate::config::{
     QueryResultConfig,
 };
 use crate::error::{DrasiError, Result};
-use crate::indexes::ComputationIndexProvider;
+use crate::indexes::IndexProvider;
 use crate::lib_core::DrasiLib;
 use crate::{ComponentId, ComponentName};
 use drasi_contracts::PortId;
@@ -124,7 +124,7 @@ pub struct DrasiLibBuilder {
     query_factory: Option<Arc<dyn crate::graph::ComponentFactory>>,
     #[cfg(feature = "test-support")]
     query_test_controls: Vec<(ComponentName, crate::test_support::QueryTestControl)>,
-    index_providers: HashMap<String, Arc<dyn ComputationIndexProvider>>,
+    index_providers: HashMap<String, Arc<dyn IndexProvider>>,
     default_recovery_policy: Option<crate::RecoveryPolicy>,
     default_index_backend: Option<crate::indexes::StorageBackendRef>,
     component_batches: Vec<crate::graph::ComponentBatch>,
@@ -286,14 +286,14 @@ impl DrasiLibBuilder {
     /// # Example
     /// ```no_run
     /// use drasi_index_rocksdb::{
-    ///     provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    ///     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> anyhow::Result<()> {
     /// let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
-    /// let provider = RocksDbComputationProvider::new(
+    /// let provider = RocksDbGraphIndexProvider::new(
     ///     "/data/drasi",
     ///     RocksIndexOptions::new(false, false, budget),
     /// );
@@ -308,7 +308,7 @@ impl DrasiLibBuilder {
     pub fn with_index_provider(
         mut self,
         name: impl Into<String>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> Self {
         self.index_providers.insert(name.into(), provider);
         self
@@ -328,14 +328,14 @@ impl DrasiLibBuilder {
     /// # Example
     /// ```no_run
     /// use drasi_index_rocksdb::{
-    ///     provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    ///     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     /// };
     /// use drasi_lib::DrasiLib;
     /// use std::sync::Arc;
     ///
     /// # async fn example() -> anyhow::Result<()> {
     /// let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
-    /// let provider = RocksDbComputationProvider::new(
+    /// let provider = RocksDbGraphIndexProvider::new(
     ///     "/data/drasi",
     ///     RocksIndexOptions::new(false, false, budget),
     /// );
@@ -351,7 +351,7 @@ impl DrasiLibBuilder {
     pub fn with_default_index_provider(
         mut self,
         name: impl Into<String>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> Self {
         let name = name.into();
         self.index_providers.insert(name.clone(), provider);
@@ -1108,10 +1108,7 @@ mod tests {
             .with_id("chained")
             .with_priority_queue_capacity(20000)
             .with_dispatch_buffer_capacity(3000)
-            .with_index_provider(
-                "mem",
-                Arc::new(drasi_core::graph::InMemoryComputationProvider),
-            )
+            .with_index_provider("mem", Arc::new(drasi_core::graph::InMemoryIndexProvider))
             .with_query(q);
 
         assert_eq!(builder.server_id, Some("chained".to_string()));
@@ -1192,7 +1189,7 @@ mod tests {
                 .with_assigned_id(handle.id().clone());
             assert_eq!(assigned, expected);
             assert!(core
-                .computation_control()
+                .graph_control()
                 .unwrap()
                 .desired_snapshot()
                 .nodes
@@ -1215,10 +1212,7 @@ mod tests {
         .unwrap();
         let core = DrasiLibBuilder::new()
             .with_query_factory(crate::graph::test_query_factory())
-            .with_index_provider(
-                "mem",
-                Arc::new(drasi_core::graph::InMemoryComputationProvider),
-            )
+            .with_index_provider("mem", Arc::new(drasi_core::graph::InMemoryIndexProvider))
             .with_query(query)
             .build()
             .await
@@ -1243,7 +1237,7 @@ mod tests {
             .with_query_factory(crate::graph::test_query_factory())
             .with_default_index_provider(
                 "rocks",
-                Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryIndexProvider),
             )
             .with_query(
                 Query::cypher(

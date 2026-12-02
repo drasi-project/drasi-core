@@ -3,7 +3,7 @@
 
 //! A component's owned worker fails while no operation of the component is in
 //! flight (an idle sink): the graph observes it through
-//! `ComputationComponent::worker_failures`, fails the node promptly with a
+//! `Component::worker_failures`, fails the node promptly with a
 //! retryable `Processing` failure and withdraws its readiness; the next
 //! activation starts healthy.
 
@@ -12,12 +12,12 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -48,7 +48,7 @@ impl ControlHandler for Peers {
 }
 
 #[async_trait]
-impl ComputationComponent for ChannelSource {
+impl Component for ChannelSource {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -97,7 +97,7 @@ struct WorkerSink {
 }
 
 #[async_trait]
-impl ComputationComponent for WorkerSink {
+impl Component for WorkerSink {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -177,7 +177,7 @@ async fn idle_worker_failure_fails_the_node() {
     let (peers, mut notifications) = mpsc::unbounded_channel();
     let worker = Arc::new(Worker(watch::channel(None).0));
     let delivered = Arc::new(Mutex::new(Vec::new()));
-    let mut graph = ComputationGraph::builder("worker-failures")
+    let mut graph = Graph::builder("worker-failures")
         .fixture_source(Box::new(ChannelSource {
             descriptor: descriptor(&id(SOURCE), &[], &["out"]),
             input: receiver,

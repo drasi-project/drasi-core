@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, management::*, DrasiLib};
@@ -49,8 +49,8 @@ fn effect_sequences(root: &Path, instance: &str) -> Result<Vec<u64>> {
 
 struct Resources {
     root: PathBuf,
-    consumers: Arc<dyn ComputationIndexProvider>,
-    indexes: BTreeMap<String, Arc<dyn ComputationIndexProvider>>,
+    consumers: Arc<dyn IndexProvider>,
+    indexes: BTreeMap<String, Arc<dyn IndexProvider>>,
     configuration: Arc<RedbConfigurationStore>,
     catalogs: Mutex<BTreeMap<String, QueryResultsCatalog>>,
     channels: Mutex<BTreeMap<String, Weak<QosChannel>>>,
@@ -61,7 +61,7 @@ impl Resources {
         let indexes = ["left", "right"]
             .into_iter()
             .map(|instance| {
-                let provider: Arc<dyn ComputationIndexProvider> =
+                let provider: Arc<dyn IndexProvider> =
                     lib_integration_tests::rocksdb_indexes(root.join("indexes").join(instance));
                 (instance.to_owned(), provider)
             })
@@ -69,7 +69,7 @@ impl Resources {
         Ok(Arc::new(Self {
             root: root.to_owned(),
             consumers: Arc::new(
-                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                     root.join("consumers"),
                     drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
                 ),
@@ -129,7 +129,7 @@ struct ItemLogSource {
 }
 
 #[async_trait]
-impl ComputationComponent for ItemLogSource {
+impl Component for ItemLogSource {
     /// It can read its log again from any position, so the bind-time
     /// catch-up check accepts its durable subscribers. Without an ordering
     /// rule the graph never pins it back.
@@ -391,7 +391,7 @@ struct RecordingReaction {
 }
 
 #[async_trait]
-impl ComputationComponent for RecordingReaction {
+impl Component for RecordingReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -573,7 +573,7 @@ fn desired(root: &Path, instance: &str, durable_input: bool) -> Result<DesiredIn
         graph_id: topology.graph_id.clone(),
         id: ComponentId::try_new(QUERY_ID)?,
         query: "MATCH (n:Item) RETURN sum(n.value) AS total".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out")?,
         outbox_capacity: NonZeroUsize::new(16).expect("query outbox"),
     };
@@ -732,7 +732,7 @@ async fn wait_delivery(resources: &Resources, instance: &str, sequence: u64) -> 
 }
 
 async fn stage(core: &DrasiLib, name: &str, start: bool) -> Result<()> {
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     let id = core
         .component_by_name(&ComponentName::try_new(name)?)?
         .id()
@@ -779,7 +779,7 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
         let pending = core.reconcile_desired_state().await?;
         assert!(!pending.converged());
         assert!(pending.resource_errors.is_empty(), "{pending:?}");
-        let observed = core.computation_control()?.observed();
+        let observed = core.graph_control()?.observed();
         assert_eq!(observed.components.len(), 3);
         let reaction =
             &observed.components[&ComponentId::try_new("dcead356-cd75-56ec-974a-fbc4d5aa7325")?];
@@ -797,7 +797,7 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
         assert!(
             realized.converged(),
             "{realized:?}; left={:?}",
-            core.computation_control()?.observed()
+            core.graph_control()?.observed()
         );
         core.snapshot_desired_configuration("configured").await?;
         core.start().await?;
@@ -842,7 +842,7 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
     wait_query(&resources, "left", 6).await?;
     // The stopped sink keeps this journal full: interrupt, rather than request
     // a drain, to recover the producer's retained output in the next instance.
-    core.computation_control()?.cancel();
+    core.graph_control()?.cancel();
     tokio::time::timeout(DEADLINE, core.shutdown()).await??;
     right.shutdown().await?;
     drop((core, right, resources));
@@ -861,7 +861,7 @@ async fn factory_lifecycle(durable_input: bool) -> Result<()> {
         Some(right_configuration)
     );
     right.start().await?;
-    let left = restored.computation_control()?;
+    let left = restored.graph_control()?;
     wait_delivery(&resources, "left", 6)
         .await
         .with_context(|| format!("restore pending left output: {:?}", left.observed()))?;
@@ -911,7 +911,7 @@ async fn factory_restart_replays_input_accepted_while_the_query_was_stopped() ->
     drop((core, resources));
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
-    let left = core.computation_control()?;
+    let left = core.graph_control()?;
     wait_delivery(&resources, "left", 2)
         .await
         .with_context(|| format!("accepted input recovery: {:?}", left.observed()))?;
@@ -1060,7 +1060,7 @@ async fn source_restart_with_pipe_ahead_preserves_transport_identity_on_later_re
     let (core, resources) = open(directory.path(), true).await?;
     core.start().await?;
     resources.append("left", 6).await?;
-    let instance = core.computation_control()?;
+    let instance = core.graph_control()?;
     wait_delivery(&resources, "left", 6)
         .await
         .with_context(|| format!("transport identity after replay: {:?}", instance.observed()))?;

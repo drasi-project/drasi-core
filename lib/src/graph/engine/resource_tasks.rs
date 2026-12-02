@@ -22,7 +22,7 @@ use futures::{
 use super::{
     controller::{failure, update},
     execution::{ResourceIdentity, Tasks},
-    topology, ComputationGraph, GraphError, GraphResult, ResourceHandle, ResourceId,
+    topology, Graph, GraphError, GraphResult, ResourceHandle, ResourceId,
 };
 use crate::graph::{
     FailurePhase, OperationEpoch, ResourceConstructor, ResourceOwnership, ResourceRealization,
@@ -342,7 +342,7 @@ impl ResourceTasks {
 }
 
 fn identity(
-    graph: &ComputationGraph,
+    graph: &Graph,
     id: &ResourceId,
     epoch: OperationEpoch,
     phase: FailurePhase,
@@ -368,7 +368,7 @@ fn identity(
 }
 
 pub(super) fn construct(
-    graph: &ComputationGraph,
+    graph: &Graph,
     id: &ResourceId,
     constructor: Arc<dyn ResourceConstructor>,
     dependencies: BTreeMap<ResourceId, ResourceHandle>,
@@ -441,7 +441,7 @@ pub(super) fn construct(
     ))
 }
 
-pub(super) fn advance_construction(graph: &ComputationGraph) -> GraphResult<()> {
+pub(super) fn advance_construction(graph: &Graph) -> GraphResult<()> {
     if graph.retirement_active() {
         return Ok(());
     }
@@ -495,10 +495,7 @@ impl Drop for ResourceLease {
     }
 }
 
-pub(super) fn shutdown(
-    graph: &mut ComputationGraph,
-    id: &ResourceId,
-) -> GraphResult<Arc<ResourceJob>> {
+pub(super) fn shutdown(graph: &mut Graph, id: &ResourceId) -> GraphResult<Arc<ResourceJob>> {
     if let Some(job) = graph.tasks.resources.get(id) {
         return if job.operation == ResourceOperation::Shutdown {
             Ok(job)
@@ -526,7 +523,7 @@ pub(super) fn shutdown(
 
 /// Apply only an actually joined callback. A timed-out waiter leaves this record
 /// and its handle untouched; a later controller turn or shutdown can join it.
-pub(super) fn complete(graph: &mut ComputationGraph, job: &Arc<ResourceJob>) -> GraphResult<()> {
+pub(super) fn complete(graph: &mut Graph, job: &Arc<ResourceJob>) -> GraphResult<()> {
     if job
         .join
         .lock()
@@ -658,7 +655,7 @@ mod tests {
     #[tokio::test]
     async fn stale_joined_resource_is_removed_from_polling_without_losing_ownership() {
         for failed in [false, true] {
-            let mut graph = ComputationGraph::empty("stale-resource").unwrap();
+            let mut graph = Graph::empty("stale-resource").unwrap();
             let id = ResourceId::try_new("removed").unwrap();
             let (abort, _) = AbortHandle::new_pair();
             let handle = ResourceHandle::new(ResourceRole::StateStore, Arc::new(()));

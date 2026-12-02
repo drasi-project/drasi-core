@@ -6,14 +6,14 @@
 
 use std::sync::Arc;
 
-use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
 use drasi_lib::graph::*;
 
 pub struct Bindings {
-    pub provider: Arc<dyn ComputationIndexProvider>,
+    pub provider: Arc<dyn IndexProvider>,
     pub publication: QueryPublicationMode,
     pub progress: Option<Arc<QuerySourceProgress>>,
-    pub bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    pub bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     pub catalog: Option<QueryResultsCatalog>,
     pub configuration: serde_json::Map<String, serde_json::Value>,
     pub factory: Option<Arc<dyn ComponentFactory>>,
@@ -23,7 +23,7 @@ pub struct Bindings {
 impl Default for Bindings {
     fn default() -> Self {
         Self {
-            provider: Arc::new(InMemoryComputationProvider),
+            provider: Arc::new(InMemoryIndexProvider),
             publication: QueryPublicationMode::Atomic,
             progress: None,
             bootstrap: None,
@@ -36,7 +36,7 @@ impl Default for Bindings {
 }
 
 impl Bindings {
-    pub fn provider(mut self, provider: Arc<dyn ComputationIndexProvider>) -> Self {
+    pub fn provider(mut self, provider: Arc<dyn IndexProvider>) -> Self {
         self.provider = provider;
         self
     }
@@ -48,7 +48,7 @@ impl Bindings {
         self.progress = Some(progress);
         self
     }
-    pub fn bootstrap(mut self, bootstrap: Arc<dyn ComputationBootstrapProvider>) -> Self {
+    pub fn bootstrap(mut self, bootstrap: Arc<dyn SubscriberBootstrapProvider>) -> Self {
         self.bootstrap = Some(bootstrap);
         self
     }
@@ -79,8 +79,8 @@ pub fn specification(
         "query": definition.query,
         "stream": definition.output_stream.as_str(),
         "language": match definition.language {
-            ComputationQueryLanguage::Cypher => "cypher",
-            ComputationQueryLanguage::Gql => "gql",
+            GraphQueryLanguage::Cypher => "cypher",
+            GraphQueryLanguage::Gql => "gql",
         },
         "outbox_capacity": definition.outbox_capacity.get(),
         "publication": match bindings.publication {
@@ -105,11 +105,11 @@ fn resource(kind: &str, definition: &ContinuousQueryDefinition) -> anyhow::Resul
 /// Declare `definition` as a plugin query with its bound resources; its
 /// output stream is bound to its `out` port.
 pub fn add(
-    mut builder: ComputationGraphBuilder,
+    mut builder: GraphBuilder,
     name: ComponentName,
     definition: &ContinuousQueryDefinition,
     bindings: Bindings,
-) -> anyhow::Result<ComputationGraphBuilder> {
+) -> anyhow::Result<GraphBuilder> {
     let mut specification = specification(definition, &bindings)?;
     let factory = bindings
         .factory

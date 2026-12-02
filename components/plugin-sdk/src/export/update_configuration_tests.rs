@@ -134,7 +134,7 @@ struct ParsedCounter {
 }
 
 #[async_trait]
-impl ComputationComponent for ParsedCounter {
+impl PluginComponent for ParsedCounter {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }

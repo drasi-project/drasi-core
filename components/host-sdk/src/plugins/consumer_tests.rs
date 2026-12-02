@@ -3,12 +3,12 @@
 
 use super::*;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationTransaction},
+    graph::{IndexProvider, Transaction},
     interface::FailureMode,
     models::ElementValue,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use std::path::Path;
 
@@ -69,7 +69,7 @@ struct BatchSource {
     input: Option<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for BatchSource {
+impl Component for BatchSource {
     /// Its batch carries a restart-stable producer identity.
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::new(drasi_lib::graph::ProgressPersistence::Durable)
@@ -122,10 +122,8 @@ pub(in crate::plugins) fn options() -> DeliveryOptions {
         receipts_per_stream: NonZeroUsize::new(2).unwrap(),
     }
 }
-pub(in crate::plugins) fn provider(
-    path: &Path,
-) -> anyhow::Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+pub(in crate::plugins) fn provider(path: &Path) -> anyhow::Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -151,7 +149,7 @@ pub(in crate::plugins) async fn initialized_consumer(
     id: ComponentId,
     configuration: serde_json::Value,
     scope: sdk::Scope,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     options: DeliveryOptions,
 ) -> anyhow::Result<PluginConsumerProxy> {
     let mut consumer = factory
@@ -205,10 +203,9 @@ fn effects(path: &Path) -> anyhow::Result<(usize, usize, usize)> {
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?)
 }
-async fn count(provider: &dyn ComputationIndexProvider) -> anyhow::Result<Option<ElementValue>> {
+async fn count(provider: &dyn IndexProvider) -> anyhow::Result<Option<ElementValue>> {
     let consumer = id(423);
-    let transaction =
-        ComputationTransaction::try_new(provider.create_indexes(GRAPH, &consumer).await?)?;
+    let transaction = Transaction::try_new(provider.create_indexes(GRAPH, &consumer).await?)?;
     let prefix: String = consumer
         .as_str()
         .bytes()
@@ -578,7 +575,7 @@ async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> any
         .validate(&plain_specification)
         .expect_err("an undeclared consumer binding is refused");
     assert!(error.to_string().contains("'consumer'"), "{error:#}");
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::IndexBackend,
@@ -664,7 +661,7 @@ async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
             Endpoint::new(id(78), PortId::try_new("out")?),
             Endpoint::new(id(424), PortId::try_new("in")?),
         );
-        let mut graph = ComputationGraph::builder(GRAPH)
+        let mut graph = Graph::builder(GRAPH)
             .declare_resource(ResourceSpecification {
                 id: delivery.clone(),
                 role: ResourceRole::IndexBackend,
@@ -691,7 +688,7 @@ async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
                 memory,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                    Arc::new(drasi_core::graph::InMemoryIndexProvider),
                 ),
             )?
             .source(
@@ -916,20 +913,20 @@ async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> an
 }
 
 struct ObservedProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     closed: Arc<AtomicUsize>,
     weakened: std::sync::atomic::AtomicBool,
     hold: Arc<std::sync::atomic::AtomicBool>,
     entered: Arc<tokio::sync::Notify>,
 }
 struct ObservedCleanup {
-    inner: Arc<dyn drasi_core::graph::ComputationResourceCleanup>,
+    inner: Arc<dyn drasi_core::graph::BundleCleanup>,
     closed: Arc<AtomicUsize>,
     hold: Arc<std::sync::atomic::AtomicBool>,
     entered: Arc<tokio::sync::Notify>,
 }
 #[async_trait]
-impl drasi_core::graph::ComputationResourceCleanup for ObservedCleanup {
+impl drasi_core::graph::BundleCleanup for ObservedCleanup {
     fn cancel(&self) {
         self.inner.cancel();
     }
@@ -944,12 +941,12 @@ impl drasi_core::graph::ComputationResourceCleanup for ObservedCleanup {
     }
 }
 #[async_trait]
-impl ComputationIndexProvider for ObservedProvider {
+impl IndexProvider for ObservedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, drasi_core::interface::IndexError>
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, drasi_core::interface::IndexError>
     {
         let indexes = self.inner.create_indexes(graph, component).await?;
         let cleanup = Arc::new(ObservedCleanup {

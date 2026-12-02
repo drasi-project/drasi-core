@@ -96,7 +96,7 @@ struct Paused {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for Paused {
+impl SubscriberBootstrapProvider for Paused {
     fn validate_query_scope(
         &self,
         instance: &str,
@@ -112,19 +112,16 @@ impl ComputationBootstrapProvider for Paused {
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.inner.prepare_with_state(state).await
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let snapshot = self.inner.snapshot_with_state(state).await?;
         self.prepared.notify_one();
         let release = self.release.clone();
         let exit_after = self.exit_after;
         let mut count = 0;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(
                 futures::stream::once(async move {
                     release.notified().await;

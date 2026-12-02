@@ -6,12 +6,12 @@
 use crate::support as fixture_support;
 use crate::support::query as query_support;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_core_types::ComponentName;
 use drasi_lib::{graph::*, DrasiLib};
+use graph_support::*;
 use std::{
     future::Future,
     sync::{
@@ -37,7 +37,7 @@ struct Source {
     starts: Arc<AtomicUsize>,
 }
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -99,7 +99,7 @@ struct Sink {
     handler: Arc<Handler>,
 }
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -190,7 +190,7 @@ async fn scenario(invalid_emission: bool) {
         .await
         .unwrap();
     step("initial start", drasi.start()).await.unwrap();
-    let control = drasi.computation_control().unwrap();
+    let control = drasi.graph_control().unwrap();
     inputs[1]
         .send(Event::Data(output(root(
             &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-0000000001cf")

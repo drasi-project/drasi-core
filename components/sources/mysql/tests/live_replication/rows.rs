@@ -4,7 +4,7 @@
 use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -37,7 +37,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -123,11 +123,11 @@ async fn myisam_rows() -> Result<()> {
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 id: owner.component_id().clone(),
                 query: "MATCH (n) RETURN n.id AS id,n.value AS value".into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: stream(&format!("{name}/out")),
                 outbox_capacity: NonZeroUsize::new(32).unwrap(),
             },
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )?
         .configured(QueryRecoveryPolicy::Strict, None)?
         .with_source_progress(owner.clone())?;

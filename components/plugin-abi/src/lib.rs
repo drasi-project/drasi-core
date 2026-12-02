@@ -250,7 +250,7 @@ impl fmt::Display for InvalidHeader {
         {
             write!(
                 f,
-                "incompatible computation ABI header: table size {} does not match \
+                "incompatible plugin ABI header: table size {} does not match \
                  this build's {} for ABI {ABI_VERSION}; the plugin was built from a different \
                  revision of the ABI and must be rebuilt",
                 found.size, expected.size
@@ -258,7 +258,7 @@ impl fmt::Display for InvalidHeader {
         } else {
             write!(
                 f,
-                "incompatible computation ABI header: found {found:?}, expected \
+                "incompatible plugin ABI header: found {found:?}, expected \
                  {expected:?} (ABI {ABI_VERSION}); rebuild the plugin against this host's ABI"
             )
         }

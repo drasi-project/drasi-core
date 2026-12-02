@@ -27,7 +27,7 @@ fn volatile() -> Result<PluginComponentProxy> {
         component_id()?,
         json!({"query": TEMPORAL, "volatile": true}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )
 }
 
@@ -61,7 +61,7 @@ async fn expired(query: &PluginComponentProxy, expected: bool) -> Result<()> {
 
 async fn persistent_restart_and_replay(publication: QueryPublicationMode) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let storage: Arc<dyn drasi_core::graph::ComputationIndexProvider> = match publication {
+    let storage: Arc<dyn drasi_core::graph::IndexProvider> = match publication {
         QueryPublicationMode::Atomic => provider(directory.path())?,
         QueryPublicationMode::NonAtomic => Arc::new(
             super::non_atomic_store::SplitOutputProvider::new(directory.path())?,
@@ -216,12 +216,12 @@ async fn automatic_graph(persistent: bool) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let resource = ResourceId::try_new("indexes")?;
     specification.dependencies = BTreeMap::from([("processing".into(), vec![resource.clone()])]);
-    let indexes: Arc<dyn drasi_core::graph::ComputationIndexProvider> = if persistent {
+    let indexes: Arc<dyn drasi_core::graph::IndexProvider> = if persistent {
         provider(directory.path())?
     } else {
-        Arc::new(drasi_core::graph::InMemoryComputationProvider)
+        Arc::new(drasi_core::graph::InMemoryIndexProvider)
     };
-    let builder = ComputationGraph::builder("scheduled-query")
+    let builder = Graph::builder("scheduled-query")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,

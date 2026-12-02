@@ -22,7 +22,7 @@
 use async_trait::async_trait;
 use drasi_lib::application::ApplicationSource;
 use drasi_lib::graph::{
-    ComponentBatch, ComponentDescriptor, ComponentSemanticKind, ComputationComponent, DesiredPipe,
+    Component, ComponentBatch, ComponentDescriptor, ComponentSemanticKind, DesiredPipe,
     DesiredRelationship, EdgeDefinition, Endpoint, EnvelopeSink, EnvelopeSource, GraphChangeCodec,
     InputEnvelope, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
     QueryChangeCodec, RelationshipPolicy, SinkCompletion, StartContext, StopContext, StreamId,
@@ -100,7 +100,7 @@ impl TestSource {
 }
 
 #[async_trait]
-impl ComputationComponent for TestSource {
+impl Component for TestSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -183,7 +183,7 @@ impl TestReaction {
 }
 
 #[async_trait]
-impl ComputationComponent for TestReaction {
+impl Component for TestReaction {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

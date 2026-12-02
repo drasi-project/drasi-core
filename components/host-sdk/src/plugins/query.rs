@@ -290,8 +290,8 @@ impl QueryConstructor for PluginQueryConstructor {
                     QueryPublicationMode::NonAtomic => "non_atomic",
                 },
                 "language": match construction.definition.language {
-                    ComputationQueryLanguage::Cypher => "cypher",
-                    ComputationQueryLanguage::Gql => "gql",
+                    GraphQueryLanguage::Cypher => "cypher",
+                    GraphQueryLanguage::Gql => "gql",
                 },
                 "stream": construction.definition.output_stream,
                 "outboxCapacity": construction.definition.outbox_capacity,

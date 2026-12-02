@@ -25,8 +25,8 @@ use drasi_contracts::lifecycle::{
 };
 use drasi_contracts::{ComponentId, InputBinding, InputEnvelope};
 use drasi_lib::graph::{
-    ComputationComponent, DisposeContext, EnvelopeSink, EnvelopeSource, InitializeContext,
-    PauseContext, ResumeContext, StartContext, StopContext,
+    Component, DisposeContext, EnvelopeSink, EnvelopeSource, InitializeContext, PauseContext,
+    ResumeContext, StartContext, StopContext,
 };
 use drasi_plugin_sdk::{
     lifecycle::UpdateBoundary,
@@ -125,7 +125,7 @@ fn classified(result: Result<()>) -> LifecycleResult {
 #[async_trait]
 impl LifecycleSubject for Loaded {
     fn configuration(&self) -> Result<Value> {
-        ComputationComponent::configuration(&self.0)
+        Component::configuration(&self.0)
     }
     async fn initialize(&mut self, scope: OperationScope) -> LifecycleResult {
         classified(self.0.initialize(&InitializeContext::new(scope)).await)

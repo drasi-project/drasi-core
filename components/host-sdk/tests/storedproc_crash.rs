@@ -50,7 +50,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
 };
 use drasi_core_types::models::{
@@ -58,7 +58,7 @@ use drasi_core_types::models::{
 };
 use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginConsumerProxy};
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use serde::{Deserialize, Serialize};
@@ -197,8 +197,8 @@ fn scope() -> drasi_plugin_sdk::Scope {
     }
 }
 
-fn rocks(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -241,10 +241,7 @@ fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
         .context("stored-procedure consumer factory")
 }
 
-async fn consumer(
-    case: &Case,
-    provider: Arc<dyn ComputationIndexProvider>,
-) -> Result<PluginConsumerProxy> {
+async fn consumer(case: &Case, provider: Arc<dyn IndexProvider>) -> Result<PluginConsumerProxy> {
     let mut consumer = factory(case.kind)?
         .create_consumer(
             case.component(),
@@ -305,17 +302,17 @@ impl SessionControl for ExitControl {
 }
 
 struct ExitProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     exit: Arc<ExitAt>,
 }
 
 #[async_trait]
-impl ComputationIndexProvider for ExitProvider {
+impl IndexProvider for ExitProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
         let control: Arc<dyn SessionControl> = Arc::new(ExitControl {
             inner: original.indexes().session_control.clone(),
@@ -323,7 +320,7 @@ impl ComputationIndexProvider for ExitProvider {
         });
         let domain = TransactionDomain::new(control.clone());
         let set = original.indexes();
-        Ok(ComputationIndexes::try_new(
+        Ok(IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -332,18 +329,18 @@ impl ComputationIndexProvider for ExitProvider {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .checkpoint_store()
                     .expect("RocksDB checkpoints")
                     .clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("RocksDB outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .live_results_writer()
                     .expect("RocksDB live results")

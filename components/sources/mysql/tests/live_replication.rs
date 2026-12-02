@@ -12,7 +12,7 @@
 use anyhow::{Context, Result};
 use drasi_core::models::SourceChange;
 use drasi_lib::graph::{
-    ComponentId, ComputationComponent, EnvelopeSource, GraphChangeCodec, SourceTransactionCodec,
+    Component, ComponentId, EnvelopeSource, GraphChangeCodec, SourceTransactionCodec,
     SourceTransactionLimits, StreamId,
 };
 use drasi_mysql_common::replication::{
@@ -680,7 +680,7 @@ struct LiveQuerySettings {
     recovery: drasi_lib::graph::QueryRecoveryPolicy,
     transactions: Option<SourceTransactionLimits>,
     progress: Option<std::sync::Arc<drasi_lib::graph::QuerySourceProgress>>,
-    bootstrap: Option<std::sync::Arc<dyn drasi_lib::graph::ComputationBootstrapProvider>>,
+    bootstrap: Option<std::sync::Arc<dyn drasi_lib::graph::SubscriberBootstrapProvider>>,
     /// Bootstrap through the graph's bootstrap lane instead of a bound
     /// provider.
     graph_bootstrap: bool,
@@ -692,7 +692,7 @@ struct LiveQuerySettings {
 /// component operations reach the plugin component itself.
 pub(crate) struct LiveQuery {
     settings: LiveQuerySettings,
-    provider: std::sync::Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+    provider: std::sync::Arc<dyn drasi_core::graph::IndexProvider>,
     // Present except while a reconfiguration replaces it: a query's progress
     // owner accepts one writer at a time.
     proxy: Option<drasi_host_sdk::plugins::PluginComponentProxy>,
@@ -706,7 +706,7 @@ pub(crate) struct LiveQuery {
 impl LiveQuery {
     pub(crate) fn new(
         definition: drasi_lib::graph::ContinuousQueryDefinition,
-        provider: std::sync::Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: std::sync::Arc<dyn drasi_core::graph::IndexProvider>,
     ) -> Result<Self> {
         let settings = LiveQuerySettings {
             instance: definition.graph_id.clone(),
@@ -729,9 +729,9 @@ impl LiveQuery {
 
     fn construct(
         settings: &LiveQuerySettings,
-        provider: &std::sync::Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: &std::sync::Arc<dyn drasi_core::graph::IndexProvider>,
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
-        use drasi_lib::graph::{ComputationQueryLanguage, QueryRecoveryPolicy};
+        use drasi_lib::graph::{GraphQueryLanguage, QueryRecoveryPolicy};
         let plugin = drasi_host_sdk::plugins::PluginLibrary::from_definition(
             drasi_transformer_query::plugin()?,
         )?;
@@ -746,8 +746,8 @@ impl LiveQuery {
         let mut configuration = serde_json::json!({
             "query": definition.query,
             "language": match definition.language {
-                ComputationQueryLanguage::Cypher => "cypher",
-                ComputationQueryLanguage::Gql => "gql",
+                GraphQueryLanguage::Cypher => "cypher",
+                GraphQueryLanguage::Gql => "gql",
             },
             "stream": definition.output_stream.as_str(),
             "outboxCapacity": definition.outbox_capacity.get(),
@@ -820,7 +820,7 @@ impl LiveQuery {
     /// query, a provider the query rejects fails its start.
     pub(crate) fn with_bootstrap(
         mut self,
-        bootstrap: std::sync::Arc<dyn drasi_lib::graph::ComputationBootstrapProvider>,
+        bootstrap: std::sync::Arc<dyn drasi_lib::graph::SubscriberBootstrapProvider>,
     ) -> Self {
         let mut settings = self.settings.clone();
         settings.bootstrap = Some(bootstrap);
@@ -851,7 +851,7 @@ impl LiveQuery {
     }
 
     pub(crate) async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> Result<()> {
-        use drasi_lib::graph::ComputationComponent;
+        use drasi_lib::graph::Component;
         if let Some(error) = self.rejected.take() {
             return Err(error);
         }
@@ -868,7 +868,7 @@ impl LiveQuery {
 
     /// Stop the query; a query that never initialized has nothing to stop.
     pub(crate) async fn stop(&mut self, context: &drasi_lib::graph::StopContext) -> Result<()> {
-        use drasi_lib::graph::ComputationComponent;
+        use drasi_lib::graph::Component;
         if !self.initialized {
             return Ok(());
         }
@@ -877,7 +877,7 @@ impl LiveQuery {
 
     /// The query's current results.
     pub(crate) fn results(&self) -> LiveResults {
-        use drasi_lib::graph::ComputationComponent;
+        use drasi_lib::graph::Component;
         LiveResults(
             std::ops::Deref::deref(self)
                 .query_api()
@@ -967,7 +967,7 @@ async fn query_with_recovery(
     recovery: drasi_lib::graph::QueryRecoveryPolicy,
 ) -> Result<LiveQuery> {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use drasi_lib::graph::*;
     LiveQuery::new(
@@ -975,11 +975,11 @@ async fn query_with_recovery(
             graph_id: "plugin-mysql".into(),
             id: ComponentId::try_new("b0e6fdc2-2ec6-5c2c-ad55-b7f65a302c81")?,
             query: "MATCH (n:items) RETURN n.id AS id, n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
+            language: GraphQueryLanguage::Cypher,
             output_stream: StreamId::try_new("results")?,
             outbox_capacity: NonZeroUsize::new(20).unwrap(),
         },
-        std::sync::Arc::new(RocksDbComputationProvider::new(
+        std::sync::Arc::new(RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(
                 false,
@@ -1229,7 +1229,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         };
         let bootstrap = snapshot
             .clone()
-            .map(|snapshot| snapshot as Arc<dyn ComputationBootstrapProvider>);
+            .map(|snapshot| snapshot as Arc<dyn SubscriberBootstrapProvider>);
         let mut query = query(path.path(), owner.clone()).await?;
         if let Some(bootstrap) = &bootstrap {
             query = query.with_bootstrap(bootstrap.clone());
@@ -1248,7 +1248,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
         let endpoint = |component: &ComponentId, port: &str| {
             Endpoint::new(component.clone(), PortId::try_new(port).unwrap())
         };
-        let graph = ComputationGraph::builder("plugin-mysql")
+        let graph = Graph::builder("plugin-mysql")
             .transformer(
                 drasi_lib::graph::ComponentName::try_new("fixture-transformer-1")
                     .expect("fixture component name"),
@@ -1273,7 +1273,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                     ))),
                 )
             };
-            let declare = |graph: ComputationGraphBuilder| {
+            let declare = |graph: GraphBuilder| {
                 graph.declare_resource(ResourceSpecification {
                     id: settings.clone(),
                     role: ResourceRole::SecretStore,

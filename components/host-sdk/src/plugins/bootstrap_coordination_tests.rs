@@ -345,9 +345,9 @@ impl sdk::DurableBootstrapProvider for Provider {
     async fn snapshot(
         &self,
         _: Option<&dyn drasi_contracts::BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         self.0.snapshot()?;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(tokio_stream::empty()),
             watermarks: Vec::new(),
         })

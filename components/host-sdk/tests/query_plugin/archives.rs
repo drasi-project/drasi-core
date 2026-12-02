@@ -11,8 +11,8 @@ RETURN n.value AS value,
   drasi.getVersionsByTimeRange(n, 1000, 2001) AS versions,
   drasi.getVersionsByTimeRange(n, 1500, 2001, true) AS including_previous";
 
-fn archive_provider(path: &Path) -> Result<Arc<RocksDbComputationProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn archive_provider(path: &Path) -> Result<Arc<RocksDbGraphIndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             true,

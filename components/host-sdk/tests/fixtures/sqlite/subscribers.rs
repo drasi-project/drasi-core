@@ -239,7 +239,7 @@ struct Recorder {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for Recorder {
+impl Component for Recorder {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -385,8 +385,8 @@ fn expect_suffix(layout: &Layout, label: &str, work: &Workload, end: usize) -> R
     expect_return(layout, label, work, 0, end)
 }
 
-fn rocks(path: PathBuf) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -473,7 +473,7 @@ impl Graph {
     }
 
     async fn start(&self) -> Result<()> {
-        let inspector = self.core.inspect_computation_graph()?;
+        let inspector = self.core.inspect_graph()?;
         tokio::time::timeout(SUBSCRIBERS_DEADLINE, self.core.start())
             .await
             .with_context(|| {
@@ -509,7 +509,7 @@ impl Graph {
             .append(&mut batch.definition.boundary_relationships);
         self.core.add_components(batch).await?;
         self.owners.insert(subscriber.label.clone(), owner);
-        let mut observed = self.core.computation_control()?.subscribe_observed();
+        let mut observed = self.core.graph_control()?.subscribe_observed();
         let query = label_id(&subscriber.label);
         tokio::time::timeout(
             SUBSCRIBERS_DEADLINE,
@@ -579,14 +579,14 @@ fn branch(
     )?);
     let progress = format!("{label}-progress");
     let indexes = format!("{label}-indexes");
-    let (capabilities, provider): (_, Arc<dyn ComputationIndexProvider>) = match subscriber.kind {
+    let (capabilities, provider): (_, Arc<dyn IndexProvider>) = match subscriber.kind {
         Kind::Durable => (
             ResourceCapabilities::DURABLE,
             rocks(layout.directory.join("indexes").join(label))?,
         ),
         Kind::Memory => (
             ResourceCapabilities::VOLATILE,
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         ),
     };
     let builder = offer(
@@ -942,7 +942,7 @@ async fn catch_up(dynamic: bool) -> Result<()> {
         expect_windows(&layout, "right", &work, std::slice::from_ref(&(0..stopped)))?;
         // Both return together: neither confirms past the other while it
         // is still catching up.
-        let control = graph.core.computation_control()?;
+        let control = graph.core.graph_control()?;
         let started = control
             .start_requested(
                 control.desired_snapshot().revision,

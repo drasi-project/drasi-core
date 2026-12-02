@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::graph::{
-    ComponentDescriptor, ComponentRecovery, ComputationGraph, EdgeDefinition, Endpoint,
-    EnvelopeSink, GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
+    ComponentDescriptor, ComponentRecovery, EdgeDefinition, Endpoint, EnvelopeSink, Graph,
+    GraphChangeCodec, GraphControl, GraphError, GraphSelection, InputEnvelope,
     InputPositionComparator, PipeRequirements, PortDescriptor, PortDirection, SinkCompletion,
 };
 use crate::test_helpers::eventually;
@@ -12,7 +12,7 @@ use crate::test_helpers::replayable_source::{
     position, position_value, ReplayLog, ReplayableSource,
 };
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes},
+    graph::{IndexBundle, IndexProvider},
     in_memory_index::{
         in_memory_element_index::InMemoryElementIndex, in_memory_future_queue::InMemoryFutureQueue,
         in_memory_result_index::InMemoryResultIndex,
@@ -264,12 +264,12 @@ fn a_saved_view_round_trips_and_refuses_another_version() {
 struct Kept(std::sync::Mutex<BTreeMap<(String, ComponentId), Arc<InMemoryElementIndex>>>);
 
 #[async_trait::async_trait]
-impl ComputationIndexProvider for Kept {
+impl IndexProvider for Kept {
     async fn create_indexes(
         &self,
         scope: &str,
         component: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let elements = self
             .0
             .lock()
@@ -277,7 +277,7 @@ impl ComputationIndexProvider for Kept {
             .entry((scope.to_owned(), component.clone()))
             .or_insert_with(|| Arc::new(InMemoryElementIndex::new()))
             .clone();
-        ComputationIndexes::try_new(
+        IndexBundle::try_new(
             IndexSet {
                 element_index: elements.clone(),
                 archive_index: elements,
@@ -320,7 +320,7 @@ fn port_view(store: &Arc<Kept>) -> PortView {
         QuerySourceProgress::port_view(
             GRAPH,
             id(SOURCE),
-            Some(store.clone() as Arc<dyn ComputationIndexProvider>),
+            Some(store.clone() as Arc<dyn IndexProvider>),
         )
         .expect("view"),
     );
@@ -707,7 +707,7 @@ impl Collect {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Collect {
+impl crate::graph::Component for Collect {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -766,21 +766,17 @@ fn graph(
     store: &Arc<Kept>,
     first: &Received,
     second: &Arc<QuerySourceProgress>,
-) -> (
-    ComputationGraph,
-    Arc<QuerySourceProgress>,
-    Arc<QuerySourceProgress>,
-) {
+) -> (Graph, Arc<QuerySourceProgress>, Arc<QuerySourceProgress>) {
     let view = Arc::new(
         QuerySourceProgress::port_view(
             GRAPH,
             id(SOURCE),
-            Some(store.clone() as Arc<dyn ComputationIndexProvider>),
+            Some(store.clone() as Arc<dyn IndexProvider>),
         )
         .expect("view"),
     );
     let progress = subscriber(FIRST);
-    let graph = ComputationGraph::builder(GRAPH)
+    let graph = Graph::builder(GRAPH)
         .source(
             name("source"),
             Box::new(
@@ -1000,7 +996,7 @@ fn a_producers_progress_must_be_its_own_port_view() {
             "a view of another graph",
         ),
     ] {
-        let built = ComputationGraph::builder(GRAPH)
+        let built = Graph::builder(GRAPH)
             .source(
                 name("source"),
                 Box::new(
@@ -1031,7 +1027,7 @@ struct Numbering {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Numbering {
+impl crate::graph::Component for Numbering {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1072,7 +1068,7 @@ async fn a_transformer_keeps_a_port_view_ordered_by_its_own_numbering() {
         QuerySourceProgress::port_view(GRAPH, id(NUMBERING), None).expect("transformer view"),
     );
     let subscriber = subscriber(FIRST);
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .source(
             name("source"),
             Box::new(ReplayableSource::new(

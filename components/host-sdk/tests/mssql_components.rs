@@ -25,7 +25,7 @@ mod subscribers;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use database::Database;
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
@@ -218,7 +218,7 @@ async fn create_sink(
         .prefix("plugin-mssql-consumer-")
         .tempdir()?;
     let provider = Arc::new(
-        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
             state.path(),
             drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
@@ -358,7 +358,7 @@ async fn exercise(dynamic: bool) -> Result<()> {
         dynamic,
         "plugin-mssql",
         &db.settings(),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         &[
             Subscriber::new("all", "MATCH (n:Items) RETURN n.id AS id,n.value AS value"),
             Subscriber::new(
@@ -511,7 +511,7 @@ async fn subscribed_graph(dynamic: bool) -> Result<()> {
         dynamic,
         "plugin-mssql-no-io",
         &unreachable_settings(),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         &[
             Subscriber::new("all", "MATCH (n:Items) RETURN n.id AS id,n.value AS value"),
             Subscriber::new(
@@ -584,7 +584,7 @@ async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
         }),
         scope,
         &drasi_host_sdk::plugins::PluginProcessingResource::new(Arc::new(
-            drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                 state.path(),
                 drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
             ),

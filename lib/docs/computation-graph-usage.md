@@ -13,15 +13,15 @@ ComputationGraph. For a custom processing graph without a query, see
 From the **drasi-core repository root**:
 
 ```bash
-cargo run --locked -p drasi-lib --example computation_runtime
+cargo run --locked -p drasi-lib --example graph_runtime
 ```
 
-The [example source](../examples/computation_runtime.rs) is a complete Rust
+The [example source](../examples/graph_runtime.rs) is a complete Rust
 program. It adds the built-in application source, a query and the application
 reaction to DrasiLib's graph, connects their declared ports, inserts one order
 and shuts down. It requires no external database.
 
-The output identifies `ComputationGraph`, reports one result change, and prints
+The output identifies `Graph`, reports one result change, and prints
 the current row with `name` equal to `First order`, followed by query metrics.
 
 ## Use the library in an application
@@ -83,7 +83,7 @@ let source_output = Endpoint::new(
     source.id().clone(),
     PortId::try_new("out")?,
 );
-let batch = drasi.computation_pipeline()?
+let batch = drasi.pipeline()?
     .graph_source(source_output)?
     .query(Query::cypher(ComponentName::try_new("order-names")?)
         .query("MATCH (o:Order) RETURN o.name AS name")
@@ -249,7 +249,7 @@ The [application reaction guide](application-components.md#application-reaction)
 shows the exact result shape and the receive APIs. Take its receiver only once;
 create separate reactions if you need separate consumers.
 
-Queries assembled with `computation_pipeline()` and an explicitly registered
+Queries assembled with `pipeline()` and an explicitly registered
 query factory, or with a supported query-authoring factory recipe, are listed by
 `list_queries()` and expose configuration, status, results,
 retained output, metrics, logs and events through the query APIs. These
@@ -310,12 +310,12 @@ Start with the component's status and error, then inspect its instance graph:
 ```rust,ignore
 let query = drasi.component_by_name(&ComponentName::try_new("order-names")?)?;
 let status = drasi.get_query_status_by_id(query.id()).await?;
-let graph = drasi.inspect_query_computation_by_id(query.id()).await?;
-let inventory = drasi.inspect_computation_inventory().await?;
+let graph = drasi.inspect_query_graph_by_id(query.id()).await?;
+let inventory = drasi.inspect_inventory().await?;
 ```
 
 The inventory contains the instance's one ComputationGraph, including ordinary
-queries and their helpers. `inspect_query_computation_by_id` validates the query
+queries and their helpers. `inspect_query_graph_by_id` validates the query
 and returns that same graph's inspector; it does not create or expose a private query graph.
 Logs and metrics use the DrasiLib APIs. Failure objects may
 contain configuration or provider details; do not publish them as sanitized
@@ -367,12 +367,12 @@ transformers remain independently usable and are not automatically participants.
 From the drasi-core repository root:
 
 ```bash
-cargo run --locked -p drasi-lib --example computation_graph
-cargo run --locked -p drasi-lib --example computation_instance
+cargo run --locked -p drasi-lib --example graph
+cargo run --locked -p drasi-lib --example graph_instance
 ```
 
-The first [example](../examples/computation_graph.rs) builds direct processing
-chains. The second [example](../examples/computation_instance.rs) runs two
+The first [example](../examples/graph.rs) builds direct processing
+chains. The second [example](../examples/graph_instance.rs) runs two
 queries from one application source within one DrasiLib instance. Stopping
 one query leaves the source and the other query running; restarting it consumes
 the buffered change. It needs no borrowed Source-plugin host or cross-instance
@@ -397,7 +397,7 @@ let report = drasi.add_components(batch).await?;
 ```
 
 `with_components(batch)` supplies a batch during instance construction.
-`computation_pipeline()` assembles existing source/query/reaction contracts into
+`pipeline()` assembles existing source/query/reaction contracts into
 a batch. Component IDs share the instance namespace; batches do not define
 independent execution owners. Borrowing a source does not transfer ownership
 of its start/stop lifecycle.

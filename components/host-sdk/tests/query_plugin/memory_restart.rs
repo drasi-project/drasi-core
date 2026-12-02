@@ -80,7 +80,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
         .await?;
     let result = async {
         core.start().await?;
-        let control = core.computation_control()?;
+        let control = core.graph_control()?;
         let stream = StreamId::try_new("people/out")?;
         let (source, people) = ApplicationSource::channel(
             RESTART_GRAPH,
@@ -101,7 +101,7 @@ async fn restart_continues_output_numbering() -> Result<()> {
         let snapshot = ResettingSnapshot::new(vec![person("seed", "Seed")]);
         let query_id = ComponentId::generate();
         let mut batch = core
-            .computation_pipeline()?
+            .pipeline()?
             .graph_source(source_output.clone())?
             .query_bootstrap(&query_id, snapshot.clone())?
             .query(
@@ -249,8 +249,8 @@ impl ResettingSnapshot {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for ResettingSnapshot {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for ResettingSnapshot {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
 
@@ -300,7 +300,7 @@ async fn reset_epochs_continue_above_the_floor() -> Result<()> {
         component_id()?,
         json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(snapshot.clone())))?;

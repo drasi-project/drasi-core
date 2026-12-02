@@ -12,7 +12,7 @@ struct LiveSource {
 }
 
 #[async_trait]
-impl ComputationComponent for LiveSource {
+impl Component for LiveSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -206,10 +206,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
             "query configuration changed during construction"
         );
         anyhow::ensure!(
-            core.computation_control()?
-                .desired_snapshot()
-                .specifications[&query_id]
-                .implementation
+            core.graph_control()?.desired_snapshot().specifications[&query_id].implementation
                 == implementation,
             "configured creation selected a different query factory"
         );
@@ -274,10 +271,7 @@ async fn configured_query_factory(volatile: bool) -> Result<()> {
             .id()
             .clone();
         anyhow::ensure!(
-            core.computation_control()?
-                .desired_snapshot()
-                .specifications[&later_id]
-                .implementation
+            core.graph_control()?.desired_snapshot().specifications[&later_id].implementation
                 == implementation,
             "a query added after startup did not use the selected factory"
         );
@@ -545,7 +539,7 @@ async fn configured_non_atomic_query() -> Result<()> {
             .from_input_by_id(source_id.clone())
             .enable_bootstrap(false)
             .build()?;
-        let pipeline = core.computation_pipeline()?;
+        let pipeline = core.pipeline()?;
         let output = Endpoint::new(source_id, PortId::try_new("out")?);
         let provider = Arc::new(super::non_atomic_store::SplitOutputProvider::new(
             directory.path(),
@@ -572,9 +566,7 @@ async fn configured_non_atomic_query() -> Result<()> {
         core.component_by_id(&query_id)?.wait_created().await?;
         core.start().await?;
         assert_eq!(
-            core.computation_control()?
-                .desired_snapshot()
-                .specifications[&query_id]
+            core.graph_control()?.desired_snapshot().specifications[&query_id]
                 .implementation
                 .name
                 .as_ref(),

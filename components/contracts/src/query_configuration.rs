@@ -11,7 +11,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum ComputationQueryLanguage {
+pub enum GraphQueryLanguage {
     #[default]
     Cypher,
     Gql,

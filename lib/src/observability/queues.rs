@@ -398,13 +398,13 @@ mod tests {
 
     #[tokio::test]
     async fn paged_retained_reconstruction_restores_current_depth_not_historical_counters() {
-        use drasi_core::{graph::ComputationIndexProvider, interface::OutboxPageLimits};
+        use drasi_core::{graph::IndexProvider, interface::OutboxPageLimits};
         use drasi_index_rocksdb::{
-            provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+            provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
         };
         let directory = tempfile::TempDir::new().unwrap();
         let open = || async {
-            let provider = RocksDbComputationProvider::new(
+            let provider = RocksDbGraphIndexProvider::new(
                 directory.path(),
                 RocksIndexOptions::new(
                     false,

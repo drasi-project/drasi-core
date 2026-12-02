@@ -16,9 +16,7 @@ use std::{
 
 use drasi_core::{
     evaluation::functions::aggregation::ValueAccumulator,
-    graph::{
-        ComputationIndexProvider, ComputationIndexes, ComputationQueryError, ComputationTransaction,
-    },
+    graph::{IndexBundle, IndexProvider, QueryExecutionError, Transaction},
     interface::{
         ElementStream, IndexError, IndexJoin, OutboxPageLimits, PushType, ResultKey, ResultOwner,
         RowMutation,
@@ -51,7 +49,7 @@ mod reset;
 mod scheduling;
 
 const MAX_OPERATIONS: usize = 16;
-type Opening = Pin<Box<dyn Future<Output = Result<ComputationIndexes, IndexError>> + Send>>;
+type Opening = Pin<Box<dyn Future<Output = Result<IndexBundle, IndexError>> + Send>>;
 
 struct CleanupAttempt {
     component: ComponentId,
@@ -77,13 +75,13 @@ impl Drop for CleanupAttempt {
 /// A provider owned by the graph, never a provider or storage pointer supplied
 /// by the plugin library.
 pub struct PluginProcessingResource {
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     publication: drasi_lib::graph::QueryPublicationMode,
     scheduling_clock: Option<Arc<dyn drasi_contracts::PhysicalClock>>,
 }
 
 impl PluginProcessingResource {
-    pub fn new(provider: Arc<dyn ComputationIndexProvider>) -> Self {
+    pub fn new(provider: Arc<dyn IndexProvider>) -> Self {
         Self {
             provider,
             publication: drasi_lib::graph::QueryPublicationMode::Atomic,
@@ -96,7 +94,7 @@ impl PluginProcessingResource {
         self
     }
 
-    pub fn provider(&self) -> &Arc<dyn ComputationIndexProvider> {
+    pub fn provider(&self) -> &Arc<dyn IndexProvider> {
         &self.provider
     }
 
@@ -117,7 +115,7 @@ impl PluginProcessingResource {
 }
 
 struct Live {
-    owner: Option<Arc<ComputationTransaction>>,
+    owner: Option<Arc<Transaction>>,
     active: bool,
     prepared: bool,
     cancel: CancellationToken,
@@ -137,7 +135,7 @@ struct State {
 impl State {
     fn checkpoint_store(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
     ) -> anyhow::Result<Arc<dyn drasi_core::interface::CheckpointStore>> {
         match &self.progress {
             Some(progress) => progress.checkpoint_store(resources),
@@ -164,7 +162,7 @@ impl State {
 
 pub(super) struct ProcessingBinding {
     state: Arc<State>,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     graph: String,
     component: ComponentId,
     opening: Mutex<Option<Opening>>,
@@ -185,7 +183,7 @@ impl ProcessingBinding {
     }
 
     pub(super) fn new(
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         graph: String,
         component: ComponentId,
     ) -> Self {
@@ -687,7 +685,7 @@ impl ProcessingBinding {
         // cancelled; stop or Drop still owns its eventual resource cleanup.
         let result = opening.as_mut().expect("opening retained").await;
         *opening = None;
-        let owner = Arc::new(ComputationTransaction::for_processing(result?));
+        let owner = Arc::new(Transaction::for_processing(result?));
         let mut live = self
             .state
             .live
@@ -752,7 +750,7 @@ impl ProcessingBinding {
             (None, Some(pending)) => {
                 let result = pending.await;
                 *opening = None;
-                let owner = Arc::new(ComputationTransaction::for_processing(result?));
+                let owner = Arc::new(Transaction::for_processing(result?));
                 self.state
                     .live
                     .lock()
@@ -855,9 +853,7 @@ impl Drop for ProcessingBinding {
                 let owner = match (owner, opening) {
                     (Some(owner), _) => Some(owner),
                     (None, Some(opening)) => match opening.await {
-                        Ok(indexes) => {
-                            Some(Arc::new(ComputationTransaction::for_processing(indexes)))
-                        }
+                        Ok(indexes) => Some(Arc::new(Transaction::for_processing(indexes))),
                         Err(error) => {
                             log::error!("processing open failed during cleanup: {error}");
                             None
@@ -1063,7 +1059,7 @@ unsafe extern "C" fn run(
 }
 
 struct Publication {
-    owner: std::sync::Weak<ComputationTransaction>,
+    owner: std::sync::Weak<Transaction>,
     progress: Option<Arc<progress::Draft>>,
     output: Option<Arc<output::Draft>>,
     scheduling: Option<Arc<scheduling::Draft>>,
@@ -1104,7 +1100,7 @@ impl drasi_core::graph::TransactionGroupMutation for Publication {
 }
 
 async fn drive(
-    owner: &Arc<ComputationTransaction>,
+    owner: &Arc<Transaction>,
     work: &Work,
     component: &ComponentId,
     progress: Option<&Arc<progress::Progress>>,
@@ -1187,7 +1183,7 @@ async fn drive(
 
 #[allow(clippy::too_many_arguments)]
 async fn drive_inner(
-    owner: &ComputationTransaction,
+    owner: &Transaction,
     work: &Work,
     component: &ComponentId,
     progress: Option<&progress::Draft>,
@@ -1283,19 +1279,19 @@ async fn drive_inner(
     }
 }
 
-fn operation_error(error: impl Into<anyhow::Error>) -> ComputationQueryError {
+fn operation_error(error: impl Into<anyhow::Error>) -> QueryExecutionError {
     let error = error.into();
     if let Some(index) = error
         .downcast_ref::<Failure>()
         .and_then(index_error_from_failure)
     {
-        return ComputationQueryError::Index(index);
+        return QueryExecutionError::Index(index);
     }
-    ComputationQueryError::Index(IndexError::Other(error.into_boxed_dyn_error()))
+    QueryExecutionError::Index(IndexError::Other(error.into_boxed_dyn_error()))
 }
 
-fn processing_failure(error: ComputationQueryError) -> Failure {
-    if let ComputationQueryError::Index(index) = &error {
+fn processing_failure(error: QueryExecutionError) -> Failure {
+    if let QueryExecutionError::Index(index) = &error {
         if let IndexError::Other(source) = index {
             if let Some(failure) = source.downcast_ref::<Failure>() {
                 return failure.clone();
@@ -1308,7 +1304,7 @@ fn processing_failure(error: ComputationQueryError) -> Failure {
 
 struct IndexRequests<'a> {
     component: &'a ComponentId,
-    resources: &'a ComputationIndexes,
+    resources: &'a IndexBundle,
     configured_joins: AtomicBool,
     streams: tokio::sync::Mutex<SlotStreams>,
     progress: Option<&'a progress::Draft>,
@@ -1390,8 +1386,8 @@ impl RequestHandler for IndexRequests<'_> {
             match self.resources.atomic_result_transaction() {
                 Ok(_) => {}
                 Err(
-                    ComputationQueryError::AtomicOutputUnsupported
-                    | ComputationQueryError::TransactionMismatch,
+                    QueryExecutionError::AtomicOutputUnsupported
+                    | QueryExecutionError::TransactionMismatch,
                 ) => {
                     return Err(index_error_to_failure(&IndexError::NotSupported).into());
                 }

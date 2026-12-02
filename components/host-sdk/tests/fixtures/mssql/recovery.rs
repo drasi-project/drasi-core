@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -55,8 +55,8 @@ impl OwnedState {
             removed: false,
         })
     }
-    fn provider(&self) -> Result<Arc<dyn ComputationIndexProvider>> {
-        Ok(Arc::new(RocksDbComputationProvider::new(
+    fn provider(&self) -> Result<Arc<dyn IndexProvider>> {
+        Ok(Arc::new(RocksDbGraphIndexProvider::new(
             &self.path,
             RocksIndexOptions::new(
                 false,

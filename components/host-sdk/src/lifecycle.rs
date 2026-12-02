@@ -76,7 +76,7 @@ impl PluginLifecycleManager {
     ///
     /// This performs `dlopen`, metadata validation and registration. The
     /// plugin's library stays loaded for the process lifetime. A library that
-    /// does not export the computation plugin ABI is refused.
+    /// does not export the plugin ABI is refused.
     ///
     /// Returns the plugin ID and the kinds it provides.
     pub async fn load_plugin(&self, path: &Path) -> anyhow::Result<(String, Vec<PluginKindEntry>)> {

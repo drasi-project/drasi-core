@@ -34,7 +34,7 @@ struct Feed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -62,7 +62,7 @@ struct Collect {
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collect {
+impl Component for Collect {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -142,14 +142,14 @@ async fn a_query_commits_a_source_progress_record_as_that_sources_checkpoint_wit
         graph_id: "query-graph".into(),
         id: query_id.clone(),
         query: "MATCH (n:Person) RETURN n.name AS name".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),
         outbox_capacity: NonZeroUsize::new(8).unwrap(),
     };
     let events = Arc::new(Mutex::new(Vec::new()));
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
     let builder = plugin_query::add(
-        ComputationGraph::builder("query-graph")
+        Graph::builder("query-graph")
             .source(
                 ComponentName::try_new("source").unwrap(),
                 Box::new(Feed {

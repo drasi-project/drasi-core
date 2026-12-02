@@ -267,7 +267,7 @@ pub(super) enum InstanceResource {
     SecretStore(Arc<SecretStoreResolver>),
     Identity(Arc<ProviderProxy>),
     Indexes {
-        provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+        provider: Arc<dyn drasi_core::graph::IndexProvider>,
         volatile: bool,
     },
 }
@@ -281,7 +281,7 @@ impl ProviderInstance {
         }
     }
 
-    pub(super) fn indexes(&self) -> Option<&Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
+    pub(super) fn indexes(&self) -> Option<&Arc<dyn drasi_core::graph::IndexProvider>> {
         match &self.resource {
             InstanceResource::Indexes { provider, .. } => Some(provider),
             _ => None,

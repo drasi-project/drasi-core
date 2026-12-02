@@ -18,7 +18,7 @@
 //! responsibility. Plugins use the ABI 0.1.0 contract and envelope wire
 //! version 1; rebuild plugins against the matching SDK when upgrading.
 //!
-//! [`ComputationGraph`] runs owned sources, transformers and sinks without
+//! [`Graph`] runs owned sources, transformers and sinks without
 //! a Continuous Query. [`BoundedPipe`] supplies volatile FIFO/backpressure.
 //! It also powers every [`crate::DrasiLib`] source, query and reaction API.
 //!
@@ -61,7 +61,7 @@
 //! or lifecycle hooks. Missing resources, factories and port connections remain
 //! explicit [`DependencyWait`] entries; they are not terminal configuration errors.
 //! The existing controller resumes eligible work when the prerequisites arrive.
-//! [`ComputationGraph::start`] exclusively borrows the graph and returns a
+//! [`Graph::start`] exclusively borrows the graph and returns a
 //! caller-polled [`GraphRun`]; constructing it alone runs nothing. Consumers are
 //! considered before producers, but activation is independent unless a relationship
 //! explicitly requires a running dependency. Every eligible component is attempted.
@@ -77,14 +77,14 @@
 //! reset its finite input cursor, but must not regress its output stream sequence.
 //! Startup reports retain per-component successes and failures. Failed activation
 //! does not erase desired nodes, stop independent components, or close bound pipes.
-//! [`ComputationGraph::run`] separates deployment from activation and accepts live
+//! [`Graph::run`] separates deployment from activation and accepts live
 //! revision-checked lifecycle/policy commands through [`GraphControl`].
 //! Component generations and operation epochs reject stale health observations.
 //! [`ComponentSpecification`] and [`ComponentFactory`] separate desired definitions
 //! from constructed instances. Configuration, reference, role, implementation and
 //! resource-cardinality checks run before construction. [`ResourceSpecification`]
 //! describes scoped ownership; [`ResourceHandle`] holds an actual instance outside
-//! desired snapshots. [`ComputationGraph::dispose`] awaits owned-resource cleanup.
+//! desired snapshots. [`Graph::dispose`] awaits owned-resource cleanup.
 //! [`GraphControl::preview`] and [`GraphControl::reconcile`] apply revision-bound
 //! desired mutations without restarting unaffected upstream components. Mutable
 //! processing is parked at safe boundaries; retained input ownership survives
@@ -105,8 +105,8 @@
 //! Dropping an unfinished [`GraphRun`] requests cancellation, drops the caller's
 //! controller future and publishes [`GraphState::CleanupRequired`]. Component
 //! tasks and resources remain tracked by the graph until cleanup is awaited.
-//! Call [`ComputationGraph::shutdown`] afterwards; use
-//! [`ComputationGraph::dispose`] to also release graph-owned external resources.
+//! Call [`Graph::shutdown`] afterwards; use
+//! [`Graph::dispose`] to also release graph-owned external resources.
 //! The configured cleanup timeout is reused by cleanup operations; it is not one
 //! overall startup/shutdown deadline. No asynchronous cleanup is performed by
 //! `Drop`, and arbitrary component-owned threads or blocking work cannot be
@@ -126,10 +126,10 @@
 //! then `bootstrap/complete` with watermarks and optional completion state, or
 //! `bootstrap/failed` with a reason (see [`BootstrapMarker`]). Components
 //! receive their bootstrap pipe ends through
-//! [`ComputationComponent::bind_bootstrap`].
+//! [`Component::bind_bootstrap`].
 //!
 //! - [`PipeBootstrapProvider`] adapts a consumer's bootstrap edges to
-//!   [`ComputationBootstrapProvider`] and merges its sessions. Queries use it
+//!   [`SubscriberBootstrapProvider`] and merges its sessions. Queries use it
 //!   whenever their `bootstrap` input is connected; with a local provider edge
 //!   their data inputs are never asked.
 //! - [`BootstrapProviderComponent`] is a provider node serving one provider
@@ -220,7 +220,7 @@ pub(crate) mod runtime;
 
 pub use components::{ComponentBatch, ComponentBatchBuilder};
 pub use creation::ComponentIds;
-pub use instance::{ComputationCleanupError, ComputationInfo};
+pub use instance::{GraphCleanupError, GraphInfo};
 pub use instance_ops::InstanceConfigurationSnapshot;
 
 mod bootstrap_ports;

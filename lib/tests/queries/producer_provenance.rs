@@ -64,7 +64,7 @@ struct Feed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -95,7 +95,7 @@ struct Derive {
     provenance: Arc<Mutex<Vec<bool>>>,
 }
 #[async_trait]
-impl ComputationComponent for Derive {
+impl Component for Derive {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -164,7 +164,7 @@ fn definition(id: ComponentId, stream: &str, text: &str) -> ContinuousQueryDefin
         graph_id: "provenance-diamond".into(),
         id,
         query: text.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new(stream).expect("stream"),
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     }
@@ -187,7 +187,7 @@ async fn raw_and_derived_diamond_inputs_keep_distinct_progress_without_losing_pr
     let edge = |from: Endpoint, to: Endpoint| EdgeDefinition::new(from, to);
     let catalog = QueryResultsCatalog::new("provenance-diamond")?;
     let provenance = Arc::new(Mutex::new(Vec::new()));
-    let mut builder = ComputationGraph::builder("provenance-diamond")
+    let mut builder = Graph::builder("provenance-diamond")
         .source(
             ComponentName::try_new("postgres")?,
             Box::new(Feed {

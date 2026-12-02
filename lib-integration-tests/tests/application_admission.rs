@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
@@ -77,7 +77,7 @@ struct Capture {
 }
 
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -104,7 +104,7 @@ impl EnvelopeSink for Capture {
 fn graph(
     admission: &Arc<SourceAdmission>,
     block: bool,
-) -> Result<(ComputationGraph, mpsc::Receiver<ChangeEnvelope>)> {
+) -> Result<(Graph, mpsc::Receiver<ChangeEnvelope>)> {
     let source = ApplicationSource::durable(
         ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
         admission.clone(),
@@ -114,7 +114,7 @@ fn graph(
     let output = source.output();
     let journal = ResourceId::try_new("journal")?;
     let (sender, receiver) = mpsc::channel(8);
-    let graph = ComputationGraph::builder(GRAPH)
+    let graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal.clone(),
             role: ResourceRole::StateStore,
@@ -586,7 +586,7 @@ async fn query_contract() -> Result<()> {
         ComponentId::try_new("bcabe476-8ac6-5d54-8fe4-8f803b96ab96")?,
         PortId::try_new("out")?,
     );
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -875,7 +875,7 @@ fn reaction_graph(
     admission: &Arc<SourceAdmission>,
     results: &Arc<QosChannel>,
     handled: Handled,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let source = ApplicationSource::durable(
         ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
         admission.clone(),
@@ -932,7 +932,7 @@ fn reaction_graph(
     let journal = ResourceId::try_new("journal")?;
     let results_id = ResourceId::try_new("results")?;
     let query_output = Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("out")?);
-    Ok(ComputationGraph::builder(GRAPH)
+    Ok(Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal.clone(),
             role: ResourceRole::StateStore,

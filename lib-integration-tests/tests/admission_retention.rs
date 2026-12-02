@@ -7,7 +7,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
@@ -42,7 +42,7 @@ fn change(name: &str) -> SourceChange {
     }
 }
 
-async fn indexes(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
+async fn indexes(root: &Path) -> Result<Arc<dyn IndexProvider>> {
     let plugin = PluginLibrary::from_definition(drasi_index_rocksdb::provider::plugin()?)?;
     let entry = plugin
         .index_providers()
@@ -67,7 +67,7 @@ async fn indexes(root: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
 }
 
 /// A durable journal that keeps only its two newest records.
-async fn journal(provider: &dyn ComputationIndexProvider) -> Result<Arc<QosChannel>> {
+async fn journal(provider: &dyn IndexProvider) -> Result<Arc<QosChannel>> {
     let mut codec = EnvelopeCodec::new(size(1024 * 1024));
     codec.register_schema(GraphChangeCodec::schema())?;
     Ok(QosChannel::persistent_with_recovery(
@@ -181,7 +181,7 @@ async fn scenario(policy: &str) -> Result<()> {
     )?;
     let catalog = QueryResultsCatalog::new(GRAPH)?;
     let journal_id = ResourceId::try_new("journal")?;
-    let mut builder = ComputationGraph::builder(GRAPH)
+    let mut builder = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal_id.clone(),
             role: ResourceRole::StateStore,

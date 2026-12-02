@@ -1,14 +1,14 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
-use computation_support::*;
 use drasi_lib::graph::*;
 use futures::poll;
+use graph_support::*;
 
 fn nonzero(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("positive fixture limit")
@@ -369,15 +369,15 @@ async fn retirement_releases_bytes_but_cancelled_publication_does_not_consume_th
 
 mod durable {
     use super::*;
-    use drasi_core::graph::{ComputationIndexProvider, ComputationIndexes};
+    use drasi_core::graph::{IndexBundle, IndexProvider};
     use drasi_core::interface::{OutboxPageLimits, OutputPartition};
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::path::Path;
 
-    async fn indexes(path: &Path) -> Result<ComputationIndexes> {
-        let provider = RocksDbComputationProvider::new(
+    async fn indexes(path: &Path) -> Result<IndexBundle> {
+        let provider = RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(
                 false,
@@ -827,7 +827,7 @@ mod durable {
 
     #[tokio::test]
     async fn paged_shared_startup_rejects_corruption_beyond_the_first_page() -> Result<()> {
-        use drasi_core::graph::ComputationTransaction;
+        use drasi_core::graph::Transaction;
         let directory = tempfile::tempdir()?;
         let inputs = admitted_outputs(&directory.path().join("inputs")).await?;
         let group = SharedStorageGroup::new(
@@ -840,7 +840,7 @@ mod durable {
             channel.publish(input).await?;
         }
         channel.shutdown().await?;
-        let transaction: ComputationTransaction = group
+        let transaction: Transaction = group
             .transaction_group()
             .expect("group")
             .journal_transaction("history")?;

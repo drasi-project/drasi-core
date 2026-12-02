@@ -119,12 +119,12 @@ fn long_unicode_identifiers_keep_their_full_identity_and_reject_an_incorrect_own
 }
 
 #[tokio::test]
-async fn long_computation_graph_and_component_scopes_keep_transactional_state_on_reopen() {
-    use drasi_core::graph::ComputationIndexProvider;
-    use drasi_index_rocksdb::provider::RocksDbComputationProvider;
+async fn long_graph_and_component_scopes_keep_transactional_state_on_reopen() {
+    use drasi_core::graph::IndexProvider;
+    use drasi_index_rocksdb::provider::RocksDbGraphIndexProvider;
 
     let directory = tempfile::tempdir().expect("directory");
-    let provider = RocksDbComputationProvider::new(directory.path(), options());
+    let provider = RocksDbGraphIndexProvider::new(directory.path(), options());
     let graph = format!("graph-{}", "a".repeat(250));
     let component = ComponentId::generate();
     {

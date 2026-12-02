@@ -20,9 +20,7 @@ use drasi_core::models::{Element, SourceChange};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use crate::graph::{
-    ComputationBootstrapProvider, ComputationBootstrapSnapshot, GraphChangeCodec, StreamId,
-};
+use crate::graph::{BootstrapSnapshot, GraphChangeCodec, StreamId, SubscriberBootstrapProvider};
 
 /// Bootstrap provider for application sources that replays stored insert events
 pub struct ApplicationBootstrapProvider {
@@ -198,8 +196,8 @@ impl ApplicationBootstrapProvider {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for ApplicationBootstrapProvider {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for ApplicationBootstrapProvider {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let events = self.get_stored_events().await;
         let stream = self.stream.clone();
         let node_labels = self.node_labels.clone();
@@ -223,7 +221,7 @@ impl ComputationBootstrapProvider for ApplicationBootstrapProvider {
                     Some(timestamp),
                 )?)
             });
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(tokio_stream::iter(changes)),
             watermarks: Vec::new(),
         })

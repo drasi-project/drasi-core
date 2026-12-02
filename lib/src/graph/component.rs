@@ -45,13 +45,13 @@ pub struct ComponentUpdateDirective {
 /// Call processing methods only after successful start; drain/cancel processing
 /// before stop. Dropping a cancelled future does not imply rollback of component
 /// state or external effects. These traits do not promise restart, recovery, or
-/// transactional lifecycle; see [`super::ComputationGraph`] for host policy.
+/// transactional lifecycle; see [`super::Graph`] for host policy.
 ///
 /// The descriptor must remain unchanged throughout the owned component's life.
 /// Every lifecycle hook is required; [`crate::passive_component_lifecycle!`]
 /// opts a component with no lifecycle work into successful no-ops.
 #[async_trait]
-pub trait ComputationComponent: Send + Sync {
+pub trait Component: Send + Sync {
     /// Immutable identity, semantic role and declared ports for this instance.
     fn descriptor(&self) -> &ComponentDescriptor;
     /// This instance's declared capabilities and requirements, compared by
@@ -126,7 +126,7 @@ pub trait ComputationComponent: Send + Sync {
     #[doc(hidden)]
     fn bind_query_test_support(
         &mut self,
-        _inspector: &super::ComputationInspector,
+        _inspector: &super::GraphInspector,
         _generation: super::ComponentGeneration,
     ) {
     }
@@ -210,7 +210,7 @@ pub trait ComponentManagement: Send + Sync {
 /// A constructed service or nested graph with lifecycle but no data ports.
 /// Its work runs in an independently scheduled, graph-owned Tokio task.
 #[async_trait]
-pub trait ComputationService: ComputationComponent {
+pub trait Service: Component {
     /// Drive service work until completion or graph-owned cancellation.
     async fn run(&mut self) -> anyhow::Result<()>;
 }
@@ -219,11 +219,11 @@ pub trait ComputationService: ComputationComponent {
 /// no data ports; requests arrive as control notifications and replies leave on
 /// the requesting consumer's bootstrap edge only.
 #[async_trait]
-pub trait ComputationBootstrapper: ComputationComponent {}
+pub trait BootstrapProvider: Component {}
 
 /// A producer. Its descriptor has output ports only.
 #[async_trait]
-pub trait EnvelopeSource: ComputationComponent {
+pub trait EnvelopeSource: Component {
     /// Read capability used by this source. External readers are not evidence
     /// of a local owner; the host adapter must retain its actual bound resource.
     fn recovery_reader(&self) -> Option<super::SourceProgressReader> {
@@ -249,7 +249,7 @@ pub trait EnvelopeSource: ComputationComponent {
 
 /// A stateful transformer with declared input and output ports.
 #[async_trait]
-pub trait Transformer: ComputationComponent {
+pub trait Transformer: Component {
     /// Built-in query instrumentation selects its processing boundary only once
     /// actual input, replay or scheduled work is known. Other transformers leave
     /// observation with the graph. The returned context also covers zero outputs.
@@ -319,7 +319,7 @@ pub trait Transformer: ComputationComponent {
 
 /// A consumer. Its descriptor has input ports only.
 #[async_trait]
-pub trait EnvelopeSink: ComputationComponent {
+pub trait EnvelopeSink: Component {
     /// Administrative/forwarding outlets can complete their local contract
     /// without performing terminal effect work. Their success must not produce
     /// source-to-handled latency or be mistaken for the downstream worker.
@@ -365,7 +365,7 @@ pub trait EnvelopeSink: ComputationComponent {
 
 /// Asynchronous failures of work an activation owns outside its operations.
 ///
-/// See [`ComputationComponent::worker_failures`]. The graph waits on it only
+/// See [`Component::worker_failures`]. The graph waits on it only
 /// while the component processes and drops the wait at every operation
 /// boundary, so an implementation must be cancellation-safe and must report a
 /// failure that happened while nobody was waiting on the next wait.

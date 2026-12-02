@@ -25,7 +25,7 @@
 //! |-------|-----------|-------------|
 //! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`, `*_ops` modules, `InspectionAPI` |
 //! | **Internal modules** | `anyhow::Result<T>` | Lifecycle, managers, component_graph — use `.context()` for rich chains |
-//! | **Component traits** | `anyhow::Result<T>` | `Transformer`, `EnvelopeSink`, `ComputationBootstrapProvider` methods |
+//! | **Component traits** | `anyhow::Result<T>` | `Transformer`, `EnvelopeSink`, `SubscriberBootstrapProvider` methods |
 //!
 //! ## Bridge: Internal → Public
 //!

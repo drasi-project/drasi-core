@@ -9,10 +9,10 @@
 use super::*;
 use crate::graph::{
     BootstrapPorts, BootstrapRequest, BootstrapState, ChangeEnvelope, ComponentControl,
-    ComponentFactory, ComponentSpecification, ComputationBootstrapProvider, ConfigurationSchema,
-    ConstructedComponent, ConstructionContext, DesiredMutation, FactoryDescriptor,
-    ImplementationIdentity, PipeBootstrapProvider, PipeProvider, QueryRecoveryPolicy, StartContext,
-    TopologyBindings, Transformer,
+    ComponentFactory, ComponentSpecification, ConfigurationSchema, ConstructedComponent,
+    ConstructionContext, DesiredMutation, FactoryDescriptor, ImplementationIdentity,
+    PipeBootstrapProvider, PipeProvider, QueryRecoveryPolicy, StartContext,
+    SubscriberBootstrapProvider, TopologyBindings, Transformer,
 };
 use crate::test_helpers::replayable_source::{self, ReplayLog, ReplayableSource};
 use futures::StreamExt;
@@ -355,7 +355,7 @@ impl Durable {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Durable {
+impl crate::graph::Component for Durable {
     fn description(&self) -> crate::graph::ComponentDescription {
         let mut description = durable_description();
         (self.declare)(&mut description);
@@ -559,7 +559,7 @@ impl Relay {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Relay {
+impl crate::graph::Component for Relay {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -641,7 +641,7 @@ impl SourceSetup {
                 QuerySourceProgress::port_view(
                     GRAPH,
                     id(source),
-                    store.map(|store| store.clone() as Arc<dyn ComputationIndexProvider>),
+                    store.map(|store| store.clone() as Arc<dyn IndexProvider>),
                 )
                 .expect("view"),
             ),
@@ -669,9 +669,9 @@ impl SourceSetup {
 
     fn add(
         &self,
-        builder: crate::graph::ComputationGraphBuilder,
+        builder: crate::graph::GraphBuilder,
         answer: Answer,
-    ) -> crate::graph::ComputationGraphBuilder {
+    ) -> crate::graph::GraphBuilder {
         let mut source = ReplayableSource::new(id(self.source), self.stream(), self.log.clone())
             .with_port_view(self.view.clone())
             .with_relay(answer == Answer::History);
@@ -709,10 +709,10 @@ impl SourceSetup {
 
     fn subscribe(
         &self,
-        builder: crate::graph::ComputationGraphBuilder,
+        builder: crate::graph::GraphBuilder,
         subscriber: u128,
         pipe: Box<dyn PipeProvider>,
-    ) -> crate::graph::ComputationGraphBuilder {
+    ) -> crate::graph::GraphBuilder {
         // The data binding owns the subscriber's bootstrap lane.
         builder.connect(
             EdgeDefinition::new(
@@ -760,9 +760,9 @@ fn fanout(
     policy: QueryRecoveryPolicy,
     sibling: &Received,
     pipe: fn() -> Box<dyn PipeProvider>,
-) -> ComputationGraph {
+) -> Graph {
     let mut builder = source
-        .add(ComputationGraph::builder(GRAPH), answer)
+        .add(Graph::builder(GRAPH), answer)
         .sink(
             name("sibling"),
             Box::new(Collect::new(
@@ -1196,7 +1196,7 @@ async fn multisource_recovery_keeps_committed_rows_when_only_one_checkpoint_is_m
         let quiet = SourceSetup::new(QUIET, QUIET_PROVIDER, None);
         let saved = Arc::new(Saved::default());
         let builder = quiet.add(
-            active.add(ComputationGraph::builder(GRAPH), Answer::History),
+            active.add(Graph::builder(GRAPH), Answer::History),
             Answer::History,
         );
         let builder = builder.sink(
@@ -1253,7 +1253,7 @@ async fn a_replaced_subscriber_catches_up_from_its_saved_position() {
         let factory = DurableFactory::new(&saved, QueryRecoveryPolicy::Strict);
         let sibling = Received::default();
         let builder = source
-            .add(ComputationGraph::builder(GRAPH), answer)
+            .add(Graph::builder(GRAPH), answer)
             .sink(
                 name("sibling"),
                 Box::new(Collect::new(
@@ -1355,7 +1355,7 @@ async fn a_restarted_relay_passes_on_what_it_skipped() {
         let (relayed, sibling) = (Received::default(), Received::default());
         let relayed_progress = subscriber(RELAYED);
         let mut graph = source
-            .add(ComputationGraph::builder(GRAPH), answer)
+            .add(Graph::builder(GRAPH), answer)
             .transformer(name("relay"), Box::new(Relay::new()))
             .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
             .sink(
@@ -1435,7 +1435,7 @@ async fn a_subscriber_behind_a_running_relay_catches_up_through_a_reread() {
         Received::default(),
     );
     let mut graph = source
-        .add(ComputationGraph::builder(GRAPH), Answer::Reread)
+        .add(Graph::builder(GRAPH), Answer::Reread)
         .transformer(name("relay"), Box::new(Relay::new()))
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
         .sink(
@@ -1527,7 +1527,7 @@ fn diamond(
     answer: Answer,
     saved: &Arc<Saved>,
     gate: &Arc<tokio::sync::Semaphore>,
-) -> ComputationGraph {
+) -> Graph {
     diamond_builder(
         source,
         answer,
@@ -1543,9 +1543,9 @@ fn diamond_builder(
     answer: Answer,
     durable: Durable,
     gate: &Arc<tokio::sync::Semaphore>,
-) -> crate::graph::ComputationGraphBuilder {
+) -> crate::graph::GraphBuilder {
     let builder = source
-        .add(ComputationGraph::builder(GRAPH), answer)
+        .add(Graph::builder(GRAPH), answer)
         .transformer(name("relay"), Box::new(Relay::gated(gate)))
         .bind_stream(Endpoint::new(id(RELAY), port("out")), stream("relay/out"))
         .sink(name("durable"), Box::new(durable))
@@ -1815,7 +1815,7 @@ async fn a_relay_that_derives_several_changes_from_one_passes_on_every_one() {
             source = source.without_rule();
         }
         let received = Received::default();
-        let mut graph = ComputationGraph::builder(GRAPH)
+        let mut graph = Graph::builder(GRAPH)
             .source(name("source"), Box::new(source))
             .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
             .transformer(name("relay"), Box::new(Relay::fanning_out(2)))
@@ -1914,7 +1914,7 @@ async fn a_subscriber_that_cannot_catch_up_is_refused_at_bind() {
             source = source.rereading();
         }
         let pairing = paired.then(replayable_source::protocol);
-        let mut graph = ComputationGraph::builder(GRAPH)
+        let mut graph = Graph::builder(GRAPH)
             .source(name("source"), Box::new(source))
             .bind_stream(Endpoint::new(id(SOURCE), port("out")), stream("source/out"))
             .bootstrap_provider(
@@ -2012,8 +2012,8 @@ fn a_reread_pin_is_the_only_way_confirmation_moves_backward() {
 async fn a_provider_that_cannot_catch_up_fails_the_session_typed() {
     struct Plain;
     #[async_trait::async_trait]
-    impl ComputationBootstrapProvider for Plain {
-        async fn snapshot(&self) -> anyhow::Result<crate::graph::ComputationBootstrapSnapshot> {
+    impl SubscriberBootstrapProvider for Plain {
+        async fn snapshot(&self) -> anyhow::Result<crate::graph::BootstrapSnapshot> {
             anyhow::bail!("unused")
         }
     }

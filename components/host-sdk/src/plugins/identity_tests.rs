@@ -664,7 +664,7 @@ async fn activation_credentials_multi_thread() -> anyhow::Result<()> {
 
 struct PendingSource(ComponentDescriptor);
 #[async_trait]
-impl ComputationComponent for PendingSource {
+impl Component for PendingSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -702,7 +702,7 @@ async fn graph_binding_matrix() -> anyhow::Result<()> {
             };
             let source_id = ComponentId::try_new("7cbaa829-f2f9-5db0-9662-76334affaae0")?;
             let out = PortId::try_new("out")?;
-            let graph = ComputationGraph::builder("activation-identity-graph")
+            let graph = Graph::builder("activation-identity-graph")
                 .declare_resource(ResourceSpecification {
                     id: resource_id.clone(),
                     role: ResourceRole::Identity,

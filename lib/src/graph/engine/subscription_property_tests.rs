@@ -371,7 +371,7 @@ impl Member {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Member {
+impl crate::graph::Component for Member {
     fn description(&self) -> crate::graph::ComponentDescription {
         member_description(self.kind)
     }
@@ -569,7 +569,7 @@ impl Observer {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Observer {
+impl crate::graph::Component for Observer {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -869,9 +869,9 @@ impl World {
         )
     }
 
-    fn build(&self, a: &SourceSetup, b: &SourceSetup) -> ComputationGraph {
+    fn build(&self, a: &SourceSetup, b: &SourceSetup) -> Graph {
         let mut builder = b.add(
-            a.add(ComputationGraph::builder(GRAPH), Answer::Reread),
+            a.add(Graph::builder(GRAPH), Answer::Reread),
             Answer::History,
         );
         builder = builder

@@ -28,7 +28,7 @@
 use std::{num::NonZeroUsize, time::Duration};
 
 use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
-use drasi_lib::graph::{ComputationComponent, EnvelopeSource, StreamId};
+use drasi_lib::graph::{Component, EnvelopeSource, StreamId};
 use drasi_lib::test_support::lifecycle_contexts;
 
 fn source(

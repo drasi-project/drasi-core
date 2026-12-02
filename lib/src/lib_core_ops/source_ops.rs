@@ -52,7 +52,7 @@ impl DrasiLib {
     pub async fn remove_source_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime
+            self.graph_runtime
                 .remove_component(id, "source", cleanup)
                 .await,
             "source",
@@ -84,7 +84,7 @@ impl DrasiLib {
     pub async fn start_source_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime.start_component(id, "source").await,
+            self.graph_runtime.start_component(id, "source").await,
             "source",
             id,
             "start",
@@ -110,7 +110,7 @@ impl DrasiLib {
     pub async fn stop_source_by_id(&self, id: &ComponentId) -> Result<()> {
         self.state_guard.require_initialized()?;
         map_component_error(
-            self.computation_runtime.stop_component(id, "source").await,
+            self.graph_runtime.stop_component(id, "source").await,
             "source",
             id,
             "stop",

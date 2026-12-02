@@ -17,7 +17,7 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_query_common::{parser, QueryExecutionSettingsExt};
 pub use drasi_query_common::{
     ContinuousQueryDefinition, QUERY_BOOTSTRAP_INPUT_PORT, QUERY_BOOTSTRAP_OUTPUT_PORT,
@@ -37,7 +37,7 @@ use super::{
 use super::{QueryExecutionSettings, QueryMiddlewareResource};
 use super::{QuerySourceProgressResource, SourceProgressKey};
 
-pub use drasi_contracts::ComputationQueryLanguage;
+pub use drasi_contracts::GraphQueryLanguage;
 
 #[cfg(test)]
 #[path = "query_fingerprint_tests.rs"]
@@ -73,13 +73,13 @@ pub(crate) fn progress_identity(
     }
 }
 
-pub struct QueryIndexProviderResource(pub Arc<dyn ComputationIndexProvider>);
+pub struct QueryIndexProviderResource(pub Arc<dyn IndexProvider>);
 
 /// The capabilities an index provider declares about itself, for the
 /// resource handle that binds it: durable exactly when the provider is
 /// persistent.
 pub fn index_provider_capabilities(
-    provider: &dyn ComputationIndexProvider,
+    provider: &dyn IndexProvider,
 ) -> drasi_contracts::ResourceCapabilities {
     if provider.is_volatile() {
         drasi_contracts::ResourceCapabilities::VOLATILE
@@ -92,7 +92,7 @@ impl QueryIndexProviderResource {
     /// A resource handle binding `provider`, declaring its durability.
     pub fn handle(
         role: super::ResourceRole,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> super::ResourceHandle {
         let capabilities = index_provider_capabilities(provider.as_ref());
         super::ResourceHandle::new(role, Arc::new(Self(provider))).with_capabilities(capabilities)
@@ -290,15 +290,13 @@ fn factory_descriptor(implementation: ImplementationIdentity) -> FactoryDescript
     }
 }
 
-pub(super) fn language(
-    value: Option<&serde_json::Value>,
-) -> anyhow::Result<ComputationQueryLanguage> {
+pub(super) fn language(value: Option<&serde_json::Value>) -> anyhow::Result<GraphQueryLanguage> {
     match value
         .and_then(serde_json::Value::as_str)
         .unwrap_or("cypher")
     {
-        "cypher" => Ok(ComputationQueryLanguage::Cypher),
-        "gql" => Ok(ComputationQueryLanguage::Gql),
+        "cypher" => Ok(GraphQueryLanguage::Cypher),
+        "gql" => Ok(GraphQueryLanguage::Gql),
         _ => anyhow::bail!("unsupported computation query language"),
     }
 }

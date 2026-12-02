@@ -5,7 +5,7 @@ use crate::support as fixture_support;
 use fixture_support::lifecycle_contexts;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{
     num::NonZeroUsize,
@@ -13,10 +13,10 @@ use std::{
     time::Duration,
 };
 
-use computation_support::*;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::graph::*;
 use futures::poll;
+use graph_support::*;
 
 fn size(envelope: &ChangeEnvelope) -> usize {
     BinaryEnvelopeCodec::encoded_size(envelope).expect("encoded size")
@@ -422,7 +422,7 @@ async fn graph_export_restores_byte_policy_without_external_pipe_bindings() {
             &[2],
         ))),
     ];
-    let graph = ComputationGraph::builder("byte-policy")
+    let graph = Graph::builder("byte-policy")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -458,8 +458,7 @@ async fn graph_export_restores_byte_policy_without_external_pipe_bindings() {
         .build()
         .unwrap();
     let desired = graph.snapshot().select(GraphSelection::All).unwrap();
-    let mut topology =
-        ComputationTopologySource::new(component(733), stream("topology"), graph.inspector());
+    let mut topology = TopologySource::new(component(733), stream("topology"), graph.inspector());
     topology.start(&lifecycle_contexts::start()).await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -473,11 +472,7 @@ async fn graph_export_restores_byte_policy_without_external_pipe_bindings() {
                         },
                 } = change
                 {
-                    if metadata
-                        .labels
-                        .iter()
-                        .any(|label| label.as_ref() == "ComputationPipe")
-                    {
+                    if metadata.labels.iter().any(|label| label.as_ref() == "Pipe") {
                         assert_eq!(
                             properties.get("profile"),
                             Some(&ElementValue::String("ByteBounded".into()))

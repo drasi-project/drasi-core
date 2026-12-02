@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, TransactionDomain},
     interface::{FailureMode, IndexSet, SessionControl},
 };
 
@@ -55,7 +55,7 @@ async fn group(
     });
     let domain = TransactionDomain::new(control.clone());
     let set = original.indexes();
-    let indexes = ComputationIndexes::try_new(
+    let indexes = IndexBundle::try_new(
         IndexSet {
             element_index: set.element_index.clone(),
             archive_index: set.archive_index.clone(),
@@ -64,15 +64,15 @@ async fn group(
             session_control: control,
         },
         Some(domain.clone()),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original.checkpoint_store().context("checkpoint")?.clone(),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original.outbox_writer().context("outbox")?.clone(),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original
                 .live_results_writer()
                 .context("live results")?
@@ -106,7 +106,7 @@ struct ReleasedSource {
 }
 
 #[async_trait]
-impl ComputationComponent for ReleasedSource {
+impl Component for ReleasedSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -139,7 +139,7 @@ fn graph(
     sequence: u64,
     release: Option<Arc<Notify>>,
     seen: Arc<Mutex<Vec<ChangeEnvelope>>>,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let [left, right] = ["left", "right"].map(|name| -> Result<Box<dyn EnvelopeSink>> {
         let mut capture = HostCapture::new(seen.clone(), Arc::new(AtomicBool::new(false)));
         capture.descriptor = ComponentDescriptor::try_new(
@@ -172,14 +172,14 @@ fn graph_with_sinks(
     release: Option<Arc<Notify>>,
     sinks: [Box<dyn EnvelopeSink>; 2],
     shared: bool,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let indexes = ResourceId::try_new("shared")?;
     let participants = ResourceId::try_new("participants")?;
     let registry = transaction_registry(plugin)?;
     let definition = transaction_definition(plugin)?;
     let mut source = StableSource::new()?;
     source.input = Some(input);
-    let mut builder = ComputationGraph::builder("plugin-transactions")
+    let mut builder = Graph::builder("plugin-transactions")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,
@@ -386,7 +386,7 @@ async fn consumer_state(
     root: &Path,
     consumer: &drasi_core_types::ComponentId,
 ) -> Result<Option<ElementValue>> {
-    let transaction = drasi_core::graph::ComputationTransaction::try_new(
+    let transaction = drasi_core::graph::Transaction::try_new(
         storage(root)
             .create_indexes("plugin-transactions", consumer)
             .await?,

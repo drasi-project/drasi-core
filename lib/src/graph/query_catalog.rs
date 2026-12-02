@@ -622,7 +622,7 @@ impl QueryResultsOutlet {
     }
 }
 #[async_trait::async_trait]
-impl ComputationComponent for QueryResultsOutlet {
+impl Component for QueryResultsOutlet {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1015,7 +1015,7 @@ mod tests {
             graph_id: "asynchronous-reader".into(),
             id: crate::test_helpers::component_id(46),
             query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
+            language: GraphQueryLanguage::Cypher,
             output_stream: StreamId::try_new("query/out")?,
             outbox_capacity: NonZeroUsize::new(8).unwrap(),
         };
@@ -1035,7 +1035,7 @@ mod tests {
         let catalog = QueryResultsCatalog::new(definition.graph_id.as_str())?;
         let mut query = ContinuousQueryTransformer::new(
             definition,
-            Arc::new(drasi_core::graph::InMemoryComputationProvider),
+            Arc::new(drasi_core::graph::InMemoryIndexProvider),
         )
         .await?;
         query.start(&lifecycle_contexts::start()).await?;
@@ -1291,11 +1291,11 @@ mod tests {
                     graph_id: "subscription-head".into(),
                     id: query_id.clone(),
                     query: config.query.clone(),
-                    language: ComputationQueryLanguage::Cypher,
+                    language: GraphQueryLanguage::Cypher,
                     output_stream: stream.clone(),
                     outbox_capacity: NonZeroUsize::new(8).unwrap(),
                 },
-                Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryIndexProvider),
             )
             .await?
             .with_query_configuration(config)?
@@ -1376,11 +1376,11 @@ mod tests {
                         graph_id: "delivery".into(),
                         id,
                         query: text.into(),
-                        language: ComputationQueryLanguage::Cypher,
+                        language: GraphQueryLanguage::Cypher,
                         output_stream: stream,
                         outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
                     },
-                    Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                    Arc::new(drasi_core::graph::InMemoryIndexProvider),
                 )
                 .await
                 .unwrap()
@@ -1433,11 +1433,11 @@ mod tests {
                 graph_id: "outbox-head".into(),
                 id: crate::test_helpers::component_id(46),
                 query: "MATCH (n:Item) RETURN n.value AS value".into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: StreamId::try_new("query/out").unwrap(),
                 outbox_capacity: NonZeroUsize::new(1).unwrap(),
             },
-            Arc::new(drasi_core::graph::InMemoryComputationProvider),
+            Arc::new(drasi_core::graph::InMemoryIndexProvider),
         )
         .await
         .unwrap()
@@ -1533,11 +1533,11 @@ mod tests {
                 graph_id: "generation-reader".into(),
                 id: id.clone(),
                 query: "MATCH (n) RETURN n".into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: StreamId::try_new("query/out").unwrap(),
                 outbox_capacity: NonZeroUsize::new(8).unwrap(),
             },
-            Arc::new(drasi_core::graph::InMemoryComputationProvider),
+            Arc::new(drasi_core::graph::InMemoryIndexProvider),
         )
         .await
         .unwrap()

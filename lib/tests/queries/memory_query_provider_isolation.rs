@@ -17,7 +17,7 @@ use std::{
 use async_trait::async_trait;
 
 use drasi_core::{
-    graph::{ComputationIndexProvider, InMemoryComputationProvider},
+    graph::{InMemoryIndexProvider, IndexProvider},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -32,7 +32,7 @@ struct Feed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -60,7 +60,7 @@ struct Collect {
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collect {
+impl Component for Collect {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -129,7 +129,7 @@ fn change(
 async fn measure(
     id: ComponentId,
     name: &str,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
 ) -> anyhow::Result<Value> {
     assert!(
         provider.is_volatile(),
@@ -184,7 +184,7 @@ async fn measure(
     let results = Arc::new(Mutex::new(Vec::new()));
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out")?);
     let builder = plugin_query::add(
-        ComputationGraph::builder("memory-provider-isolation")
+        Graph::builder("memory-provider-isolation")
             .source(
                 ComponentName::try_new("source")?,
                 Box::new(Feed {
@@ -203,7 +203,7 @@ async fn measure(
             graph_id: "memory-provider-isolation".into(),
             id: id.clone(),
             query: TEXT.into(),
-            language: ComputationQueryLanguage::Cypher,
+            language: GraphQueryLanguage::Cypher,
             output_stream: StreamId::try_new(format!("{name}/out"))?,
             outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
         },
@@ -291,7 +291,7 @@ async fn bare_memory_provider_processes_validated_context_updates() -> anyhow::R
         &measure(
             fixture_support::component_id(1),
             "bare-memory",
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )
         .await?,
     )

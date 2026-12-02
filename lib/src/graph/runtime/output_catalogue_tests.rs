@@ -439,7 +439,7 @@ fn fixture_source_with_schema(
 }
 
 #[async_trait]
-impl ComputationComponent for FixtureSource {
+impl Component for FixtureSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -465,7 +465,7 @@ struct FixtureTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for FixtureTransformer {
+impl Component for FixtureTransformer {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -488,7 +488,7 @@ impl Transformer for FixtureTransformer {
 struct FixtureSink(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for FixtureSink {
+impl Component for FixtureSink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -531,7 +531,7 @@ async fn sink(core: &DrasiLib) -> ComponentHandle {
     ) {
         return existing;
     }
-    core.add_computation_component(
+    core.add_component(
         ComponentAddition::new(
             ComponentName::try_new("sink").unwrap(),
             ConstructedComponent::sink(Box::new(FixtureSink(
@@ -552,7 +552,7 @@ async fn add_source(core: &DrasiLib, source: FixtureSource) -> ComponentHandle {
     let name = source.name.clone();
     let stream = StreamId::try_new(format!("{name}/out")).unwrap();
     let handle = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(name, ConstructedComponent::source(Box::new(source)))
                 .auto_start(false)
                 .bind_stream(PortId::try_new("out").unwrap(), stream),
@@ -572,7 +572,7 @@ async fn add_transformer(
     registration: Registration,
 ) -> ComponentHandle {
     let handle = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new(id).unwrap(),
                 ConstructedComponent::transformer(Box::new(FixtureTransformer {
@@ -913,7 +913,7 @@ async fn invalid_registrations_are_rejected_at_addition_and_build() {
         .unwrap();
     let state = Shared::new("bad", 1, 2);
     let rejected = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("bad").unwrap(),
                 ConstructedComponent::source(Box::new(bad_source(&state))),
@@ -939,7 +939,7 @@ async fn invalid_registrations_are_rejected_at_addition_and_build() {
     ));
     core.shutdown().await.unwrap();
 
-    let built = ComputationGraph::builder("invalid-readers")
+    let built = Graph::builder("invalid-readers")
         .source(
             ComponentName::try_new("bad").unwrap(),
             Box::new(bad_source(&state)),
@@ -951,7 +951,7 @@ async fn invalid_registrations_are_rejected_at_addition_and_build() {
 #[tokio::test]
 async fn external_replacement_is_rejected_before_retiring_the_current_output() {
     let fixture = started_fixture(1, 1).await;
-    let control = fixture.core.computation_control().unwrap();
+    let control = fixture.core.graph_control().unwrap();
     let catalogue = fixture.core.output_catalogue().unwrap();
     let current = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
 
@@ -988,7 +988,7 @@ struct ChangingRegistration {
 }
 
 #[async_trait]
-impl ComputationComponent for ChangingRegistration {
+impl Component for ChangingRegistration {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1021,7 +1021,7 @@ async fn a_registration_that_changes_after_validation_fails_creation_explicitly(
         .unwrap();
     let state = Shared::new("flaky", 1, 2);
     let handle = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new("flaky").unwrap(),
                 ConstructedComponent::source(Box::new(ChangingRegistration {
@@ -1146,7 +1146,7 @@ async fn snapshot_and_replay_must_use_the_ports_declared_schema() {
     .unwrap();
     assert_ne!(&other_schema, GraphChangeCodec::schema().descriptor());
     // A genuinely different format, not the query helper's shared graph schema.
-    core.add_computation_component(
+    core.add_component(
         ComponentAddition::new(
             ComponentName::try_new("mismatch").unwrap(),
             ConstructedComponent::source(Box::new(fixture_source_with_schema(
@@ -1286,7 +1286,7 @@ fn assert_retired<T: std::fmt::Debug>(result: ReadResult<T>) {
 #[tokio::test]
 async fn graph_state_changes_retire_pending_reads_without_a_registry_update() {
     let fixture = started_fixture(1, 1).await;
-    let control = fixture.core.computation_control().unwrap();
+    let control = fixture.core.graph_control().unwrap();
     let (state, changes) = tokio::sync::watch::channel(GraphState::Running);
     let catalogue = OutputCatalogue::from_publications(control.subscribe_registry(), changes);
     let output = catalogue.resolve(&endpoint("plugin", "out")).unwrap();
@@ -2020,7 +2020,7 @@ async fn configured_query_inputs_can_be_declared_before_the_upstream_query() {
         .unwrap_or_else(|_| {
             panic!(
                 "upstream addition stalled: {:?}",
-                core.computation_control().unwrap().observed().components
+                core.graph_control().unwrap().observed().components
             )
         })
         .unwrap();
@@ -2112,8 +2112,8 @@ async fn persistent_query_inputs_replay_missed_changes_and_report_retention_gaps
     let directory = tempfile::tempdir().unwrap();
     let mut middleware = drasi_core::middleware::MiddlewareTypeRegistry::new();
     middleware.register(Arc::new(MarkInputFactory));
-    let provider: Arc<dyn drasi_core::graph::ComputationIndexProvider> = Arc::new(
-        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+    let provider: Arc<dyn drasi_core::graph::IndexProvider> = Arc::new(
+        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
             directory.path(),
             drasi_index_rocksdb::RocksIndexOptions::new(
                 false,

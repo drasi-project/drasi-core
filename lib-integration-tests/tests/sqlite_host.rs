@@ -121,7 +121,7 @@ async fn snapshot_then_live(
         )
         .await?;
         let graph_id = core.output_catalogue()?.graph_id().to_string();
-        let mut pipeline = core.computation_pipeline()?.graph_source(output)?;
+        let mut pipeline = core.pipeline()?.graph_source(output)?;
         for query in ["primary", "observer"] {
             let query_name = ComponentName::try_new(query)?;
             let query_id = ComponentId::derive_owned(&source_id, &format!("query/{query}"))?;

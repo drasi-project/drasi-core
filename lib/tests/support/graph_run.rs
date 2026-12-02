@@ -21,7 +21,7 @@ pub async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
 /// Run `builder` until `observe` finishes, then cancel it. The run must end
 /// cancelled.
 pub async fn observe<T>(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
 ) -> T {
     observe_run(builder, observe, false).await
@@ -30,14 +30,14 @@ pub async fn observe<T>(
 /// Like [`observe`], but a run whose components were all stopped gracefully
 /// (see [`stop`]) may also end by itself.
 pub async fn observe_stoppable<T>(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
 ) -> T {
     observe_run(builder, observe, true).await
 }
 
 async fn observe_run<T>(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     observe: impl FnOnce(GraphControl) -> futures::future::BoxFuture<'static, T>,
     stoppable: bool,
 ) -> T {
@@ -83,7 +83,7 @@ pub fn failure(control: &GraphControl, component: &ComponentId) -> Option<String
 /// holds, then cancel it. Returns the graph's error or the component's
 /// failure.
 pub async fn until(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     component: &ComponentId,
     mut done: impl FnMut() -> bool,
 ) -> Option<String> {

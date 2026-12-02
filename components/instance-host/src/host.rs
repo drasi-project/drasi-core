@@ -201,7 +201,7 @@ impl Shared {
                 None
             }
         };
-        let Ok(control) = core.computation_control() else {
+        let Ok(control) = core.graph_control() else {
             return observation;
         };
         let actual = control.observed();
@@ -847,7 +847,7 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
         }
         ControlCommand::StartComponents { components } => {
             ensure!(components.len() <= 1024, "start selection exceeds budget");
-            let control = core.computation_control()?;
+            let control = core.graph_control()?;
             let report = control
                 .start_requested(
                     control.desired_snapshot().revision,
@@ -861,7 +861,7 @@ async fn execute(shared: &Arc<Shared>, command: ControlCommand) -> Result<serde_
         }
         ControlCommand::Quiesce { components } => {
             ensure!(components.len() <= 1024, "quiesce selection exceeds budget");
-            let control = core.computation_control()?;
+            let control = core.graph_control()?;
             let stopped = control
                 .quiesce_components(
                     control.desired_snapshot().revision,
@@ -1015,7 +1015,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .context("instance resource resolver is unavailable")?;
-        revision = Some(core.computation_control()?.desired_snapshot().revision);
+        revision = Some(core.graph_control()?.desired_snapshot().revision);
         for component in &desired.topology.components {
             let drasi_lib::graph::ComponentConstruction::Factory(spec) = &component.construction
             else {
@@ -1060,7 +1060,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
                 let control = core
                     .as_ref()
                     .context("DrasiLib is unavailable for the configured stop cut")?
-                    .computation_control()?;
+                    .graph_control()?;
                 for id in components {
                     if let Some(input) = ingress.get(id.as_str()) {
                         let mut observer = input.observe().await?;
@@ -1154,7 +1154,7 @@ async fn stop_tree(shared: &Arc<Shared>) -> Result<()> {
     shared.supervisor.stop_all().await?;
     if let Some(core) = &core {
         if !ingress.is_empty() || !egress.is_empty() {
-            let control = core.computation_control()?;
+            let control = core.graph_control()?;
             control
                 .quiesce_components(
                     revision.context("graph revision is unavailable")?,

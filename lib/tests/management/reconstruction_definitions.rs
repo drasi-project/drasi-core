@@ -14,7 +14,7 @@ use serde_json::json;
 struct Inspectable(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for Inspectable {
+impl Component for Inspectable {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -28,7 +28,7 @@ impl ComputationComponent for Inspectable {
 }
 
 #[async_trait]
-impl ComputationService for Inspectable {
+impl Service for Inspectable {
     async fn run(&mut self) -> Result<()> {
         std::future::pending().await
     }
@@ -37,7 +37,7 @@ impl ComputationService for Inspectable {
 #[tokio::test]
 async fn inspectable_objects_are_not_promoted_to_empty_factory_recipes() -> Result<()> {
     let id = fixture_support::component_id(755);
-    let mut graph = ComputationGraph::builder("recipes")
+    let mut graph = Graph::builder("recipes")
         .fixture_service(Box::new(Inspectable(ComponentDescriptor::try_new(
             id.clone(),
             Vec::new(),

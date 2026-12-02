@@ -4,7 +4,7 @@
 use super::*;
 use drasi_contracts::{QueryRecoveryHead, QueryRecoveryReader, QueryRecoveryView};
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
+    graph::{BundleCleanup, IndexBundle, IndexProvider},
     interface::{IndexError, StorageDurability},
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -21,17 +21,17 @@ struct CleanupGate {
 }
 
 struct GatedProvider {
-    inner: Arc<RocksDbComputationProvider>,
+    inner: Arc<RocksDbGraphIndexProvider>,
     gate: Arc<CleanupGate>,
 }
 
 struct GatedCleanup {
-    inner: Arc<dyn ComputationResourceCleanup>,
+    inner: Arc<dyn BundleCleanup>,
     gate: Arc<CleanupGate>,
 }
 
 #[async_trait]
-impl ComputationResourceCleanup for GatedCleanup {
+impl BundleCleanup for GatedCleanup {
     fn cancel(&self) {
         self.inner.cancel();
     }
@@ -49,12 +49,12 @@ impl ComputationResourceCleanup for GatedCleanup {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for GatedProvider {
+impl IndexProvider for GatedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let indexes = self.inner.create_indexes(graph, component).await?;
         let inner = indexes.cleanup().expect("actual RocksDB cleanup").clone();
         Ok(indexes.with_cleanup(Arc::new(GatedCleanup {
@@ -96,7 +96,7 @@ struct Destination {
 }
 
 #[async_trait]
-impl ComputationComponent for Destination {
+impl Component for Destination {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -180,10 +180,10 @@ pub(super) async fn deliver(
 }
 
 fn create_profile(path: &Path, profile: &str) -> Result<PluginComponentProxy> {
-    use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
-    let (provider, publication): (Arc<dyn ComputationIndexProvider>, _) = match profile {
+    use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
+    let (provider, publication): (Arc<dyn IndexProvider>, _) = match profile {
         "memory" => (
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
             QueryPublicationMode::Atomic,
         ),
         "atomic" => (provider(path)?, QueryPublicationMode::Atomic),

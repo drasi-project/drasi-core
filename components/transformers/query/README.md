@@ -65,7 +65,7 @@ Add sources and queries with the normal builder or runtime APIs. An empty or
 source-only instance needs no query factory; creating a configured query without
 one returns `QueryFactoryNotRegistered`. An existing instance can register its
 factory once with `register_query_factory`. Explicit computation pipelines use
-`query_factory`; `DrasiLib::computation_pipeline()` inherits the instance's choice.
+`query_factory`; `DrasiLib::pipeline()` inherits the instance's choice.
 The continuous-query wrapper has the distinct implementation name
 `drasi.query/continuous`, because its authoring schema differs
 from the raw plugin factory's schema.

@@ -14,10 +14,10 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::lifecycle::LifecycleError;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_index_rocksdb::{
-    open_unified_db, provider::RocksDbComputationProvider, IndexDb, RocksIndexOptions,
+    open_unified_db, provider::RocksDbGraphIndexProvider, IndexDb, RocksIndexOptions,
 };
 use drasi_lib::application::ApplicationSource;
 use drasi_lib::graph::*;
@@ -54,7 +54,7 @@ struct FixtureSink {
 }
 
 #[async_trait]
-impl ComputationComponent for FixtureSink {
+impl Component for FixtureSink {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -137,7 +137,7 @@ fn options() -> RocksIndexOptions {
 
 /// The persistent journal at `path`, and a weak handle to its database.
 async fn journal(path: &Path) -> Result<(Arc<QosChannel>, Weak<IndexDb>)> {
-    let provider = RocksDbComputationProvider::new(path, options());
+    let provider = RocksDbGraphIndexProvider::new(path, options());
     let channel = QosChannel::persistent(
         definition(),
         provider.create_indexes("journal", &id(JOURNAL)).await?,

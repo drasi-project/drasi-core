@@ -1618,7 +1618,7 @@ A consumer is always constructed with the Host's delivery service bound.
 The Host owns the existing `DeliveryRunner`, its bounded progress records,
 transaction and cleanup. The runner makes one attempt per delivery; the graph
 retries a failed delivery in place. `PluginComponentFactory::create_consumer` accepts the
-actual `ComputationIndexProvider`, `DeliveryOptions` and stable graph/component
+actual `IndexProvider`, `DeliveryOptions` and stable graph/component
 scope.
 Graph factory construction instead requires exactly one `consumer` dependency:
 an `IndexBackend` resource holding `PluginConsumerResource { provider, options }`.
@@ -1823,7 +1823,7 @@ The Host publishes each bootstrap factory as a graph factory with the
 The Host SDK exposes the negotiated `PluginLibrary::bootstrap_factories()`.
 Plugin-side factories return `PluginBootstrapProvider`; only the host-side
 `PluginBootstrapFactory::create_provider` returns a real
-`ComputationBootstrapProvider`. Factories only configure providers: preparation
+`SubscriberBootstrapProvider`. Factories only configure providers: preparation
 and snapshot work remain consumer-owned sessions.
 
 A factory declares whether it requires source progress. Both SDK and Host reject
@@ -1906,7 +1906,7 @@ configuration-only; readiness I/O belongs in the provider's `open`, cleanup in
 |---|---|---|---|
 | `secretStore` | `SecretStoreFactory` | `SecretStore::get_secret(name) -> SecretValue` | `SecretStore` role, resolves `secret:`/`secret-json:` references |
 | `identity` | `IdentityProviderFactory` | `IdentityProvider::get_credentials(&CredentialRequest) -> Credentials` | `Identity` role |
-| `indexes` | `IndexProviderFactory` (feature `indexes`) | `ComputationIndexProvider` | `IndexBackend` role |
+| `indexes` | `IndexProviderFactory` (feature `indexes`) | `IndexProvider` | `IndexBackend` role |
 
 - Provider errors are `ProviderError { reason, message }` with reason
   `notFound`, `denied`, `invalid` or `unavailable`; only `unavailable` is

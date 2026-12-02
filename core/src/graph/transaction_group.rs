@@ -14,7 +14,7 @@ use tokio::sync::OwnedMutexGuard;
 
 use crate::interface::{IndexError, SessionControl};
 
-use super::{ComputationIndexes, ComputationResourceCleanup, ComputationTransaction, Result};
+use super::{BundleCleanup, IndexBundle, Result, Transaction};
 
 const MAX_JOURNALS: usize = 256;
 
@@ -53,7 +53,7 @@ struct Members {
 type RetirementGate = Mutex<Option<OwnedMutexGuard<()>>>;
 
 struct Group {
-    resources: ComputationIndexes,
+    resources: IndexBundle,
     gate: Arc<tokio::sync::Mutex<()>>,
     closed: AtomicBool,
     changed: tokio::sync::Notify,
@@ -62,7 +62,7 @@ struct Group {
 }
 
 impl Group {
-    fn contains(self: &Arc<Self>, transaction: &ComputationTransaction) -> bool {
+    fn contains(self: &Arc<Self>, transaction: &Transaction) -> bool {
         !self.closed.load(Ordering::Acquire)
             && !transaction.recovery_required()
             && transaction
@@ -105,7 +105,7 @@ impl Drop for Group {
 /// Closing a healthy member does not close its siblings or the provider.
 /// An interrupted active transaction or a dropped owner fences the entire group.
 /// Members retain storage cleanup ownership even after the owner is dropped.
-pub struct ComputationTransactionGroup {
+pub struct TransactionGroup {
     group: Arc<Group>,
 }
 
@@ -137,7 +137,7 @@ impl TransactionGroupRetirement {
             .count())
     }
 
-    pub fn contains(&self, transaction: &ComputationTransaction) -> bool {
+    pub fn contains(&self, transaction: &Transaction) -> bool {
         self.group.contains(transaction)
     }
 
@@ -209,9 +209,9 @@ pub struct TransactionGroupContext<'a> {
 }
 
 impl TransactionGroupContext<'_> {
-    pub fn require_member(&self, transaction: &ComputationTransaction) -> Result<()> {
+    pub fn require_member(&self, transaction: &Transaction) -> Result<()> {
         if transaction.recovery_required() || self.session.recovery_required() {
-            return Err(super::ComputationQueryError::RecoveryRequired);
+            return Err(super::QueryExecutionError::RecoveryRequired);
         }
         if !transaction
             .resources()
@@ -219,17 +219,17 @@ impl TransactionGroupContext<'_> {
             .as_ref()
             .is_some_and(|other| self.session.same_group(other))
         {
-            return Err(super::ComputationQueryError::TransactionMismatch);
+            return Err(super::QueryExecutionError::TransactionMismatch);
         }
         Ok(())
     }
 }
 
-impl ComputationTransactionGroup {
-    pub fn try_new(resources: ComputationIndexes) -> Result<Self> {
+impl TransactionGroup {
+    pub fn try_new(resources: IndexBundle) -> Result<Self> {
         resources.atomic_result_transaction()?;
         if resources.group_session.is_some() {
-            return Err(super::ComputationQueryError::TransactionMismatch);
+            return Err(super::QueryExecutionError::TransactionMismatch);
         }
         Ok(Self {
             group: Arc::new(Group {
@@ -251,18 +251,18 @@ impl ComputationTransactionGroup {
         self.group.closed.load(Ordering::Acquire)
     }
 
-    pub fn contains(&self, transaction: &ComputationTransaction) -> bool {
+    pub fn contains(&self, transaction: &Transaction) -> bool {
         self.group.contains(transaction)
     }
 
-    pub fn processor_indexes(&self) -> Result<ComputationIndexes> {
+    pub fn processor_indexes(&self) -> Result<IndexBundle> {
         let session = self.claim(None)?;
         self.group.resources.for_group_member(session, None)
     }
 
     /// Independent journal operations acquire the shared session. Do not nest
     /// this transaction inside a processor transaction that already holds it.
-    pub fn journal_transaction(&self, name: &str) -> Result<ComputationTransaction> {
+    pub fn journal_transaction(&self, name: &str) -> Result<Transaction> {
         if name.is_empty()
             || name.len() > 256
             || name
@@ -272,7 +272,7 @@ impl ComputationTransactionGroup {
             return Err(failure(TransactionGroupError::InvalidJournal).into());
         }
         let session = self.claim(Some(name))?;
-        ComputationTransaction::try_new(self.group.resources.for_group_member(session, Some(name))?)
+        Transaction::try_new(self.group.resources.for_group_member(session, Some(name))?)
     }
 
     fn claim(&self, journal: Option<&str>) -> std::result::Result<Arc<GroupSession>, IndexError> {
@@ -368,7 +368,7 @@ impl ComputationTransactionGroup {
     }
 }
 
-impl Drop for ComputationTransactionGroup {
+impl Drop for TransactionGroup {
     fn drop(&mut self) {
         self.cancel();
     }
@@ -534,7 +534,7 @@ impl SessionControl for GroupSession {
 }
 
 #[async_trait]
-impl ComputationResourceCleanup for GroupSession {
+impl BundleCleanup for GroupSession {
     fn cancel(&self) {
         self.closed.store(true, Ordering::Release);
         self.group.changed.notify_waiters();

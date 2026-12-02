@@ -267,7 +267,7 @@ No application SQL read/write API is added to DrasiLib or the plugin ABI.
 The Host negotiates `output_reads_v2` and `output_follow_v2` only for factories
 that declare `output_snapshots`, `output_replays` or `output_follows`, and opens
 exactly the declared providers at construction. `PluginComponentProxy` exposes
-them through `ComputationComponent::output_readers()` as real shared
+them through `Component::output_readers()` as real shared
 `SnapshotProvider`, `ReplayProvider` and `SnapshotFollowProvider` objects; no
 executor, row store or graph is created. Reads never use the component's data
 operation slot. Snapshots and replays arrive through the extension's paged
@@ -524,7 +524,7 @@ removed components. See [managed configuration](../../lib/docs/managed-configura
 for acceptance, reconstruction, snapshots and mutation-boundary contracts.
 
 The `DrasiLib` facade also accepts single factory additions through
-`add_computation_component(addition)`.
+`add_component(addition)`.
 Use `ComponentAddition::from_specification(specification, factory)` to supply
 the implementation, or `ComponentAddition::declaration(specification)` followed
 by `register_component_factory(factory)` when the implementation arrives later.
@@ -603,8 +603,7 @@ run** them.
 A host uses this crate to:
 
 1. **Discover** plugin shared libraries (`.so`/`.dylib`/`.dll`) in a directory
-2. **Load** libraries of the computation plugin ABI (family `computation`,
-   ABI 0.1.0) and validate their metadata and target; a library of any other
+2. **Load** libraries of the plugin ABI (ABI 0.1.0) and validate their metadata and target; a library of any other
    ABI fails with an "unsupported plugin ABI" error
 3. **Register** their component, bootstrap and provider factories in a
    `PluginRegistry`, from which a DrasiLib instance takes its factory
@@ -616,7 +615,7 @@ A host uses this crate to:
 
 | Module | Description |
 |---|---|
-| `computation` | Loaded plugins (`PluginLibrary`), factory and component proxies, providers, bootstrap and consumer support |
+| `plugins` | Loaded plugins (`PluginLibrary`), factory and component proxies, providers, bootstrap and consumer support |
 | `loader` | `PluginLoader` and `PluginLoaderConfig` — discovers and loads plugins from a directory; `scan_plugin_metadata` reads metadata without loading components |
 | `plugin_registry` | `PluginRegistry` — registered plugins and the registries derived from them |
 | `lifecycle` | `PluginLifecycleManager` — runtime loading with `PluginEvent`s |
@@ -650,7 +649,7 @@ Host unit tests also load a separately built, test-only SQLite replay plugin.
 `CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=3 cargo build -p drasi-host-sdk --example recovery_fixture`.
 Set `DRASI_RECOVERY_PLUGIN` to select an explicit fixture path.
 
-The `computation` module loads graph factories:
+The `plugins` module loads graph factories:
 
 ```rust,ignore
 use drasi_host_sdk::plugins;

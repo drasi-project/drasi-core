@@ -18,9 +18,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::SourceFailure;
 use drasi_contracts::{
-    BootstrapLabels, BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope,
-    ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec, SourceProgressKey,
-    SourceProgressView, StreamId,
+    BootstrapLabels, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
+    ChangeEnvelope, ComponentId, GraphChangeCodec, SourceProgressKey, SourceProgressView, StreamId,
 };
 use drasi_core_types::{interface::FailureMode, models::SourceChange};
 use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
@@ -216,10 +215,7 @@ impl PostgresSnapshot {
 
     /// `state` is the subscriber's handover state; a memory subscriber has
     /// none and reads only from a temporary slot.
-    async fn begin(
-        &self,
-        state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn begin(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         let base = self.connection_config();
         let mut connection = connect(&base).await?;
         // Held until the main slot exists, so only one first snapshot
@@ -367,7 +363,7 @@ impl PostgresSnapshot {
         )
         .await?;
         reader.completed = Some((handover, self.handover.clone()));
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {
@@ -489,10 +485,7 @@ impl DurableBootstrapProvider for PostgresSnapshot {
         Ok(BootstrapPreparation::Ready)
     }
 
-    async fn snapshot(
-        &self,
-        state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         let persistent = self.progress.snapshot()?.persistent;
         anyhow::ensure!(
             state.is_some() || !persistent,

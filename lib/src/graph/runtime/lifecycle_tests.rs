@@ -354,7 +354,7 @@ async fn instance_stop_finishes_quiesced_sources() {
         .unwrap();
     core.start().await.unwrap();
     let source = core.component_by_name(&name).unwrap();
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     let quiesced = control
         .quiesce_components(
             control.desired_snapshot().revision,
@@ -641,7 +641,7 @@ async fn quiesced_queries_keep_generation_fenced_snapshot_and_history_reads() {
         .unwrap()
         .unwrap();
     let before = query.fetch_snapshot().await.unwrap();
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     control
         .quiesce_components(
             control.desired_snapshot().revision,
@@ -675,7 +675,7 @@ async fn source_core(id: &str, auto_start: bool) -> DrasiLib {
 #[tokio::test]
 async fn empty_instance_accepts_node_first_additions_without_placeholder() {
     let core = crate::test_helpers::managers::empty_core().await;
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     assert!(control.desired_snapshot().nodes.is_empty());
     assert!(control.observed().components.is_empty());
 
@@ -708,7 +708,7 @@ async fn default_builder_supports_empty_add_remove_readd_without_placeholder() {
         .build()
         .await
         .unwrap();
-    let control = core.computation_control().unwrap();
+    let control = core.graph_control().unwrap();
     let desired = control.desired_snapshot();
     assert!(desired.nodes.is_empty());
     assert!(core.list_sources().await.unwrap().is_empty());
@@ -815,7 +815,7 @@ async fn clean_restart_preserves_query_generation_and_snapshot() {
             )
             .unwrap();
         let node_generation = handle.generation();
-        let control = core.computation_control().unwrap();
+        let control = core.graph_control().unwrap();
         control
             .quiesce_components(
                 control.desired_snapshot().revision,
@@ -902,7 +902,7 @@ async fn query_component_ownership() {
             .await
             .unwrap();
     }
-    let root = core.computation_control().unwrap();
+    let root = core.graph_control().unwrap();
     let root_id = root.desired_snapshot().id.clone();
     let left = core
         .component_by_name(
@@ -915,7 +915,7 @@ async fn query_component_ownership() {
         )
         .unwrap();
     let right_graph = core
-        .inspect_query_computation_by_name(
+        .inspect_query_graph_by_name(
             &crate::ComponentName::try_new("right").expect("fixture component name"),
         )
         .await
@@ -930,7 +930,7 @@ async fn query_component_ownership() {
         ))
         .unwrap()
         .resources;
-    let inventory = core.inspect_computation_inventory().await.unwrap();
+    let inventory = core.inspect_inventory().await.unwrap();
     assert_eq!(
         inventory
             .scopes
@@ -943,7 +943,7 @@ async fn query_component_ownership() {
     for id in ["left", "right"] {
         let name = crate::ComponentName::try_new(id).expect("fixture component name");
         let node = core.component_by_name(&name).unwrap().id().clone();
-        let scope = &inventory.scopes[&ComputationScope::root(root_id.clone())];
+        let scope = &inventory.scopes[&GraphScope::root(root_id.clone())];
         assert!(scope.owner.is_none());
         assert!(scope
             .topology
@@ -985,9 +985,9 @@ async fn query_component_ownership() {
     .unwrap();
     assert!(left.observed().is_err());
     assert!(left_reaction.observed().is_err());
-    let inventory = core.inspect_computation_inventory().await.unwrap();
+    let inventory = core.inspect_inventory().await.unwrap();
     assert_eq!(inventory.scopes.len(), 1);
-    assert!(!inventory.scopes[&ComputationScope::root(root_id.clone())]
+    assert!(!inventory.scopes[&GraphScope::root(root_id.clone())]
         .topology
         .nodes
         .contains_key(&GraphEntityId::Component(left.id().clone())));
@@ -1069,7 +1069,7 @@ async fn query_component_ownership() {
         );
         assert_eq!(added_rows(&result), [serde_json::json!({"name": "Carol"})]);
     }
-    let inventory = core.inspect_computation_inventory().await.unwrap();
+    let inventory = core.inspect_inventory().await.unwrap();
     assert_eq!(inventory.scopes.len(), 1);
     assert_eq!(
         inventory
@@ -1079,16 +1079,13 @@ async fn query_component_ownership() {
             .count(),
         1
     );
-    let left_scope = &inventory.scopes[&ComputationScope::root(root_id.clone())];
+    let left_scope = &inventory.scopes[&GraphScope::root(root_id.clone())];
     assert!(left_scope.owner.is_none());
     assert_eq!(
         root.observed().components[replacement.id()].generation,
         replacement.generation()
     );
-    assert_eq!(
-        core.computation_control().unwrap().desired_snapshot().id,
-        root_id
-    );
+    assert_eq!(core.graph_control().unwrap().desired_snapshot().id, root_id);
     assert_eq!(right_reaction.generation(), right_reaction_generation);
     core.shutdown().await.unwrap();
 }
@@ -1184,7 +1181,7 @@ async fn many_queries_share_one_graph() {
                 }
             }
             let processing = processing.elapsed();
-            let inventory = core.inspect_computation_inventory().await.unwrap();
+            let inventory = core.inspect_inventory().await.unwrap();
             assert_eq!(inventory.scopes.len(), 1);
             assert_eq!(core.list_queries().await.unwrap().len(), count);
             tracing::info!(
@@ -1229,10 +1226,10 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
             )
             .unwrap();
         query.wait_created().await.unwrap();
-        let root = core.computation_control().unwrap();
+        let root = core.graph_control().unwrap();
         let root_id = root.desired_snapshot().id.clone();
         let query_graph = core
-            .inspect_query_computation_by_name(
+            .inspect_query_graph_by_name(
                 &crate::ComponentName::try_new("query").expect("fixture component name"),
             )
             .await
@@ -1284,7 +1281,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
                     factory.clone(),
                 )
             };
-            let handle = core.add_computation_component(addition).await.unwrap();
+            let handle = core.add_component(addition).await.unwrap();
             handle.wait_created().await.unwrap();
             if name == "before-start" {
                 assert_eq!(starts.load(Ordering::Acquire), 0);
@@ -1327,7 +1324,7 @@ async fn direct_and_factory_additions_preserve_one_root_and_existing_query_compo
         for (id, node) in &before.observed.components {
             assert_eq!(after.observed.components[id].generation, node.generation);
         }
-        let inventory = core.inspect_computation_inventory().await.unwrap();
+        let inventory = core.inspect_inventory().await.unwrap();
         assert_eq!(inventory.scopes.len(), 1);
         assert_eq!(
             inventory

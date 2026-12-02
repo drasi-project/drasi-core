@@ -203,7 +203,7 @@ pub struct DrasiLib {
     // Component log registry for live log streaming
     pub(crate) log_registry: Arc<ComponentLogRegistry>,
     pub(crate) instance_graph: Arc<crate::graph::instance::InstanceGraph>,
-    pub(crate) computation_runtime: Arc<crate::graph::runtime::Runtime>,
+    pub(crate) graph_runtime: Arc<crate::graph::runtime::Runtime>,
     pub(crate) management: Arc<std::sync::OnceLock<crate::management::Management>>,
 }
 
@@ -222,7 +222,7 @@ impl Clone for DrasiLib {
             middleware_registry: Arc::clone(&self.middleware_registry),
             log_registry: Arc::clone(&self.log_registry),
             instance_graph: self.instance_graph.clone(),
-            computation_runtime: self.computation_runtime.clone(),
+            graph_runtime: self.graph_runtime.clone(),
             management: self.management.clone(),
         }
     }
@@ -244,7 +244,7 @@ impl DrasiLib {
     /// all sources, queries, and reactions, emitted directly from authoritative
     /// ComputationGraph publications.
     pub fn subscribe_all_component_events(&self) -> ComponentEventBroadcastReceiver {
-        self.computation_runtime.event_sender().subscribe()
+        self.graph_runtime.event_sender().subscribe()
     }
 
     #[cfg(test)]
@@ -267,26 +267,20 @@ impl DrasiLib {
             .unwrap_or_else(crate::observability::get_or_init_global_registry);
         let instance_id = config.id.clone();
         let instance_graph = Arc::new(crate::graph::instance::InstanceGraph::new(instance_id));
-        let computation_runtime = crate::graph::runtime::Runtime::new(
+        let graph_runtime = crate::graph::runtime::Runtime::new(
             config.clone(),
             middleware_registry.clone(),
             log_registry.clone(),
             observability.clone(),
         );
-        let source_manager = Arc::new(crate::managers::SourceManager::new(
-            computation_runtime.clone(),
-        ));
-        let query_manager = Arc::new(QueryManager::new(computation_runtime.clone()));
-        let reaction_manager = Arc::new(crate::managers::ReactionManager::new(
-            computation_runtime.clone(),
-        ));
+        let source_manager = Arc::new(crate::managers::SourceManager::new(graph_runtime.clone()));
+        let query_manager = Arc::new(QueryManager::new(graph_runtime.clone()));
+        let reaction_manager =
+            Arc::new(crate::managers::ReactionManager::new(graph_runtime.clone()));
         let state_guard = StateGuard::new();
 
-        let inspection = InspectionAPI::new(
-            computation_runtime.clone(),
-            state_guard.clone(),
-            config.clone(),
-        );
+        let inspection =
+            InspectionAPI::new(graph_runtime.clone(), state_guard.clone(), config.clone());
 
         Self {
             config,
@@ -301,7 +295,7 @@ impl DrasiLib {
             middleware_registry,
             log_registry,
             instance_graph,
-            computation_runtime,
+            graph_runtime,
             management: Arc::new(std::sync::OnceLock::new()),
         }
     }
@@ -337,23 +331,21 @@ impl DrasiLib {
 
         info!("Initializing drasi-lib");
 
-        self.computation_runtime
-            .initialize(&self.instance_graph)
-            .await?;
+        self.graph_runtime.initialize(&self.instance_graph).await?;
 
         let management = crate::management::Management::open(
             self.config.id.clone(),
             self.instance_graph.clone(),
             self.running.clone(),
             self.is_shutdown.clone(),
-            self.computation_runtime.clone(),
+            self.graph_runtime.clone(),
             options,
         )
         .await?;
         self.management.set(management).map_err(|_| {
             DrasiError::invalid_state("configuration ownership already initialized")
         })?;
-        self.computation_runtime
+        self.graph_runtime
             .attach_configuration_owner(Arc::downgrade(&self.management))?;
         self.instance_graph
             .get()
@@ -554,7 +546,7 @@ impl DrasiLib {
                     DrasiError::Internal(crate::error::PartialStartError { cause }.into())
                 })?;
             if !report.converged() {
-                let publication = self.computation_control()?.registry_snapshot();
+                let publication = self.graph_control()?.registry_snapshot();
                 let failures = Self::startup_failures(&publication, report.error.as_deref());
                 if !failures.is_empty() {
                     return Err(DrasiError::Internal(
@@ -710,11 +702,7 @@ impl DrasiLib {
         // A cancelled or timed-out wait must still require cleanup on retry.
         lifecycle.stop_incomplete = true;
         let result = deadline
-            .wait(
-                "stopping components",
-                true,
-                self.computation_runtime.stop_all(),
-            )
+            .wait("stopping components", true, self.graph_runtime.stop_all())
             .await
             .map_err(anyhow::Error::from)?;
 
@@ -809,7 +797,7 @@ impl DrasiLib {
             .map_err(anyhow::Error::from)?;
 
         let mut failures = Vec::new();
-        let computation_shutdown = deadline
+        let graph_shutdown = deadline
             .wait(
                 "joining graph cleanup",
                 true,
@@ -817,14 +805,14 @@ impl DrasiLib {
             )
             .await
             .map_err(anyhow::Error::from)?;
-        if let Err(error) = computation_shutdown {
+        if let Err(error) = graph_shutdown {
             failures.push(error.context("shutting down computation graph"));
         }
         let runtime_shutdown = match deadline
             .wait(
                 "cleaning up instance adapters",
                 true,
-                self.computation_runtime.shutdown(),
+                self.graph_runtime.shutdown(),
             )
             .await
         {
@@ -844,7 +832,7 @@ impl DrasiLib {
         let processing_complete = match deadline
             .wait("confirming instance cleanup", true, async {
                 let graph = self.instance_graph.shutdown_completion().await?;
-                let adapters = self.computation_runtime.shutdown_completion().await;
+                let adapters = self.graph_runtime.shutdown_completion().await;
                 Ok::<_, anyhow::Error>(
                     graph == ShutdownCompletion::Complete
                         && adapters == ShutdownCompletion::Complete,
@@ -970,7 +958,7 @@ impl DrasiLib {
     /// Get a read-only facade for graph snapshots and component event history.
     /// Lifecycle and membership changes must go through the computation controller.
     pub fn component_graph(&self) -> ComponentGraphView {
-        ComponentGraphView::from_runtime(&self.computation_runtime, &self.running)
+        ComponentGraphView::from_runtime(&self.graph_runtime, &self.running)
     }
 
     // ============================================================================
@@ -1036,7 +1024,7 @@ impl DrasiLib {
         &self,
     ) -> crate::error::Result<crate::config::snapshot::ConfigurationSnapshot> {
         self.state_guard.require_initialized()?;
-        Ok(self.computation_runtime.configuration_snapshot().await?)
+        Ok(self.graph_runtime.configuration_snapshot().await?)
     }
 
     // ============================================================================
@@ -1231,7 +1219,7 @@ mod tests {
         let snapshot = graph.snapshot().await.unwrap();
         assert_eq!(snapshot.instance_id, "graph-test");
         assert_eq!(
-            core.inspect_computation_inventory()
+            core.inspect_inventory()
                 .await
                 .unwrap()
                 .scopes
@@ -1303,7 +1291,7 @@ mod tests {
         }
 
         #[async_trait::async_trait]
-        impl crate::graph::ComputationComponent for ConfiguredComponent {
+        impl crate::graph::Component for ConfiguredComponent {
             fn description(&self) -> crate::graph::ComponentDescription {
                 crate::graph::ComponentDescription::undeclared()
             }
@@ -1662,7 +1650,7 @@ mod tests {
                 .clone();
             let query_id = ComponentId::generate();
             let pipeline = core
-                .computation_pipeline()
+                .pipeline()
                 .unwrap()
                 .graph_source(Endpoint::new(
                     source_id.clone(),

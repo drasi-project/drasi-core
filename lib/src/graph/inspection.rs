@@ -26,27 +26,27 @@ use tokio::sync::watch;
 
 /// A coherent controller publication, not separately sampled desired/observed watches.
 #[derive(Debug, Clone)]
-pub struct ComputationInspection {
+pub struct GraphInspection {
     pub sequence: u64,
     pub timestamp: DateTime<Utc>,
     pub desired: Arc<GraphSnapshot>,
     pub observed: Arc<ObservedGraph>,
 }
 
-impl ComputationInspection {
+impl GraphInspection {
     /// Unified component, resource, plugin version/family and pipe entities from
     /// this publication. A family disappears with its last represented version.
-    pub fn topology(&self) -> ComputationTopology {
-        ComputationTopology::new(&self.desired, &self.observed)
+    pub fn topology(&self) -> GraphTopology {
+        GraphTopology::new(&self.desired, &self.observed)
     }
 }
 
 struct History {
     sequence: u64,
-    entries: VecDeque<Arc<ComputationInspection>>,
+    entries: VecDeque<Arc<GraphInspection>>,
 }
 struct InspectionState {
-    latest: watch::Sender<Arc<ComputationInspection>>,
+    latest: watch::Sender<Arc<GraphInspection>>,
     history: Mutex<History>,
     observers: Mutex<Vec<Weak<dyn PublicationObserver>>>,
 }
@@ -54,17 +54,17 @@ struct InspectionState {
 /// Synchronous, read-only delivery at the publication boundary. Observers must
 /// not call back into the controller or inspector while handling a publication.
 pub(crate) trait PublicationObserver: Send + Sync {
-    fn publish(&self, previous: &ComputationInspection, current: &ComputationInspection);
+    fn publish(&self, previous: &GraphInspection, current: &GraphInspection);
 }
 
 /// Read-only inspection and bounded controller history. Snapshots have no live
 /// component/provider handles. Full history is bounded to the latest 256 publications.
 #[derive(Clone)]
-pub struct ComputationInspector(Arc<InspectionState>);
+pub struct GraphInspector(Arc<InspectionState>);
 
-impl ComputationInspector {
+impl GraphInspector {
     pub(super) fn new(desired: Arc<GraphSnapshot>, observed: Arc<ObservedGraph>) -> Self {
-        let initial = Arc::new(ComputationInspection {
+        let initial = Arc::new(GraphInspection {
             sequence: 0,
             timestamp: Utc::now(),
             desired,
@@ -86,16 +86,16 @@ impl ComputationInspector {
             .unwrap_or_else(|error| error.into_inner())
             .push(Arc::downgrade(observer));
     }
-    pub fn snapshot(&self) -> Arc<ComputationInspection> {
+    pub fn snapshot(&self) -> Arc<GraphInspection> {
         self.0.latest.borrow().clone()
     }
-    pub fn topology(&self) -> ComputationTopology {
+    pub fn topology(&self) -> GraphTopology {
         self.snapshot().topology()
     }
-    pub fn subscribe(&self) -> watch::Receiver<Arc<ComputationInspection>> {
+    pub fn subscribe(&self) -> watch::Receiver<Arc<GraphInspection>> {
         self.0.latest.subscribe()
     }
-    pub fn history(&self, after: u64) -> GraphResult<Vec<Arc<ComputationInspection>>> {
+    pub fn history(&self, after: u64) -> GraphResult<Vec<Arc<GraphInspection>>> {
         let history = self.0.history.lock().map_err(|_| GraphError::Topology {
             reason: "inspection history ownership poisoned".into(),
         })?;
@@ -125,7 +125,7 @@ impl ComputationInspector {
             .sequence
             .checked_add(1)
             .expect("controller observation sequence exhausted");
-        let snapshot = Arc::new(ComputationInspection {
+        let snapshot = Arc::new(GraphInspection {
             sequence: history.sequence,
             timestamp: Utc::now(),
             desired,
@@ -156,7 +156,7 @@ impl ComputationInspector {
     }
 }
 
-pub struct ComputationInspectionResource(pub ComputationInspector);
+pub struct GraphInspectionResource(pub GraphInspector);
 
 /// A graph-as-data source over coherent computation state publications. It
 /// converges to the latest state; callers needing every transition use history().
@@ -166,11 +166,11 @@ pub struct ComputationInspectionResource(pub ComputationInspector);
 /// role. No adapter implementation name or configuration field is interpreted.
 /// Plugin nodes use authoritative host observations, then explicit factory or
 /// descriptor provenance; repeated provenance counts a dependent component once.
-/// Version-specific `ComputationPlugin` nodes retain their existing keys and
+/// Version-specific `Plugin` nodes retain their existing keys and
 /// `USES_PLUGIN` links. `VERSION_OF` links connect them to unversioned
-/// `ComputationPluginFamily` nodes with version and distinct-component counts.
+/// `PluginFamily` nodes with version and distinct-component counts.
 ///
-/// `ComputationPipe` nodes and `INPUT_TO_PIPE`/`OUTPUT_FROM_PIPE` links describe
+/// `Pipe` nodes and `INPUT_TO_PIPE`/`OUTPUT_FROM_PIPE` links describe
 /// each data path. `representation` distinguishes `graphProvider` from
 /// `hostSubscription`. Host subscriptions have observed endpoint generations,
 /// startup/lifecycle state and readiness policies, not ports, capabilities
@@ -178,23 +178,23 @@ pub struct ComputationInspectionResource(pub ComputationInspector);
 /// Existing `FLOWS_TO` relations summarize pipes, not additional delivery
 /// paths. Unbound pipes retain their endpoints even when a component is absent;
 /// endpoint links are emitted only for present components. Legacy unbound
-/// `ComputationRelationship` nodes remain available as compatibility summaries.
+/// `Relationship` nodes remain available as compatibility summaries.
 /// `CONTROL_CONNECTION` links describe control-only host wiring and never create
 /// pipe nodes. `USES_RESOURCE` includes factory and attached-provider dependencies.
 /// `DEPENDS_ON_DATA` normalizes consumer -> pipe -> producer dependencies; these
 /// links describe the existing path, not another delivery or activation policy.
-pub struct ComputationTopologySource {
+pub struct TopologySource {
     descriptor: ComponentDescriptor,
     stream: StreamId,
-    inspector: ComputationInspector,
-    changes: watch::Receiver<Arc<ComputationInspection>>,
+    inspector: GraphInspector,
+    changes: watch::Receiver<Arc<GraphInspection>>,
     previous: BTreeMap<String, Element>,
     pending: VecDeque<(String, Option<Element>)>,
     sequence: u64,
 }
 
-impl ComputationTopologySource {
-    pub fn new(id: ComponentId, stream: StreamId, inspector: ComputationInspector) -> Self {
+impl TopologySource {
+    pub fn new(id: ComponentId, stream: StreamId, inspector: GraphInspector) -> Self {
         let changes = inspector.subscribe();
         Self {
             descriptor: ComponentDescriptor::try_new(
@@ -247,10 +247,10 @@ impl ComputationTopologySource {
             properties: ElementPropertyMap::from(properties),
         }
     }
-    fn project(&self, view: &ComputationInspection) -> BTreeMap<String, Element> {
+    fn project(&self, view: &GraphInspection) -> BTreeMap<String, Element> {
         let mut elements = BTreeMap::new();
         let topology = view.topology();
-        elements.insert("graph".into(), self.node("graph", "ComputationGraph", serde_json::json!({
+        elements.insert("graph".into(), self.node("graph", "Graph", serde_json::json!({
             "id": topology.graph_id, "revision": topology.revision.0, "runEpoch": topology.run_epoch,
         })));
         for (id, entity) in &topology.nodes {
@@ -280,7 +280,7 @@ impl ComputationTopologySource {
                             "encoding": port.schema().encoding(),
                         })
                     }).collect();
-                    elements.insert(key.clone(), self.node(&key, "ComputationComponent", serde_json::json!({
+                    elements.insert(key.clone(), self.node(&key, "Component", serde_json::json!({
                         "id": node.descriptor.id().as_str(), "name": node.name.as_str(),
                         "role": format!("{:?}", node.role),
                         "kind": format!("{:?}", component.kind),
@@ -313,7 +313,7 @@ impl ComputationTopologySource {
                 }
                 GraphEntity::Resource(resource) => {
                     let observed = resource.observed.as_ref();
-                    elements.insert(key.clone(), self.node(&key, "ComputationResource", serde_json::json!({
+                    elements.insert(key.clone(), self.node(&key, "BundleResource", serde_json::json!({
                         "id": resource.desired.id.as_str(), "role": format!("{:?}", resource.desired.role),
                         "ownership": format!("{:?}", resource.desired.ownership),
                         "realization": observed.map(|state| format!("{:?}", state.realization)),
@@ -337,7 +337,7 @@ impl ComputationTopologySource {
                         key.clone(),
                         self.node(
                             &key,
-                            "ComputationPlugin",
+                            "Plugin",
                             serde_json::json!({
                                 "id": plugin.identity.id, "version": plugin.identity.version,
                                 "dependentComponentCount": plugin.dependent_component_count(),
@@ -350,7 +350,7 @@ impl ComputationTopologySource {
                         key.clone(),
                         self.node(
                             &key,
-                            "ComputationPluginFamily",
+                            "PluginFamily",
                             serde_json::json!({
                                 "id": family.id,
                                 "versionCount": family.version_count(),
@@ -386,7 +386,7 @@ impl ComputationTopologySource {
                     if let DesiredPipe::ByteBounded(config) = &pipe.relationship.pipe {
                         properties["maxBytes"] = config.max_bytes.into();
                     }
-                    elements.insert(key.clone(), self.node(&key, "ComputationPipe", properties));
+                    elements.insert(key.clone(), self.node(&key, "Pipe", properties));
                     let relation = format!("v1:owns:{key}");
                     elements.insert(
                         relation.clone(),
@@ -396,7 +396,7 @@ impl ComputationTopologySource {
                 GraphEntity::SubscriptionPipe(pipe) => {
                     let producer = pipe.producer_observed.as_ref();
                     let consumer = pipe.consumer_observed.as_ref();
-                    elements.insert(key.clone(), self.node(&key, "ComputationPipe", serde_json::json!({
+                    elements.insert(key.clone(), self.node(&key, "Pipe", serde_json::json!({
                         "representation": pipe.representation(),
                         "fromComponent": pipe.from.as_str(), "toComponent": pipe.to.as_str(),
                         "producerGeneration": pipe.producer_generation().map(|generation| generation.0),
@@ -542,7 +542,7 @@ impl ComputationTopologySource {
                 encode(edge.to.port.as_str())
             );
             let observed = view.observed.relationships.get(edge);
-            elements.insert(key.clone(), self.node(&key, "ComputationRelationship", serde_json::json!({
+            elements.insert(key.clone(), self.node(&key, "Relationship", serde_json::json!({
                 "fromComponent": edge.from.component.as_str(), "fromPort": edge.from.port.as_str(),
                 "toComponent": edge.to.component.as_str(), "toPort": edge.to.port.as_str(),
                 "pipeId": GraphEntityId::Pipe(edge.clone()).key(), "representation": "pipeSummary",
@@ -590,7 +590,7 @@ impl ComputationTopologySource {
 }
 
 #[async_trait]
-impl ComputationComponent for ComputationTopologySource {
+impl Component for TopologySource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -605,7 +605,7 @@ impl ComputationComponent for ComputationTopologySource {
     crate::passive_component_lifecycle!(initialize, pause, resume, stop, dispose);
 }
 #[async_trait]
-impl EnvelopeSource for ComputationTopologySource {
+impl EnvelopeSource for TopologySource {
     async fn next(&mut self) -> anyhow::Result<Option<OutputEnvelope>> {
         loop {
             if let Some((id, element)) = self.pending.pop_front() {
@@ -660,11 +660,11 @@ impl EnvelopeSource for ComputationTopologySource {
     }
 }
 
-pub struct ComputationTopologyFactory {
+pub struct TopologySourceFactory {
     descriptor: FactoryDescriptor,
 }
 
-impl Default for ComputationTopologyFactory {
+impl Default for TopologySourceFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
@@ -686,7 +686,7 @@ impl Default for ComputationTopologyFactory {
                 },
                 dependencies: BTreeMap::from([(
                     Arc::from("inspection"),
-                    ResourceRequirement::exactly_one::<ComputationInspectionResource>(
+                    ResourceRequirement::exactly_one::<GraphInspectionResource>(
                         ResourceRole::Inspection,
                     ),
                 )]),
@@ -695,7 +695,7 @@ impl Default for ComputationTopologyFactory {
     }
 }
 #[async_trait]
-impl ComponentFactory for ComputationTopologyFactory {
+impl ComponentFactory for TopologySourceFactory {
     fn describe(
         &self,
         _context: &crate::graph::ConstructionContext,
@@ -732,7 +732,7 @@ impl ComponentFactory for ComputationTopologyFactory {
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let inspector = context
-            .resources::<ComputationInspectionResource>("inspection")
+            .resources::<GraphInspectionResource>("inspection")
             .map_err(ComponentCreationError::terminal)?
             .pop()
             .ok_or_else(|| {
@@ -747,12 +747,10 @@ impl ComponentFactory for ComputationTopologyFactory {
             .ok_or_else(|| {
                 ComponentCreationError::terminal(anyhow::anyhow!("missing topology stream"))
             })?;
-        Ok(ConstructedComponent::source(Box::new(
-            ComputationTopologySource::new(
-                context.component_id.clone(),
-                StreamId::try_new(stream).map_err(ComponentCreationError::terminal)?,
-                inspector.0.clone(),
-            ),
-        )))
+        Ok(ConstructedComponent::source(Box::new(TopologySource::new(
+            context.component_id.clone(),
+            StreamId::try_new(stream).map_err(ComponentCreationError::terminal)?,
+            inspector.0.clone(),
+        ))))
     }
 }

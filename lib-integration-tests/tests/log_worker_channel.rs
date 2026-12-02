@@ -25,7 +25,7 @@
 
 use async_trait::async_trait;
 use drasi_lib::graph::{
-    ComponentBatch, ComponentDescriptor, ComputationComponent, EnvelopeSource, GraphChangeCodec,
+    Component, ComponentBatch, ComponentDescriptor, EnvelopeSource, GraphChangeCodec,
     OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StartContext,
     StreamId,
 };
@@ -102,7 +102,7 @@ impl LogSource {
 }
 
 #[async_trait]
-impl ComputationComponent for LogSource {
+impl Component for LogSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

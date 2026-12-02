@@ -479,10 +479,7 @@ impl QosChannel {
         Ok(())
     }
 
-    pub(crate) fn shares_transaction(
-        &self,
-        transaction: &ComputationTransaction,
-    ) -> Result<bool, PipeError> {
+    pub(crate) fn shares_transaction(&self, transaction: &Transaction) -> Result<bool, PipeError> {
         self.check()?;
         Ok(self.shared.is_some()
             && self
@@ -493,7 +490,7 @@ impl QosChannel {
     #[cfg(test)]
     pub(crate) fn shares_query(
         &self,
-        query: &drasi_core::graph::ComputationQuery,
+        query: &drasi_core::graph::QueryExecution,
     ) -> Result<bool, PipeError> {
         self.check()?;
         Ok(self.shared.is_some()

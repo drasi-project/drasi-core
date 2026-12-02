@@ -201,7 +201,7 @@ struct FixtureSource {
 }
 
 #[async_trait]
-impl ComputationComponent for FixtureSource {
+impl Component for FixtureSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -227,7 +227,7 @@ struct FixtureTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for FixtureTransformer {
+impl Component for FixtureTransformer {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -250,7 +250,7 @@ impl Transformer for FixtureTransformer {
 struct FixtureSink(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for FixtureSink {
+impl Component for FixtureSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -301,7 +301,7 @@ async fn connect(
 
 async fn add_sink(core: &DrasiLib, name: &str) -> Result<ComponentHandle> {
     Ok(core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new(name).expect("fixture component name"),
                 ConstructedComponent::sink(Box::new(FixtureSink(ComponentDescriptor::try_new(
@@ -342,7 +342,7 @@ async fn add_source(
     for (name, _) in outputs {
         addition = addition.bind_stream(port_id(name), stream(&format!("{id}/{name}")));
     }
-    let handle = core.add_computation_component(addition).await?;
+    let handle = core.add_component(addition).await?;
     for (name, _) in outputs {
         let sink = add_sink(core, &format!("{id}-{name}-sink")).await?;
         connect(core, (&handle, name), (&sink, "in")).await?;
@@ -353,7 +353,7 @@ async fn add_source(
 
 async fn add_transformer(core: &DrasiLib, id: &str, output: &Arc<Output>) -> Result<()> {
     let handle = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 drasi_lib::graph::ComponentName::try_new(id).expect("fixture component name"),
                 ConstructedComponent::transformer(Box::new(FixtureTransformer {

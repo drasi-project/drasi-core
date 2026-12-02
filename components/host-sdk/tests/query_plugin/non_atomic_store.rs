@@ -3,10 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource,
-        ComputationResourceCleanup, ComputationTransaction,
-    },
+    graph::{BundleCleanup, BundleResource, IndexBundle, IndexProvider, Transaction},
     interface::{
         CheckpointStore, IndexError, IndexSet, OutboxPageLimits, OutboxWriter, StorageDurability,
     },
@@ -17,12 +14,12 @@ use std::sync::{
 };
 
 pub(super) struct SplitOutputProvider {
-    indexes: Arc<RocksDbComputationProvider>,
-    output: Arc<RocksDbComputationProvider>,
+    indexes: Arc<RocksDbGraphIndexProvider>,
+    output: Arc<RocksDbGraphIndexProvider>,
     failure: Arc<AtomicBool>,
     exit: Arc<AtomicU8>,
     checkpoints: Mutex<Option<Weak<dyn CheckpointStore>>>,
-    output_owner: Mutex<Option<Weak<ComputationTransaction>>>,
+    output_owner: Mutex<Option<Weak<Transaction>>>,
 }
 
 impl SplitOutputProvider {
@@ -44,8 +41,8 @@ impl SplitOutputProvider {
     pub(super) fn storage_providers(
         &self,
     ) -> (
-        Arc<RocksDbComputationProvider>,
-        Arc<RocksDbComputationProvider>,
+        Arc<RocksDbGraphIndexProvider>,
+        Arc<RocksDbGraphIndexProvider>,
     ) {
         (self.indexes.clone(), self.output.clone())
     }
@@ -98,15 +95,15 @@ fn index_error(error: impl Into<anyhow::Error>) -> IndexError {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for SplitOutputProvider {
+impl IndexProvider for SplitOutputProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         let primary = self.indexes.create_indexes(graph, component).await?;
         let output = Arc::new(
-            ComputationTransaction::try_new(self.output.create_indexes(graph, component).await?)
+            Transaction::try_new(self.output.create_indexes(graph, component).await?)
                 .map_err(index_error)?,
         );
         let writer = Arc::new(IndependentOutbox {
@@ -133,7 +130,7 @@ impl ComputationIndexProvider for SplitOutputProvider {
             .lock()
             .map_err(|_| IndexError::CorruptedData)? = Some(Arc::downgrade(&output));
         let indexes = primary.indexes();
-        let resources = ComputationIndexes::try_new(
+        let resources = IndexBundle::try_new(
             IndexSet {
                 element_index: indexes.element_index.clone(),
                 archive_index: indexes.archive_index.clone(),
@@ -142,9 +139,9 @@ impl ComputationIndexProvider for SplitOutputProvider {
                 session_control: indexes.session_control.clone(),
             },
             None,
-            Some(ComputationResource::independent(checkpoint)),
-            Some(ComputationResource::independent(writer)),
-            Some(ComputationResource::independent(
+            Some(BundleResource::independent(checkpoint)),
+            Some(BundleResource::independent(writer)),
+            Some(BundleResource::independent(
                 primary
                     .live_results_writer()
                     .expect("RocksDB live rows")
@@ -170,12 +167,12 @@ impl ComputationIndexProvider for SplitOutputProvider {
 }
 
 struct SplitCleanup {
-    indexes: Option<Arc<dyn ComputationResourceCleanup>>,
-    output: Arc<ComputationTransaction>,
+    indexes: Option<Arc<dyn BundleCleanup>>,
+    output: Arc<Transaction>,
 }
 
 #[async_trait]
-impl ComputationResourceCleanup for SplitCleanup {
+impl BundleCleanup for SplitCleanup {
     fn cancel(&self) {
         if let Some(cleanup) = &self.indexes {
             cleanup.cancel();
@@ -199,7 +196,7 @@ impl ComputationResourceCleanup for SplitCleanup {
 }
 
 struct IndependentOutbox {
-    owner: Arc<ComputationTransaction>,
+    owner: Arc<Transaction>,
     writer: Arc<dyn OutboxWriter>,
     failure: Arc<AtomicBool>,
     exit: Arc<AtomicU8>,

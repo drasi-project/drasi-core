@@ -7,14 +7,14 @@ use crate::support as fixture_support;
 use crate::support::query as query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_core_types::ComponentName;
 use drasi_lib::graph::*;
 use futures::poll;
+use graph_support::*;
 use std::{
     collections::BTreeMap,
     num::NonZeroUsize,
@@ -381,7 +381,7 @@ struct BatchSink {
     calls: Calls,
 }
 #[async_trait]
-impl ComputationComponent for BatchSink {
+impl Component for BatchSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -421,7 +421,7 @@ impl EnvelopeSink for BatchSink {
 async fn graph_batches() -> Result<()> {
     for retained in [false, true] {
         let calls = Calls::default();
-        let mut builder = ComputationGraph::builder("sink-batches")
+        let mut builder = Graph::builder("sink-batches")
             .fixture_source(Box::new(FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -537,7 +537,7 @@ struct ManualSource {
     receiver: tokio::sync::mpsc::Receiver<OutputEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for ManualSource {
+impl Component for ManualSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -563,7 +563,7 @@ struct GatedSink {
     gate: Arc<Gate>,
 }
 #[async_trait]
-impl ComputationComponent for GatedSink {
+impl Component for GatedSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -700,14 +700,14 @@ async fn graceful_stop_flushes_a_partial_batch_waits_for_effects_and_restarts() 
 
 mod persistent {
     use super::*;
-    use drasi_core::graph::{ComputationIndexProvider, ComputationIndexes};
+    use drasi_core::graph::{IndexBundle, IndexProvider};
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::path::Path;
 
-    async fn indexes(path: &Path) -> Result<ComputationIndexes> {
-        Ok(RocksDbComputationProvider::new(
+    async fn indexes(path: &Path) -> Result<IndexBundle> {
+        Ok(RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(
                 false,

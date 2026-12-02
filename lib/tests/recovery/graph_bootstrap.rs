@@ -32,7 +32,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -206,7 +206,7 @@ fn named_relay_source(name: &str) -> (RelaySource, SourceHandle) {
 }
 
 #[async_trait]
-impl ComputationComponent for RelaySource {
+impl Component for RelaySource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -258,7 +258,7 @@ struct ScanPause {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for Seed {
+impl SubscriberBootstrapProvider for Seed {
     async fn stop(&self) -> anyhow::Result<()> {
         if let Some(pause) = &self.pause {
             pause.stopped.notify_one();
@@ -266,7 +266,7 @@ impl ComputationBootstrapProvider for Seed {
         Ok(())
     }
 
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         if let Some(reason) = self.failure {
             anyhow::bail!("{reason}");
         }
@@ -288,7 +288,7 @@ impl ComputationBootstrapProvider for Seed {
             pause.captured.notify_one();
             pause.release.notified().await;
         }
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(changes)),
             watermarks: Vec::new(),
         })
@@ -327,7 +327,7 @@ fn provider(
                 records: records.clone(),
                 failure,
                 pause,
-            }) as Arc<dyn ComputationBootstrapProvider>)
+            }) as Arc<dyn SubscriberBootstrapProvider>)
         })
     };
     (
@@ -341,7 +341,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -381,7 +381,7 @@ fn sink(name: &str) -> Sink {
 struct PluginQuery {
     definition: ContinuousQueryDefinition,
     catalog: QueryResultsCatalog,
-    bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
 }
 
 /// A declared query's current results, read from its catalogue.
@@ -401,7 +401,7 @@ async fn query(name: &str, text: &str) -> (PluginQuery, Results) {
             graph_id: "bootstrap-graph".into(),
             id: id(name),
             query: text.into(),
-            language: ComputationQueryLanguage::Cypher,
+            language: GraphQueryLanguage::Cypher,
             output_stream: stream(&format!("{name}/out")),
             outbox_capacity: NonZeroUsize::new(8).unwrap(),
         },
@@ -413,7 +413,7 @@ async fn query(name: &str, text: &str) -> (PluginQuery, Results) {
 
 impl PluginQuery {
     /// Bootstrap from `provider`, a local seed, instead of the graph's edges.
-    fn with_bootstrap(mut self, provider: Arc<dyn ComputationBootstrapProvider>) -> Self {
+    fn with_bootstrap(mut self, provider: Arc<dyn SubscriberBootstrapProvider>) -> Self {
         self.bootstrap = Some(provider);
         self
     }
@@ -435,7 +435,7 @@ impl PluginQuery {
                 ResourceRole::IndexBackend,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 ),
             ),
             (
@@ -495,7 +495,7 @@ trait WithPluginQuery: Sized {
     fn plugin_query(self, query: PluginQuery) -> Self;
 }
 
-impl WithPluginQuery for ComputationGraphBuilder {
+impl WithPluginQuery for GraphBuilder {
     fn plugin_query(self, query: PluginQuery) -> Self {
         let (specification, resources) = query.parts();
         resources
@@ -545,7 +545,7 @@ async fn upstream_state_through_three_queries(transfer: StateTransfer) {
     let (people, people_rows) = query("upstream", PEOPLE).await;
     let (count, count_rows) = query("left", "MATCH (n) RETURN count(n) AS total").await;
     let (display, display_rows) = query("right", "MATCH (n) RETURN n.total AS total").await;
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .plugin_query(display)
         .plugin_query(count)
         .plugin_query(people)
@@ -624,20 +624,16 @@ async fn connected_queries_bootstrap_through_provider_and_materialized_file_lane
 }
 
 /// Adds a query consuming the source's data and an output sink.
-fn with_query(
-    builder: ComputationGraphBuilder,
-    name: &str,
-    query: PluginQuery,
-) -> ComputationGraphBuilder {
+fn with_query(builder: GraphBuilder, name: &str, query: PluginQuery) -> GraphBuilder {
     with_query_inputs(builder, name, query, &["source"])
 }
 
 fn with_query_inputs(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     name: &str,
     query: PluginQuery,
     sources: &[&str],
-) -> ComputationGraphBuilder {
+) -> GraphBuilder {
     let sink_name = format!("{name}-sink");
     let mut builder = builder
         .plugin_query(query)
@@ -677,7 +673,7 @@ async fn two_consumers_bootstrap_through_one_source_relay_with_their_own_session
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
     let (right, right_results) = query("right", PEOPLE).await;
-    let mut builder = ComputationGraph::builder("bootstrap-graph")
+    let mut builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -767,7 +763,7 @@ async fn bootstrap_from_two_shared_relaying_sources() {
     let (second_seed, _) = provider("second-provider", people("s"), None);
     let (left, left_results) = query("left", PEOPLE).await;
     let (right, right_results) = query("right", PEOPLE).await;
-    let mut builder = ComputationGraph::builder("bootstrap-graph")
+    let mut builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(first_source))
         .fixture_source(Box::new(second_source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(first_seed))
@@ -810,7 +806,7 @@ async fn a_local_provider_is_exclusive_and_inputs_are_never_asked() {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("local", vec![person("c", "Carol", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"));
@@ -851,7 +847,7 @@ async fn a_direct_seed_wins_even_when_the_connected_output_has_current_state() -
         failure: None,
         pause: None,
     }));
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(upstream_seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -888,7 +884,7 @@ async fn source_relay_and_upstream_query_snapshot_merge() {
     // The downstream query sees both the source's people and the upstream
     // query's result nodes.
     let (left, left_results) = query("left", "MATCH (n) RETURN count(n) AS total").await;
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -928,7 +924,7 @@ async fn a_restarted_consumer_bootstraps_again_before_live_changes() {
     let (source, handle) = relay_source();
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -970,7 +966,7 @@ async fn a_failing_provider_fails_the_consumer_bootstrap_with_its_reason() {
     let (source, _handle) = relay_source();
     let (seed, _seeded) = provider("provider", Vec::new(), Some("snapshot store unavailable"));
     let (left, _left_results) = query("left", PEOPLE).await;
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -1020,7 +1016,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
     let (seed, seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
     let (left, left_results) = query("left", PEOPLE).await;
     let (right, right_results) = query("right", PEOPLE).await;
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -1158,7 +1154,7 @@ async fn late_subscription_during_scan(exhaust_window: bool) {
     assert!(matches!(result, Err(GraphError::Cancelled)), "{result:?}");
 }
 
-fn rejected(builder: ComputationGraphBuilder, expected: &str) {
+fn rejected(builder: GraphBuilder, expected: &str) {
     match builder.build() {
         Ok(_) => panic!("accepted invalid bootstrap wiring: {expected}"),
         Err(error) => {
@@ -1170,11 +1166,11 @@ fn rejected(builder: ComputationGraphBuilder, expected: &str) {
 
 #[tokio::test(flavor = "current_thread")]
 async fn graph_validation_rejects_invalid_bootstrap_wiring() {
-    async fn base() -> ComputationGraphBuilder {
+    async fn base() -> GraphBuilder {
         let (source, _) = relay_source();
         let (left, _) = query("left", PEOPLE).await;
         with_query(
-            ComputationGraph::builder("bootstrap-graph")
+            Graph::builder("bootstrap-graph")
                 .fixture_source(Box::new(source))
                 .bind_stream(endpoint("source", "out"), stream("source/out")),
             "left",
@@ -1265,7 +1261,7 @@ async fn graph_validation_rejects_invalid_bootstrap_wiring() {
 async fn bootstrap_nodes_and_edges_are_inspectable_like_other_components() {
     let (source, _) = relay_source();
     let (seed, _) = provider("provider", Vec::new(), None);
-    let graph = ComputationGraph::builder("bootstrap-graph")
+    let graph = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -1335,7 +1331,7 @@ fn probe(name: &str) -> Probe {
 }
 
 #[async_trait]
-impl ComputationComponent for Probe {
+impl Component for Probe {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1386,7 +1382,7 @@ impl EnvelopeSink for Probe {
 async fn bootstrap_replies_are_delivered_only_on_the_requesting_edge() {
     let (source, _handle) = relay_source();
     let (seed, _seeded) = provider("provider", vec![person("a", "Alice", 1)], None);
-    let mut builder = ComputationGraph::builder("bootstrap-graph")
+    let mut builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -1442,7 +1438,7 @@ async fn a_first_start_holds_live_changes_until_the_first_boundary() {
     let (left, left_results) = query("left", PEOPLE).await;
     // Sent before any consumer bootstrapped: held until the first boundary.
     handle.live.send(person("b", "Bob", 2)).unwrap();
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(seed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))
@@ -1522,8 +1518,8 @@ struct Handover {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for Handover {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for Handover {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         anyhow::bail!("requires state")
     }
     async fn prepare_with_state(
@@ -1537,7 +1533,7 @@ impl ComputationBootstrapProvider for Handover {
     async fn snapshot_with_state(
         &self,
         state: &dyn BootstrapState,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         state
             .write(bytes::Bytes::from_static(self.token.as_bytes()))
             .await?;
@@ -1548,7 +1544,7 @@ impl ComputationBootstrapProvider for Handover {
                 "external effect before consumer commit"
             );
         }
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(vec![
                 GraphChangeCodec::encode_change(
                     person("a", "Alice", 1),
@@ -1573,7 +1569,7 @@ struct DurableProbe {
 }
 
 #[async_trait]
-impl ComputationComponent for DurableProbe {
+impl Component for DurableProbe {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1647,7 +1643,7 @@ async fn provider_state_is_retained_by_a_persistent_consumer_and_replayed() {
                 seen: seen.clone(),
                 token: "slot-1",
                 second: None,
-            }) as Arc<dyn ComputationBootstrapProvider>)
+            }) as Arc<dyn SubscriberBootstrapProvider>)
         })
     })
     .unwrap();
@@ -1669,7 +1665,7 @@ async fn provider_state_is_retained_by_a_persistent_consumer_and_replayed() {
         state: state.clone(),
         first_write_before_records: before.clone(),
     };
-    let mut graph = ComputationGraph::builder("bootstrap-graph")
+    let mut graph = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(durable))
         .fixture_sink(Box::new(consumer))
@@ -1725,7 +1721,7 @@ async fn second_provider_intent(transfer: StateTransfer, reject: bool) -> anyhow
         state,
         first_write_before_records: Default::default(),
     };
-    let mut builder = ComputationGraph::builder("bootstrap-graph").fixture_sink(Box::new(probe));
+    let mut builder = Graph::builder("bootstrap-graph").fixture_sink(Box::new(probe));
     let mut history = Vec::new();
     let mut keep_live = Vec::new();
     for (source, provider, token, second) in [
@@ -1844,7 +1840,7 @@ struct DelayedProvider {
 }
 
 #[async_trait]
-impl ComputationComponent for DelayedProvider {
+impl Component for DelayedProvider {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1878,7 +1874,7 @@ impl ComputationComponent for DelayedProvider {
     }
 }
 
-impl ComputationBootstrapper for DelayedProvider {}
+impl BootstrapProvider for DelayedProvider {}
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_request_before_the_provider_starts_waits_for_it() {
@@ -1890,7 +1886,7 @@ async fn a_request_before_the_provider_starts_waits_for_it() {
         release: release.clone(),
     };
     let (left, left_results) = query("left", PEOPLE).await;
-    let builder = ComputationGraph::builder("bootstrap-graph")
+    let builder = Graph::builder("bootstrap-graph")
         .fixture_source(Box::new(source))
         .bootstrap_provider(fixture_support::component_name(), Box::new(delayed))
         .bind_stream(endpoint("source", "out"), stream("source/out"))

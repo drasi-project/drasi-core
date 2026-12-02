@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationTransaction},
+    graph::{IndexProvider, Transaction},
     interface::RowMutation,
 };
 use std::collections::BTreeMap;
@@ -235,7 +235,7 @@ async fn missing_or_corrupt_live_rows_cannot_become_an_empty_snapshot() -> Resul
             .context("stored signature")?;
         query.stop(&crate::hooks::stop_ctx()).await?;
         drop(query);
-        let owner = ComputationTransaction::try_new(
+        let owner = Transaction::try_new(
             provider(directory.path())?
                 .create_indexes(GRAPH, &component_id()?)
                 .await?,

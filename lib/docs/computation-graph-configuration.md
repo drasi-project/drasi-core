@@ -64,7 +64,7 @@ validation, acceptance and realization:
 - `create_managed_components(revision, request_id, |ids| ...)` builds a complete
   `DesiredTopology` of factory/resource recipes. Its callback declares
   configuration only; actual construction follows acceptance.
-- `create_computation_component(ComponentDefinition)` and `create_components(|ids| ...)`
+- `create_component(ComponentDefinition)` and `create_components(|ids| ...)`
   use the same owner without a caller-supplied request ID. The latter supplies
   `ComponentBatch` metadata and deferred factories, not eager component objects.
 - `with_component_batch_factory(|ids| ...)` contributes scoped declarations
@@ -273,8 +273,8 @@ component recipes is separate from selecting an query default.
 An empty/source-only instance needs no query factory. See the
 [query plugin guide](../../components/transformers/query/README.md).
 
-`create_computation_component` accepts a `ComponentDefinition`, assigning
-its UUID before factory construction. `add_computation_component` accepts a
+`create_component` accepts a `ComponentDefinition`, assigning
+its UUID before factory construction. `add_component` accepts a
 `ComponentAddition` declaration whose caller-chosen UUID requires external-ID
 opt-in. Handles can represent declarations
 waiting for dependencies. `ComponentAddition::declaration` can precede factory registration.

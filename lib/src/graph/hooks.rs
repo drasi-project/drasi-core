@@ -16,7 +16,7 @@
 
 //! Lifecycle hook contexts for in-process graph components.
 //!
-//! Every [`super::ComputationComponent`] implements six required hooks:
+//! Every [`super::Component`] implements six required hooks:
 //! Initialize, Start, Pause, Resume, Stop and Dispose. Each receives a typed
 //! context carrying the operation identity, deadline and cancellation token.
 //! These contexts are DrasiLib's own; the host proxy translates them
@@ -50,14 +50,14 @@ macro_rules! scoped_context {
     };
 }
 
-/// Context for [`super::ComputationComponent::initialize`].
+/// Context for [`super::Component::initialize`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct InitializeContext {
     scope: OperationScope,
 }
 
-/// Context for [`super::ComputationComponent::start`].
+/// Context for [`super::Component::start`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct StartContext {
@@ -69,21 +69,21 @@ pub struct StartContext {
     output_sequence_floors: std::collections::BTreeMap<super::PortId, u64>,
 }
 
-/// Context for [`super::ComputationComponent::pause`].
+/// Context for [`super::Component::pause`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PauseContext {
     scope: OperationScope,
 }
 
-/// Context for [`super::ComputationComponent::resume`].
+/// Context for [`super::Component::resume`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ResumeContext {
     scope: OperationScope,
 }
 
-/// Context for [`super::ComputationComponent::stop`].
+/// Context for [`super::Component::stop`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct StopContext {
@@ -91,7 +91,7 @@ pub struct StopContext {
     mode: StopMode,
 }
 
-/// Context for [`super::ComputationComponent::dispose`].
+/// Context for [`super::Component::dispose`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct DisposeContext {
@@ -285,7 +285,7 @@ impl ApplyContext {
     }
 }
 
-/// Implements every [`super::ComputationComponent`] lifecycle hook as a
+/// Implements every [`super::Component`] lifecycle hook as a
 /// successful no-op, except that Dispose refuses to erase owned state.
 ///
 /// An explicit opt-in for components that own no instance or activation work.

@@ -97,7 +97,7 @@ async fn add_bootstrapped_query(
 ) -> Result<()> {
     use drasi_lib::graph::{ComponentId, Endpoint, PortId};
     let id = ComponentId::generate();
-    let mut pipeline = core.computation_pipeline()?;
+    let mut pipeline = core.pipeline()?;
     for source in sources {
         pipeline = pipeline.graph_source(Endpoint::new(
             ComponentId::try_new(*source)?,

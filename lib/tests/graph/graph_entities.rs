@@ -19,7 +19,7 @@ use crate::support::query as query_support;
 use fixture_support::lifecycle_contexts;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,9 +30,9 @@ use std::{
 
 use async_trait::async_trait;
 use chrono::Utc;
-use computation_support::*;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::graph::*;
+use graph_support::*;
 
 fn plugin(id: &str, version: &str) -> PluginIdentity {
     PluginIdentity {
@@ -100,7 +100,7 @@ fn service(
 }
 
 #[async_trait]
-impl ComputationComponent for IdleService {
+impl Component for IdleService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -129,7 +129,7 @@ impl ComputationComponent for IdleService {
 }
 
 #[async_trait]
-impl ComputationService for IdleService {
+impl Service for IdleService {
     async fn run(&mut self) -> anyhow::Result<()> {
         anyhow::ensure!(self.running, "service was not started");
         std::future::pending().await
@@ -301,13 +301,13 @@ impl ComponentFactory for ServiceFactory {
     }
 }
 
-fn pipeline() -> ComputationGraphBuilder {
+fn pipeline() -> GraphBuilder {
     let capacity = NonZeroUsize::new(2).expect("capacity");
     let store = Arc::new(RetainedStoreResource(Arc::new(MemoryEnvelopeStore::new(
         capacity,
         RetentionPolicy::Backpressure,
     ))));
-    ComputationGraph::builder("entities")
+    Graph::builder("entities")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -370,7 +370,7 @@ fn pipeline() -> ComputationGraphBuilder {
         )
 }
 
-fn subscription_graph() -> ComputationGraph {
+fn subscription_graph() -> Graph {
     let mut builder = pipeline().fixture_service(service(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000003fa")
             .expect("fixture UUID"),
@@ -404,7 +404,7 @@ fn subscription(from: &str, to: &str) -> GraphEntityId {
 }
 
 fn inspected_subscription<'a>(
-    topology: &'a ComputationTopology,
+    topology: &'a GraphTopology,
     id: &GraphEntityId,
 ) -> &'a SubscriptionPipeEntity {
     let GraphEntity::SubscriptionPipe(pipe) = &topology.nodes[id] else {
@@ -413,10 +413,7 @@ fn inspected_subscription<'a>(
     pipe
 }
 
-fn inspected_pipe<'a>(
-    topology: &'a ComputationTopology,
-    definition: &EdgeDefinition,
-) -> &'a PipeEntity {
+fn inspected_pipe<'a>(topology: &'a GraphTopology, definition: &EdgeDefinition) -> &'a PipeEntity {
     let GraphEntity::Pipe(pipe) = &topology.nodes[&GraphEntityId::Pipe(definition.clone())] else {
         panic!("expected pipe entity");
     };
@@ -424,7 +421,7 @@ fn inspected_pipe<'a>(
 }
 
 fn inspected_plugin<'a>(
-    topology: &'a ComputationTopology,
+    topology: &'a GraphTopology,
     identity: &PluginIdentity,
 ) -> &'a PluginEntity {
     let GraphEntity::Plugin(plugin) = &topology.nodes[&GraphEntityId::Plugin(identity.clone())]
@@ -434,7 +431,7 @@ fn inspected_plugin<'a>(
     plugin
 }
 
-fn inspected_family<'a>(topology: &'a ComputationTopology, id: &str) -> &'a PluginFamilyEntity {
+fn inspected_family<'a>(topology: &'a GraphTopology, id: &str) -> &'a PluginFamilyEntity {
     let GraphEntity::PluginFamily(family) =
         &topology.nodes[&GraphEntityId::PluginFamily(Arc::from(id))]
     else {
@@ -443,7 +440,7 @@ fn inspected_family<'a>(topology: &'a ComputationTopology, id: &str) -> &'a Plug
     family
 }
 
-fn kind_count(topology: &ComputationTopology, kind: GraphEntityKind) -> usize {
+fn kind_count(topology: &GraphTopology, kind: GraphEntityKind) -> usize {
     topology
         .nodes
         .values()
@@ -451,7 +448,7 @@ fn kind_count(topology: &ComputationTopology, kind: GraphEntityKind) -> usize {
         .count()
 }
 
-async fn drain(source: &mut ComputationTopologySource) -> Vec<SourceChange> {
+async fn drain(source: &mut TopologySource) -> Vec<SourceChange> {
     let mut changes = Vec::new();
     while let Ok(event) = tokio::time::timeout(Duration::from_millis(20), source.next()).await {
         let Some(event) = event.expect("topology event") else {
@@ -645,7 +642,7 @@ fn explicit_semantic_metadata_is_independent_of_construction_and_survives_import
         ("query", ComponentSemanticKind::Query),
         ("reaction", ComponentSemanticKind::Reaction),
     ];
-    let mut builder = ComputationGraph::builder("explicit-semantics");
+    let mut builder = Graph::builder("explicit-semantics");
     for (name, kind) in cases {
         let external_id = named_component(&format!("external-{name}"));
         let factory_id = named_component(&format!("factory-{name}"));
@@ -889,8 +886,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             assert_eq!(node.kind, kind);
             assert_eq!(node.desired.role, ComponentRole::Service);
         }
-        let mut source =
-            ComputationTopologySource::new(component(733), stream("topology"), inspector.clone());
+        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
         source
             .start(&lifecycle_contexts::start())
             .await
@@ -914,7 +910,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             );
             let pipe = inspected_subscription(&topology, &id);
             let node = &elements[&id.key()];
-            assert!(has_label(node, "ComputationPipe"));
+            assert!(has_label(node, "Pipe"));
             assert_eq!(
                 node.get_property("representation"),
                 &ElementValue::String(Arc::from("hostSubscription"))
@@ -1023,7 +1019,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             .get_properties()
             .get("capabilities")
             .is_some());
-        assert_eq!(label_count(&elements, "ComputationPipe"), 3);
+        assert_eq!(label_count(&elements, "Pipe"), 3);
         assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 3);
         assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 3);
         assert_eq!(
@@ -1058,7 +1054,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             .expect("remove control-only wiring");
         apply(&mut elements, &drain(&mut source).await);
         assert_eq!(label_count(&elements, "CONTROL_CONNECTION"), 0);
-        assert_eq!(label_count(&elements, "ComputationPipe"), 3);
+        assert_eq!(label_count(&elements, "Pipe"), 3);
         control
             .set_subscriptions(vec![subscriptions[0].clone()])
             .await
@@ -1072,7 +1068,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
         assert!(!elements.contains_key(&removed.key()));
         assert!(elements.contains_key(&subscription("public-source", "public-query").key()));
         assert!(elements.contains_key(&provider_pipe_id.key()));
-        assert_eq!(label_count(&elements, "ComputationPipe"), 2);
+        assert_eq!(label_count(&elements, "Pipe"), 2);
         assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 2);
         assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 2);
         assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
@@ -1089,7 +1085,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
 #[test]
 fn external_provenance_is_not_a_reconstruction_recipe() {
     let identity = plugin("explicit-plugin", "1");
-    let graph = ComputationGraph::builder("external")
+    let graph = Graph::builder("external")
         .fixture_service(service(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b7")
                 .expect("fixture UUID"),
@@ -1156,7 +1152,7 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
             true,
         ),
     ];
-    let mut builder = ComputationGraph::builder("plain-entities");
+    let mut builder = Graph::builder("plain-entities");
     for (id, kind, semantic_kind, known_plugin) in cases {
         let component_id = named_component(id);
         let mut spec = runtime_specification(&component_id, kind, Some(semantic_kind));
@@ -1195,8 +1191,7 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
         BTreeSet::from([component(735), component(737)])
     );
 
-    let mut source =
-        ComputationTopologySource::new(component(733), stream("topology"), graph.inspector());
+    let mut source = TopologySource::new(component(733), stream("topology"), graph.inspector());
     source
         .start(&lifecycle_contexts::start())
         .await
@@ -1260,7 +1255,7 @@ fn explicit_factory_provenance_takes_precedence_over_descriptor_provenance() {
         .descriptor
         .with_plugin_identity(descriptor_identity.clone())
         .expect("provenance");
-    let graph = ComputationGraph::builder("precedence")
+    let graph = Graph::builder("precedence")
         .fixture_component(spec.clone(), factory(&spec, false))
         .build()
         .expect("graph");
@@ -1301,7 +1296,7 @@ fn host_origins_are_authoritative_and_count_each_dependent_once() {
         .descriptor
         .with_plugin_identity(declared.clone())
         .expect("descriptor provenance");
-    let graph = ComputationGraph::builder("host-origins")
+    let graph = Graph::builder("host-origins")
         .fixture_component(spec.clone(), factory(&spec, false))
         .fixture_service(service(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002e4")
@@ -1469,7 +1464,7 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         Arc::from("pluginVersion"),
         ConfigurationValue::Literal(serde_json::json!("99")),
     );
-    let mut builder = ComputationGraph::builder("unknown-semantics")
+    let mut builder = Graph::builder("unknown-semantics")
         .fixture_service(service(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -1529,8 +1524,7 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
         }
     }
     assert_eq!(kind_count(&topology, GraphEntityKind::Plugin), 0);
-    let mut source =
-        ComputationTopologySource::new(component(733), stream("topology"), graph.inspector());
+    let mut source = TopologySource::new(component(733), stream("topology"), graph.inspector());
     source
         .start(&lifecycle_contexts::start())
         .await
@@ -1539,7 +1533,7 @@ async fn semantic_kinds_do_not_interpret_arbitrary_or_unresolved_configuration()
     apply(&mut elements, &drain(&mut source).await);
     for node in elements
         .values()
-        .filter(|element| has_label(element, "ComputationComponent"))
+        .filter(|element| has_label(element, "Component"))
     {
         assert_eq!(
             node.get_property("kind"),
@@ -1601,7 +1595,7 @@ fn observed_component_provider_dependencies_are_explicit_even_without_a_factory(
 
 #[test]
 fn semantic_kinds_follow_declared_execution_roles() {
-    let mut builder = ComputationGraph::builder("plugin-kinds")
+    let mut builder = Graph::builder("plugin-kinds")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -1727,7 +1721,7 @@ fn output_progress_must_be_valid_for_the_component_role() {
         vec![],
     )
     .with_output_progress(OutputProgress::Relay);
-    let error = match ComputationGraph::builder("invalid-progress")
+    let error = match Graph::builder("invalid-progress")
         .fixture_source(Box::new(source))
         .build()
     {
@@ -1743,7 +1737,7 @@ fn output_progress_must_be_valid_for_the_component_role() {
             None,
         );
         component.descriptor = component.descriptor.clone().with_output_progress(progress);
-        let error = match ComputationGraph::builder("invalid-progress")
+        let error = match Graph::builder("invalid-progress")
             .fixture_service(component)
             .build()
         {
@@ -1820,8 +1814,7 @@ async fn internal_subscription_adjacency_is_not_a_pipe() {
                 .expect("fixture UUID"),
         ));
         assert!(topology.nodes.contains_key(&provider_pipe));
-        let mut source =
-            ComputationTopologySource::new(component(733), stream("topology"), inspector.clone());
+        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
         source
             .start(&lifecycle_contexts::start())
             .await
@@ -1857,7 +1850,7 @@ async fn internal_subscription_adjacency_is_not_a_pipe() {
                     && out_node.element_id.as_ref() == GraphEntityId::Component(to.clone()).key()
             }));
         }
-        assert_eq!(label_count(&elements, "ComputationPipe"), 1);
+        assert_eq!(label_count(&elements, "Pipe"), 1);
         assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
         assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 1);
         assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 1);
@@ -1895,7 +1888,7 @@ async fn internal_subscription_adjacency_is_not_a_pipe() {
         assert_eq!(deleted, keys);
         apply(&mut elements, &changes);
         assert_eq!(label_count(&elements, "CONTROL_CONNECTION"), 0);
-        assert_eq!(label_count(&elements, "ComputationPipe"), 1);
+        assert_eq!(label_count(&elements, "Pipe"), 1);
         assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
         assert!(elements.contains_key(&provider_pipe.key()));
         assert!(!inspector
@@ -1936,7 +1929,7 @@ async fn provider_nodes_keep_real_ownership_realization_and_dependencies() {
             resource("source"),
             drasi_lib::graph::QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                Arc::new(drasi_core::graph::InMemoryIndexProvider),
             ),
         )
         .expect("provide indexes")
@@ -2062,7 +2055,7 @@ async fn plugin_versions_group_dependents_and_remove_the_last_derived_node() {
             .expect("fixture UUID"),
         Some(other_version.clone()),
     );
-    let mut graph = ComputationGraph::builder("plugins")
+    let mut graph = Graph::builder("plugins")
         .fixture_component(first.clone(), factory(&first, false))
         .fixture_service(service(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000300")
@@ -2123,16 +2116,15 @@ async fn plugin_versions_group_dependents_and_remove_the_last_derived_node() {
                 .count(),
             0
         );
-        let mut source =
-            ComputationTopologySource::new(component(733), stream("topology"), inspector.clone());
+        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
         source
             .start(&lifecycle_contexts::start())
             .await
             .expect("start topology source");
         let mut elements = BTreeMap::new();
         apply(&mut elements, &drain(&mut source).await);
-        assert_eq!(label_count(&elements, "ComputationPlugin"), 2);
-        assert_eq!(label_count(&elements, "ComputationPluginFamily"), 1);
+        assert_eq!(label_count(&elements, "Plugin"), 2);
+        assert_eq!(label_count(&elements, "PluginFamily"), 1);
         assert_eq!(label_count(&elements, "VERSION_OF"), 2);
         assert_eq!(label_count(&elements, "USES_PLUGIN"), 3);
         assert_eq!(
@@ -2184,7 +2176,7 @@ async fn plugin_versions_group_dependents_and_remove_the_last_derived_node() {
             assert_eq!(family.version_count(), versions);
             assert_eq!(family.dependent_component_count(), remaining + 1);
             assert_eq!(topology.dependents(&family_id).count(), versions);
-            assert_eq!(label_count(&elements, "ComputationPluginFamily"), 1);
+            assert_eq!(label_count(&elements, "PluginFamily"), 1);
             assert_eq!(label_count(&elements, "VERSION_OF"), versions);
             assert_eq!(
                 elements[&family_id.key()].get_property("versionCount"),
@@ -2237,8 +2229,8 @@ async fn plugin_versions_group_dependents_and_remove_the_last_derived_node() {
         assert_eq!(topology.dependents(&family_id).count(), 0);
         let changes = drain(&mut source).await;
         apply(&mut elements, &changes);
-        assert_eq!(label_count(&elements, "ComputationPlugin"), 0);
-        assert_eq!(label_count(&elements, "ComputationPluginFamily"), 0);
+        assert_eq!(label_count(&elements, "Plugin"), 0);
+        assert_eq!(label_count(&elements, "PluginFamily"), 0);
         assert_eq!(label_count(&elements, "VERSION_OF"), 0);
         assert!(changes.iter().any(|change| matches!(
             change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == family_id.key()
@@ -2294,12 +2286,9 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
         .build()
         .await
         .expect("instance");
-    let inventory = instance
-        .inspect_computation_inventory()
-        .await
-        .expect("inventory");
-    let control = instance.computation_control().unwrap();
-    let root = ComputationScope::root(control.desired_snapshot().id.clone());
+    let inventory = instance.inspect_inventory().await.expect("inventory");
+    let control = instance.graph_control().unwrap();
+    let root = GraphScope::root(control.desired_snapshot().id.clone());
     let right_component = root.entity(GraphEntityId::Component(component(742)));
     assert_eq!(
         inventory.plugin_family_dependents("postgres"),
@@ -2345,7 +2334,7 @@ async fn plugin_family_inventory_traverses_all_versions_without_aliasing_compone
     let status = instance.reconcile_desired_state().await.unwrap();
     assert!(status.applied && status.error.is_none(), "{status:?}");
     let current = instance
-        .inspect_computation_inventory()
+        .inspect_inventory()
         .await
         .expect("updated inventory");
     assert_eq!(
@@ -2435,16 +2424,15 @@ async fn pipe_nodes_survive_unbinding_and_keep_missing_endpoint_declarations() {
     let control = run.control();
     let (result, ()) = tokio::join!(run, async {
         control.deployment_report().await.expect("deploy");
-        let mut source =
-            ComputationTopologySource::new(component(733), stream("topology"), inspector.clone());
+        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
         source
             .start(&lifecycle_contexts::start())
             .await
             .expect("start topology source");
         let mut elements = BTreeMap::new();
         apply(&mut elements, &drain(&mut source).await);
-        assert_eq!(label_count(&elements, "ComputationPipe"), 1);
-        assert_eq!(label_count(&elements, "ComputationResource"), 1);
+        assert_eq!(label_count(&elements, "Pipe"), 1);
+        assert_eq!(label_count(&elements, "BundleResource"), 1);
         assert_eq!(label_count(&elements, "FLOWS_TO"), 1);
         for (label, port_name) in [("INPUT_TO_PIPE", "out"), ("OUTPUT_FROM_PIPE", "in")] {
             let links: Vec<_> = elements
@@ -2508,9 +2496,9 @@ async fn pipe_nodes_survive_unbinding_and_keep_missing_endpoint_declarations() {
             change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == pipe_id.key()
         )));
         apply(&mut elements, &changes);
-        assert_eq!(label_count(&elements, "ComputationPipe"), 1);
+        assert_eq!(label_count(&elements, "Pipe"), 1);
         assert_eq!(label_count(&elements, "FLOWS_TO"), 0);
-        assert_eq!(label_count(&elements, "ComputationRelationship"), 1);
+        assert_eq!(label_count(&elements, "Relationship"), 1);
 
         let preview = control
             .preview(
@@ -2538,7 +2526,7 @@ async fn pipe_nodes_survive_unbinding_and_keep_missing_endpoint_declarations() {
             kind: GraphEntityLinkKind::PipeInput { port: port("out") },
         }));
         apply(&mut elements, &drain(&mut source).await);
-        assert_eq!(label_count(&elements, "ComputationPipe"), 1);
+        assert_eq!(label_count(&elements, "Pipe"), 1);
         assert_eq!(label_count(&elements, "INPUT_TO_PIPE"), 0);
         assert_eq!(label_count(&elements, "OUTPUT_FROM_PIPE"), 1);
         assert_eq!(
@@ -2589,7 +2577,7 @@ async fn graph_as_data_exposes_provenance_but_not_configuration_secrets_or_failu
             secret: true,
         },
     );
-    let mut graph = ComputationGraph::builder("redacted")
+    let mut graph = Graph::builder("redacted")
         .fixture_component(spec.clone(), factory(&spec, true))
         .fixture_service(service(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000002dc")
@@ -2638,8 +2626,7 @@ async fn graph_as_data_exposes_provenance_but_not_configuration_secrets_or_failu
             to: GraphEntityId::Resource(resource("secrets")),
             kind: GraphEntityLinkKind::UsesResource,
         }));
-        let mut source =
-            ComputationTopologySource::new(component(733), stream("topology"), inspector.clone());
+        let mut source = TopologySource::new(component(733), stream("topology"), inspector.clone());
         source
             .start(&lifecycle_contexts::start())
             .await
@@ -2678,7 +2665,7 @@ async fn graph_as_data_exposes_provenance_but_not_configuration_secrets_or_failu
             node.get_property("failurePhase"),
             &ElementValue::String(Arc::from("Creation"))
         );
-        assert_eq!(label_count(&elements, "ComputationPlugin"), 1);
+        assert_eq!(label_count(&elements, "Plugin"), 1);
         source
             .stop(&lifecycle_contexts::stop())
             .await

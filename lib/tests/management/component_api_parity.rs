@@ -30,7 +30,7 @@ struct PendingQuery {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for PendingQuery {
+impl Component for PendingQuery {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -176,7 +176,7 @@ async fn query_stop_cancels_its_pending_start() -> anyhow::Result<()> {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for PluginInput {
+impl Component for PluginInput {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -199,7 +199,7 @@ struct PluginOutput {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for PluginOutput {
+impl Component for PluginOutput {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -233,10 +233,10 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
             .build()
             .await?;
         let definition = ContinuousQueryDefinition {
-            graph_id: core.computation_info().await?.id,
+            graph_id: core.graph_info().await?.id,
             id: fixture_support::component_id(461),
             query: "MATCH (n:Item) RETURN n.value AS value".into(),
-            language: ComputationQueryLanguage::Cypher,
+            language: GraphQueryLanguage::Cypher,
             output_stream: StreamId::try_new("direct/out")?,
             outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
         };
@@ -274,7 +274,7 @@ async fn preconstructed_query_exposes_its_existing_results_without_a_catalogue(
                 indexes,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(drasi_core::graph::InMemoryComputationProvider),
+                    Arc::new(drasi_core::graph::InMemoryIndexProvider),
                 ),
             )?
             .component(

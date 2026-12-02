@@ -33,9 +33,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_contracts::{
     decode_bounded_messagepack, encode_bounded_messagepack, BinaryEnvelopeCodec,
-    BootstrapPreparation, BootstrapState, BootstrapWatermark, ComponentId,
-    ComputationBootstrapSnapshot, ImplementationIdentity, PluginIdentity, SourceProgressView,
-    StreamId,
+    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
+    ImplementationIdentity, PluginIdentity, SourceProgressView, StreamId,
 };
 pub use drasi_contracts::{
     BootstrapCompletionKind, BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol,
@@ -344,7 +343,7 @@ pub trait QuiescentBootstrapProvider: Send + Sync {
         component_id: &ComponentId,
     ) -> anyhow::Result<()>;
     /// The snapshot. Its watermarks must be empty.
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot>;
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot>;
     /// Finish asynchronous snapshot cleanup, including owned workers. Retain
     /// unfinished work on error; the host retries before reuse.
     async fn stop(&self) -> anyhow::Result<()>;
@@ -377,7 +376,7 @@ pub trait DurableBootstrapProvider: Send + Sync {
     async fn snapshot(
         &self,
         state: Option<&dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot>;
+    ) -> anyhow::Result<BootstrapSnapshot>;
     /// Boundaries that become available only after the stream closes.
     async fn complete_snapshot(&self) -> anyhow::Result<Vec<BootstrapWatermark>>;
     /// Final handover state, committed atomically with the watermarks.
@@ -813,7 +812,7 @@ impl Instance {
                     self.prepared.load(Ordering::Acquire) && !self.started.load(Ordering::Acquire),
                     "bootstrap snapshot must follow preparation exactly once"
                 );
-                let ComputationBootstrapSnapshot {
+                let BootstrapSnapshot {
                     changes,
                     watermarks,
                 } = match &self.provider {
@@ -1115,8 +1114,8 @@ mod tests {
         async fn snapshot(
             &self,
             _: Option<&dyn BootstrapState>,
-        ) -> anyhow::Result<ComputationBootstrapSnapshot> {
-            Ok(ComputationBootstrapSnapshot {
+        ) -> anyhow::Result<BootstrapSnapshot> {
+            Ok(BootstrapSnapshot {
                 changes: Box::pin(futures::stream::empty()),
                 watermarks: Vec::new(),
             })
@@ -1139,8 +1138,8 @@ mod tests {
         fn validate_query_scope(&self, _: &str, _: &str, _: &ComponentId) -> anyhow::Result<()> {
             Ok(())
         }
-        async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-            Ok(ComputationBootstrapSnapshot {
+        async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
+            Ok(BootstrapSnapshot {
                 changes: Box::pin(futures::stream::empty()),
                 watermarks: vec![BootstrapWatermark {
                     stream: StreamId::try_new("leak/out")?,

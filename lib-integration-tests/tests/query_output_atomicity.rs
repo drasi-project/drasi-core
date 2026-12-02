@@ -19,7 +19,7 @@
 //!
 //! Rollback at each write before the commit, and recovery after a process
 //! exit, are asserted at the provider and query plugin:
-//! `components/indexes/rocksdb/tests/computation_result_transactions.rs` and
+//! `components/indexes/rocksdb/tests/result_transactions.rs` and
 //! `components/host-sdk/tests/query_plugin/{durable,durable_shared}.rs`.
 
 mod index_observation;
@@ -218,7 +218,7 @@ struct Feed {
 }
 
 #[async_trait]
-impl drasi_lib::graph::ComputationComponent for Feed {
+impl drasi_lib::graph::Component for Feed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

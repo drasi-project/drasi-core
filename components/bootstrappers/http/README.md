@@ -111,7 +111,7 @@ graph, create one provider for each query with
 `PluginBootstrapFactory::create_query_provider`, passing the hosting
 instance/graph scope, that query's component ID and a `BootstrapSession`
 naming the served source and stream, and bind it with
-`computation_pipeline().query_bootstrap(query_id, provider)`. Use the same
+`pipeline().query_bootstrap(query_id, provider)`. Use the same
 labels as the live HTTP/gRPC source.
 
 Construction validates configuration but opens no socket, fetches no OAuth2

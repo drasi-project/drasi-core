@@ -14,7 +14,7 @@ use drasi_contracts::{
     MAX_SOURCE_POSITION_BYTES,
 };
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationTransaction},
+    graph::{IndexBundle, Transaction},
     interface::{CheckpointStore, FailureMode, SourceCheckpoint},
 };
 use drasi_core_types::CheckpointKey;
@@ -256,7 +256,7 @@ impl Progress {
         })
     }
 
-    pub(super) fn bind_owner(&self, owner: &Arc<ComputationTransaction>) -> Result<()> {
+    pub(super) fn bind_owner(&self, owner: &Arc<Transaction>) -> Result<()> {
         self.publication.bind_owner(owner)
     }
 
@@ -307,7 +307,7 @@ impl Progress {
 
     pub(super) fn checkpoint_store(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
     ) -> Result<Arc<dyn CheckpointStore>> {
         resources
             .checkpoint_store()
@@ -316,7 +316,7 @@ impl Progress {
             .context("missing input checkpoint store")
     }
 
-    pub(super) fn reset_after_quiesce(&self, owner: &Arc<ComputationTransaction>) -> Result<()> {
+    pub(super) fn reset_after_quiesce(&self, owner: &Arc<Transaction>) -> Result<()> {
         self.suspend()?;
         self.publication.reset_after_quiesce(owner)?;
         *self
@@ -498,7 +498,7 @@ impl Draft {
 
     pub(super) fn checkpoint_store(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
     ) -> Result<Arc<dyn CheckpointStore>> {
         self.progress.checkpoint_store(resources)
     }
@@ -609,7 +609,7 @@ impl Draft {
 
     pub(super) async fn prepare_input(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         input: drasi_contracts::InputEnvelope,
     ) -> Result<drasi_plugin_sdk::processing::InputProgressDecision> {
         self.epoch.ensure_current()?;
@@ -636,7 +636,7 @@ impl Draft {
 
     pub(super) async fn validate_input(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         input: drasi_contracts::InputEnvelope,
     ) -> Result<drasi_plugin_sdk::processing::InputProgressDecision> {
         Ok(self.resolve_input(resources, &input).await?.2)
@@ -644,7 +644,7 @@ impl Draft {
 
     async fn resolve_input(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         input: &drasi_contracts::InputEnvelope,
     ) -> Result<(
         GraphInputProgress,
@@ -685,7 +685,7 @@ impl Draft {
 
     async fn stage_input_transports(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         input: &GraphInputProgress,
     ) -> Result<()> {
         let mut transports = std::collections::BTreeMap::new();
@@ -696,7 +696,7 @@ impl Draft {
         Ok(())
     }
 
-    pub(super) async fn stage_prepared_input(&self, resources: &ComputationIndexes) -> Result<()> {
+    pub(super) async fn stage_prepared_input(&self, resources: &IndexBundle) -> Result<()> {
         let input = self
             .prepared_input
             .lock()
@@ -724,7 +724,7 @@ impl Draft {
 
     pub(super) async fn bind_producer(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         producer: drasi_contracts::GraphProducerIdentity,
         key: SourceProgressKey,
     ) -> Result<()> {
@@ -761,7 +761,7 @@ impl Draft {
         self.progress.key(key)
     }
 
-    pub(super) async fn recover(&self, resources: &ComputationIndexes) -> Result<()> {
+    pub(super) async fn recover(&self, resources: &IndexBundle) -> Result<()> {
         let current = self.snapshot()?;
         anyhow::ensure!(
             !current.recovered && current.failure.is_none(),
@@ -898,7 +898,7 @@ impl Draft {
 
     pub(super) async fn stage(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         key: SourceProgressKey,
         checkpoint: SourceCheckpoint,
         transport: Option<(StreamId, u64)>,
@@ -954,7 +954,7 @@ impl Draft {
 
     pub(super) async fn stage_transport(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         stream: StreamId,
         sequence: u64,
     ) -> Result<()> {
@@ -985,7 +985,7 @@ impl Draft {
 
     pub(super) async fn stage_bootstrap(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         complete: bool,
     ) -> Result<()> {
         let mut snapshot = self.snapshot()?;

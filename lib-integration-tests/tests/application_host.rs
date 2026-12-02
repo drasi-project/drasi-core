@@ -31,8 +31,8 @@ struct GatedBootstrap {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for GatedBootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for GatedBootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         if self.hold.load(Ordering::Acquire) {
             self.entered.notify_one();
             self.release.notified().await;
@@ -72,7 +72,7 @@ impl Application {
             .build()
             .await?;
         core.start().await?;
-        let control = core.computation_control()?;
+        let control = core.graph_control()?;
         let source_id = component_id(113);
         let (source, input) = ApplicationSource::channel(
             scope,
@@ -108,7 +108,7 @@ impl Application {
         id: ComponentId,
         name: ComponentName,
         text: &str,
-        bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+        bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     ) -> Result<QueryOutput> {
         self.query_with_provider(id, name, text, bootstrap, None, None)
             .await
@@ -119,15 +119,12 @@ impl Application {
         query_id: ComponentId,
         name: ComponentName,
         text: &str,
-        bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
-        indexes: Option<Arc<dyn drasi_core::graph::ComputationIndexProvider>>,
+        bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
+        indexes: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
         input_pipe: Option<DesiredPipe>,
     ) -> Result<QueryOutput> {
-        let control = self.core.computation_control()?;
-        let mut pipeline = self
-            .core
-            .computation_pipeline()?
-            .graph_source(self.output.clone())?;
+        let control = self.core.graph_control()?;
+        let mut pipeline = self.core.pipeline()?.graph_source(self.output.clone())?;
         let enable_bootstrap = bootstrap.is_some();
         if let Some(bootstrap) = bootstrap {
             pipeline = pipeline.query_bootstrap(&query_id, bootstrap)?;
@@ -322,7 +319,7 @@ async fn relationship_direction() -> Result<()> {
         ]);
         assert_eq!(
             app.core
-                .computation_control()?
+                .graph_control()?
                 .observed()
                 .components
                 .keys()
@@ -704,7 +701,7 @@ async fn late_source_case(
         core.start().await?;
         let output = Endpoint::new(initial_source_id.clone(), PortId::try_new("out")?);
         let mut batch = core
-            .computation_pipeline()?
+            .pipeline()?
             .graph_source(output.clone())?
             .query(
                 drasi_lib::Query::cypher(
@@ -722,7 +719,7 @@ async fn late_source_case(
             .definition
             .relationships
             .append(&mut batch.definition.boundary_relationships);
-        let mut observed = core.computation_control()?.inspector().subscribe();
+        let mut observed = core.graph_control()?.inspector().subscribe();
         core.add_components(batch).await?;
         observed.wait_for(|graph| graph.desired.component_by_name(
             &component_name("waiting").expect("fixture component name")).is_some()).await?;
@@ -790,7 +787,7 @@ async fn late_source_case(
         let later_id = component_id(778);
         let (source, input) = ApplicationSource::channel(
             scope,
-            core.computation_control()?
+            core.graph_control()?
                 .desired_snapshot()
                 .id
                 .to_string(),
@@ -861,15 +858,15 @@ async fn late_source_case(
 struct CountingIndexes(AtomicUsize);
 
 #[async_trait]
-impl drasi_core::graph::ComputationIndexProvider for CountingIndexes {
+impl drasi_core::graph::IndexProvider for CountingIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
         query: &drasi_core::ComponentId,
-    ) -> std::result::Result<drasi_core::graph::ComputationIndexes, drasi_core::interface::IndexError>
+    ) -> std::result::Result<drasi_core::graph::IndexBundle, drasi_core::interface::IndexError>
     {
         self.0.fetch_add(1, Ordering::SeqCst);
-        drasi_core::graph::InMemoryComputationProvider
+        drasi_core::graph::InMemoryIndexProvider
             .create_indexes(graph, query)
             .await
     }
@@ -885,7 +882,7 @@ struct PrimaryApplicationSource {
 }
 
 #[async_trait]
-impl ComputationComponent for PrimaryApplicationSource {
+impl Component for PrimaryApplicationSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -984,12 +981,12 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
         let bootstrap = Arc::new(ApplicationBootstrapProvider::with_shared_data(Arc::new(
             RwLock::new(vec![person("seed", "Initial")]),
         )));
-        let control = app.core.computation_control()?;
+        let control = app.core.graph_control()?;
         let later_id = component_id(778);
         let names_id = component_id(782);
         let batch = app
             .core
-            .computation_pipeline()?
+            .pipeline()?
             .graph_source(Endpoint::new(later_id.clone(), PortId::try_new("data")?))?
             .query_bootstrap(&names_id, bootstrap)?
             .query_provider(&names_id, indexes.clone(), QueryPublicationMode::NonAtomic)?
@@ -1406,7 +1403,7 @@ async fn custom_inputs_are_not_replaced() -> Result<()> {
                 Some(DesiredPipe::Bounded { capacity: 16 }),
             )
             .await?;
-        let control = app.core.computation_control()?;
+        let control = app.core.graph_control()?;
         let generation = app
             .core
             .component_by_name(
@@ -1503,7 +1500,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
             ),
         ] {
             let error = core
-                .computation_pipeline()?
+                .pipeline()?
                 .graph_source(output.clone())?
                 .query_bootstrap(&bootstrap_id, bootstrap.clone())?
                 .query(
@@ -1531,7 +1528,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
         .with_assigned_id(component_id(782));
         query.inputs[0].nodes.push("Person".into());
         let error = core
-            .computation_pipeline()?
+            .pipeline()?
             .graph_source(output.clone())?
             .query(query)
             .build()
@@ -1539,7 +1536,7 @@ async fn pipeline_validates_configuration() -> Result<()> {
             .context("Source-plugin selectors must not be ignored")?;
         assert!(error.to_string().contains("label selection"), "{error}");
         let mut batch = core
-            .computation_pipeline()?
+            .pipeline()?
             .graph_source(output.clone())?
             .query(
                 drasi_lib::Query::cypher(
@@ -1634,7 +1631,7 @@ fn configured_graph_seed_is_preserved_when_a_query_is_replaced() -> Result<()> {
             })?;
             let seed = app
                 .core
-                .add_computation_component(ComponentAddition::new(
+                .add_component(ComponentAddition::new(
                     component_name("seed")?,
                     ConstructedComponent::bootstrap_provider(Box::new(seed)),
                 ))

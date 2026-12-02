@@ -7,12 +7,12 @@
 //! directly with `next()` into a real continuous query plugin instance.
 
 use anyhow::{Context, Result};
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::{
     PluginComponentFactory, PluginComponentProxy, PluginLibrary, PluginServices,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
@@ -103,7 +103,7 @@ fn query_factory() -> Result<Arc<PluginComponentFactory>> {
 }
 /// An initialized plugin query whose committed input progress is `progress`.
 async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<PluginComponentProxy> {
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         path.join("query"),
         RocksIndexOptions::new(
             false,

@@ -182,7 +182,7 @@ impl Fixture {
 }
 
 #[async_trait]
-impl ComputationComponent for Fixture {
+impl Component for Fixture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -308,12 +308,8 @@ impl Transformer for Fixture {
     }
 }
 
-fn direct(
-    source: Fixture,
-    sink: Fixture,
-    provider: Box<dyn PipeProvider>,
-) -> ComputationGraphBuilder {
-    ComputationGraph::builder("lifecycle")
+fn direct(source: Fixture, sink: Fixture, provider: Box<dyn PipeProvider>) -> GraphBuilder {
+    Graph::builder("lifecycle")
         .fixture_source(Box::new(source))
         .fixture_sink(Box::new(sink))
         .bind_stream(
@@ -326,8 +322,8 @@ fn direct(
         )
 }
 
-fn chain(source: Fixture, transform: Fixture, sink: Fixture) -> ComputationGraph {
-    ComputationGraph::builder("chain")
+fn chain(source: Fixture, transform: Fixture, sink: Fixture) -> Graph {
+    Graph::builder("chain")
         .fixture_source(Box::new(source))
         .fixture_transformer(Box::new(transform))
         .fixture_sink(Box::new(sink))
@@ -1032,7 +1028,7 @@ fn whole_topology_preflight_rejects_invalid_structure_before_any_side_effects() 
             )
             .unwrap();
         }
-        let mut builder = ComputationGraph::builder(if case == "graph-id" {
+        let mut builder = Graph::builder(if case == "graph-id" {
             "invalid id"
         } else {
             "preflight"
@@ -1161,12 +1157,12 @@ fn whole_topology_preflight_rejects_invalid_structure_before_any_side_effects() 
 
 #[test]
 fn empty_and_deferred_graphs_build_without_startup_side_effects() {
-    let empty = ComputationGraph::builder("empty").build().unwrap();
+    let empty = Graph::builder("empty").build().unwrap();
     assert!(empty.snapshot().nodes.is_empty());
     assert!(empty.snapshot().edges.is_empty());
 
     let signals = Signals::default();
-    let unconnected = ComputationGraph::builder("unconnected")
+    let unconnected = Graph::builder("unconnected")
         .fixture_source(Box::new(Fixture::source(&signals)))
         .fixture_sink(Box::new(Fixture::sink(&signals)))
         .bind_stream(
@@ -1664,7 +1660,7 @@ fn one_stream_cannot_reconverge_through_multiple_ports_of_one_component() {
         &signals,
     );
     let creates = Arc::new(AtomicUsize::new(0));
-    let mut builder = ComputationGraph::builder("no-duplicate-stream-queues")
+    let mut builder = Graph::builder("no-duplicate-stream-queues")
         .fixture_source(Box::new(source))
         .fixture_sink(Box::new(sink))
         .bind_stream(

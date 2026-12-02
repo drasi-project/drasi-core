@@ -23,7 +23,7 @@ struct DrainingProgressProducer {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for DrainingProgressProducer {
+impl Component for DrainingProgressProducer {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -64,7 +64,7 @@ impl EnvelopeSource for DrainingProgressProducer {
 
 struct ProgressResultsSink(ComponentDescriptor);
 #[async_trait::async_trait]
-impl ComputationComponent for ProgressResultsSink {
+impl Component for ProgressResultsSink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -85,7 +85,7 @@ impl EnvelopeSink for ProgressResultsSink {
 
 async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
     use anyhow::Context;
-    use drasi_core::graph::InMemoryComputationProvider;
+    use drasi_core::graph::InMemoryIndexProvider;
 
     for mode in ["cancelled", "failed", "timed-out", "normal-failed"] {
         let graph_id = "cleanup-progress-owners";
@@ -98,23 +98,22 @@ async fn cleanup_preserves_actual_progress_owners() -> anyhow::Result<()> {
         let entered = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Semaphore::new(0));
         let stops = Arc::new(AtomicUsize::new(0));
-        let mut builder =
-            ComputationGraph::builder(graph_id).cleanup_timeout(if mode == "timed-out" {
-                Duration::from_millis(50)
-            } else {
-                Duration::from_secs(2)
-            });
+        let mut builder = Graph::builder(graph_id).cleanup_timeout(if mode == "timed-out" {
+            Duration::from_millis(50)
+        } else {
+            Duration::from_secs(2)
+        });
         for (index, owner) in owners.iter().enumerate() {
             let query = ContinuousQueryTransformer::new(
                 ContinuousQueryDefinition {
                     graph_id: graph_id.into(),
                     id: owner.component_id().clone(),
                     query: "MATCH (n:Item) RETURN n.value AS value".into(),
-                    language: ComputationQueryLanguage::Cypher,
+                    language: GraphQueryLanguage::Cypher,
                     output_stream: StreamId::try_new(format!("{}/out", owner.component_id()))?,
                     outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
                 },
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             )
             .await?
             .with_source_progress(owner.clone())?;
@@ -329,10 +328,10 @@ impl Drop for RetiredMetadata {
 
 async fn cleanup_independent_retirement_and_pipe_tasks() {
     for panic in [false, true] {
-        let mut graph = ComputationGraph::builder("independent-cleanup")
+        let mut graph = Graph::builder("independent-cleanup")
             .service(
                 ComponentName::try_new("service").unwrap(),
-                Box::new(Service {
+                Box::new(TestService {
                     descriptor: ComponentDescriptor::try_new(id(5), vec![]).unwrap(),
                     calls: Arc::new(AtomicUsize::new(0)),
                     handler: None,
@@ -404,13 +403,13 @@ async fn cleanup_independent_retirement_and_pipe_tasks_multi_thread() {
     cleanup_independent_retirement_and_pipe_tasks().await;
 }
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
     calls: Arc<AtomicUsize>,
     handler: Option<Arc<dyn ControlHandler>>,
 }
 #[async_trait::async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -423,7 +422,7 @@ impl ComputationComponent for Service {
     crate::passive_component_lifecycle!();
 }
 #[async_trait::async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> anyhow::Result<()> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         std::future::pending().await
@@ -446,7 +445,7 @@ struct QuarantineAtPublication {
     fired: AtomicBool,
 }
 impl PublicationObserver for QuarantineAtPublication {
-    fn publish(&self, _: &ComputationInspection, current: &ComputationInspection) {
+    fn publish(&self, _: &GraphInspection, current: &GraphInspection) {
         if current.observed.components[&self.slot.id].lifecycle == ComponentLifecycle::Running
             && !self.fired.swap(true, Ordering::SeqCst)
         {
@@ -467,13 +466,13 @@ async fn start_completion_race() {
         let bad_calls = Arc::new(AtomicUsize::new(0));
         let healthy_calls = Arc::new(AtomicUsize::new(0));
         let service = |number: u128, calls, handler| {
-            Box::new(Service {
+            Box::new(TestService {
                 descriptor: ComponentDescriptor::try_new(id(number), vec![]).unwrap(),
                 calls,
                 handler,
             })
         };
-        let mut graph = ComputationGraph::builder("start-panic-race")
+        let mut graph = Graph::builder("start-panic-race")
             .service(
                 ComponentName::try_new("bad").unwrap(),
                 service(6, bad_calls.clone(), Some(Arc::new(PanicHandler))),
@@ -599,9 +598,7 @@ impl ResourceConstructor for PendingConstructor {
 
 #[tokio::test]
 async fn queued_reconciliation_retains_rejected_resources_through_shutdown() {
-    let mut graph = ComputationGraph::builder("queued-reconciliation")
-        .build()
-        .unwrap();
+    let mut graph = Graph::builder("queued-reconciliation").build().unwrap();
     let previous = graph.snapshot().select(GraphSelection::All).unwrap();
     let mut desired = previous.clone();
     let resource_id = ResourceId::try_new("queued-resource").unwrap();
@@ -643,7 +640,7 @@ async fn queued_reconciliation_retains_rejected_resources_through_shutdown() {
 #[tokio::test(start_paused = true)]
 async fn resource_construction_uses_its_configured_phase_budget() {
     let resource = ResourceId::try_new("slow-resource").unwrap();
-    let mut graph = ComputationGraph::builder("resource-deadline")
+    let mut graph = Graph::builder("resource-deadline")
         .resource_construction_timeout(Duration::from_secs(2))
         .cleanup_timeout(Duration::from_secs(9))
         .declare_resource(ResourceSpecification {
@@ -707,7 +704,7 @@ async fn graph_dispose_deadline_retains_the_unfinished_resource_owner() {
         calls: calls.clone(),
     });
     let weak = Arc::downgrade(&resource);
-    let mut graph = ComputationGraph::builder("dispose-deadline")
+    let mut graph = Graph::builder("dispose-deadline")
         .shutdown_timeout(Duration::from_secs(1))
         .cleanup_timeout(Duration::from_secs(30))
         .declare_resource(ResourceSpecification {
@@ -739,7 +736,7 @@ async fn graph_dispose_deadline_retains_the_unfinished_resource_owner() {
 }
 
 async fn resource_without_control_or_drain() {
-    let mut graph = ComputationGraph::empty("unconsumed-resource").unwrap();
+    let mut graph = Graph::empty("unconsumed-resource").unwrap();
     let resource = ResourceId::try_new("resource").unwrap();
     graph.snapshot.resources.insert(
         resource.clone(),
@@ -800,10 +797,10 @@ async fn unconsumed_resource_without_drains_is_settled_multi_thread() {
 
 #[test]
 fn force_scope_rejects_unfinished_resource_cleanup_before_effects() {
-    let mut graph = ComputationGraph::builder("unfinished-resource-scope")
+    let mut graph = Graph::builder("unfinished-resource-scope")
         .service(
             ComponentName::try_new("user").unwrap(),
-            Box::new(Service {
+            Box::new(TestService {
                 descriptor: ComponentDescriptor::try_new(id(8), vec![]).unwrap(),
                 calls: Arc::default(),
                 handler: None,

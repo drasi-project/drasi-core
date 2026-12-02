@@ -183,7 +183,7 @@ async fn settle(core: &DrasiLib) -> anyhow::Result<()> {
         status.applied && status.error.is_none() && status.resource_errors.is_empty(),
         "{status:?}"
     );
-    for (id, observed) in &core.computation_control()?.observed().components {
+    for (id, observed) in &core.graph_control()?.observed().components {
         anyhow::ensure!(observed.failure.is_none(), "{id}: {observed:?}");
     }
     Ok(())
@@ -238,7 +238,7 @@ async fn add_application(
 }
 
 fn assert_connected(core: &DrasiLib, expected: &[EdgeDefinition]) -> anyhow::Result<()> {
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     let topology = control.desired_snapshot();
     for edge in expected {
         assert_eq!(
@@ -393,7 +393,7 @@ async fn managed_wiring() -> anyhow::Result<()> {
         .await?;
     settle(&core).await?;
     assert!(reaction.observed().is_err());
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     assert!(control
         .desired_snapshot()
         .edges

@@ -32,9 +32,8 @@ use crate::client::Authentication;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
-    source_failure, BootstrapPreparation, BootstrapState, BootstrapWatermark, ChangeEnvelope,
-    ComponentId, ComputationBootstrapSnapshot, SourceCatchUp, SourceFailure, SourceProgressView,
-    StreamId,
+    source_failure, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
+    ChangeEnvelope, ComponentId, SourceCatchUp, SourceFailure, SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::{DurableBootstrapProvider, QueryScope};
 use std::{
@@ -224,10 +223,7 @@ impl DurableBootstrapProvider for CatchUp {
 
     /// The source's changes after the saved position, through the head read
     /// at the start.
-    async fn snapshot(
-        &self,
-        _state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         self.stopped()?;
         let after = self
             .position()?
@@ -266,7 +262,7 @@ impl DurableBootstrapProvider for CatchUp {
                 None => Ok(None),
             }
         });
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(changes),
             watermarks: Vec::new(),
         })
@@ -366,9 +362,7 @@ impl Read {
 
 /// The next record of a catch-up or snapshot stream (tests).
 #[cfg(any(test, feature = "test-support"))]
-pub async fn next_record(
-    snapshot: &mut ComputationBootstrapSnapshot,
-) -> Option<Result<ChangeEnvelope>> {
+pub async fn next_record(snapshot: &mut BootstrapSnapshot) -> Option<Result<ChangeEnvelope>> {
     use futures::StreamExt;
     snapshot.changes.next().await
 }

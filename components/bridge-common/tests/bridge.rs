@@ -20,14 +20,14 @@ use std::{
 use anyhow::Result;
 use bytes::Bytes;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 
@@ -408,8 +408,8 @@ fn transaction_input(sequence: u64) -> Result<ChangeEnvelope> {
         )?)
 }
 
-fn provider(path: &Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,

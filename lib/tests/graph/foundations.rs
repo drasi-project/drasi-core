@@ -7,13 +7,13 @@
 // CONDITIONS OF ANY KIND, either express or implied. See the License for the
 // specific language governing permissions and limitations under the License.
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::pipe_profiles as profiles;
 
 use std::{collections::BTreeSet, num::NonZeroUsize, sync::Arc, time::Duration};
 
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use profiles::{timed_event, Profile};
 
 const CAPABILITIES: [PipeCapability; 9] = [

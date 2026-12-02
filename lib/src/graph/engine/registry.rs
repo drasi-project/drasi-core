@@ -237,7 +237,7 @@ impl GraphRegistrySnapshot {
     }
 }
 
-pub(super) fn publish(graph: &ComputationGraph) {
+pub(super) fn publish(graph: &Graph) {
     let changed = std::mem::take(&mut *graph.metadata_changes.lock().unwrap_or_else(|error| {
         log::error!("Publishing through poisoned component metadata ownership: {error}");
         error.into_inner()
@@ -388,7 +388,7 @@ mod tests {
 
     struct Idle(ComponentDescriptor);
     #[async_trait]
-    impl ComputationComponent for Idle {
+    impl Component for Idle {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -398,14 +398,14 @@ mod tests {
         crate::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl ComputationService for Idle {
+    impl Service for Idle {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
     }
 
-    fn graph() -> ComputationGraph {
-        ComputationGraph::builder("registry")
+    fn graph() -> Graph {
+        Graph::builder("registry")
             .service(
                 ComponentName::try_new("component").unwrap(),
                 Box::new(Idle(
@@ -425,7 +425,7 @@ mod tests {
     #[allow(clippy::print_stdout)]
     fn publication_status_scaling() {
         for count in [16, 1024, 4096] {
-            let mut builder = ComputationGraph::builder("publication-scaling");
+            let mut builder = Graph::builder("publication-scaling");
             for index in 0..count {
                 builder = builder.service(
                     ComponentName::try_new(format!("component-{index:05}")).unwrap(),
@@ -622,7 +622,7 @@ mod tests {
         let id = ResourceId::try_new("resource").unwrap();
         let instance = Arc::new(123usize);
         let weak = Arc::downgrade(&instance);
-        let mut graph = ComputationGraph::builder("registry")
+        let mut graph = Graph::builder("registry")
             .declare_resource(ResourceSpecification {
                 id: id.clone(),
                 role: ResourceRole::Component,

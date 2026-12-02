@@ -11,8 +11,7 @@ use async_trait::async_trait;
 use drasi_contracts::{
     lifecycle::CancellationToken,
     workers::{SnapshotRun, SnapshotWorker},
-    BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
-    StreamId,
+    BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId,
 };
 use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBootstrapProvider};
@@ -168,7 +167,7 @@ impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
         )
     }
 
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let _lifecycle = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
             !self.shared.worker.is_owned().await,
@@ -205,7 +204,7 @@ impl QuiescentBootstrapProvider for SqliteBootstrapProvider {
             shared: self.shared.clone(),
             run,
         };
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {

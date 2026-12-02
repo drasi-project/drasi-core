@@ -73,7 +73,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{
         CheckpointKey, CheckpointStore, ElementIndex, ElementStream, IndexError, IndexSet,
         OutputPartition, SessionControl, SourceCheckpoint,
@@ -85,7 +85,7 @@ use drasi_host_sdk::plugins::{
     PluginSourceBootstrapResource,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{graph::*, DrasiLib};
 use futures::StreamExt;
@@ -425,12 +425,12 @@ impl Faults {
 /// The paired provider, as the source's coordinator opened it, with the
 /// snapshot exit points.
 struct FaultProvider {
-    inner: Arc<dyn ComputationBootstrapProvider>,
+    inner: Arc<dyn SubscriberBootstrapProvider>,
     faults: Arc<Faults>,
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for FaultProvider {
+impl SubscriberBootstrapProvider for FaultProvider {
     fn freeze_for_retirement(&self) -> Result<Box<dyn BootstrapRetirement>> {
         self.inner.freeze_for_retirement()
     }
@@ -446,13 +446,10 @@ impl ComputationBootstrapProvider for FaultProvider {
     fn has_pending_snapshot(&self) -> Result<bool> {
         self.inner.has_pending_snapshot()
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let mut snapshot = self.inner.snapshot_with_state(state).await?;
         let faults = self.faults.clone();
         snapshot.changes = Box::pin(futures::stream::try_unfold(
@@ -579,7 +576,7 @@ impl ComponentFactory for ProviderNode {
             Ok(Arc::new(FaultProvider {
                 inner,
                 faults: faults.clone(),
-            }) as Arc<dyn ComputationBootstrapProvider>)
+            }) as Arc<dyn SubscriberBootstrapProvider>)
         });
         let description = self
             .node
@@ -781,17 +778,17 @@ impl CheckpointStore for FaultCheckpoints {
 /// The query's RocksDB indexes with the child's commit and element-write
 /// exit points.
 struct FaultIndexes {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     faults: Arc<Faults>,
 }
 
 #[async_trait]
-impl ComputationIndexProvider for FaultIndexes {
+impl IndexProvider for FaultIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
         let control: Arc<dyn SessionControl> = Arc::new(FaultControl {
             inner: original.indexes().session_control.clone(),
@@ -799,7 +796,7 @@ impl ComputationIndexProvider for FaultIndexes {
         });
         let domain = TransactionDomain::new(control.clone());
         let set = original.indexes();
-        Ok(ComputationIndexes::try_new(
+        Ok(IndexBundle::try_new(
             IndexSet {
                 element_index: Arc::new(FaultElements {
                     inner: set.element_index.clone(),
@@ -811,7 +808,7 @@ impl ComputationIndexProvider for FaultIndexes {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(FaultCheckpoints {
                     inner: original
                         .checkpoint_store()
@@ -821,11 +818,11 @@ impl ComputationIndexProvider for FaultIndexes {
                 }) as Arc<dyn CheckpointStore>,
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("RocksDB outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .live_results_writer()
                     .expect("RocksDB live results")
@@ -877,7 +874,7 @@ struct Capture {
 }
 
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -1204,7 +1201,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
     });
     let provider_specification = provider.specification_from_config(id("provider"), json!({}))?;
 
-    let rocks: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let rocks: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         &case.indexes,
         RocksIndexOptions::new(
             false,
@@ -1212,7 +1209,7 @@ async fn graph(case: &Case, faults: Option<Arc<Faults>>) -> Result<Graph> {
             RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
         ),
     ));
-    let indexes: Arc<dyn ComputationIndexProvider> = match &faults {
+    let indexes: Arc<dyn IndexProvider> = match &faults {
         Some(faults) => Arc::new(FaultIndexes {
             inner: rocks,
             faults: faults.clone(),
@@ -1347,7 +1344,7 @@ fn query_factory_for_builder() -> Result<Arc<dyn ComponentFactory>> {
 }
 
 async fn start(graph: &Graph) -> Result<()> {
-    let inspector = graph.core.inspect_computation_graph()?;
+    let inspector = graph.core.inspect_graph()?;
     tokio::time::timeout(DEADLINE, graph.core.start())
         .await
         .with_context(|| {

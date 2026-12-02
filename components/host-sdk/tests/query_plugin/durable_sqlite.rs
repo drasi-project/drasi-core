@@ -217,7 +217,7 @@ impl Graph {
             coordinator.clone(),
             None,
         )?;
-        let bound: Arc<dyn ComputationBootstrapProvider> = match gate {
+        let bound: Arc<dyn SubscriberBootstrapProvider> = match gate {
             Some(gate) => Arc::new(super::lifecycle::PausedProvider {
                 inner: provider.clone(),
                 gate,
@@ -227,7 +227,7 @@ impl Graph {
         query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(bound)))?;
         query.prepare_processing().await?;
         let query = core
-            .add_computation_component(
+            .add_component(
                 ComponentAddition::new(
                     component_name()?,
                     ConstructedComponent::transformer(Box::new(query)),
@@ -240,7 +240,7 @@ impl Graph {
             )
             .await?;
         let source = core
-            .add_computation_component(
+            .add_component(
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("results")
                         .expect("fixture component name"),
@@ -253,7 +253,7 @@ impl Graph {
         let received = Arc::new(Mutex::new(Vec::new()));
         let changed = Arc::new(Notify::new());
         let sink = core
-            .add_computation_component(
+            .add_component(
                 ComponentAddition::new(
                     drasi_lib::graph::ComponentName::try_new("sqlite")
                         .expect("fixture component name"),
@@ -297,7 +297,7 @@ impl Graph {
                 .dependencies
                 .insert("catalog".into(), vec![resource.clone()]);
             let outlet = core
-                .add_computation_component(
+                .add_component(
                     ComponentAddition::from_specification(
                         ComponentName::try_new("query-results")?,
                         specification,
@@ -487,7 +487,7 @@ async fn snapshot_live_reopen() -> Result<()> {
     let first = async {
         let report = graph
             .core
-            .computation_control()?
+            .graph_control()?
             .recovery_report(RecoveryRequirement {
                 consumer: graph.query.id().clone(),
                 scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),

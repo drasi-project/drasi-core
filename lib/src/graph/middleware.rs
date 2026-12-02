@@ -25,7 +25,7 @@ use std::{
 use anyhow::Context;
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     in_memory_index::in_memory_element_index::InMemoryElementIndex,
     interface::ElementIndex,
     middleware::{MiddlewareContainer, MiddlewareTypeRegistry, SourceMiddlewarePipeline},
@@ -35,8 +35,8 @@ use tokio::sync::Notify;
 
 use super::middleware_recovery::TransformStore as MiddlewareStore;
 use super::{
-    ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentId, ComponentRole,
-    ComponentSpecification, ComputationComponent, ConfigurationField, ConfigurationSchema,
+    Component, ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentId,
+    ComponentRole, ComponentSpecification, ConfigurationField, ConfigurationSchema,
     ConfigurationType, ConfigurationValue, ConstructedComponent, ConstructionContext,
     DurableMiddlewareOptions, FactoryDescriptor, GraphChangeCodec, GraphProducerIdentity,
     GraphProducerProgress, ImplementationIdentity, InputEnvelope, MiddlewareRecoveryError,
@@ -342,7 +342,7 @@ impl MiddlewareTransformer {
     pub async fn new_durable(
         definition: MiddlewareTransformerDefinition,
         registry: Arc<MiddlewareTypeRegistry>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         options: DurableMiddlewareOptions,
     ) -> anyhow::Result<Self> {
         let scope = options.graph_id.clone();
@@ -352,7 +352,7 @@ impl MiddlewareTransformer {
     async fn new_durable_scoped(
         definition: MiddlewareTransformerDefinition,
         registry: Arc<MiddlewareTypeRegistry>,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         options: DurableMiddlewareOptions,
         scope: String,
     ) -> anyhow::Result<Self> {
@@ -526,7 +526,7 @@ fn middleware_description(
 }
 
 #[async_trait]
-impl ComputationComponent for MiddlewareTransformer {
+impl Component for MiddlewareTransformer {
     fn description(&self) -> crate::graph::ComponentDescription {
         middleware_description(self.descriptor(), self.durable.is_some())
     }

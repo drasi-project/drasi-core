@@ -26,11 +26,11 @@ use redis::aio::MultiplexedConnection;
 
 use crate::{GarnetCheckpointStore, GarnetSessionState};
 
-pub(super) struct ComputationCheckpointStore {
+pub(super) struct ScopedCheckpointStore {
     inner: GarnetCheckpointStore,
 }
 
-impl ComputationCheckpointStore {
+impl ScopedCheckpointStore {
     pub(super) fn new(
         partition: &StorageScope,
         component_id: &ComponentId,
@@ -44,7 +44,7 @@ impl ComputationCheckpointStore {
 }
 
 #[async_trait]
-impl CheckpointStore for ComputationCheckpointStore {
+impl CheckpointStore for ScopedCheckpointStore {
     fn is_persistent(&self) -> bool {
         true
     }

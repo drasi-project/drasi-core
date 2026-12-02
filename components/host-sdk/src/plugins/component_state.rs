@@ -198,14 +198,14 @@ unsafe extern "C" fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_core::graph::InMemoryComputationProvider;
+    use drasi_core::graph::InMemoryIndexProvider;
     use drasi_plugin_sdk::{ComponentStateService, StateFailureKind};
 
     #[tokio::test]
     async fn the_service_round_trips_commits_refusals_and_closure() -> anyhow::Result<()> {
         let binding = ComponentStateBinding::new(
             ComponentState::open(
-                &InMemoryComputationProvider,
+                &InMemoryIndexProvider,
                 "graph",
                 &drasi_lib::graph::ComponentId::try_new("00000000-0000-0000-0000-000000000901")?,
             )

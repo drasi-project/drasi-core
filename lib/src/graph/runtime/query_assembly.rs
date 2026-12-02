@@ -138,8 +138,7 @@ impl Runtime {
                         if input.component.as_id().is_none() {
                             continue;
                         }
-                        let pending =
-                            ComputationPipelineBuilder::pending_graph_endpoint(query, input.id()?)?;
+                        let pending = PipelineBuilder::pending_graph_endpoint(query, input.id()?)?;
                         if publication
                             .desired
                             .unbound_relationships
@@ -390,7 +389,7 @@ impl Runtime {
             .bootstrap_provider
             .as_ref()
             .and_then(crate::config::ComponentReference::as_id)
-            .map(|provider| ComputationPipelineBuilder::seed_relationship(id, provider));
+            .map(|provider| PipelineBuilder::seed_relationship(id, provider));
         let graph_inputs: BTreeMap<_, _> = original
             .inputs
             .iter()
@@ -696,7 +695,7 @@ impl Runtime {
             self.config
                 .index_providers
                 .resolve(config.storage_backend.as_ref())?;
-            let mut builder = ComputationPipelineBuilder::new(
+            let mut builder = PipelineBuilder::new(
                 &publication.desired.id,
                 Arc::from(self.config.id.as_str()),
                 self.middleware.clone(),

@@ -7,7 +7,7 @@
 // CONDITIONS OF ANY KIND, either express or implied. See the License for the
 // specific language governing permissions and limitations under the License.
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::pipe_profiles as profiles;
 
 use std::{
@@ -18,8 +18,8 @@ use std::{
 };
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use profiles::{timed_event, Profile};
 
 #[derive(Default)]
@@ -86,7 +86,7 @@ impl Drop for Stage {
 }
 
 #[async_trait]
-impl ComputationComponent for Stage {
+impl Component for Stage {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -227,7 +227,7 @@ async fn matrix() {
         for outgoing in Profile::ALL {
             for factory_mask in 0..8 {
                 let evidence = Arc::new(Evidence::default());
-                let mut builder = ComputationGraph::builder("foundation-matrix");
+                let mut builder = Graph::builder("foundation-matrix");
                 for (bit, role) in
                     [ComponentRole::Source, ComponentRole::Transformer, ComponentRole::Sink]
                         .into_iter()

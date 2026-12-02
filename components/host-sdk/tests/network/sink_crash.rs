@@ -8,9 +8,9 @@
 //! state store provided.
 
 use super::*;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_core::models::{ElementMetadata, ElementReference};
-use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use std::{io::Write, num::NonZeroUsize};
 
 const SOURCE_ID: &str = "00000000-0000-0000-0000-000000000c01";
@@ -32,7 +32,7 @@ fn crash_definition() -> QosChannelDefinition {
 }
 
 async fn crash_journal(root: &Path) -> Result<Arc<QosChannel>> {
-    let provider = RocksDbComputationProvider::new(
+    let provider = RocksDbGraphIndexProvider::new(
         root.join("journal"),
         RocksIndexOptions::new(false, false, Default::default()),
     );
@@ -70,7 +70,7 @@ struct Silent {
     descriptor: ComponentDescriptor,
 }
 #[async_trait::async_trait]
-impl ComputationComponent for Silent {
+impl Component for Silent {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -182,11 +182,7 @@ async fn destination(grpc: bool, effects: Effects) -> Result<SocketAddr> {
     Ok(address)
 }
 
-fn crash_graph(
-    grpc: bool,
-    channel: &Arc<QosChannel>,
-    address: SocketAddr,
-) -> Result<ComputationGraph> {
+fn crash_graph(grpc: bool, channel: &Arc<QosChannel>, address: SocketAddr) -> Result<Graph> {
     let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
     let (kind, configuration) = if grpc {
         (
@@ -217,7 +213,7 @@ fn sink_graph(
     configuration: Value,
     channel: &Arc<QosChannel>,
     pipe: QosPipeConfig,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let plugin = plugin(kind)?;
     let factory = plugin
         .factories()
@@ -227,7 +223,7 @@ fn sink_graph(
         .clone();
     let resource = ResourceId::try_new("journal")?;
     let source = Endpoint::new(ComponentId::try_new(SOURCE_ID)?, PortId::try_new("out")?);
-    Ok(ComputationGraph::builder("sink-crash")
+    Ok(Graph::builder("sink-crash")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -371,7 +367,7 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
         let mut definition = crash_definition();
         definition.capacity = NonZeroUsize::new(2).expect("capacity");
         definition.retention = RetentionPolicy::PruneOldest;
-        let provider = RocksDbComputationProvider::new(
+        let provider = RocksDbGraphIndexProvider::new(
             directory.path().join("journal"),
             RocksIndexOptions::new(false, false, Default::default()),
         );

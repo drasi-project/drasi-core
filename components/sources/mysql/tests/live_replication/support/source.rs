@@ -127,7 +127,7 @@ impl MySqlSource {
 }
 
 #[async_trait]
-impl ComputationComponent for MySqlSource {
+impl Component for MySqlSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         description(self.declared, self.inner.descriptor())
     }

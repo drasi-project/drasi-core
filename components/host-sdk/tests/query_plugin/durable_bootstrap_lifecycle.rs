@@ -43,7 +43,7 @@ pub(super) struct PausedProvider {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for PausedProvider {
+impl SubscriberBootstrapProvider for PausedProvider {
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
         self.inner.validate_query_scope(instance, graph, query)
     }
@@ -59,13 +59,10 @@ impl ComputationBootstrapProvider for PausedProvider {
                 || self.inner.has_pending_snapshot()?,
         )
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let mut snapshot = self.inner.snapshot_with_state(state).await?;
         let gate = self.gate.clone();
         snapshot.changes = Box::pin(futures::stream::try_unfold(
@@ -102,7 +99,7 @@ fn query(
     indexes: &Path,
     text: &str,
     generation: u64,
-    bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
 ) -> Result<PluginComponentProxy> {
     let mut query = factory()?.create_component_with_processing(
         component_id()?,

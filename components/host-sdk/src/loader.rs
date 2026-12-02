@@ -142,7 +142,7 @@ impl PluginLoader {
 }
 
 /// Load a single plugin library. A library that does not export the
-/// computation plugin ABI is refused as an unsupported plugin ABI.
+/// plugin ABI is refused as an unsupported plugin ABI.
 pub fn load_plugin_from_path(path: &Path) -> anyhow::Result<LoadedPlugin> {
     let library = Arc::new(unsafe {
         Library::new(path)

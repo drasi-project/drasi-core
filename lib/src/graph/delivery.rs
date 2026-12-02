@@ -12,7 +12,7 @@ use std::{collections::VecDeque, num::NonZeroUsize};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationQueryError, ComputationTransaction},
+    graph::{IndexBundle, QueryExecutionError, Transaction},
     interface::IndexError,
 };
 use serde::{Deserialize, Serialize};
@@ -324,7 +324,7 @@ impl Ledger {
 /// until deliver succeeds. No worker, retry, hashing or storage is added to
 /// ordinary sinks. Serialize calls and await shutdown before opening a replacement.
 pub struct DeliveryRunner {
-    transaction: ComputationTransaction,
+    transaction: Transaction,
     scope: DeliveryScope,
     codec: EnvelopeCodec,
     options: DeliveryOptions,
@@ -335,7 +335,7 @@ pub struct DeliveryRunner {
 impl DeliveryRunner {
     pub fn new(
         scope: DeliveryScope,
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: EnvelopeCodec,
         options: DeliveryOptions,
     ) -> anyhow::Result<Self> {
@@ -351,7 +351,7 @@ impl DeliveryRunner {
             "delivery progress needs an asynchronous cleanup owner"
         );
         Ok(Self {
-            transaction: ComputationTransaction::try_new(indexes)?,
+            transaction: Transaction::try_new(indexes)?,
             scope,
             codec,
             options,
@@ -364,7 +364,7 @@ impl DeliveryRunner {
     /// external progress cannot be reinterpreted as transactional-state progress.
     pub fn new_transactional(
         scope: DeliveryScope,
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: EnvelopeCodec,
         options: DeliveryOptions,
     ) -> anyhow::Result<Self> {
@@ -547,7 +547,7 @@ impl DeliveryRunner {
             .await;
         match result {
             Ok(()) => Ok(DeliveryAttempt::Complete),
-            Err(ComputationQueryError::Index(IndexError::Other(error)))
+            Err(QueryExecutionError::Index(IndexError::Other(error)))
                 if !self.transaction.recovery_required() =>
             {
                 match error.downcast::<DeliveryError>() {
@@ -555,11 +555,9 @@ impl DeliveryRunner {
                         DeliveryError::Handling { source, .. } => {
                             Ok(DeliveryAttempt::Failed(source))
                         }
-                        error => Err(ComputationQueryError::Index(IndexError::other(error)).into()),
+                        error => Err(QueryExecutionError::Index(IndexError::other(error)).into()),
                     },
-                    Err(error) => {
-                        Err(ComputationQueryError::Index(IndexError::Other(error)).into())
-                    }
+                    Err(error) => Err(QueryExecutionError::Index(IndexError::Other(error)).into()),
                 }
             }
             Err(error) => Err(error.into()),

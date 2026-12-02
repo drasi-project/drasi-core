@@ -12,11 +12,11 @@ use std::{
 use anyhow::Context;
 use drasi_contracts::{PhysicalClock, PortId, ScheduledRequest, ScheduledWork};
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference},
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_plugin_sdk as sdk;
 use futures::FutureExt;
@@ -33,7 +33,7 @@ impl PhysicalClock for Clock {
 
 fn binding(path: &Path, clock: Arc<Clock>) -> anyhow::Result<ProcessingBinding> {
     ProcessingBinding::new(
-        Arc::new(RocksDbComputationProvider::new(
+        Arc::new(RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(
                 false,
@@ -286,7 +286,7 @@ async fn scheduled_rollback_and_completion_multi_thread() -> anyhow::Result<()> 
 async fn scheduled_service_rejects_unnegotiated_requests_and_volatile_storage() -> anyhow::Result<()>
 {
     let memory = ProcessingBinding::new(
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         "graph".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
@@ -300,7 +300,7 @@ async fn scheduled_service_rejects_unnegotiated_requests_and_volatile_storage() 
 
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        Arc::new(RocksDbComputationProvider::new(
+        Arc::new(RocksDbGraphIndexProvider::new(
             directory.path(),
             RocksIndexOptions::new(
                 false,

@@ -56,7 +56,7 @@ struct Feed {
 }
 
 #[async_trait::async_trait]
-impl drasi_lib::graph::ComputationComponent for Feed {
+impl drasi_lib::graph::Component for Feed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

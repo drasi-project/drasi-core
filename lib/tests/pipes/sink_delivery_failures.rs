@@ -10,12 +10,12 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use std::{
     collections::{BTreeMap, VecDeque},
     future::Future,
@@ -37,7 +37,7 @@ struct ChannelSource {
 }
 
 #[async_trait]
-impl ComputationComponent for ChannelSource {
+impl Component for ChannelSource {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -83,7 +83,7 @@ struct ScriptedSink {
 }
 
 #[async_trait]
-impl ComputationComponent for ScriptedSink {
+impl Component for ScriptedSink {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared().with_permanent_failure(self.policy)
     }
@@ -133,15 +133,12 @@ struct Fixture {
     gate: Arc<Notify>,
 }
 
-fn fixture(
-    policy: PermanentFailurePolicy,
-    script: &[(u64, &[Step])],
-) -> Result<(ComputationGraph, Fixture)> {
+fn fixture(policy: PermanentFailurePolicy, script: &[(u64, &[Step])]) -> Result<(Graph, Fixture)> {
     let (input, receiver) = mpsc::channel(8);
     let record = Arc::new(Mutex::new(Record::default()));
     let (attempts, observed_attempts) = watch::channel(0);
     let gate = Arc::new(Notify::new());
-    let graph = ComputationGraph::builder("sink-delivery-failures")
+    let graph = Graph::builder("sink-delivery-failures")
         .fixture_source(Box::new(ChannelSource {
             descriptor: descriptor(&id(SOURCE), &[], &["out"]),
             input: receiver,
@@ -175,7 +172,7 @@ fn fixture(
 }
 
 /// Runs the started graph while `check` drives it, then cancels the run.
-async fn running<F, Fut>((mut graph, fixture): (ComputationGraph, Fixture), check: F)
+async fn running<F, Fut>((mut graph, fixture): (Graph, Fixture), check: F)
 where
     F: FnOnce(GraphControl, Fixture) -> Fut,
     Fut: Future<Output = Fixture>,

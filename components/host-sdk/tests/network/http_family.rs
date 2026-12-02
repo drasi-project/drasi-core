@@ -543,7 +543,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 Some(Scope {
                     instance_id: "http-family".into(),
                     graph_id: core
-                        .computation_control()?
+                        .graph_control()?
                         .desired_snapshot()
                         .id
                         .to_string(),
@@ -553,7 +553,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 served(),
             )?;
             let pipeline = core
-                .computation_pipeline()?
+                .pipeline()?
                 .graph_source(output)?
                 .query_bootstrap(&query_id, snapshot)?
                 .query(
@@ -566,7 +566,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 );
             core.add_components(pipeline.build()?).await?;
             let query_port = PortId::try_new("out")?;
-            let query_stream = core.computation_control()?.desired_snapshot().nodes.iter()
+            let query_stream = core.graph_control()?.desired_snapshot().nodes.iter()
                 .find(|node| node.descriptor.id() == &query_id)
                 .and_then(|node| node.output_streams.get(&query_port))
                 .cloned()

@@ -296,11 +296,7 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         .await?;
     let result = async {
         core.start().await?;
-        let graph_id = core
-            .computation_control()?
-            .desired_snapshot()
-            .id
-            .to_string();
+        let graph_id = core.graph_control()?.desired_snapshot().id.to_string();
         let source_port = free_port();
         let sse_port = free_port();
         let source_plugin = if statically_linked {
@@ -369,14 +365,14 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
                     endpoint(source_id.as_str(), "out")?,
                     endpoint(query_id.as_str(), "in")?,
                 );
-                let mut builder = ComputationGraph::builder(graph_id.as_str());
+                let mut builder = Graph::builder(graph_id.as_str());
                 for (id, role, handle) in [
                     (
                         indexes_id,
                         ResourceRole::IndexBackend,
                         drasi_lib::graph::QueryIndexProviderResource::handle(
                             ResourceRole::IndexBackend,
-                            Arc::new(InMemoryComputationProvider),
+                            Arc::new(InMemoryIndexProvider),
                         ),
                     ),
                     (
@@ -679,11 +675,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         .await?;
     let result = async {
         core.start().await?;
-        let graph_id = core
-            .computation_control()?
-            .desired_snapshot()
-            .id
-            .to_string();
+        let graph_id = core.graph_control()?.desired_snapshot().id.to_string();
         let (facilities_port, rooms_port, ui_port, mirror_port) =
             (free_port(), free_port(), free_port(), free_port());
         let source_plugin = if statically_linked {
@@ -723,7 +715,7 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
                         json!({"host": "127.0.0.1", "port": port, "heartbeatIntervalMs": 25}),
                     )
                 };
-                ComputationGraph::builder(graph_id.as_str())
+                Graph::builder(graph_id.as_str())
                     .component(
                         drasi_lib::graph::ComponentName::try_new("facilities-db")?,
                         source_spec(&facilities_id, "facilities-db", facilities_port)?,
@@ -798,21 +790,17 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         drop(ui);
 
         // Rebind: ui now takes a different producer's output instead.
-        let control = core.computation_control()?;
+        let control = core.graph_control()?;
         let generation = |name: &str| -> Result<ComponentGeneration> {
             Ok(control.observed().components[&id(name)?].generation)
         };
         let (ui_generation, mirror_generation) = (generation("ui")?, generation("mirror")?);
         let rooms_source = source.clone();
-        let graph_id = core
-            .computation_control()?
-            .desired_snapshot()
-            .id
-            .to_string();
+        let graph_id = core.graph_control()?.desired_snapshot().id.to_string();
         core.create_components(move |ids| {
             (|| -> Result<ComponentBatch> {
                 let rooms_id = ids.allocate()?;
-                ComputationGraph::builder(graph_id)
+                Graph::builder(graph_id)
                     .component(
                         ComponentName::try_new("rooms-db")?,
                         rooms_source.specification(

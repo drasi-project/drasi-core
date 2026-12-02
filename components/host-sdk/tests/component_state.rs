@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::models::{Element, ElementMetadata, ElementReference, SourceChange};
 use drasi_host_sdk::plugins::{PluginComponentProxy, PluginLibrary, PluginServices};
-use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::{self as sdk};
 use std::{
@@ -120,8 +120,8 @@ impl sdk::PluginSink for Sink {
     }
 }
 
-fn provider(directory: &Path) -> RocksDbComputationProvider {
-    RocksDbComputationProvider::new(
+fn provider(directory: &Path) -> RocksDbGraphIndexProvider {
+    RocksDbGraphIndexProvider::new(
         directory,
         RocksIndexOptions::new(false, false, Default::default()),
     )

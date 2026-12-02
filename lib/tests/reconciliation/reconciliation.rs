@@ -14,11 +14,11 @@
 
 #![cfg(test)]
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use std::{
     collections::{BTreeMap, BTreeSet},
     result::Result,
@@ -66,7 +66,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -124,7 +124,7 @@ impl Drop for Sink {
     }
 }
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -356,7 +356,7 @@ async fn replace_sink_at_safe_boundary() {
         received,
         [("old", original), ("new", SinkVariant::new(new.clone()))],
     ));
-    let mut graph = ComputationGraph::builder("replace")
+    let mut graph = Graph::builder("replace")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -476,7 +476,7 @@ async fn sustained_multihop_fanout_churn() {
     let stable = Arc::new(Calls::default());
     let (source, input) = source(upstream.clone());
     let (received, mut outputs) = mpsc::channel(8);
-    let mut graph = ComputationGraph::builder("sustained-fanout")
+    let mut graph = Graph::builder("sustained-fanout")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -715,7 +715,7 @@ async fn add_remove_preserves_stable_indices() {
     let original = Arc::new(Calls::default());
     let (source, input) = source(upstream.clone());
     let (received, mut output_rx) = mpsc::channel(16);
-    let mut graph = ComputationGraph::builder("live-topology")
+    let mut graph = Graph::builder("live-topology")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -853,7 +853,7 @@ async fn rebind_revokes_old_sender_after_handling_admitted_work_without_restarti
     let (source, input) = source(upstream.clone());
     let (received, mut output_rx) = mpsc::channel(8);
     let senders = Arc::new(Mutex::new(Vec::new()));
-    let mut graph = ComputationGraph::builder("rebind")
+    let mut graph = Graph::builder("rebind")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -961,7 +961,7 @@ async fn permissible_orphan_is_visible_exportable_and_can_be_rebound() {
         orphan_permitted: true,
         ..RelationshipPolicy::default()
     };
-    let mut graph = ComputationGraph::builder("orphan")
+    let mut graph = Graph::builder("orphan")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -1116,7 +1116,7 @@ async fn drain_waits_for_handling_and_failed_cleanup_retains_desired_ownership_f
         received,
     );
     consumer.gate = Some(gate.clone());
-    let mut graph = ComputationGraph::builder("drain")
+    let mut graph = Graph::builder("drain")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -1230,7 +1230,7 @@ async fn acceptance_only_sink_rejects_handled_drain_before_any_lifecycle_change(
         received,
     );
     consumer.accepted = true;
-    let mut graph = ComputationGraph::builder("accepted")
+    let mut graph = Graph::builder("accepted")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -1501,7 +1501,7 @@ async fn retryable_creation_is_reconstructed_but_terminal_failure_requires_spec_
         let (received, mut output_rx) = mpsc::channel(8);
         let factory = Arc::new(Factory::new(calls.clone(), received));
         let (source, input) = source(Arc::new(Calls::default()));
-        let mut graph = ComputationGraph::builder("creation-retry")
+        let mut graph = Graph::builder("creation-retry")
             .source(
                 drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
                 source,
@@ -1595,7 +1595,7 @@ async fn supported_in_place_update_changes_behavior_without_reconstruction_or_up
     let (received, mut output_rx) = mpsc::channel(8);
     let factory = Arc::new(Factory::new(calls.clone(), received));
     let (source, input) = source(upstream.clone());
-    let mut graph = ComputationGraph::builder("in-place")
+    let mut graph = Graph::builder("in-place")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -1682,7 +1682,7 @@ async fn pending_reconfiguration_keeps_disjoint_lifecycle_and_caller_cancellatio
     let (received, mut output_rx) = mpsc::channel(8);
     let factory = Arc::new(Factory::new(calls.clone(), received.clone()));
     let (source, input) = source(Arc::new(Calls::default()));
-    let mut graph = ComputationGraph::builder("owned-reconfiguration")
+    let mut graph = Graph::builder("owned-reconfiguration")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -1866,7 +1866,7 @@ async fn force_cancellation_joins_owned_reconfiguration_and_defers_reactivation(
     let (received, _output) = mpsc::channel(8);
     let factory = Arc::new(Factory::new(calls.clone(), received));
     let (source, _input) = source(Arc::default());
-    let mut graph = ComputationGraph::builder("forced-reconfiguration")
+    let mut graph = Graph::builder("forced-reconfiguration")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -1986,7 +1986,7 @@ async fn retired_component_faults_fence_only_the_affected_replacement() {
     let (received, mut output_rx) = mpsc::channel(8);
     let factory = Arc::new(Factory::new(calls.clone(), received.clone()));
     let (source, input) = source(Arc::new(Calls::default()));
-    let mut graph = ComputationGraph::builder("owned-retirement")
+    let mut graph = Graph::builder("owned-retirement")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -2136,7 +2136,7 @@ async fn resource_metadata_destruction_is_owned_and_quarantines_its_generation()
     let factory = Arc::new(Factory::new(calls, received.clone()));
     let (source, input) = source(Arc::default());
     let tasks = Arc::new(Mutex::new(Vec::new()));
-    let mut graph = ComputationGraph::builder("owned-metadata-retirement")
+    let mut graph = Graph::builder("owned-metadata-retirement")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -2298,7 +2298,7 @@ async fn reconfiguration_and_metadata_panics_quarantine_only_the_changed_generat
         let (received, mut output_rx) = mpsc::channel(8);
         let factory = Arc::new(Factory::new(calls.clone(), received.clone()));
         let (source, input) = source(Arc::new(Calls::default()));
-        let mut graph = ComputationGraph::builder("reconfiguration-fault")
+        let mut graph = Graph::builder("reconfiguration-fault")
             .source(
                 drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
                 source,
@@ -2428,7 +2428,7 @@ async fn owned_preflight_panics_leave_the_previous_topology_and_traffic_usable()
     let (received, mut output_rx) = mpsc::channel(8);
     let factory = Arc::new(Factory::new(calls.clone(), received));
     let (source, input) = source(Arc::new(Calls::default()));
-    let mut graph = ComputationGraph::builder("owned-preflight")
+    let mut graph = Graph::builder("owned-preflight")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -2559,7 +2559,7 @@ async fn owned_pipe_faults_do_not_terminate_disjoint_lifecycle_work() {
     let (source, _input) = source(Arc::new(Calls::default()));
     let (received, _output) = mpsc::channel(8);
     let healthy = Arc::new(Calls::default());
-    let mut graph = ComputationGraph::builder("owned-pipe")
+    let mut graph = Graph::builder("owned-pipe")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -2721,7 +2721,7 @@ async fn retained_backlog_boundaries() {
         if remove {
             consumer.gate = Some(gate.clone());
         }
-        let mut graph = ComputationGraph::builder("retained-boundary")
+        let mut graph = Graph::builder("retained-boundary")
             .source(
                 drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
                 source,
@@ -2844,7 +2844,7 @@ struct GatedTransform {
     sequence: u64,
 }
 #[async_trait]
-impl ComputationComponent for GatedTransform {
+impl Component for GatedTransform {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2876,7 +2876,7 @@ async fn drain_multi_hop_backlog() {
     let (source, input) = source(Arc::new(Calls::default()));
     let (received, mut output_rx) = mpsc::channel(8);
     let gate = Arc::new(Gate::default());
-    let mut graph = ComputationGraph::builder("multi-hop-drain")
+    let mut graph = Graph::builder("multi-hop-drain")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -3041,7 +3041,7 @@ async fn partial_resource_cleanup_keeps_revoked_bindings_quiesced_until_explicit
     let (received, mut output_rx) = mpsc::channel(8);
     let clean_a = Arc::new(AtomicUsize::new(0));
     let clean_b = Arc::new(AtomicUsize::new(0));
-    let mut builder = ComputationGraph::builder("resource-replacement")
+    let mut builder = Graph::builder("resource-replacement")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -3346,7 +3346,7 @@ struct FiniteSource {
     emit: bool,
 }
 #[async_trait]
-impl ComputationComponent for FiniteSource {
+impl Component for FiniteSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -3406,7 +3406,7 @@ async fn exhausted_source_restart_and_replacement_resume_its_consumer_and_closed
         ),
         ("live", live),
     ]));
-    let mut graph = ComputationGraph::builder("restart-exhausted")
+    let mut graph = Graph::builder("restart-exhausted")
         .component(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             factory.specification("finite"),
@@ -3513,7 +3513,7 @@ async fn replacing_a_producer_with_a_new_stream_starts_an_independent_sequence()
         ("fresh", replacement),
     ]));
     let (received, mut output_rx) = mpsc::channel(8);
-    let mut graph = ComputationGraph::builder("new-stream")
+    let mut graph = Graph::builder("new-stream")
         .component(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             factory.specification("original"),
@@ -3599,7 +3599,7 @@ async fn replacing_a_producer_with_a_new_stream_starts_an_independent_sequence()
 async fn binding_generations_do_not_regress_after_live_rebinds_and_a_new_run() {
     let (source, input) = source(Arc::new(Calls::default()));
     let (received, _output) = mpsc::channel(1);
-    let mut graph = ComputationGraph::builder("binding-generations")
+    let mut graph = Graph::builder("binding-generations")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -3734,7 +3734,7 @@ async fn startup_timeout_after_commit_returns_the_committed_report() {
         received,
         [("old", SinkVariant::new(Arc::default())), ("new", replacement)],
     ));
-    let mut graph = ComputationGraph::builder("committed-startup")
+    let mut graph = Graph::builder("committed-startup")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -3874,7 +3874,7 @@ struct StallingService {
     gate: Arc<Gate>,
 }
 #[async_trait]
-impl ComputationComponent for StallingService {
+impl Component for StallingService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -3900,7 +3900,7 @@ impl ComputationComponent for StallingService {
     }
 }
 #[async_trait]
-impl ComputationService for StallingService {
+impl Service for StallingService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -3924,7 +3924,7 @@ async fn committed_reconciliation_ignores_disjoint_pending_start() {
         calls: late.clone(),
         received: received.clone(),
     });
-    let mut graph = ComputationGraph::builder("committed-settle")
+    let mut graph = Graph::builder("committed-settle")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -4097,7 +4097,7 @@ async fn supplied_component_receives_declared_bindings_only_when_opted_in() {
         calls.binds_inputs.store(opted_in, Ordering::SeqCst);
         let (source, input) = source(Arc::new(Calls::default()));
         let (received, mut output_rx) = mpsc::channel(8);
-        let mut graph = ComputationGraph::builder("supplied-bindings")
+        let mut graph = Graph::builder("supplied-bindings")
             .source(
                 drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
                 source,
@@ -4168,7 +4168,7 @@ async fn failed_input_binding_fails_the_operation_instead_of_being_ignored() {
     calls.fail_bind_inputs.store(true, Ordering::SeqCst);
     let (source, _input) = source(Arc::new(Calls::default()));
     let (received, _output_rx) = mpsc::channel(8);
-    let mut graph = ComputationGraph::builder("failed-bindings")
+    let mut graph = Graph::builder("failed-bindings")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,
@@ -4227,7 +4227,7 @@ async fn binding_factory_gets_declared_inputs_and_is_replaced_when_they_change()
         let factory = Factory::new(calls.clone(), received);
         let factory = Arc::new(if binds { factory.binding() } else { factory });
         let (source, _input) = source(Arc::new(Calls::default()));
-        let mut graph = ComputationGraph::builder("factory-bindings")
+        let mut graph = Graph::builder("factory-bindings")
             .source(
                 drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
                 source,
@@ -4311,7 +4311,7 @@ async fn binding_factory_starts_with_empty_inputs_then_acquires_its_binding() {
     let (received, _output_rx) = mpsc::channel(8);
     let factory = Arc::new(Factory::new(calls.clone(), received).binding());
     let (source, _input) = source(Arc::new(Calls::default()));
-    let mut graph = ComputationGraph::builder("pending-factory-input")
+    let mut graph = Graph::builder("pending-factory-input")
         .source(
             drasi_lib::ComponentName::try_new("source").expect("fixture component name"),
             source,

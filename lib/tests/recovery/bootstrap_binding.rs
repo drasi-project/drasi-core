@@ -115,7 +115,7 @@ fn source(
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> ComponentDescription {
         self.description.clone()
     }
@@ -156,7 +156,7 @@ fn consumer(input: BootstrapInputDescription) -> Consumer {
 }
 
 #[async_trait]
-impl ComputationComponent for Consumer {
+impl Component for Consumer {
     fn description(&self) -> ComponentDescription {
         self.description.clone()
     }
@@ -202,18 +202,17 @@ async fn shared_cut_refuses_independent_reads_but_not_an_unused_or_live_only_inp
             ],
         )
         .unwrap();
-        let mut builder =
-            ComputationGraph::builder("shared-cut").fixture_sink(Box::new(Consumer {
-                description: ComponentDescription::undeclared()
-                    .with_bootstrap_ports(
-                        &desc,
-                        BootstrapInputDescription::BOUNDED,
-                        BootstrapOutputDescription::UNDECLARED,
-                    )
-                    .with_upstream_initial_state(true)
-                    .with_shared_input_cut(),
-                descriptor: desc,
-            }));
+        let mut builder = Graph::builder("shared-cut").fixture_sink(Box::new(Consumer {
+            description: ComponentDescription::undeclared()
+                .with_bootstrap_ports(
+                    &desc,
+                    BootstrapInputDescription::BOUNDED,
+                    BootstrapOutputDescription::UNDECLARED,
+                )
+                .with_upstream_initial_state(true)
+                .with_shared_input_cut(),
+            descriptor: desc,
+        }));
         for (number, name) in [(SOURCE, "a"), (SOURCE + 10, "b")] {
             let desc = ComponentDescriptor::try_new(
                 id(number),
@@ -268,7 +267,7 @@ fn provider_to_consumer() -> EdgeDefinition {
 }
 
 /// Deploy `graph`, then hand its observation to `check`.
-async fn observe(mut graph: ComputationGraph, check: impl FnOnce(&ObservedGraph)) {
+async fn observe(mut graph: Graph, check: impl FnOnce(&ObservedGraph)) {
     let run = graph.run().expect("run");
     let control = run.control();
     let (outcome, ()) = tokio::join!(run, async {
@@ -287,8 +286,8 @@ async fn observe(mut graph: ComputationGraph, check: impl FnOnce(&ObservedGraph)
 fn provider_and_source(
     provider_output: BootstrapOutputDescription,
     source_component: Source,
-) -> ComputationGraph {
-    ComputationGraph::builder("bootstrap-binding")
+) -> Graph {
+    Graph::builder("bootstrap-binding")
         .bootstrap_provider(
             fixture_support::component_name(),
             Box::new(provider(provider_output)),
@@ -467,8 +466,8 @@ async fn a_snapshot_with_other_element_identities_than_its_source_is_refused() {
 fn provider_and_consumer(
     provider_output: BootstrapOutputDescription,
     input: BootstrapInputDescription,
-) -> ComputationGraph {
-    ComputationGraph::builder("bootstrap-binding")
+) -> Graph {
+    Graph::builder("bootstrap-binding")
         .bootstrap_provider(
             fixture_support::component_name(),
             Box::new(provider(provider_output)),
@@ -509,7 +508,7 @@ async fn a_query_local_provider_serves_the_single_source_its_consumer_reads() {
         )
     };
     let graph = |binding: &str| {
-        ComputationGraph::builder("bootstrap-binding")
+        Graph::builder("bootstrap-binding")
             .bootstrap_provider(
                 fixture_support::component_name(),
                 Box::new(provider(file(binding))),
@@ -649,7 +648,7 @@ async fn a_source_relaying_a_durable_provider_to_a_quiescent_input_is_refused() 
         ElementNamespace::ServedSource,
         None,
     );
-    let graph = ComputationGraph::builder("bootstrap-binding")
+    let graph = Graph::builder("bootstrap-binding")
         .bootstrap_provider(
             fixture_support::component_name(),
             Box::new(provider(durable)),

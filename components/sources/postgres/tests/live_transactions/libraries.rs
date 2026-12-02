@@ -101,8 +101,8 @@ pub(super) fn scope(graph: &str) -> Scope {
     }
 }
 
-pub(super) fn indexes(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+pub(super) fn indexes(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -373,7 +373,7 @@ async fn open(
         return Err(error);
     }
     assert_eq!(
-        core.computation_control()?.desired_snapshot().id.as_ref(),
+        core.graph_control()?.desired_snapshot().id.as_ref(),
         ComponentBatch::GRAPH_ID
     );
     Ok((core, progress, results))
@@ -834,14 +834,14 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
 }
 
 struct PausedBootstrap {
-    inner: Arc<dyn ComputationBootstrapProvider>,
+    inner: Arc<dyn SubscriberBootstrapProvider>,
     prepared: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
     timestamps: Arc<std::sync::Mutex<Vec<u64>>>,
 }
 
 #[async_trait::async_trait]
-impl ComputationBootstrapProvider for PausedBootstrap {
+impl SubscriberBootstrapProvider for PausedBootstrap {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         self.inner.recovery_reader()
     }
@@ -851,18 +851,15 @@ impl ComputationBootstrapProvider for PausedBootstrap {
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.inner.prepare_with_state(state).await
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         anyhow::bail!("coordinated state required")
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let snapshot = self.inner.snapshot_with_state(state).await?;
         self.prepared.notify_one();
         let release = self.release.clone();
         let timestamps = self.timestamps.clone();
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             watermarks: snapshot.watermarks,
             changes: Box::pin(
                 futures::stream::once(async move {
@@ -897,7 +894,7 @@ fn bootstrap(
     plugins: &Plugins,
     database: &Database,
     owner: Arc<QuerySourceProgress>,
-) -> Result<Arc<dyn ComputationBootstrapProvider>> {
+) -> Result<Arc<dyn SubscriberBootstrapProvider>> {
     Ok(paired_provider(
         &plugins.bootstrap.bootstrap_factories()[0],
         component_id(46),

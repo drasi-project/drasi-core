@@ -5,7 +5,7 @@ use super::*;
 use anyhow::{Context, Result};
 use drasi_core::interface::{FailureMode, StorageDurability};
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_plugin_sdk::{self as sdk, Factory};
 use futures::poll;
@@ -176,7 +176,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
                 generation: 1,
             },
             &crate::plugins::PluginProcessingResource::new(Arc::new(
-                RocksDbComputationProvider::new(
+                RocksDbGraphIndexProvider::new(
                     path.join("query"),
                     RocksIndexOptions::new(
                         false,
@@ -395,7 +395,7 @@ async fn recovery_sqlite_replays_through_a_separate_binary_and_real_query_commit
 
 struct Sink(ComponentDescriptor);
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -452,7 +452,7 @@ async fn recovery_graph_requires_the_sources_own_port_view_not_a_subscribers_pro
         // Graph wiring prepares processing before capturing the recovery contract.
         let mut query = query(directory.path(), progress).await?;
         query.prepare_processing().await?;
-        let graph = ComputationGraph::builder(GRAPH)
+        let graph = Graph::builder(GRAPH)
             .source(ComponentName::try_new("source")?, Box::new(source))
             .transformer(ComponentName::try_new("query")?, Box::new(query))
             .sink(
@@ -840,7 +840,7 @@ async fn recovery_graph_source_reads_its_own_port_view_and_revokes_it_after_shut
         let mut specification =
             factory.specification(id(77), serde_json::json!({"mode":"retentionless"}))?;
         let resource = ResourceId::try_new("progress")?;
-        let mut builder = ComputationGraph::builder(GRAPH);
+        let mut builder = Graph::builder(GRAPH);
         if substituted {
             specification
                 .dependencies

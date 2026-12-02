@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::{position_policy_fixture as fixture, *};
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use std::sync::{atomic::AtomicBool, OnceLock};
 
 const GRAPH: &str = "plugin-input-progress";
@@ -101,7 +101,7 @@ fn plugin_query(
             graph_id: owner.graph_id().into(),
             generation: 1,
         },
-        &crate::plugins::PluginProcessingResource::new(Arc::new(InMemoryComputationProvider)),
+        &crate::plugins::PluginProcessingResource::new(Arc::new(InMemoryIndexProvider)),
         Some(owner),
     )
 }
@@ -358,7 +358,7 @@ mod graph_inputs {
         stops: Arc<AtomicUsize>,
     }
     #[async_trait]
-    impl ComputationComponent for Input {
+    impl Component for Input {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -493,7 +493,7 @@ mod graph_inputs {
                     )
                 };
                 let (send, receive) = mpsc::channel(1);
-                let graph = ComputationGraph::builder(GRAPH)
+                let graph = Graph::builder(GRAPH)
                     .declare_resource(ResourceSpecification {
                         id: resource.clone(),
                         role: ResourceRole::Checkpoint,
@@ -570,7 +570,7 @@ mod graph_inputs {
         stops: Arc<AtomicUsize>,
     }
     #[async_trait]
-    impl ComputationComponent for Capture {
+    impl Component for Capture {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -664,7 +664,7 @@ mod graph_inputs {
             .with_id(instance)
             .build()
             .await?;
-        let graph_control = core.computation_control()?;
+        let graph_control = core.graph_control()?;
         let graph_id = graph_control.desired_snapshot().id.to_string();
         let initial_nodes = graph_control.desired_snapshot().nodes.len();
         let source_stops = Arc::new(AtomicUsize::new(0));
@@ -708,7 +708,7 @@ mod graph_inputs {
                 )?;
             let (send, receive) = mpsc::channel(1);
             sender = Some(send);
-            let mut builder = ComputationGraph::builder(graph_id.as_str())
+            let mut builder = Graph::builder(graph_id.as_str())
                 .source(
                     ComponentName::try_new("input")?,
                     Box::new(Input {

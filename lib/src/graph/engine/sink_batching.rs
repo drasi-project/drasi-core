@@ -213,7 +213,7 @@ impl SinkBatchState {
     #[allow(clippy::too_many_arguments)]
     async fn flush(
         &mut self,
-        component: &mut Component,
+        component: &mut NodeObject,
         node: &NodeSnapshot,
         input_progress: &mut Option<Box<input_progress::InputProgress>>,
         quiesce: &mut watch::Receiver<bool>,
@@ -222,7 +222,7 @@ impl SinkBatchState {
         self.flushing = true;
         self.acknowledge().await?;
         while !self.inputs.is_empty() {
-            let Component::Sink(sink) = component else {
+            let NodeObject::Sink(sink) = component else {
                 return Err(topology("retained sink batch belongs to a non-sink"));
             };
             let policy = sink
@@ -407,7 +407,7 @@ impl SinkBatchState {
     #[allow(clippy::too_many_arguments)]
     async fn settle(
         &mut self,
-        component: &Component,
+        component: &NodeObject,
         node: &NodeSnapshot,
         operation: &'static str,
         error: anyhow::Error,
@@ -542,7 +542,7 @@ async fn next_input(
 }
 
 pub(super) async fn run(
-    component: &mut Component,
+    component: &mut NodeObject,
     node: &NodeSnapshot,
     inputs: &mut [Incoming],
     quiesce: &mut watch::Receiver<bool>,
@@ -559,7 +559,7 @@ pub(super) async fn run(
     let activity = super::super::feedback::Activity::current();
     loop {
         check_descriptor(component, node)?;
-        let Component::Sink(sink) = component else {
+        let NodeObject::Sink(sink) = component else {
             return Err(topology("batch processing requires a sink"));
         };
         let policy = sink

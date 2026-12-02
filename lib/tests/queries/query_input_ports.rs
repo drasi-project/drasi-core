@@ -269,7 +269,7 @@ struct FixtureSource {
 }
 
 #[async_trait]
-impl ComputationComponent for FixtureSource {
+impl Component for FixtureSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -312,7 +312,7 @@ struct FixtureSink {
 }
 
 #[async_trait]
-impl ComputationComponent for FixtureSink {
+impl Component for FixtureSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -537,7 +537,7 @@ impl Installed {
             .expect("query component")
             .id()
             .clone();
-        let snapshot = self.core.computation_control().unwrap().desired_snapshot();
+        let snapshot = self.core.graph_control().unwrap().desired_snapshot();
         let scheduled = QueryScheduledSourceFactory::default();
         let mut upstream: Vec<_> = snapshot
             .edges
@@ -560,7 +560,7 @@ impl Installed {
 
     /// The recorded failure, if any, of each named component.
     fn failures(&self, ids: &[&str]) -> Vec<(String, Option<String>)> {
-        let observed = self.core.computation_control().unwrap().observed();
+        let observed = self.core.graph_control().unwrap().observed();
         ids.iter()
             .map(|id| {
                 let component = self
@@ -614,7 +614,7 @@ impl Installed {
             self.values(query).await,
             self.core.get_query_status_by_name(query).await,
             self.core
-                .computation_control()
+                .graph_control()
                 .unwrap()
                 .observed()
                 .relationships

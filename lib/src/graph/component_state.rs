@@ -14,7 +14,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationTransaction, StorageDurability},
+    graph::{IndexProvider, StorageDurability, Transaction},
     interface::{ElementIndex, IndexError},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue},
 };
@@ -171,7 +171,7 @@ pub(super) async fn stage_state(
 
 enum Backend {
     Owned {
-        transaction: ComputationTransaction,
+        transaction: Transaction,
         durability: StorageDurability,
     },
     Admission(Arc<QosChannel>),
@@ -185,7 +185,7 @@ pub struct ComponentState {
 impl ComponentState {
     /// State in its own `component-state.<graph>` scope of `provider`.
     pub async fn open(
-        provider: &dyn ComputationIndexProvider,
+        provider: &dyn IndexProvider,
         graph: &str,
         component: &ComponentId,
     ) -> anyhow::Result<Self> {
@@ -195,7 +195,7 @@ impl ComponentState {
     /// State in the `<scope>.<graph>` scope of `provider`, for graph-owned
     /// records kept apart from a component's own state.
     pub(super) async fn open_scope(
-        provider: &dyn ComputationIndexProvider,
+        provider: &dyn IndexProvider,
         scope: &str,
         graph: &str,
         component: &ComponentId,
@@ -207,7 +207,7 @@ impl ComponentState {
         Ok(Self {
             backend: Backend::Owned {
                 durability: indexes.durability(),
-                transaction: ComputationTransaction::for_processing(indexes),
+                transaction: Transaction::for_processing(indexes),
             },
         })
     }
@@ -300,11 +300,11 @@ impl ComponentState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_core::graph::InMemoryComputationProvider;
+    use drasi_core::graph::InMemoryIndexProvider;
 
     async fn state() -> ComponentState {
         ComponentState::open(
-            &InMemoryComputationProvider,
+            &InMemoryIndexProvider,
             "graph",
             &crate::test_helpers::component_id(1),
         )

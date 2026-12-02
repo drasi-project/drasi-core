@@ -675,7 +675,7 @@ pub struct PluginComponentProxy {
     graph_bootstrap_bound: bool,
     /// An ordinary query's source-input bootstrap, bound at start together
     /// with any bootstrap edges from upstream components.
-    query_bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    query_bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     bootstrap_relay: Option<Arc<BootstrapRelay>>,
     /// Serves this transformer's committed output on its bootstrap output.
     snapshot_server: Option<Arc<BootstrapSnapshotServer>>,
@@ -1624,7 +1624,7 @@ impl PluginComponentProxy {
         if self.bootstrap.is_some() {
             return Ok(());
         }
-        let provider: Arc<dyn ComputationBootstrapProvider> = match (
+        let provider: Arc<dyn SubscriberBootstrapProvider> = match (
             self.query_bootstrap.clone(),
             &self.graph_bootstrap,
             &self.graph_control,
@@ -1676,7 +1676,7 @@ impl Drop for PluginComponentProxy {
 }
 
 #[async_trait]
-impl ComputationComponent for PluginComponentProxy {
+impl Component for PluginComponentProxy {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         self.description.clone()
     }
@@ -1685,7 +1685,7 @@ impl ComputationComponent for PluginComponentProxy {
     }
     fn bind_query_test_support(
         &mut self,
-        inspector: &ComputationInspector,
+        inspector: &GraphInspector,
         generation: ComponentGeneration,
     ) {
         if let Some(binding) = &mut self.query_construction {
@@ -2663,7 +2663,7 @@ impl SnapshotConsumer for PluginComponentProxy {
     }
 }
 #[async_trait]
-impl ComputationService for PluginComponentProxy {
+impl Service for PluginComponentProxy {
     async fn run(&mut self) -> anyhow::Result<()> {
         self.inner.unit(abi::operation::RUN, &[]).await
     }
@@ -2710,7 +2710,7 @@ pub(super) struct PluginTransactionalProxy {
     output: Arc<Schema>,
 }
 #[async_trait]
-impl ComputationComponent for PluginTransactionalProxy {
+impl Component for PluginTransactionalProxy {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         self.component.description()
     }

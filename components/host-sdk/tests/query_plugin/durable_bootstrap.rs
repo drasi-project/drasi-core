@@ -136,7 +136,7 @@ async fn volatile_file_bootstrap() -> Result<()> {
         component_id()?,
         json!({"query": TEXT, "bootstrap": true, "volatile": true}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(file_provider(
@@ -185,8 +185,8 @@ async fn indexed_volatile_file_bootstrap_retains_state_multi_thread() -> Result<
 struct InterruptedMemoryBootstrap(std::sync::atomic::AtomicBool);
 
 #[async_trait]
-impl ComputationBootstrapProvider for InterruptedMemoryBootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for InterruptedMemoryBootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let failing = self.0.load(std::sync::atomic::Ordering::Acquire);
         let row = if failing {
             item(10, 1)
@@ -197,7 +197,7 @@ impl ComputationBootstrapProvider for InterruptedMemoryBootstrap {
         if failing {
             changes.push(Err(anyhow::anyhow!("interrupted memory bootstrap")));
         }
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(changes)),
             watermarks: Vec::new(),
         })
@@ -212,7 +212,7 @@ async fn volatile_bootstrap_recovery() -> Result<()> {
         component_id()?,
         json!({"query": QUERY, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(provider.clone())))?;
@@ -257,7 +257,7 @@ async fn memory_file_query(
         component_id()?,
         json!({"query": query, "bootstrap": true, "volatile": true, "recovery": "auto_reset"}),
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     component
         .initialize(&crate::hooks::initialize_ctx())

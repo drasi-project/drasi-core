@@ -469,13 +469,13 @@ async fn scheduled_query_result_preserves_origin_metadata_and_snapshot() {
 #[tokio::test]
 async fn partially_started_instance_can_stop_its_successful_components() {
     use crate::graph::{
-        ComponentBatch, ComponentDescriptor, ComputationComponent, EnvelopeSource,
-        GraphChangeCodec, LifecyclePolicy, OutputEnvelope, PipeRequirements, PortDescriptor,
-        PortDirection, PortId, StreamId,
+        Component, ComponentBatch, ComponentDescriptor, EnvelopeSource, GraphChangeCodec,
+        LifecyclePolicy, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+        StreamId,
     };
     struct FailingSource(ComponentDescriptor);
     #[async_trait::async_trait]
-    impl ComputationComponent for FailingSource {
+    impl Component for FailingSource {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }

@@ -7,7 +7,7 @@ use std::{
 };
 
 use drasi_contracts::{
-    validate_identifier, validate_query_joins, ComponentId, ComputationQueryLanguage, InputBinding,
+    validate_identifier, validate_query_joins, ComponentId, GraphQueryLanguage, InputBinding,
     InputEnvelope, PortId, QueryExecutionSettings, QueryInputConfig, StreamId,
 };
 use drasi_core::{
@@ -96,13 +96,13 @@ impl QueryExecutionSettingsExt for QueryExecutionSettings {
     }
 }
 
-pub fn parser(language: ComputationQueryLanguage) -> (Arc<dyn QueryParser>, Arc<FunctionRegistry>) {
+pub fn parser(language: GraphQueryLanguage) -> (Arc<dyn QueryParser>, Arc<FunctionRegistry>) {
     match language {
-        ComputationQueryLanguage::Cypher => {
+        GraphQueryLanguage::Cypher => {
             let functions = Arc::new(FunctionRegistry::new()).with_cypher_function_set();
             (Arc::new(CypherParser::new(functions.clone())), functions)
         }
-        ComputationQueryLanguage::Gql => {
+        GraphQueryLanguage::Gql => {
             let functions = Arc::new(FunctionRegistry::new()).with_gql_function_set();
             (Arc::new(GQLParser::new(functions.clone())), functions)
         }
@@ -111,7 +111,7 @@ pub fn parser(language: ComputationQueryLanguage) -> (Arc<dyn QueryParser>, Arc<
 
 pub fn query_builder(
     query: &str,
-    language: ComputationQueryLanguage,
+    language: GraphQueryLanguage,
     execution: &QueryExecutionSettings,
     registry: Option<Arc<MiddlewareTypeRegistry>>,
 ) -> anyhow::Result<QueryBuilder> {

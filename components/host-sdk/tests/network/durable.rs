@@ -3,7 +3,7 @@
 
 use super::*;
 use async_trait::async_trait;
-use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
+use drasi_core::{graph::IndexProvider, interface::FailureMode};
 use drasi_lib::observability::ExecutionContext;
 use drasi_source_grpc::proto::admission as proto;
 use std::{future::Future, num::NonZeroUsize};
@@ -51,11 +51,11 @@ impl drasi_core::interface::SessionControl for GatedSession {
     }
 }
 fn gated_indexes(
-    original: drasi_core::graph::ComputationIndexes,
+    original: drasi_core::graph::IndexBundle,
     gate: Arc<CommitGate>,
-) -> Result<drasi_core::graph::ComputationIndexes> {
+) -> Result<drasi_core::graph::IndexBundle> {
     use drasi_core::{
-        graph::{ComputationIndexes, ComputationResource, TransactionDomain},
+        graph::{BundleResource, IndexBundle, TransactionDomain},
         interface::IndexSet,
     };
     let control: Arc<dyn drasi_core::interface::SessionControl> = Arc::new(GatedSession {
@@ -64,7 +64,7 @@ fn gated_indexes(
     });
     let domain = TransactionDomain::new(control.clone());
     let set = original.indexes();
-    Ok(ComputationIndexes::try_new(
+    Ok(IndexBundle::try_new(
         IndexSet {
             element_index: set.element_index.clone(),
             archive_index: set.archive_index.clone(),
@@ -73,18 +73,18 @@ fn gated_indexes(
             session_control: control,
         },
         Some(domain.clone()),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original
                 .checkpoint_store()
                 .expect("checkpoint store")
                 .clone(),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original.outbox_writer().expect("outbox").clone(),
             &domain,
         )),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original
                 .live_results_writer()
                 .expect("live results")
@@ -1121,7 +1121,7 @@ struct Capture {
     contexts: Arc<Mutex<Vec<ExecutionContext>>>,
 }
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1152,7 +1152,7 @@ impl EnvelopeSink for Capture {
     }
 }
 struct Harness {
-    graph: ComputationGraph,
+    graph: Graph,
     channel: Arc<QosChannel>,
     seen: Arc<Mutex<Vec<i64>>>,
     contexts: Arc<Mutex<Vec<ExecutionContext>>>,
@@ -1184,7 +1184,7 @@ impl Harness {
         let timeout_ms = gate.as_ref().map_or(2000, |(_, timeout)| *timeout);
         let gate = gate.map(|(gate, _)| gate);
         let indexes = Arc::new(
-            drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                 path,
                 drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
             ),
@@ -1261,7 +1261,7 @@ impl Harness {
             ComponentId::try_new("484abdae-6a47-5e92-acbc-64b4bf53fcc2")?,
             PortId::try_new("in")?,
         );
-        let graph = ComputationGraph::builder("durable-network")
+        let graph = Graph::builder("durable-network")
             .declare_resource(ResourceSpecification {
                 id: resource.clone(),
                 role: ResourceRole::StateStore,

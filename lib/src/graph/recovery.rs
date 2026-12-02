@@ -15,7 +15,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationQueryError},
+    graph::{IndexBundle, QueryExecutionError},
     interface::{FailureMode, FailureSurvival, StorageDurability},
 };
 use serde::{Deserialize, Serialize};
@@ -172,7 +172,7 @@ impl ComponentRecovery {
 
     /// The component uses this actual transaction for state, progress and output.
     /// Independent or incomplete writers cannot produce this contract.
-    pub fn transactional(indexes: &ComputationIndexes) -> Result<Self, ComputationQueryError> {
+    pub fn transactional(indexes: &IndexBundle) -> Result<Self, QueryExecutionError> {
         indexes.atomic_result_transaction()?;
         Ok(Self {
             processing: ProcessingRecovery::Atomic(indexes.durability()),
@@ -183,9 +183,7 @@ impl ComponentRecovery {
 
     /// Per-operation consumer state and completion use this actual transaction.
     /// A sink publishes no outbox and this is not an external-effect guarantee.
-    pub fn transactional_consumer(
-        indexes: &ComputationIndexes,
-    ) -> Result<Self, ComputationQueryError> {
+    pub fn transactional_consumer(indexes: &IndexBundle) -> Result<Self, QueryExecutionError> {
         let mut contract = Self::transactional(indexes)?;
         contract.publication = None;
         Ok(contract)

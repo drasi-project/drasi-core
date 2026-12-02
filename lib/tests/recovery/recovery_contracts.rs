@@ -5,7 +5,7 @@ use crate::support as fixture_support;
 use crate::support::query as query_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,9 +17,9 @@ use std::{
 };
 
 use async_trait::async_trait;
-use computation_support::{component, descriptor, endpoint, stream};
 use drasi_core::interface::{FailureMode, StorageDurability};
 use drasi_lib::graph::*;
+use graph_support::{component, descriptor, endpoint, stream};
 
 fn named_component(name: &str) -> ComponentId {
     fixture_support::component_id(match name {
@@ -48,7 +48,7 @@ struct Calls {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -93,7 +93,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -149,11 +149,11 @@ fn memory_source() -> ComponentRecovery {
 }
 
 fn retained(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     producer: &drasi_core_types::ComponentId,
     consumer: &drasi_core_types::ComponentId,
     port: &str,
-) -> GraphResult<ComputationGraphBuilder> {
+) -> GraphResult<GraphBuilder> {
     retained_policy(
         builder,
         producer,
@@ -165,13 +165,13 @@ fn retained(
 }
 
 fn retained_policy(
-    builder: ComputationGraphBuilder,
+    builder: GraphBuilder,
     producer: &drasi_core_types::ComponentId,
     consumer: &drasi_core_types::ComponentId,
     port: &str,
     policy: RetentionPolicy,
     gaps: ReplayGapPolicy,
-) -> GraphResult<ComputationGraphBuilder> {
+) -> GraphResult<GraphBuilder> {
     let resource = ResourceId::try_new(format!("{producer}-{consumer}"))?;
     let capacity = NonZeroUsize::new(2).expect("capacity");
     let store = Arc::new(RetainedStoreResource(Arc::new(MemoryEnvelopeStore::new(
@@ -203,9 +203,9 @@ fn retained_policy(
         ))
 }
 
-fn simple() -> GraphResult<ComputationGraphBuilder> {
+fn simple() -> GraphResult<GraphBuilder> {
     retained(
-        ComputationGraph::builder("recovery-contracts")
+        Graph::builder("recovery-contracts")
             .fixture_source(source(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -232,7 +232,7 @@ fn simple() -> GraphResult<ComputationGraphBuilder> {
     )
 }
 
-fn independent(builder: ComputationGraphBuilder) -> ComputationGraphBuilder {
+fn independent(builder: GraphBuilder) -> GraphBuilder {
     builder
         .fixture_source(source(
             &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b4")
@@ -348,7 +348,7 @@ fn an_unrelated_lossy_monitor_does_not_weaken_the_required_consumer() -> GraphRe
 #[test]
 fn fan_in_includes_every_contributing_producer() -> GraphResult<()> {
     let builder = retained(
-        ComputationGraph::builder("fan-in")
+        Graph::builder("fan-in")
             .fixture_source(source(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001b7")
                     .expect("fixture UUID"),
@@ -528,7 +528,7 @@ fn requirements_round_trip_without_changing_fast_topology_json() -> GraphResult<
 fn lossy_retention_and_gap_skipping_cannot_satisfy_replay() -> GraphResult<()> {
     for gaps in [ReplayGapPolicy::Strict, ReplayGapPolicy::SkipWithNotification] {
         let graph = retained_policy(
-            ComputationGraph::builder("lossy-recovery")
+            Graph::builder("lossy-recovery")
                 .fixture_source(source(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                         .expect("fixture UUID"),
@@ -574,7 +574,7 @@ fn lossy_retention_and_gap_skipping_cannot_satisfy_replay() -> GraphResult<()> {
 #[test]
 fn a_retained_pipe_does_not_upgrade_an_acceptance_only_sink() -> GraphResult<()> {
     let result = retained(
-        ComputationGraph::builder("acceptance-only")
+        Graph::builder("acceptance-only")
             .fixture_source(source(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -713,7 +713,7 @@ async fn live_changes() {
 async fn overlapping_assertions_pause_their_whole_closure_regardless_of_order() {
     for order in [["left", "right"], ["right", "left"]] {
         let mut builder = independent(
-            ComputationGraph::builder("overlapping-recovery")
+            Graph::builder("overlapping-recovery")
                 .fixture_source(source(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                         .expect("fixture UUID"),
@@ -789,7 +789,7 @@ async fn overlapping_assertions_pause_their_whole_closure_regardless_of_order() 
 
 #[tokio::test]
 async fn adding_an_assertion_does_not_pause_an_independent_asserted_path() {
-    let mut builder = ComputationGraph::builder("independent-assertions");
+    let mut builder = Graph::builder("independent-assertions");
     for (producer, consumer) in [("left-source", "left"), ("right-source", "right")] {
         let producer_id = named_component(producer);
         let consumer_id = named_component(consumer);
@@ -875,7 +875,7 @@ impl WakeupSource for Timer {
 struct WakefulTransformer(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for WakefulTransformer {
+impl Component for WakefulTransformer {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -901,7 +901,7 @@ impl Transformer for WakefulTransformer {
 #[test]
 fn a_timer_cannot_hide_behind_a_stateless_declaration() -> GraphResult<()> {
     let builder = retained(
-        ComputationGraph::builder("wakeful")
+        Graph::builder("wakeful")
             .fixture_source(source(
                 &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -1054,7 +1054,7 @@ async fn instance_batches() {
             drasi.add_components(batch).await.expect("plain addition");
         }
         drasi.start().await.expect("start");
-        let control = drasi.computation_control().expect("single controller");
+        let control = drasi.graph_control().expect("single controller");
         assert!(control
             .recovery_report(requirement.clone())
             .await
@@ -1195,7 +1195,7 @@ async fn deferred_activation() {
         );
         let mut graph = retained(
             independent(
-                ComputationGraph::builder("deferred-recovery")
+                Graph::builder("deferred-recovery")
                     .component(fixture_support::component_name(), specification, factory)
                     .fixture_sink(sink(
                         &drasi_core_types::ComponentId::try_new(
@@ -1282,7 +1282,7 @@ async fn activation_cannot_change_a_validated_contract_before_processing() {
         RecoveryGuarantee::Replay,
     );
     let mut graph = retained(
-        ComputationGraph::builder("changing-contract")
+        Graph::builder("changing-contract")
             .fixture_source(Box::new(Source {
                 descriptor: descriptor(
                     &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
@@ -1347,7 +1347,7 @@ async fn replacement_checks_actual_contract_before_resuming_existing_consumers()
     );
     let calls = Arc::new(Calls::default());
     let (specification, factory) = deferred_source(true, calls.clone());
-    let initial = ComputationGraph::builder("recovery-contracts")
+    let initial = Graph::builder("recovery-contracts")
         .component(
             ComponentName::try_new("source").unwrap(),
             specification,

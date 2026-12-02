@@ -29,7 +29,7 @@ async fn empty_instance_and_source_only_pipeline_do_not_require_a_query_factory(
 ) -> anyhow::Result<()> {
     let core = DrasiLib::builder().build().await?;
     let run = async {
-        core.computation_pipeline()?.build()?;
+        core.pipeline()?.build()?;
         let error = core
             .add_query(query())
             .await
@@ -45,7 +45,7 @@ async fn empty_instance_and_source_only_pipeline_do_not_require_a_query_factory(
             "missing registration installed a partial query"
         );
         let result = core
-            .computation_pipeline()?
+            .pipeline()?
             .query(query().with_assigned_id(ComponentId::generate()))
             .build();
         anyhow::ensure!(

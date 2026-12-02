@@ -166,7 +166,7 @@ struct ShapedTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for ShapedTransformer {
+impl PluginComponent for ShapedTransformer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }

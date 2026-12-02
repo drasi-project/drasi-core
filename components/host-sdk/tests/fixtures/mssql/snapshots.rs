@@ -380,7 +380,7 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
     let harness = Harness::with_second(
         dynamic,
         settings,
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         "MATCH (n:Companion) RETURN n.id AS id,n.value AS value",
     )
     .await?;

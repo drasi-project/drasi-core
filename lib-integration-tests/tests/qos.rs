@@ -7,16 +7,16 @@ use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
 
-#[path = "computation_qos/configured.rs"]
+#[path = "qos/configured.rs"]
 mod configured;
-#[path = "computation_qos/reliability.rs"]
+#[path = "qos/reliability.rs"]
 mod reliability;
-#[path = "computation_qos/replay.rs"]
+#[path = "qos/replay.rs"]
 mod replay;
 
 fn definition(durable: bool, retention: RetentionPolicy, capacity: usize) -> QosChannelDefinition {
@@ -204,7 +204,7 @@ async fn persisted_qos_corruption_is_rejected_before_delivery_or_new_acceptance(
         } else {
             None
         };
-        let transaction = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
+        let transaction = drasi_core::graph::Transaction::try_new(indexes)?;
         transaction
             .run(async {
                 if let Some((position, record)) = &invalid_record {
@@ -642,7 +642,7 @@ struct FiniteSource {
     sequence: u64,
 }
 #[async_trait]
-impl ComputationComponent for FiniteSource {
+impl Component for FiniteSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -671,7 +671,7 @@ struct RecordingSink {
     seen: Arc<std::sync::Mutex<Vec<u64>>>,
 }
 #[async_trait]
-impl ComputationComponent for RecordingSink {
+impl Component for RecordingSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -718,7 +718,7 @@ async fn graph_fanout_appends_once_and_both_consumers_complete_every_event() -> 
         ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?,
         PortId::try_new("out")?,
     );
-    let mut graph = ComputationGraph::builder("multicast")
+    let mut graph = Graph::builder("multicast")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -1214,7 +1214,7 @@ async fn uncertain_indexes(
     root: &Path,
     fail: Arc<std::sync::atomic::AtomicBool>,
     gate: Option<Arc<CommitGate>>,
-) -> Result<drasi_core::graph::ComputationIndexes> {
+) -> Result<drasi_core::graph::IndexBundle> {
     uncertain_indexes_after(root, fail, gate, 0).await
 }
 
@@ -1223,7 +1223,7 @@ async fn uncertain_indexes_after(
     fail: Arc<std::sync::atomic::AtomicBool>,
     gate: Option<Arc<CommitGate>>,
     skip: usize,
-) -> Result<drasi_core::graph::ComputationIndexes> {
+) -> Result<drasi_core::graph::IndexBundle> {
     let provider = lib_integration_tests::rocksdb_indexes(root);
     let original = provider
         .create_indexes(
@@ -1243,17 +1243,17 @@ async fn uncertain_indexes_after(
 }
 
 fn wrapped_indexes(
-    original: drasi_core::graph::ComputationIndexes,
+    original: drasi_core::graph::IndexBundle,
     control: Arc<dyn drasi_core::interface::SessionControl>,
     outbox: Arc<dyn drasi_core::interface::OutboxWriter>,
-) -> Result<drasi_core::graph::ComputationIndexes> {
+) -> Result<drasi_core::graph::IndexBundle> {
     use drasi_core::{
-        graph::{ComputationIndexes, ComputationResource, TransactionDomain},
+        graph::{BundleResource, IndexBundle, TransactionDomain},
         interface::IndexSet,
     };
     let domain = TransactionDomain::new(control.clone());
     let set = original.indexes();
-    let indexes = ComputationIndexes::try_new(
+    let indexes = IndexBundle::try_new(
         IndexSet {
             element_index: set.element_index.clone(),
             archive_index: set.archive_index.clone(),
@@ -1262,15 +1262,15 @@ fn wrapped_indexes(
             session_control: control,
         },
         Some(domain.clone()),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(
             original
                 .checkpoint_store()
                 .expect("checkpoint store")
                 .clone(),
             &domain,
         )),
-        Some(ComputationResource::participating(outbox, &domain)),
-        Some(ComputationResource::participating(
+        Some(BundleResource::participating(outbox, &domain)),
+        Some(BundleResource::participating(
             original
                 .live_results_writer()
                 .expect("live results")
@@ -1538,13 +1538,13 @@ async fn producer_admission_rejects_volatile_lossy_and_weakened_configuration() 
 #[tokio::test]
 async fn synced_rocksdb_admission_accepts_power_loss_scope_and_replays_after_reopen() -> Result<()>
 {
-    use drasi_core::graph::ComputationIndexProvider;
+    use drasi_core::graph::IndexProvider;
     use drasi_core::interface::{FailureMode, StorageDurability};
-    use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+    use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 
     let directory = tempfile::tempdir()?;
     let open = || async {
-        let provider = RocksDbComputationProvider::new(
+        let provider = RocksDbGraphIndexProvider::new(
             directory.path(),
             RocksIndexOptions::new(false, false, Default::default()).with_sync_writes(true),
         );
@@ -1899,7 +1899,7 @@ async fn admission_metadata_corruption_cannot_fabricate_a_retry_receipt() -> Res
             _ => unreachable!(),
         }
         let bytes = Bytes::from(serde_json::to_vec(&metadata)?);
-        let transaction = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
+        let transaction = drasi_core::graph::Transaction::try_new(indexes)?;
         transaction
             .run(async {
                 checkpoint
@@ -2141,7 +2141,7 @@ struct JournalIngress {
     admission: Arc<SourceAdmission>,
 }
 #[async_trait]
-impl ComputationComponent for JournalIngress {
+impl Component for JournalIngress {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2164,14 +2164,14 @@ fn admission_builder(
     admission: &Arc<SourceAdmission>,
     fast: Arc<std::sync::Mutex<Vec<u64>>>,
     slow: Arc<std::sync::Mutex<Vec<u64>>>,
-) -> Result<ComputationGraphBuilder> {
+) -> Result<GraphBuilder> {
     let channel = admission.channel();
     let resource = ResourceId::try_new("journal")?;
     let source = Endpoint::new(
         ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?,
         PortId::try_new("out")?,
     );
-    Ok(ComputationGraph::builder("qos")
+    Ok(Graph::builder("qos")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -2219,7 +2219,7 @@ fn admission_graph(
     fast: Arc<std::sync::Mutex<Vec<u64>>>,
     slow: Arc<std::sync::Mutex<Vec<u64>>>,
     memory_output: bool,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let mut builder = admission_builder(admission, fast, slow)?;
     let resource = ResourceId::try_new("journal")?;
     let source = Endpoint::new(

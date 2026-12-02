@@ -79,10 +79,7 @@ async fn paired(
 /// Sees each snapshot stream the paired provider opens.
 #[async_trait]
 trait SnapshotObserver: Send + Sync {
-    async fn opened(
-        &self,
-        snapshot: ComputationBootstrapSnapshot,
-    ) -> Result<ComputationBootstrapSnapshot>;
+    async fn opened(&self, snapshot: BootstrapSnapshot) -> Result<BootstrapSnapshot>;
 }
 
 /// Forwards every operation to the actual paired provider.
@@ -92,7 +89,7 @@ struct Observed<O> {
 }
 
 #[async_trait]
-impl<O: SnapshotObserver> ComputationBootstrapProvider for Observed<O> {
+impl<O: SnapshotObserver> SubscriberBootstrapProvider for Observed<O> {
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
         self.inner.validate_query_scope(instance, graph, query)
     }
@@ -105,13 +102,10 @@ impl<O: SnapshotObserver> ComputationBootstrapProvider for Observed<O> {
     fn has_pending_snapshot(&self) -> Result<bool> {
         self.inner.has_pending_snapshot()
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         let snapshot = self.inner.snapshot_with_state(state).await?;
         self.observer.opened(snapshot).await
     }
@@ -506,10 +500,7 @@ struct Opened(Arc<tokio::sync::Notify>);
 
 #[async_trait]
 impl SnapshotObserver for Opened {
-    async fn opened(
-        &self,
-        snapshot: ComputationBootstrapSnapshot,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn opened(&self, snapshot: BootstrapSnapshot) -> Result<BootstrapSnapshot> {
         self.0.notify_one();
         Ok(snapshot)
     }
@@ -595,21 +586,18 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
 /// yields; holds the next opened stream until released.
 struct Retained {
     calls: std::sync::atomic::AtomicUsize,
-    saved: std::sync::Mutex<Option<ComputationBootstrapSnapshot>>,
+    saved: std::sync::Mutex<Option<BootstrapSnapshot>>,
     started: tokio::sync::Notify,
     release: tokio::sync::Notify,
 }
 
 #[async_trait]
 impl SnapshotObserver for Retained {
-    async fn opened(
-        &self,
-        snapshot: ComputationBootstrapSnapshot,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn opened(&self, snapshot: BootstrapSnapshot) -> Result<BootstrapSnapshot> {
         if self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
             *self.saved.lock().expect("test snapshot slot") = Some(snapshot);
             self.started.notify_one();
-            return Ok(ComputationBootstrapSnapshot {
+            return Ok(BootstrapSnapshot {
                 changes: Box::pin(futures::stream::pending()),
                 watermarks: Vec::new(),
             });

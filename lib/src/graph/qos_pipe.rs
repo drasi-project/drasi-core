@@ -13,7 +13,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_core::graph::{ComputationIndexes, ComputationTransaction};
+use drasi_core::graph::{IndexBundle, Transaction};
 use drasi_core::interface::OutboxPageLimits;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, Notify};
@@ -481,7 +481,7 @@ struct Binding {
 }
 
 struct Persistent {
-    transaction: Arc<ComputationTransaction>,
+    transaction: Arc<Transaction>,
     key: drasi_core::interface::OutputPartition,
     codec: EnvelopeCodec,
     shared: bool,
@@ -627,7 +627,7 @@ impl QosChannel {
 
     pub async fn persistent(
         definition: QosChannelDefinition,
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: EnvelopeCodec,
         key: impl Into<String>,
     ) -> Result<Arc<Self>, PipeError> {
@@ -645,7 +645,7 @@ impl QosChannel {
     /// A missing service setting is Disabled, not permission to load another mode.
     pub async fn persistent_with_recovery(
         definition: QosChannelDefinition,
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: EnvelopeCodec,
         key: impl Into<String>,
         recovery: QosRecoveryOptions,
@@ -666,7 +666,7 @@ impl QosChannel {
 
     pub async fn persistent_with_options(
         definition: QosChannelDefinition,
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: EnvelopeCodec,
         key: impl Into<String>,
         options: QosJournalOptions,
@@ -687,7 +687,7 @@ impl QosChannel {
             ));
         }
         let transaction =
-            ComputationTransaction::try_new(indexes).map_err(|error| backend(error.to_string()))?;
+            Transaction::try_new(indexes).map_err(|error| backend(error.to_string()))?;
         Self::open_persistent(definition, transaction, codec, key, None, options).await
     }
 
@@ -695,7 +695,7 @@ impl QosChannel {
     /// events and cursors share the producer's transaction, not its lifetime.
     pub async fn shared(
         definition: QosChannelDefinition,
-        group: &drasi_core::graph::ComputationTransactionGroup,
+        group: &drasi_core::graph::TransactionGroup,
         journal: &str,
         codec: EnvelopeCodec,
         replay: ReplayOptions,
@@ -707,7 +707,7 @@ impl QosChannel {
     /// under the shared storage gate, and refills exclude concurrent group writes.
     pub async fn shared_with_page_limits(
         definition: QosChannelDefinition,
-        group: &drasi_core::graph::ComputationTransactionGroup,
+        group: &drasi_core::graph::TransactionGroup,
         journal: &str,
         codec: EnvelopeCodec,
         replay: ReplayOptions,
@@ -718,7 +718,7 @@ impl QosChannel {
 
     async fn open_shared(
         definition: QosChannelDefinition,
-        group: &drasi_core::graph::ComputationTransactionGroup,
+        group: &drasi_core::graph::TransactionGroup,
         journal: &str,
         codec: EnvelopeCodec,
         replay: ReplayOptions,
@@ -749,7 +749,7 @@ impl QosChannel {
 
     async fn open_persistent(
         definition: QosChannelDefinition,
-        transaction: ComputationTransaction,
+        transaction: Transaction,
         codec: EnvelopeCodec,
         key: String,
         shared_replay: Option<ReplayOptions>,

@@ -16,12 +16,12 @@
 
 use crate::support::query as query_support;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use async_trait::async_trait;
-use computation_support::*;
 use drasi_core_types::ComponentName;
 use drasi_lib::{graph::*, DrasiError, DrasiLib};
+use graph_support::*;
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -69,7 +69,7 @@ struct Source {
     calls: Arc<Calls>,
 }
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -113,7 +113,7 @@ struct Sink {
     output: mpsc::Sender<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -238,11 +238,11 @@ async fn instance_lifecycle() {
         .build()
         .await
         .expect("instance");
-    let handle = drasi.computation_control().expect("instance controller");
+    let handle = drasi.graph_control().expect("instance controller");
     let graph_source_name =
         drasi_core_types::ComponentName::try_new("plugin-source").expect("fixture component name");
     let (_, mut logs) = drasi
-        .subscribe_computation_logs_by_name(
+        .subscribe_component_logs_by_name(
             drasi_lib::channels::ComponentType::Source,
             &graph_source_name,
         )
@@ -320,7 +320,7 @@ async fn managed_driver_runs_and_restarts_on_multiple_threads() {
 struct RoleLogger(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for RoleLogger {
+impl Component for RoleLogger {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -370,7 +370,7 @@ impl EnvelopeSink for RoleLogger {
 }
 
 #[async_trait]
-impl ComputationService for RoleLogger {
+impl Service for RoleLogger {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -507,7 +507,7 @@ async fn role_logs(instance_id: &str) {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
         let component_id = core.component_by_name(&name).unwrap().id().clone();
         let (_, receiver) = core
-            .subscribe_computation_logs_by_name(category.clone(), &name)
+            .subscribe_component_logs_by_name(category.clone(), &name)
             .await
             .unwrap();
         receivers.push((component_id, category, receiver));
@@ -524,7 +524,7 @@ async fn role_logs(instance_id: &str) {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
         let component_id = core.component_by_name(&name).unwrap().id().clone();
         let (_, receiver) = core
-            .subscribe_computation_logs_by_name(former_category, &name)
+            .subscribe_component_logs_by_name(former_category, &name)
             .await
             .unwrap();
         receivers.push((component_id, ComponentLogType::from(role), receiver));
@@ -546,7 +546,7 @@ async fn role_logs(instance_id: &str) {
         reaction_api,
     ));
     assert!(core
-        .subscribe_computation_logs_by_name(
+        .subscribe_component_logs_by_name(
             ComponentRole::Source,
             &drasi_core_types::ComponentName::try_new("service").expect("fixture component name"),
         )
@@ -559,11 +559,7 @@ async fn role_logs(instance_id: &str) {
             .unwrap_or_else(|_| {
                 panic!(
                     "{category:?} log for {id} was dropped: {:?}",
-                    core.computation_control()
-                        .unwrap()
-                        .observed()
-                        .components
-                        .get(&id)
+                    core.graph_control().unwrap().observed().components.get(&id)
                 )
             })
             .unwrap();
@@ -575,7 +571,7 @@ async fn role_logs(instance_id: &str) {
     for (id, category) in categories {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
         let (history, _) = core
-            .subscribe_computation_logs_by_name(category.clone(), &name)
+            .subscribe_component_logs_by_name(category.clone(), &name)
             .await
             .unwrap();
         assert_eq!(history.len(), 1);
@@ -661,7 +657,7 @@ async fn component_batches_share_identity_and_preserve_existing_instance_members
         .build()
         .await
         .expect("instance");
-    let control = drasi.computation_control().unwrap();
+    let control = drasi.graph_control().unwrap();
     let original_configuration = drasi.desired_configuration().unwrap().desired;
     let original: Vec<_> = control
         .desired_snapshot()
@@ -742,7 +738,7 @@ async fn cancelled_shutdown_retains_the_driver_and_actual_async_cleanup_owner() 
         .add_components(batch.auto_start(false))
         .await
         .expect("register");
-    let handle = drasi.computation_control().unwrap();
+    let handle = drasi.graph_control().unwrap();
     handle
         .start_requested(
             handle.desired_snapshot().revision,
@@ -847,7 +843,7 @@ async fn failed_builder_rollback_returns_the_actual_retryable_cleanup_owner() {
         panic!("missing cleanup owner: {error}");
     };
     let owner = cause
-        .downcast_ref::<ComputationCleanupError>()
+        .downcast_ref::<GraphCleanupError>()
         .expect("typed cleanup ownership");
     assert!(matches!(owner.cause(), DrasiError::AlreadyExists { .. }));
     let cleanup = owner
@@ -891,14 +887,14 @@ async fn rejected_registration_keeps_failed_cleanup_separate_from_the_live_graph
         Err(error) => error,
     };
     error
-        .downcast_ref::<ComputationCleanupError>()
+        .downcast_ref::<GraphCleanupError>()
         .unwrap_or_else(|| panic!("cleanup owner: {error:#}"))
         .cleanup()
         .await
         .expect("retry");
     assert_eq!(rejected.disposals.load(Ordering::SeqCst), 2);
     assert_eq!(live.disposals.load(Ordering::SeqCst), 0);
-    let control = drasi.computation_control().unwrap();
+    let control = drasi.graph_control().unwrap();
     control
         .start_requested(
             control.desired_snapshot().revision,

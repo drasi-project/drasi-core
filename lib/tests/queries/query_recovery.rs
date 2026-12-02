@@ -21,7 +21,7 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -45,8 +45,8 @@ struct InvalidWatermarks {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for InvalidWatermarks {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for InvalidWatermarks {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         let watermark = || BootstrapWatermark {
             producer: None,
             stream: StreamId::try_new("source/out").expect("stream"),
@@ -62,7 +62,7 @@ impl ComputationBootstrapProvider for InvalidWatermarks {
                 ]))
             },
         };
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::once(async {
                 panic!("invalid watermark must be rejected before reading snapshot changes")
             })),
@@ -98,14 +98,14 @@ fn envelope(sequence: u64, name: &str, update: bool) -> ChangeEnvelope {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for Bootstrap {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for Bootstrap {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let mut changes = vec![Ok(envelope(1, "Alice", false))];
         if self.fail {
             changes.push(Err(anyhow::anyhow!("interrupted snapshot")));
         }
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(changes)),
             watermarks: vec![BootstrapWatermark {
                 producer: None,
@@ -123,7 +123,7 @@ fn definition(query: &str) -> ContinuousQueryDefinition {
         graph_id: "recovery".into(),
         id: fixture_support::component_id(46),
         query: query.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").expect("stream"),
         outbox_capacity: NonZeroUsize::new(2).expect("capacity"),
     }
@@ -179,7 +179,7 @@ impl RecoverySink {
 }
 
 #[async_trait]
-impl ComputationComponent for RecoverySink {
+impl Component for RecoverySink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -229,7 +229,7 @@ struct Feed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -257,7 +257,7 @@ struct Collect {
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collect {
+impl Component for Collect {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -320,7 +320,7 @@ async fn run(
     let endpoint =
         |id: &ComponentId, port: &str| Endpoint::new(id.clone(), PortId::try_new(port).unwrap());
     let builder = plugin_query::add(
-        ComputationGraph::builder("recovery")
+        Graph::builder("recovery")
             .source(
                 ComponentName::try_new("source").unwrap(),
                 Box::new(Feed {
@@ -587,7 +587,7 @@ struct LateBindingSource {
 }
 
 #[async_trait]
-impl ComputationComponent for LateBindingSource {
+impl Component for LateBindingSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -614,7 +614,7 @@ struct LateBindingSink {
 }
 
 #[async_trait]
-impl ComputationComponent for LateBindingSink {
+impl Component for LateBindingSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -669,7 +669,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
                 specification.dependencies.insert(Arc::from("bootstrap"), vec![bootstrap.clone()]);
                 first = first.declare_resource(ResourceSpecification {
                     id: indexes.clone(), role: ResourceRole::IndexBackend, ownership: ResourceOwnership::Borrowed, binding: Arc::from(indexes.as_str()),
-                })?.provide_resource(indexes, drasi_lib::graph::QueryIndexProviderResource::handle(ResourceRole::IndexBackend, Arc::new(InMemoryComputationProvider)))?
+                })?.provide_resource(indexes, drasi_lib::graph::QueryIndexProviderResource::handle(ResourceRole::IndexBackend, Arc::new(InMemoryIndexProvider)))?
                     .declare_resource(ResourceSpecification {
                         id: bootstrap.clone(), role: ResourceRole::Bootstrap, ownership: ResourceOwnership::Borrowed, binding: Arc::from(bootstrap.as_str()),
                     })?.provide_resource(bootstrap, ResourceHandle::new(ResourceRole::Bootstrap,
@@ -689,7 +689,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
             if start_before_binding {
                 core.start().await.map_err(|error| anyhow::Error::from(error).context(format!(
                     "first batch startup: {:?}",
-                    core.computation_control().map(|control| control.observed())
+                    core.graph_control().map(|control| control.observed())
                 )))?;
                 core.component_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name"))?.wait_started().await?;
                 let reader = core.query_manager().get_query_instance_by_name(&drasi_core_types::ComponentName::try_new("query").expect("fixture component name")).await.map_err(anyhow::Error::msg)?;
@@ -709,7 +709,7 @@ async fn bootstrapped_query_delivers_live_updates_to_second_batch_consumers() ->
             if !start_before_binding {
                 core.start().await.map_err(|error| anyhow::Error::from(error).context(format!(
                     "combined batch startup: {:?}",
-                    core.computation_control().map(|control| control.observed())
+                    core.graph_control().map(|control| control.observed())
                 )))?;
             }
             core.component_by_name(&drasi_core_types::ComponentName::try_new("late").expect("fixture component name"))?.wait_started().await?;

@@ -568,7 +568,7 @@ fn configuration(recovery: &str, volatile: bool) -> Value {
 /// `owner`, initialized by `bootstrap`.
 fn volatile_query(
     owner: Arc<QuerySourceProgress>,
-    bootstrap: Arc<dyn ComputationBootstrapProvider>,
+    bootstrap: Arc<dyn SubscriberBootstrapProvider>,
     recovery: &str,
 ) -> anyhow::Result<PluginComponentProxy> {
     let mut query = indexed_query_factory().create_component_with_processing_resource(
@@ -576,7 +576,7 @@ fn volatile_query(
         configuration(recovery, true),
         scope(),
         &crate::plugins::PluginProcessingResource::new(Arc::new(
-            drasi_core::graph::InMemoryComputationProvider,
+            drasi_core::graph::InMemoryIndexProvider,
         )),
         Some(owner),
     )?;
@@ -588,16 +588,16 @@ fn volatile_query(
 async fn persisted_query(
     path: &std::path::Path,
     owner: Arc<QuerySourceProgress>,
-    bootstrap: Arc<dyn ComputationBootstrapProvider>,
+    bootstrap: Arc<dyn SubscriberBootstrapProvider>,
 ) -> anyhow::Result<PluginComponentProxy> {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let mut query = indexed_query_factory().create_component_with_processing_resource(
         ComponentId::try_new(QUERY_ID)?,
         configuration("auto_reset", false),
         scope(),
-        &crate::plugins::PluginProcessingResource::new(Arc::new(RocksDbComputationProvider::new(
+        &crate::plugins::PluginProcessingResource::new(Arc::new(RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(
                 false,

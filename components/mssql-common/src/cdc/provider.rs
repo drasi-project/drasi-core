@@ -10,9 +10,8 @@ use super::{markers, CdcSettings, Cursor, SnapshotRun};
 use crate::client::Authentication;
 use anyhow::{ensure, Context, Result};
 use drasi_contracts::{
-    BootstrapLabels, BootstrapPreparation, BootstrapWatermark, ComponentId,
-    ComputationBootstrapSnapshot, GraphChangeCodec, SourceProgressKey, SourceProgressView,
-    StreamId,
+    BootstrapLabels, BootstrapPreparation, BootstrapSnapshot, BootstrapWatermark, ComponentId,
+    GraphChangeCodec, SourceProgressKey, SourceProgressView, StreamId,
 };
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -167,7 +166,7 @@ impl SnapshotProvider {
         Ok(BootstrapPreparation::Ready)
     }
 
-    pub async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    pub async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let mut current = self.run.lock().await;
         ensure!(
             current.is_none(),
@@ -246,7 +245,7 @@ impl SnapshotProvider {
                 ))
             },
         );
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(changes),
             watermarks: Vec::new(),
         })

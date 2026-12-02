@@ -245,7 +245,7 @@ impl ContinuousQueryTransformer {
 
     async fn finish_bootstrap_preparation(
         &mut self,
-        provider: Arc<dyn super::super::ComputationBootstrapProvider>,
+        provider: Arc<dyn super::super::SubscriberBootstrapProvider>,
         preparation: super::super::BootstrapPreparation,
         trace: &crate::observability::BootstrapTrace,
     ) -> anyhow::Result<()> {
@@ -283,7 +283,7 @@ impl ContinuousQueryTransformer {
 
     async fn reset_and_prepare_bootstrap(
         &mut self,
-        provider: &dyn super::super::ComputationBootstrapProvider,
+        provider: &dyn super::super::SubscriberBootstrapProvider,
     ) -> anyhow::Result<()> {
         self.reset_for_bootstrap().await?;
         self.publish_source_progress(false).await?;
@@ -553,7 +553,7 @@ impl ContinuousQueryTransformer {
 
     async fn load_bootstrap(
         &self,
-        provider: &Arc<dyn super::super::ComputationBootstrapProvider>,
+        provider: &Arc<dyn super::super::SubscriberBootstrapProvider>,
         requested_snapshot: bool,
     ) -> anyhow::Result<()> {
         let bootstrap_span = tracing::Span::current();

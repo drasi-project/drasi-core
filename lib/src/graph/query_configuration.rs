@@ -16,7 +16,7 @@ pub(crate) struct QueryDeclaration {
     pub(crate) id: super::ComponentId,
     pub(crate) failure: Option<Arc<super::GraphError>>,
     pub(crate) waiting: Vec<super::DependencyWait>,
-    pub(crate) backend: Option<Arc<dyn drasi_core::graph::ComputationIndexProvider>>,
+    pub(crate) backend: Option<Arc<dyn drasi_core::graph::IndexProvider>>,
     pub(crate) default_dispatch_capacity: usize,
     pub(crate) managed: Option<crate::management::QueryRecord>,
     #[cfg(feature = "test-support")]
@@ -60,8 +60,8 @@ pub(crate) fn bootstrap_labels(
         return Ok(None);
     }
     let language = match definition.language {
-        super::ComputationQueryLanguage::Cypher => crate::config::QueryLanguage::Cypher,
-        super::ComputationQueryLanguage::Gql => crate::config::QueryLanguage::GQL,
+        super::GraphQueryLanguage::Cypher => crate::config::QueryLanguage::Cypher,
+        super::GraphQueryLanguage::Gql => crate::config::QueryLanguage::GQL,
     };
     if crate::queries::LabelExtractor::matches_unlabeled(&definition.query, &language)? {
         return Ok(None);
@@ -100,8 +100,8 @@ pub(crate) fn query_configuration(
     recovery: super::QueryRecoveryPolicy,
 ) -> anyhow::Result<crate::config::ResolvedQueryConfig> {
     let query_language = match definition.language {
-        super::ComputationQueryLanguage::Cypher => crate::config::QueryLanguage::Cypher,
-        super::ComputationQueryLanguage::Gql => crate::config::QueryLanguage::GQL,
+        super::GraphQueryLanguage::Cypher => crate::config::QueryLanguage::Cypher,
+        super::GraphQueryLanguage::Gql => crate::config::QueryLanguage::GQL,
     };
     let recovery_policy = Some(match recovery {
         super::QueryRecoveryPolicy::Strict => crate::RecoveryPolicy::Strict,
@@ -137,7 +137,7 @@ mod tests {
             graph_id: "graph".into(),
             id: super::super::ComponentId::generate(),
             query: query.into(),
-            language: super::super::ComputationQueryLanguage::Cypher,
+            language: super::super::GraphQueryLanguage::Cypher,
             output_stream: super::super::StreamId::try_new("query/out").expect("stream"),
             outbox_capacity: std::num::NonZeroUsize::new(16).expect("capacity"),
         }

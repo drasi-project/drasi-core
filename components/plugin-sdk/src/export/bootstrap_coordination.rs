@@ -9,8 +9,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use drasi_contracts::{
-    BootstrapPreparation, BootstrapState, BootstrapWatermark, ComponentId,
-    ComputationBootstrapSnapshot,
+    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
 };
 use std::{
     collections::BTreeMap,
@@ -203,7 +202,7 @@ impl Provider {
         self.lease.check(false)
     }
 
-    fn wrap(&self, mut snapshot: ComputationBootstrapSnapshot) -> ComputationBootstrapSnapshot {
+    fn wrap(&self, mut snapshot: BootstrapSnapshot) -> BootstrapSnapshot {
         snapshot.changes = Box::pin(PairedStream {
             inner: snapshot.changes,
             lease: self.lease.clone(),
@@ -258,7 +257,7 @@ impl crate::DurableBootstrapProvider for Provider {
     async fn snapshot(
         &self,
         state: Option<&dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         self.lease.check(true)?;
         let snapshot = self.inner.snapshot(state).await?;
         self.active()?;

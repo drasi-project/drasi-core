@@ -13,8 +13,8 @@ use drasi_core::models::{
 use drasi_lib::{
     channels::QuerySubscriptionResponse,
     graph::{
-        ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId, ComponentLifecycle,
-        ComponentSemanticKind, ComputationComponent, Endpoint, EnvelopeSource, GraphChangeCodec,
+        Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId,
+        ComponentLifecycle, ComponentSemanticKind, Endpoint, EnvelopeSource, GraphChangeCodec,
         OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     },
     DrasiLib, Query,
@@ -53,7 +53,7 @@ struct Feed {
 }
 
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -169,7 +169,7 @@ async fn subscribe(
     core: &DrasiLib,
     id: &drasi_core_types::ComponentName,
 ) -> Result<QuerySubscriptionResponse> {
-    let inspector = core.inspect_query_computation_by_name(id).await?;
+    let inspector = core.inspect_query_graph_by_name(id).await?;
     let query_id = core.component_by_name(id)?.id().clone();
     let mut changes = inspector.subscribe();
     tokio::time::timeout(WAIT, async {
@@ -262,15 +262,13 @@ async fn production_default_scheduler_uses_wall_clock_without_test_controls() ->
 mod controlled {
     use super::*;
     use drasi_core::{
-        graph::{
-            ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-        },
+        graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
         interface::{
             FutureElementRef, FutureQueue, IndexError, IndexSet, PushType, SessionControl,
         },
     };
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use drasi_lib::{
         graph::QueryPublicationMode, test_support::QueryTestControl, StorageBackendRef,
@@ -287,7 +285,7 @@ drasi.trueFor(n.ready, duration({milliseconds:1000})) AS expired";
         source: &Input,
         control: &QueryTestControl,
         text: &str,
-        provider: Option<Arc<dyn ComputationIndexProvider>>,
+        provider: Option<Arc<dyn IndexProvider>>,
         small_output: bool,
     ) -> Result<(DrasiLib, QuerySubscriptionResponse)> {
         let mut query = query(
@@ -657,14 +655,14 @@ datetime.realtime().epochMillis AS logicalTime";
         release: Notify,
     }
     struct Storage {
-        inner: RocksDbComputationProvider,
+        inner: RocksDbGraphIndexProvider,
         fault: Arc<Fault>,
     }
 
     impl Storage {
         fn new(path: &std::path::Path, fault: Arc<Fault>) -> Result<Arc<Self>> {
             Ok(Arc::new(Self {
-                inner: RocksDbComputationProvider::new(
+                inner: RocksDbGraphIndexProvider::new(
                     path,
                     RocksIndexOptions::new(
                         false,
@@ -680,12 +678,12 @@ datetime.realtime().epochMillis AS logicalTime";
     /// Inject faults into the query's index session and future queue while
     /// keeping its checkpoint and output writers in the same transaction.
     #[async_trait]
-    impl ComputationIndexProvider for Storage {
+    impl IndexProvider for Storage {
         async fn create_indexes(
             &self,
             graph: &str,
             id: &drasi_core_types::ComponentId,
-        ) -> std::result::Result<ComputationIndexes, IndexError> {
+        ) -> std::result::Result<IndexBundle, IndexError> {
             let original = self.inner.create_indexes(graph, id).await?;
             let set = original.indexes();
             let session: Arc<dyn SessionControl> = Arc::new(Session {
@@ -693,8 +691,8 @@ datetime.realtime().epochMillis AS logicalTime";
                 fault: self.fault.clone(),
             });
             let domain = TransactionDomain::new(session.clone());
-            let participating = |resource| ComputationResource::participating(resource, &domain);
-            let indexes = ComputationIndexes::try_new(
+            let participating = |resource| BundleResource::participating(resource, &domain);
+            let indexes = IndexBundle::try_new(
                 IndexSet {
                     element_index: set.element_index.clone(),
                     archive_index: set.archive_index.clone(),
@@ -710,11 +708,11 @@ datetime.realtime().epochMillis AS logicalTime";
                 original
                     .outbox_writer()
                     .cloned()
-                    .map(|writer| ComputationResource::participating(writer, &domain)),
+                    .map(|writer| BundleResource::participating(writer, &domain)),
                 original
                     .live_results_writer()
                     .cloned()
-                    .map(|writer| ComputationResource::participating(writer, &domain)),
+                    .map(|writer| BundleResource::participating(writer, &domain)),
             )
             .map_err(IndexError::other)?;
             let indexes = indexes.with_durability(original.durability());
@@ -1021,7 +1019,7 @@ datetime.realtime().epochMillis AS logicalTime";
             );
         }
         // Interrupt committed-but-unpublished processing; shutdown otherwise drains it.
-        core.computation_control()?.cancel();
+        core.graph_control()?.cancel();
         {
             let shutdown = core.shutdown();
             tokio::pin!(shutdown);

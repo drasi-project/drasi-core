@@ -8,10 +8,10 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use axum::{routing::get, Json, Router};
-use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
 use drasi_host_sdk::plugins::{self, PluginBootstrapNodeFactory, PluginLibrary};
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{graph::*, DrasiLib};
 use serde_json::{json, Value};
@@ -200,7 +200,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
     // through its explicitly attached PostgreSQL provider.
     struct TablePort(ComponentDescriptor);
     #[async_trait]
-    impl ComputationComponent for TablePort {
+    impl Component for TablePort {
         fn descriptor(&self) -> &ComponentDescriptor {
             &self.0
         }
@@ -373,7 +373,7 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
                 database.sql("SELECT count(*) FROM pg_replication_slots;")?,
                 "0"
             );
-            let graph = core.computation_control()?.observed();
+            let graph = core.graph_control()?.observed();
             assert_eq!(graph.relationships.keys().collect::<Vec<_>>(), [&edge]);
             Ok::<_, anyhow::Error>(())
         })
@@ -420,8 +420,8 @@ fn query_factory() -> Result<Arc<dyn ComponentFactory>> {
     Ok(FACTORY.get_or_init(|| factory).clone())
 }
 
-fn rocksdb(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn rocksdb(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -463,7 +463,7 @@ fn query(
     text: &str,
     joins: Value,
     inputs: &[&str],
-    indexes: Arc<dyn ComputationIndexProvider>,
+    indexes: Arc<dyn IndexProvider>,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<ComponentBatchBuilder> {
     let capabilities = if indexes.is_volatile() {
@@ -755,7 +755,7 @@ async fn composition(dynamic: bool) -> Result<()> {
                 {"label": "stocks", "property": "symbol"},
                 {"label": "stock_prices", "property": "symbol"}]}]),
             &["stocks", "price-feed"],
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
             joined.clone(),
         )?;
         let core = DrasiLib::builder()

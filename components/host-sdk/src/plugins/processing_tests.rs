@@ -4,10 +4,7 @@
 use super::*;
 use crate::plugins::processing::ProcessingBinding;
 use drasi_core::{
-    graph::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup,
-        ComputationTransaction, InMemoryComputationProvider,
-    },
+    graph::{BundleCleanup, InMemoryIndexProvider, IndexBundle, IndexProvider, Transaction},
     interface::{
         ElementIndex, ElementStream, FailureMode, IndexError, IndexJoin, IndexSet,
         OutboxPageLimits, PushType, RowMutation,
@@ -285,7 +282,7 @@ async fn indexed_processing_trims_large_output_after_projection_without_invalida
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_rejects_atomic_state_on_an_unqualified_bundle() -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         "graph".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
@@ -616,7 +613,7 @@ unsafe extern "C" fn begin_unpolled(
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_closes_with_an_unpolled_foreign_operation() -> anyhow::Result<()> {
     let mut binding = ProcessingBinding::new(
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         "graph".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
@@ -734,13 +731,13 @@ impl ElementIndex for UnsupportedElementIndex {
 
 struct UnsupportedProvider;
 #[async_trait]
-impl ComputationIndexProvider for UnsupportedProvider {
+impl IndexProvider for UnsupportedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> IndexResult<ComputationIndexes> {
-        let indexes = InMemoryComputationProvider
+    ) -> IndexResult<IndexBundle> {
+        let indexes = InMemoryIndexProvider
             .create_indexes(graph, component)
             .await?;
         let original = indexes.indexes();
@@ -751,7 +748,7 @@ impl ComputationIndexProvider for UnsupportedProvider {
             future_queue: original.future_queue.clone(),
             session_control: original.session_control.clone(),
         };
-        ComputationIndexes::try_new(set, None, None, None, None).map_err(IndexError::other)
+        IndexBundle::try_new(set, None, None, None, None).map_err(IndexError::other)
     }
     fn is_volatile(&self) -> bool {
         true
@@ -809,7 +806,7 @@ struct Delayed {
 }
 
 #[async_trait]
-impl ComputationResourceCleanup for Delayed {
+impl BundleCleanup for Delayed {
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
     }
@@ -820,16 +817,16 @@ impl ComputationResourceCleanup for Delayed {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for Delayed {
+impl IndexProvider for Delayed {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         self.opened.notify_one();
         self.release.notified().await;
         // The returned resource uses the same cleanup owner observed by this test.
-        let indexes = InMemoryComputationProvider
+        let indexes = InMemoryIndexProvider
             .create_indexes(graph, component)
             .await?;
         Ok(indexes)
@@ -841,12 +838,12 @@ impl ComputationIndexProvider for Delayed {
 
 struct DelayedProvider(Arc<Delayed>);
 #[async_trait]
-impl ComputationIndexProvider for DelayedProvider {
+impl IndexProvider for DelayedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         let indexes = self.0.create_indexes(graph, component).await?;
         Ok(indexes.with_cleanup(self.0.clone()))
     }
@@ -964,7 +961,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
             .stop(&crate::plugins::test_hooks::stop_ctx())
             .await?;
     }
-    let owner = ComputationTransaction::try_new(
+    let owner = Transaction::try_new(
         provider
             .create_indexes(
                 "plugin-consumer",
@@ -1015,7 +1012,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
         .start(&crate::plugins::test_hooks::start_ctx())
         .await
         .is_err());
-    let owner = ComputationTransaction::try_new(
+    let owner = Transaction::try_new(
         provider
             .create_indexes(
                 "plugin-consumer",
@@ -1062,7 +1059,7 @@ struct OneSource {
 }
 
 #[async_trait]
-impl ComputationComponent for OneSource {
+impl Component for OneSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1089,7 +1086,7 @@ struct OneSink {
 }
 
 #[async_trait]
-impl ComputationComponent for OneSink {
+impl Component for OneSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1135,7 +1132,7 @@ async fn graph_case() -> anyhow::Result<()> {
         .insert("processing".into(), vec![resource.clone()]);
     factory.validate(&specification)?;
     let received = Arc::new(Notify::new());
-    let mut graph = ComputationGraph::builder("plugin-consumer")
+    let mut graph = Graph::builder("plugin-consumer")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -1202,7 +1199,7 @@ async fn graph_case() -> anyhow::Result<()> {
     run_result??;
     tokio::time::timeout(Duration::from_secs(10), received.notified()).await?;
     graph.shutdown().await?;
-    let owner = ComputationTransaction::try_new(
+    let owner = Transaction::try_new(
         provider
             .create_indexes(
                 "plugin-consumer",

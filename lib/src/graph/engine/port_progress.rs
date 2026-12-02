@@ -63,7 +63,7 @@ use drasi_core::interface::SourceCheckpoint;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Notify};
 
-use super::{edge_delivery::EdgeDelivery, ComputationGraph, GraphResult};
+use super::{edge_delivery::EdgeDelivery, Graph, GraphResult};
 use crate::graph::{
     producer_progress::GraphInputProgress, ChangeEnvelope, ComponentId, ComponentRole,
     ComponentState, InputPositionPolicy, OutputEnvelope, PortId, QuerySourceProgress,
@@ -1116,7 +1116,7 @@ impl Inner {
     }
 }
 
-impl ComputationGraph {
+impl Graph {
     pub(super) fn port_views(
         &self,
     ) -> std::sync::MutexGuard<'_, BTreeMap<ComponentId, Arc<PortView>>> {

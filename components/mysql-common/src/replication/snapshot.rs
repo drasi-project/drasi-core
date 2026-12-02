@@ -413,13 +413,13 @@ impl MySqlSnapshot {
             .map_err(|_| anyhow::anyhow!("MySQL preparation poisoned"))? = true;
         Ok(BootstrapPreparation::Ready)
     }
-    pub async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    pub async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         anyhow::bail!("MySQL snapshot requires query-owned initialization state")
     }
     pub async fn snapshot_with_state(
         &self,
         state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    ) -> Result<BootstrapSnapshot> {
         let _guard = self.shared.lifecycle.lock().await;
         anyhow::ensure!(
             self.shared.worker.read().await.is_none(),
@@ -503,7 +503,7 @@ impl MySqlSnapshot {
             self.shared.join().await?;
             anyhow::bail!("MySQL snapshot startup was cancelled");
         }
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(
                 reader,
                 |mut reader| async move {

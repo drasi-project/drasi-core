@@ -9,9 +9,9 @@ use super::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_lib::graph::{
-    BinaryEnvelopeCodec, BootstrapPreparation, BootstrapRetirement, BootstrapState,
-    BootstrapWatermark, ChangeEnvelope, ComponentId, ComputationBootstrapProvider,
-    ComputationBootstrapSnapshot, QuerySourceProgress,
+    BinaryEnvelopeCodec, BootstrapPreparation, BootstrapRetirement, BootstrapSnapshot,
+    BootstrapState, BootstrapWatermark, ChangeEnvelope, ComponentId, QuerySourceProgress,
+    SubscriberBootstrapProvider,
 };
 use drasi_plugin_abi::{self as abi, bootstrap::*};
 use drasi_plugin_sdk::{
@@ -627,7 +627,7 @@ impl PluginBootstrapProxy {
     async fn snapshot_inner(
         &self,
         state: Option<&dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         let (started, mut guard) = self
             .inner
             .call::<wire::SnapshotStarted>(SNAPSHOT, state)
@@ -649,14 +649,14 @@ impl PluginBootstrapProxy {
         };
         wire::validate_watermarks(&started.watermarks)?;
         guard.completed = true;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(stream),
             watermarks: started.watermarks.into_iter().map(Into::into).collect(),
         })
     }
 }
 #[async_trait]
-impl ComputationBootstrapProvider for PluginBootstrapProxy {
+impl SubscriberBootstrapProvider for PluginBootstrapProxy {
     fn freeze_for_retirement(&self) -> anyhow::Result<Box<dyn BootstrapRetirement>> {
         let mut guard = self.inner.guard()?;
         guard.completed = true;
@@ -718,7 +718,7 @@ impl ComputationBootstrapProvider for PluginBootstrapProxy {
             .map_err(|_| anyhow::anyhow!("bootstrap preparation poisoned"))?
             .ok_or_else(|| anyhow::anyhow!("bootstrap has not been prepared"))
     }
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         self.snapshot_inner(None).await
     }
     fn catches_up(&self) -> bool {
@@ -728,14 +728,14 @@ impl ComputationBootstrapProvider for PluginBootstrapProxy {
         &self,
         _after: &drasi_contracts::SourceCatchUp,
         state: Arc<dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         anyhow::ensure!(self.catch_up, drasi_contracts::CatchUpFailure::Unsupported);
         self.snapshot_inner(Some(state.as_ref())).await
     }
     async fn snapshot_with_state(
         &self,
         state: &dyn BootstrapState,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         self.snapshot_inner(Some(state)).await
     }
     async fn complete_snapshot(&self) -> anyhow::Result<Vec<BootstrapWatermark>> {

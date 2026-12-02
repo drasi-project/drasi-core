@@ -10,6 +10,7 @@ use drasi_core::interface::FailureMode;
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
+use drasi_lib::graph::Component as _;
 use drasi_plugin_sdk::{Component, ControlSender, CreateRequest, Factory};
 
 const CALL: &str =
@@ -23,8 +24,8 @@ pub(crate) fn delivery_options() -> DeliveryOptions {
     }
 }
 
-fn rocks(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn rocks(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -669,7 +670,7 @@ async fn volatile_queries(
 /// and its outgoing edge is compared.
 struct IdleFeed(ComponentDescriptor);
 #[async_trait]
-impl ComputationComponent for IdleFeed {
+impl drasi_lib::graph::Component for IdleFeed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::new(
             drasi_lib::graph::ProgressPersistence::Stateless,
@@ -697,7 +698,7 @@ async fn graph_refuses_volatile_queries(
     factory: &Arc<plugins::PluginComponentFactory>,
 ) -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let build = |mut configuration: Value| -> Result<ComputationGraph> {
+    let build = |mut configuration: Value| -> Result<Graph> {
         // The sink's output aliases select this graph's query.
         configuration["outputs"] = json!({
             "query": {"component": database::fixture_id("graph-query"), "port": "out"}
@@ -714,7 +715,7 @@ async fn graph_refuses_volatile_queries(
         let sink = sink_specification(factory, &configuration)?;
         let edge =
             EdgeDefinition::new(endpoint("graph-query", "out"), endpoint("procedures", "in"));
-        let builder = ComputationGraph::builder(ComponentBatch::GRAPH_ID)
+        let builder = Graph::builder(ComponentBatch::GRAPH_ID)
             .declare_resource(ResourceSpecification {
                 id: resource("memory"),
                 role: ResourceRole::IndexBackend,
@@ -725,7 +726,7 @@ async fn graph_refuses_volatile_queries(
                 resource("memory"),
                 drasi_lib::graph::QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 ),
             )?
             .declare_resource(ResourceSpecification {
@@ -784,7 +785,7 @@ async fn graph_refuses_volatile_queries(
         Ok(builder.build()?)
     };
     let edge = EdgeDefinition::new(endpoint("graph-query", "out"), endpoint("procedures", "in"));
-    let deployed = |mut graph: ComputationGraph, edge: EdgeDefinition| async move {
+    let deployed = |mut graph: Graph, edge: EdgeDefinition| async move {
         let watched = edge.clone();
         let run = graph.run()?;
         let control = run.control();

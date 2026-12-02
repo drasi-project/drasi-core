@@ -61,7 +61,7 @@ struct ProbeComponent {
 }
 
 #[async_trait]
-impl ComputationComponent for ProbeComponent {
+impl Component for ProbeComponent {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }

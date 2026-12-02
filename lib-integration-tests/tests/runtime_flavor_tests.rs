@@ -228,7 +228,7 @@ async fn stop_query_helpers_after_stop(flavor: &str) -> anyhow::Result<()> {
         )?;
         sibling.wait_started().await?;
         let sibling_id = sibling.id().clone();
-        let control = drasi.computation_control()?;
+        let control = drasi.graph_control()?;
         let id = drasi
             .component_by_name(
                 &drasi_core::ComponentName::try_new("query").expect("fixture component name"),

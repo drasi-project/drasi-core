@@ -15,7 +15,7 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 #[cfg(test)]
-use drasi_core::graph::ComputationQuery;
+use drasi_core::graph::QueryExecution;
 #[cfg(test)]
 use drasi_core::interface::{IndexError, StorageDurability};
 use std::sync::Arc;
@@ -26,22 +26,22 @@ use super::{ChangeEnvelope, StreamId};
 pub(super) const BOOTSTRAP_STATE: &str = drasi_contracts::BOOTSTRAP_STATE_CHECKPOINT;
 
 pub use drasi_contracts::{
-    BootstrapPreparation, BootstrapState, BootstrapWatermark, ComputationBootstrapSnapshot,
+    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
     MAX_BOOTSTRAP_STATE_BYTES,
 };
 
 #[cfg(test)]
-pub(super) struct QueryBootstrapState(std::sync::Weak<drasi_core::graph::ComputationTransaction>);
+pub(super) struct QueryBootstrapState(std::sync::Weak<drasi_core::graph::Transaction>);
 
 #[cfg(test)]
 impl QueryBootstrapState {
     #[cfg(test)]
-    pub(super) fn new(query: &ComputationQuery) -> Self {
+    pub(super) fn new(query: &QueryExecution) -> Self {
         Self(query.retirement_owner())
     }
 
     #[cfg(test)]
-    fn owner(&self) -> anyhow::Result<Arc<drasi_core::graph::ComputationTransaction>> {
+    fn owner(&self) -> anyhow::Result<Arc<drasi_core::graph::Transaction>> {
         self.0
             .upgrade()
             .ok_or_else(|| anyhow::anyhow!("bootstrap transaction owner retired"))
@@ -128,7 +128,7 @@ pub trait BootstrapRetirement: Send + Sync {
 /// Multiple initializers use [`super::CompositeBootstrapProvider`] without
 /// widening the query's single bootstrap slot or its transaction authority.
 #[async_trait]
-pub trait ComputationBootstrapProvider: Send + Sync {
+pub trait SubscriberBootstrapProvider: Send + Sync {
     /// Host-local lazy trace for subscription-owned snapshot initialization.
     /// Start it only when actual snapshot work begins, never for replay alone.
     fn bind_bootstrap_trace(
@@ -200,11 +200,11 @@ pub trait ComputationBootstrapProvider: Send + Sync {
     fn has_pending_snapshot(&self) -> anyhow::Result<bool> {
         Ok(false)
     }
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot>;
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot>;
     async fn snapshot_with_state(
         &self,
         _state: &dyn BootstrapState,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         self.snapshot().await
     }
     /// Open a consumer's complete scan. Connectors borrow the checkpoint
@@ -213,7 +213,7 @@ pub trait ComputationBootstrapProvider: Send + Sync {
     async fn open_snapshot(
         &self,
         state: Arc<dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         self.snapshot_with_state(state.as_ref()).await
     }
     /// Whether this provider answers a catch-up request: a returning
@@ -235,7 +235,7 @@ pub trait ComputationBootstrapProvider: Send + Sync {
         &self,
         _after: &drasi_contracts::SourceCatchUp,
         _state: Arc<dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         Err(drasi_contracts::CatchUpFailure::Unsupported.into())
     }
     /// Boundaries that become available only after the snapshot stream closes.
@@ -262,7 +262,7 @@ pub trait ComputationBootstrapProvider: Send + Sync {
     }
 }
 
-pub struct QueryBootstrapResource(pub Arc<dyn ComputationBootstrapProvider>);
+pub struct QueryBootstrapResource(pub Arc<dyn SubscriberBootstrapProvider>);
 
 pub use drasi_contracts::{
     QueryOptions, QueryPublicationMode, QueryRecoveryError, QueryRecoveryPolicy,

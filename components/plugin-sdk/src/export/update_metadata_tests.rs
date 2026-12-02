@@ -274,7 +274,7 @@ struct QueryComponent {
 }
 
 #[async_trait]
-impl ComputationComponent for QueryComponent {
+impl PluginComponent for QueryComponent {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }

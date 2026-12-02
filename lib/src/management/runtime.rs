@@ -2071,10 +2071,10 @@ pub(crate) fn compose_definition(
 mod recovery_tests {
     use super::*;
 
-    struct Service(ComponentDescriptor);
+    struct TestService(ComponentDescriptor);
 
     #[async_trait]
-    impl ComputationComponent for Service {
+    impl Component for TestService {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -2085,7 +2085,7 @@ mod recovery_tests {
     }
 
     #[async_trait]
-    impl ComputationService for Service {
+    impl Service for TestService {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
@@ -2096,11 +2096,11 @@ mod recovery_tests {
     }
 
     fn definition(ids: &[(u128, &str)]) -> DesiredTopology {
-        let mut builder = ComputationGraph::builder("managed-recovery");
+        let mut builder = Graph::builder("managed-recovery");
         for (number, name) in ids {
             builder = builder.service(
                 ComponentName::try_new(*name).unwrap(),
-                Box::new(Service(
+                Box::new(TestService(
                     ComponentDescriptor::try_new(component(*number), vec![]).unwrap(),
                 )),
             );
@@ -2300,7 +2300,7 @@ mod recovery_tests {
         let mut bindings = TopologyBindings::default();
         bindings.components.insert(
             binding.clone(),
-            ConstructedComponent::service(Box::new(Service(
+            ConstructedComponent::service(Box::new(TestService(
                 current.components[0].descriptor.clone(),
             ))),
         );

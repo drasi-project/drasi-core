@@ -10,7 +10,7 @@ use drasi_contracts::{
     delivery, lifecycle::LifecycleErrorKind, output_identity, DeliveryGuarantee,
 };
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
+    graph::{BundleCleanup, IndexBundle, IndexProvider},
     interface::StorageDurability,
 };
 use drasi_lib::graph::*;
@@ -30,13 +30,13 @@ pub struct PluginConsumerProxy {
     mode: ConsumerMode,
     scope: DeliveryScope,
     graph: String,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     schemas: Vec<Arc<Schema>>,
     /// Identity codec for at-least-once delivery, which bypasses the runner.
     codec: EnvelopeCodec,
     options: DeliveryOptions,
     runner: Option<DeliveryRunner>,
-    pending_cleanup: Option<Arc<dyn ComputationResourceCleanup>>,
+    pending_cleanup: Option<Arc<dyn BundleCleanup>>,
     durability: StorageDurability,
     recovery: ComponentRecovery,
     retirement: Arc<DeliveryRetirementState>,
@@ -113,7 +113,7 @@ impl PluginConsumerProxy {
         extension: PluginConsumerV1,
         mode: ConsumerMode,
         scope: Scope,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         options: DeliveryOptions,
         schemas: Vec<Arc<Schema>>,
     ) -> anyhow::Result<Self> {
@@ -219,7 +219,7 @@ impl Drop for PluginConsumerProxy {
         }
     }
 }
-struct CleanupOnError(Option<Arc<dyn ComputationResourceCleanup>>);
+struct CleanupOnError(Option<Arc<dyn BundleCleanup>>);
 impl Drop for CleanupOnError {
     fn drop(&mut self) {
         if let Some(cleanup) = &self.0 {
@@ -228,7 +228,7 @@ impl Drop for CleanupOnError {
     }
 }
 async fn open_runner(
-    indexes: ComputationIndexes,
+    indexes: IndexBundle,
     mode: ConsumerMode,
     scope: &DeliveryScope,
     codec: EnvelopeCodec,
@@ -259,7 +259,7 @@ async fn open_runner(
     }
 }
 fn assemble_runner(
-    indexes: ComputationIndexes,
+    indexes: IndexBundle,
     mode: ConsumerMode,
     scope: &DeliveryScope,
     codec: EnvelopeCodec,
@@ -293,7 +293,7 @@ fn codec(schemas: &[Arc<Schema>]) -> anyhow::Result<EnvelopeCodec> {
     Ok(codec)
 }
 #[async_trait]
-impl ComputationComponent for PluginConsumerProxy {
+impl Component for PluginConsumerProxy {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         self.component.description()
     }

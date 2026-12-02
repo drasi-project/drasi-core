@@ -6,10 +6,10 @@
 use std::{collections::HashMap, num::NonZeroUsize, sync::Arc};
 
 use crate::graph::{
-    ComponentDescriptor, ComponentId, ComponentRecovery, ComponentSemanticKind,
-    ComputationComponent, DisposeContext, Endpoint, EnvelopeSource, GraphChangeCodec,
-    GraphProducerIdentity, GraphProducerProgress, OutputEnvelope, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, SourceAdmission, StartContext, StopContext, StreamId,
+    Component, ComponentDescriptor, ComponentId, ComponentRecovery, ComponentSemanticKind,
+    DisposeContext, Endpoint, EnvelopeSource, GraphChangeCodec, GraphProducerIdentity,
+    GraphProducerProgress, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
+    SourceAdmission, StartContext, StopContext, StreamId,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -144,7 +144,7 @@ impl ApplicationSource {
 }
 
 #[async_trait]
-impl ComputationComponent for ApplicationSource {
+impl Component for ApplicationSource {
     /// Admitted input publishes under the admission channel's restart-stable
     /// producer identity; channel input publishes under a new volatile
     /// identity on every construction.

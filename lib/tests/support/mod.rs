@@ -6,8 +6,8 @@
 
 #![allow(dead_code)]
 
-pub mod computation;
 pub mod feed;
+pub mod graph_fixtures;
 pub mod graph_run;
 pub mod lifecycle_contexts;
 pub mod metrics;
@@ -19,8 +19,8 @@ pub mod runtime;
 use drasi_lib::{
     config::{ComponentId, ComponentName},
     graph::{
-        ComponentBatchBuilder, ComponentFactory, ComponentSpecification, ComputationGraphBuilder,
-        ComputationService, EnvelopeSink, EnvelopeSource, Transformer,
+        ComponentBatchBuilder, ComponentFactory, ComponentSpecification, EnvelopeSink,
+        EnvelopeSource, GraphBuilder, Service, Transformer,
     },
     DrasiLib,
 };
@@ -63,10 +63,10 @@ pub trait FixtureGraphBuilderExt: Sized {
     fn fixture_source(self, source: Box<dyn EnvelopeSource>) -> Self;
     fn fixture_transformer(self, transformer: Box<dyn Transformer>) -> Self;
     fn fixture_sink(self, sink: Box<dyn EnvelopeSink>) -> Self;
-    fn fixture_service(self, service: Box<dyn ComputationService>) -> Self;
+    fn fixture_service(self, service: Box<dyn Service>) -> Self;
 }
 
-impl FixtureGraphBuilderExt for ComputationGraphBuilder {
+impl FixtureGraphBuilderExt for GraphBuilder {
     fn fixture_component(
         self,
         specification: ComponentSpecification,
@@ -91,7 +91,7 @@ impl FixtureGraphBuilderExt for ComputationGraphBuilder {
         self.sink(name, sink)
     }
 
-    fn fixture_service(self, service: Box<dyn ComputationService>) -> Self {
+    fn fixture_service(self, service: Box<dyn Service>) -> Self {
         let name = component_name();
         self.service(name, service)
     }
@@ -122,7 +122,7 @@ impl FixtureGraphBuilderExt for ComponentBatchBuilder {
         self.sink(name, sink)
     }
 
-    fn fixture_service(self, service: Box<dyn ComputationService>) -> Self {
+    fn fixture_service(self, service: Box<dyn Service>) -> Self {
         let name = component_name();
         self.service(name, service)
     }
@@ -195,7 +195,7 @@ pub async fn add_application_source(
         std::num::NonZeroUsize::new(64).expect("capacity"),
     )?;
     let component = core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 ComponentName::try_new(name)?,
                 ConstructedComponent::source(Box::new(source)),

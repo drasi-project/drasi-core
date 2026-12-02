@@ -21,14 +21,14 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, IndexProviderFactory, IndexProviderRequest,
     PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
 };
 use serde_json::Value;
 
-use super::RocksDbComputationProvider;
+use super::RocksDbGraphIndexProvider;
 use crate::{RocksDbMemoryBudget, RocksIndexOptions};
 
 /// The provider kind.
@@ -100,7 +100,7 @@ fn configuration() -> anyhow::Result<ConfigDefinition> {
     ])
 }
 
-/// Creates [`RocksDbComputationProvider`]s. Providers without their own
+/// Creates [`RocksDbGraphIndexProvider`]s. Providers without their own
 /// `memoryBudgetBytes` share the factory's budget.
 #[derive(Default)]
 pub struct RocksDbIndexFactory {
@@ -177,7 +177,7 @@ impl IndexProviderFactory for RocksDbIndexFactory {
     async fn create(
         &self,
         request: &IndexProviderRequest,
-    ) -> anyhow::Result<Arc<dyn ComputationIndexProvider>> {
+    ) -> anyhow::Result<Arc<dyn IndexProvider>> {
         let Settings {
             path,
             archive,
@@ -207,7 +207,7 @@ impl IndexProviderFactory for RocksDbIndexFactory {
                 .get_or_init(RocksDbMemoryBudget::default)
                 .clone(),
         };
-        Ok(Arc::new(RocksDbComputationProvider::new(
+        Ok(Arc::new(RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(archive, direct_io, budget).with_sync_writes(sync_writes),
         )))

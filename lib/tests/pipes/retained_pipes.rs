@@ -17,12 +17,12 @@
 use crate::support as fixture_support;
 use fixture_support::FixtureGraphBuilderExt as _;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{num::NonZeroUsize, sync::Arc};
 
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 
 fn memory(capacity: usize, policy: RetentionPolicy) -> Arc<MemoryEnvelopeStore> {
     Arc::new(MemoryEnvelopeStore::new(
@@ -286,7 +286,7 @@ async fn graph_negotiates_retained_pipe_resources_and_acknowledges_actual_sink_h
     let resource = ResourceId::try_new("journal").expect("resource");
     let provided = Arc::new(RetainedStoreResource(store.clone()));
     let received = Received::default();
-    let mut graph = ComputationGraph::builder("retained-graph")
+    let mut graph = Graph::builder("retained-graph")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -378,7 +378,7 @@ async fn graph_negotiates_retained_pipe_resources_and_acknowledges_actual_sink_h
 #[tokio::test]
 async fn graph_broadcast_profile_does_not_hide_its_lag_or_claim_backpressure() {
     let received = Received::default();
-    let mut graph = ComputationGraph::builder("broadcast-graph")
+    let mut graph = Graph::builder("broadcast-graph")
         .fixture_source(Box::new(FiniteSource::new(
             drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                 .expect("fixture UUID"),
@@ -434,7 +434,7 @@ async fn graph_broadcast_profile_does_not_hide_its_lag_or_claim_backpressure() {
 struct AcceptanceOnlySink(ComponentDescriptor);
 
 #[async_trait::async_trait]
-impl ComputationComponent for AcceptanceOnlySink {
+impl Component for AcceptanceOnlySink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -466,7 +466,7 @@ fn retained_graph_preflight_rejects_hidden_resources_shared_exclusive_logs_and_a
             retention: RetentionPolicy::Backpressure,
             gap_policy: ReplayGapPolicy::Strict,
         };
-        let mut builder = ComputationGraph::builder("retained-preflight")
+        let mut builder = Graph::builder("retained-preflight")
             .fixture_source(Box::new(FiniteSource::new(
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
                     .expect("fixture UUID"),
@@ -710,13 +710,11 @@ async fn cancellation_revokes_admitted_sends_and_acks_before_the_store_mutation(
 mod durable {
     use super::*;
     use drasi_core::{
-        graph::{
-            ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain,
-        },
+        graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
         interface::{CheckpointKey, IndexError, IndexSet, OutputPartition, SessionControl},
     };
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::result::Result;
 
@@ -735,8 +733,8 @@ mod durable {
         Arc::new(codec)
     }
 
-    async fn resources(path: &std::path::Path) -> ComputationIndexes {
-        let provider = RocksDbComputationProvider::new(
+    async fn resources(path: &std::path::Path) -> IndexBundle {
+        let provider = RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(
                 false,
@@ -955,7 +953,7 @@ mod durable {
         }
     }
 
-    async fn ambiguous_resources(path: &std::path::Path, fail_on: usize) -> ComputationIndexes {
+    async fn ambiguous_resources(path: &std::path::Path, fail_on: usize) -> IndexBundle {
         let original = resources(path).await;
         let set = original.indexes();
         let control: Arc<dyn SessionControl> = Arc::new(AmbiguousCommit(
@@ -964,7 +962,7 @@ mod durable {
             fail_on,
         ));
         let domain = TransactionDomain::new(control.clone());
-        ComputationIndexes::try_new(
+        IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -973,15 +971,15 @@ mod durable {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.checkpoint_store().expect("checkpoint").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.live_results_writer().expect("live").clone(),
                 &domain,
             )),
@@ -1118,7 +1116,7 @@ mod durable {
     }
 
     struct FaultBackend {
-        original: ComputationIndexes,
+        original: IndexBundle,
         fault: std::sync::atomic::AtomicUsize,
         fail_rollback: std::sync::atomic::AtomicBool,
         entered: tokio::sync::Notify,
@@ -1179,11 +1177,11 @@ mod durable {
             self.original.outbox_writer().expect("outbox")
         }
 
-        fn bundle(self: &Arc<Self>, cleanup: bool) -> ComputationIndexes {
+        fn bundle(self: &Arc<Self>, cleanup: bool) -> IndexBundle {
             let original = self.original.indexes();
             let control: Arc<dyn SessionControl> = self.clone();
             let domain = TransactionDomain::new(control.clone());
-            let indexes = ComputationIndexes::try_new(
+            let indexes = IndexBundle::try_new(
                 IndexSet {
                     element_index: original.element_index.clone(),
                     archive_index: original.archive_index.clone(),
@@ -1192,15 +1190,15 @@ mod durable {
                     session_control: control,
                 },
                 Some(domain.clone()),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     self.clone() as Arc<dyn drasi_core::interface::CheckpointStore>,
                     &domain,
                 )),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     self.clone() as Arc<dyn drasi_core::interface::OutboxWriter>,
                     &domain,
                 )),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     self.original.live_results_writer().expect("live").clone(),
                     &domain,
                 )),

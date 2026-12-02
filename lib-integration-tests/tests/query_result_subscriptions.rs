@@ -132,7 +132,7 @@ async fn scoped_readers() -> Result<()> {
     let (second, other_input) = fixture("second", DispatchMode::Channel, 64).await?;
     insert(&input, 0).await?;
     rows(&first, 1).await?;
-    let control = first.computation_control()?;
+    let control = first.graph_control()?;
     let before = control
         .observed()
         .components

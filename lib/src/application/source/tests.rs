@@ -310,7 +310,7 @@ struct Capture {
 }
 
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -352,7 +352,7 @@ fn the_graph_polls_application_input_without_an_adapter_or_processing_task() {
             .unwrap(),
             output: sender,
         };
-        let mut graph = ComputationGraph::builder("application-input")
+        let mut graph = Graph::builder("application-input")
             .source(
                 crate::graph::ComponentName::try_new("fixture-source-1")
                     .expect("fixture component name"),

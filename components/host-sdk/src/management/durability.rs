@@ -288,7 +288,7 @@ mod tests {
         .with_index_provider(
             "disk",
             Arc::new(
-                drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+                drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                     directory.path(),
                     drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
                 ),

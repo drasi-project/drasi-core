@@ -11,7 +11,7 @@ use super::{
 use anyhow::{Context, Result};
 use drasi_contracts::{
     workers::{SnapshotRun, SnapshotWorker},
-    ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, OperationFailures, StreamId,
+    BootstrapSnapshot, ChangeEnvelope, ComponentId, OperationFailures, StreamId,
 };
 use futures::StreamExt;
 use std::{
@@ -120,7 +120,7 @@ impl StandaloneSnapshot {
         Ok(())
     }
 
-    pub async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    pub async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let _guard = self.lifecycle.lock().await;
         anyhow::ensure!(
             !self.shared.active.swap(true, Ordering::AcqRel),
@@ -194,7 +194,7 @@ impl StandaloneSnapshot {
             None
         })
         .boxed();
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: stream,
             watermarks: Vec::new(),
         })

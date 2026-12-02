@@ -22,7 +22,7 @@ use query_support::plugin_query;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{ComputationIndexProvider, InMemoryComputationProvider},
+    graph::{InMemoryIndexProvider, IndexProvider},
     interface::{
         ElementIndex, MiddlewareError, MiddlewareSetupError, SourceMiddleware,
         SourceMiddlewareFactory,
@@ -34,7 +34,7 @@ use drasi_core::{
     },
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use std::{
@@ -61,8 +61,8 @@ fn execution(count: usize) -> QueryExecutionSettings {
     }
 }
 
-fn provider(path: &Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -77,7 +77,7 @@ fn definition() -> ContinuousQueryDefinition {
         graph_id: "source-transactions".into(),
         id: fixture_support::component_id(46),
         query: "MATCH (n:Person) RETURN n.name AS name".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query-output").expect("stream"),
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     }
@@ -131,7 +131,7 @@ struct GatedFeed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for GatedFeed {
+impl Component for GatedFeed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -206,7 +206,7 @@ async fn run(
     let results = Arc::new(Mutex::new(Vec::new()));
     let (release, gate) = tokio::sync::oneshot::channel();
     let builder = plugin_query::add(
-        ComputationGraph::builder("source-transactions")
+        Graph::builder("source-transactions")
             .source(
                 ComponentName::try_new("source").unwrap(),
                 Box::new(GatedFeed {
@@ -404,16 +404,13 @@ async fn increasing_transaction_limit_resumes_without_losing_committed_state_or_
 async fn transaction_mode_rejects_non_atomic_resources_and_unframed_input() {
     let directory = tempfile::tempdir().expect("directory");
     let unsuitable: [&dyn Fn() -> plugin_query::Bindings; 2] = [
-        &|| {
-            bindings(directory.path(), &execution(2))
-                .provider(Arc::new(InMemoryComputationProvider))
-        },
+        &|| bindings(directory.path(), &execution(2)).provider(Arc::new(InMemoryIndexProvider)),
         &|| bindings(directory.path(), &execution(2)).publication(QueryPublicationMode::NonAtomic),
     ];
     for resources in unsuitable {
         let rejected = plugin_query::specification(&definition(), &resources()).is_err()
             || plugin_query::add(
-                ComputationGraph::builder("source-transactions"),
+                Graph::builder("source-transactions"),
                 ComponentName::try_new("query").unwrap(),
                 &definition(),
                 resources(),
@@ -788,7 +785,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

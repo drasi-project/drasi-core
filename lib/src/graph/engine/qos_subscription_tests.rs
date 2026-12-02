@@ -8,10 +8,10 @@
 
 use super::*;
 use crate::graph::{
-    ComponentAddition, ComponentDescriptor, ComponentGeneration, ComputationGraph,
-    ConstructedComponent, EdgeDefinition, Endpoint, EnvelopeSink, GraphChangeCodec, GraphControl,
-    GraphSelection, InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    QosChannel, QosChannelDefinition, RelationshipPolicy, ResourceOwnership, ResourceSpecification,
+    ComponentAddition, ComponentDescriptor, ComponentGeneration, ConstructedComponent,
+    EdgeDefinition, Endpoint, EnvelopeSink, Graph, GraphChangeCodec, GraphControl, GraphSelection,
+    InputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, QosChannel,
+    QosChannelDefinition, RelationshipPolicy, ResourceOwnership, ResourceSpecification,
     SinkCompletion, StreamId, SubscriptionStart,
 };
 use crate::test_helpers::eventually;
@@ -106,7 +106,7 @@ impl Collect {
 }
 
 #[async_trait::async_trait]
-impl crate::graph::ComputationComponent for Collect {
+impl crate::graph::Component for Collect {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -156,8 +156,8 @@ async fn started(control: &GraphControl) {
 }
 
 /// A source fanned out through one QoS journal to the `first` subscriber.
-fn graph(log: &Arc<ReplayLog>, channel: &Arc<QosChannel>, first: &Received) -> ComputationGraph {
-    ComputationGraph::builder(GRAPH)
+fn graph(log: &Arc<ReplayLog>, channel: &Arc<QosChannel>, first: &Received) -> Graph {
+    Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: journal_id(),
             role: ResourceRole::StateStore,

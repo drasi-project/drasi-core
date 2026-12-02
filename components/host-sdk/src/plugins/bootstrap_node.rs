@@ -257,7 +257,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                     labels,
                     catch_up_after,
                 )?;
-                return Ok(provider as Arc<dyn drasi_lib::graph::ComputationBootstrapProvider>);
+                return Ok(provider as Arc<dyn drasi_lib::graph::SubscriberBootstrapProvider>);
             }
             let progress = if requires_progress {
                 Some(progress.get(&origin).cloned().ok_or_else(|| {
@@ -282,7 +282,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                 progress,
                 BootstrapSession::new(served, labels),
             )?;
-            Ok(provider as Arc<dyn drasi_lib::graph::ComputationBootstrapProvider>)
+            Ok(provider as Arc<dyn drasi_lib::graph::SubscriberBootstrapProvider>)
         });
         let component = BootstrapProviderComponent::with_descriptor(
             context.specification.descriptor.clone(),

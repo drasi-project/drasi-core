@@ -3,14 +3,14 @@
 
 #![cfg(all(test, feature = "otel-context"))]
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
 
 use drasi_lib::observability::{ExecutionContext, ExecutionScope, TraceContextV1};
 use std::sync::Arc;
 
 fn id(name: &str) -> drasi_lib::ComponentId {
-    computation_support::component(match name {
+    graph_support::component(match name {
         "source" => 1,
         "query" => 2,
         "sink" => 3,
@@ -30,7 +30,7 @@ mod traces {
     use super::*;
     use async_trait::async_trait;
     use drasi_core::{
-        graph::InMemoryComputationProvider,
+        graph::InMemoryIndexProvider,
         models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     };
     use drasi_lib::{
@@ -64,7 +64,7 @@ mod traces {
             graph_id: "async-tests".into(),
             id: id("query"),
             query: "MATCH (n:Item) RETURN n.name AS name".into(),
-            language: ComputationQueryLanguage::Cypher,
+            language: GraphQueryLanguage::Cypher,
             output_stream: StreamId::try_new("query/out").expect("valid stream ID"),
             outbox_capacity: NonZeroUsize::new(8).expect("non-zero capacity"),
         }
@@ -100,7 +100,7 @@ mod traces {
     struct EmptySource(ComponentDescriptor);
 
     #[async_trait]
-    impl ComputationComponent for EmptySource {
+    impl Component for EmptySource {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -120,7 +120,7 @@ mod traces {
     struct DrainSink(ComponentDescriptor);
 
     #[async_trait]
-    impl ComputationComponent for DrainSink {
+    impl Component for DrainSink {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -141,15 +141,15 @@ mod traces {
     }
 
     #[async_trait]
-    impl ComputationBootstrapProvider for Bootstrap {
-        async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    impl SubscriberBootstrapProvider for Bootstrap {
+        async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             assert!(!ExecutionContext::current().is_empty());
             let mut rows: Vec<_> = (1..=self.rows).map(|row| Ok(change(row as u64))).collect();
             if self.fail {
                 rows.push(Err(anyhow::anyhow!("snapshot failed")));
             }
-            Ok(ComputationBootstrapSnapshot {
+            Ok(BootstrapSnapshot {
                 changes: Box::pin(futures::stream::iter(rows)),
                 watermarks: vec![],
             })
@@ -184,9 +184,9 @@ mod traces {
 
     /// Declare the plugin query with `bootstrap` as its bootstrap resource.
     fn bootstrapped_query(
-        builder: ComputationGraphBuilder,
-        bootstrap: Arc<dyn ComputationBootstrapProvider>,
-    ) -> ComputationGraphBuilder {
+        builder: GraphBuilder,
+        bootstrap: Arc<dyn SubscriberBootstrapProvider>,
+    ) -> GraphBuilder {
         let definition = definition();
         let indexes = ResourceId::try_new("query-indexes").expect("valid resource ID");
         let snapshot = ResourceId::try_new("query-bootstrap").expect("valid resource ID");
@@ -211,7 +211,7 @@ mod traces {
                 indexes,
                 QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 ),
             )
             .expect("provide index resource")
@@ -244,13 +244,13 @@ mod traces {
     async fn bootstrap_case(rows: usize, fail: bool) -> Vec<SpanData> {
         collect(async {
             let calls = Arc::new(AtomicUsize::new(0));
-            let bootstrap: Arc<dyn ComputationBootstrapProvider> = Arc::new(Bootstrap {
+            let bootstrap: Arc<dyn SubscriberBootstrapProvider> = Arc::new(Bootstrap {
                 rows,
                 calls: calls.clone(),
                 fail,
             });
             let output_schema = QueryChangeCodec::schema().descriptor().clone();
-            let builder = ComputationGraph::builder("async-tests")
+            let builder = Graph::builder("async-tests")
                 .with_telemetry(telemetry())
                 .source(
                     name("source"),
@@ -411,7 +411,7 @@ mod traces {
     }
 
     #[async_trait]
-    impl ComputationComponent for WorkService {
+    impl Component for WorkService {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -422,7 +422,7 @@ mod traces {
     }
 
     #[async_trait]
-    impl ComputationService for WorkService {
+    impl Service for WorkService {
         async fn run(&mut self) -> anyhow::Result<()> {
             let worker = drasi_lib::observability::WorkerTelemetry::capture();
             let mut processed = 0;
@@ -457,7 +457,7 @@ mod traces {
         let spans = collect(async {
             let (send, receive) = tokio::sync::mpsc::channel(2);
             let done = Arc::new(tokio::sync::Notify::new());
-            let mut graph = ComputationGraph::builder("async-tests")
+            let mut graph = Graph::builder("async-tests")
                 .with_telemetry(telemetry())
                 .service(
                     name("worker-service"),

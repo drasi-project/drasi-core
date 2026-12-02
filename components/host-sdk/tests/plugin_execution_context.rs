@@ -131,7 +131,7 @@ struct Collector {
 }
 
 #[async_trait]
-impl ComputationComponent for Collector {
+impl Component for Collector {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -170,7 +170,7 @@ async fn pipeline(plugin: &PluginLibrary, instance: &str, seed: u8, sampled: boo
             PortId::try_new(port).unwrap(),
         )
     };
-    let mut graph = ComputationGraph::builder(format!("graph-{instance}"))
+    let mut graph = Graph::builder(format!("graph-{instance}"))
         .with_telemetry(
             TelemetryOptions::new(
                 TelemetrySettings::new(TelemetryProfile::Basic)
@@ -294,7 +294,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
         outputs: std::collections::VecDeque<OutputEnvelope>,
     }
     #[async_trait]
-    impl ComputationComponent for BatchSource {
+    impl Component for BatchSource {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -345,7 +345,7 @@ async fn graph_created_batch(plugin: &PluginLibrary, sampled: bool) -> Result<()
                     .with_execution_context(context(id, index == 0))
             })
             .collect();
-        let mut graph = ComputationGraph::builder(instance)
+        let mut graph = Graph::builder(instance)
             .with_telemetry(
                 TelemetryOptions::new(
                     TelemetrySettings::new(TelemetryProfile::Debug)

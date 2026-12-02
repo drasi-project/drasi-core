@@ -452,7 +452,7 @@ impl Runtime {
         let middleware = publication
             .resource(&middleware_id)?
             .get::<QueryMiddlewareResource>()?;
-        let mut builder = ComputationPipelineBuilder::new(
+        let mut builder = PipelineBuilder::new(
             &publication.desired.id,
             Arc::from(self.config.id.as_str()),
             middleware.0.clone(),
@@ -476,7 +476,7 @@ impl Runtime {
             .bootstrap_provider
             .as_ref()
             .and_then(crate::config::ComponentReference::as_id)
-            .map(|provider| ComputationPipelineBuilder::seed_relationship(id, provider));
+            .map(|provider| PipelineBuilder::seed_relationship(id, provider));
         // Subscription-derived bootstrap resources cover only their source
         // inputs. A directly supplied resource is instead the query's seed.
         let supplied_seed = original
@@ -530,7 +530,7 @@ impl Runtime {
             }
             let mut graph_input = None;
             for (rank, input) in original_config.inputs.iter().enumerate() {
-                let pending = ComputationPipelineBuilder::pending_graph_endpoint(id, input.id()?)?;
+                let pending = PipelineBuilder::pending_graph_endpoint(id, input.id()?)?;
                 if edge.from == pending
                     || (input.component.as_id() == Some(&edge.from.component)
                         && input
@@ -855,7 +855,7 @@ pub(crate) struct GraphQuery {
 
 impl GraphQuery {
     #[cfg(test)]
-    pub(crate) fn inspector(&self) -> ComputationInspector {
+    pub(crate) fn inspector(&self) -> GraphInspector {
         self.control.inspector()
     }
 

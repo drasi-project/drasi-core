@@ -11,12 +11,12 @@ use std::{collections::BTreeMap, num::NonZeroUsize, path::Path, sync::Arc, time:
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 
@@ -49,7 +49,7 @@ fn event(sequence: u64) -> Result<ChangeEnvelope> {
 }
 
 async fn journal(path: &Path) -> Result<Arc<QosChannel>> {
-    let provider = RocksDbComputationProvider::new(
+    let provider = RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,

@@ -344,7 +344,7 @@ async fn source_transaction_staging_failure_rolls_back_every_change_and_output()
         .await;
     assert!(matches!(
         rejected,
-        Err(ComputationQueryError::Index(IndexError::CorruptedData))
+        Err(QueryExecutionError::Index(IndexError::CorruptedData))
     ));
     assert_empty(&fixture).await;
     assert!(!fixture.query.recovery_required());
@@ -391,7 +391,7 @@ async fn source_transaction_cancelled_staging_fences_owner_and_restarts_as_one_g
                     |_| async { Ok(()) },
                 )
                 .await,
-            Err(ComputationQueryError::RecoveryRequired)
+            Err(QueryExecutionError::RecoveryRequired)
         ));
         fixture.query.shutdown().await.expect("join before reopen");
     }
@@ -435,9 +435,8 @@ async fn source_transaction_cancelled_staging_fences_owner_and_restarts_as_one_g
 #[tokio::test]
 async fn source_transaction_shared_journal_commits_only_final_results() {
     let directory = tempfile::tempdir().expect("directory");
-    let group =
-        ComputationTransactionGroup::try_new(resources(directory.path(), "shared-source").await)
-            .expect("group");
+    let group = TransactionGroup::try_new(resources(directory.path(), "shared-source").await)
+        .expect("group");
     let journal = Arc::new(group.journal_transaction("output").expect("journal"));
     let visible = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let fixture = from_resources(
@@ -532,7 +531,7 @@ async fn source_transaction_rejects_unrelated_storage_before_evaluation() {
                 },
             )
             .await,
-        Err(ComputationQueryError::TransactionMismatch)
+        Err(QueryExecutionError::TransactionMismatch)
     ));
     assert!(matches!(
         first
@@ -545,7 +544,7 @@ async fn source_transaction_rejects_unrelated_storage_before_evaluation() {
                 },
             )
             .await,
-        Err(ComputationQueryError::TransactionMismatch)
+        Err(QueryExecutionError::TransactionMismatch)
     ));
     added_name(&commit(&first, 1, repeated_row()).await, "final");
     assert_empty(&second).await;

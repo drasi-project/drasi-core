@@ -245,7 +245,7 @@ struct Recorder {
 }
 
 #[async_trait]
-impl ComputationComponent for Recorder {
+impl Component for Recorder {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -414,8 +414,8 @@ fn source_settings(port: u16) -> Value {
     })
 }
 
-fn rocks(path: PathBuf) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn rocks(path: PathBuf) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -495,7 +495,7 @@ impl Graph {
     }
 
     async fn start(&self) -> Result<()> {
-        let inspector = self.core.inspect_computation_graph()?;
+        let inspector = self.core.inspect_graph()?;
         tokio::time::timeout(DEADLINE, self.core.start())
             .await
             .with_context(|| {
@@ -531,7 +531,7 @@ impl Graph {
             .append(&mut batch.definition.boundary_relationships);
         self.core.add_components(batch).await?;
         self.owners.insert(subscriber.label.clone(), owner);
-        let mut observed = self.core.computation_control()?.subscribe_observed();
+        let mut observed = self.core.graph_control()?.subscribe_observed();
         let query = id(&subscriber.label);
         tokio::time::timeout(
             DEADLINE,
@@ -748,7 +748,7 @@ async fn build_at(
     for (name, handle) in [
         ("indexes", rocks(layout.directory.join("indexes"))?),
         ("view", rocks(layout.directory.join("view"))?),
-        ("memory", Arc::new(InMemoryComputationProvider) as Arc<_>),
+        ("memory", Arc::new(InMemoryIndexProvider) as Arc<_>),
     ] {
         builder = provide(
             builder,
@@ -1234,7 +1234,7 @@ async fn sole_history_gone(dynamic: bool, subscriber: Subscriber) -> Result<()> 
     let graph = build(&layout, std::slice::from_ref(&subscriber)).await?;
     let proof = async {
         let started = std::time::Instant::now();
-        let inspector = graph.core.inspect_computation_graph()?;
+        let inspector = graph.core.inspect_graph()?;
         let start = tokio::time::timeout(Duration::from_secs(30), graph.core.start())
             .await
             .with_context(|| {

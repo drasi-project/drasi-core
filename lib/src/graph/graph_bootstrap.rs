@@ -10,10 +10,10 @@
 //! `complete` or `failed` marker.
 //!
 //! - [`PipeBootstrapProvider`] is the consumer side. It implements
-//!   [`ComputationBootstrapProvider`], so a query or transformer bootstraps
+//!   [`SubscriberBootstrapProvider`], so a query or transformer bootstraps
 //!   from its bootstrap edges exactly as it would from a local provider.
-//! - [`BootstrapProviderComponent`] is a [`ComputationBootstrapper`] graph node
-//!   that serves each session from a fresh [`ComputationBootstrapProvider`].
+//! - [`BootstrapProviderComponent`] is a [`BootstrapProvider`] graph node
+//!   that serves each session from a fresh [`SubscriberBootstrapProvider`].
 //! - [`BootstrapRelay`] lets a source serve a downstream session from the
 //!   provider on its own bootstrap input, replacing the provider's watermarks
 //!   with the source's live handover boundary.
@@ -729,7 +729,7 @@ impl BootstrapState for SessionState {
 async fn stream_provider(
     reply: &mut BootstrapReply,
     request: &BootstrapRequest,
-    provider: &dyn ComputationBootstrapProvider,
+    provider: &dyn SubscriberBootstrapProvider,
 ) -> anyhow::Result<(Vec<BootstrapWatermark>, Option<Bytes>)> {
     anyhow::ensure!(
         request.replay_after.is_none(),
@@ -795,7 +795,7 @@ async fn stream_catch_up(
     reply: &mut BootstrapReply,
     request: &BootstrapRequest,
     after: &SourceCatchUp,
-    provider: &dyn ComputationBootstrapProvider,
+    provider: &dyn SubscriberBootstrapProvider,
 ) -> anyhow::Result<(Vec<BootstrapWatermark>, Option<Bytes>)> {
     if !provider.catches_up() {
         return Err(CatchUpFailure::Unsupported.into());
@@ -830,7 +830,7 @@ async fn stream_catch_up(
 pub async fn serve_bootstrap_session(
     reply: &mut BootstrapReply,
     request: &BootstrapRequest,
-    provider: &dyn ComputationBootstrapProvider,
+    provider: &dyn SubscriberBootstrapProvider,
 ) -> anyhow::Result<()> {
     run_provider(reply, request, provider, std::future::pending()).await?
 }
@@ -840,7 +840,7 @@ pub async fn serve_bootstrap_session(
 async fn run_provider(
     reply: &mut BootstrapReply,
     request: &BootstrapRequest,
-    provider: &dyn ComputationBootstrapProvider,
+    provider: &dyn SubscriberBootstrapProvider,
     stopping: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<anyhow::Result<()>> {
     let lifetime = reply.lifetime.clone();
@@ -1579,7 +1579,7 @@ async fn open_reader(
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for PipeBootstrapProvider {
+impl SubscriberBootstrapProvider for PipeBootstrapProvider {
     fn validate_query_scope(
         &self,
         _: &str,
@@ -1704,14 +1704,14 @@ impl ComputationBootstrapProvider for PipeBootstrapProvider {
         Ok(true)
     }
 
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         anyhow::bail!("graph bootstrap requires the consumer's bootstrap state")
     }
 
     async fn open_snapshot(
         &self,
         state: Arc<dyn BootstrapState>,
-    ) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    ) -> anyhow::Result<BootstrapSnapshot> {
         let (persistent, saved, collected) = {
             let prepared = lock(&self.prepared);
             let prepared = prepared
@@ -1870,7 +1870,7 @@ impl ComputationBootstrapProvider for PipeBootstrapProvider {
                 }
             },
         );
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(changes),
             watermarks: Vec::new(),
         })
@@ -1922,13 +1922,11 @@ impl ComputationBootstrapProvider for PipeBootstrapProvider {
 
 /// Builds one provider for each bootstrap session.
 pub type BootstrapProviderFactory = Arc<
-    dyn Fn(&BootstrapRequest) -> anyhow::Result<Arc<dyn ComputationBootstrapProvider>>
-        + Send
-        + Sync,
+    dyn Fn(&BootstrapRequest) -> anyhow::Result<Arc<dyn SubscriberBootstrapProvider>> + Send + Sync,
 >;
 
 struct ProviderScan {
-    provider: Arc<dyn ComputationBootstrapProvider>,
+    provider: Arc<dyn SubscriberBootstrapProvider>,
     worker: tokio::sync::RwLock<Option<tokio::task::JoinHandle<anyhow::Result<()>>>>,
 }
 
@@ -2284,14 +2282,14 @@ impl BootstrapProviderComponent {
     /// Serve every session from one shared provider.
     pub fn shared(
         id: ComponentId,
-        provider: Arc<dyn ComputationBootstrapProvider>,
+        provider: Arc<dyn SubscriberBootstrapProvider>,
     ) -> anyhow::Result<Self> {
         Self::new(id, Arc::new(move |_| Ok(provider.clone())))
     }
 }
 
 #[async_trait]
-impl ComputationComponent for BootstrapProviderComponent {
+impl Component for BootstrapProviderComponent {
     fn output_readers(&self) -> OutputReaders {
         self.readers.clone()
     }
@@ -2336,7 +2334,7 @@ impl ComputationComponent for BootstrapProviderComponent {
     }
 }
 
-impl ComputationBootstrapper for BootstrapProviderComponent {}
+impl BootstrapProvider for BootstrapProviderComponent {}
 
 /// Registers the live boundary for a seed that supplies no position of its
 /// own. A paired reader's watermarks take precedence. Never sample the live
@@ -2648,8 +2646,8 @@ mod tests {
     }
 
     #[async_trait]
-    impl ComputationBootstrapProvider for HeldScan {
-        async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    impl SubscriberBootstrapProvider for HeldScan {
+        async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
             self.reading.notify_one();
             std::future::pending().await
         }

@@ -183,7 +183,7 @@ async fn run(
         .build()?
         .with_assigned_id(query_id.clone());
     let pipeline = core
-        .computation_pipeline()?
+        .pipeline()?
         .graph_source(source_output)?
         .query_bootstrap(&query_id, bootstrap)?
         .query(all_prices_query);

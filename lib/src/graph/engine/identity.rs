@@ -139,7 +139,7 @@ impl GraphControl {
     }
 }
 
-impl ComputationGraph {
+impl Graph {
     pub(super) fn check_identity_admission(
         &self,
         component: &ComponentId,

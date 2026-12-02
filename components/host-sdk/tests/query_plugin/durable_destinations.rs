@@ -3,10 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{
-        ComputationIndexProvider, ComputationIndexes, ComputationResource, ComputationTransaction,
-        TransactionDomain,
-    },
+    graph::{BundleResource, IndexBundle, IndexProvider, Transaction, TransactionDomain},
     interface::{CheckpointStore, FailureMode, IndexError, IndexSet, SessionControl},
 };
 use std::{
@@ -74,7 +71,7 @@ impl SessionControl for HeldCommit {
 }
 
 struct Fixture {
-    graph: ComputationGraph,
+    graph: Graph,
     channels: [Arc<QosChannel>; 2],
     seen: [Arc<Mutex<Vec<ChangeEnvelope>>>; 2],
     changed: [Arc<Notify>; 2],
@@ -87,9 +84,9 @@ pub(super) fn codec() -> Result<EnvelopeCodec> {
 }
 
 pub(super) fn held_indexes(
-    original: ComputationIndexes,
+    original: IndexBundle,
     gate: Option<Arc<CommitGate>>,
-) -> Result<ComputationIndexes> {
+) -> Result<IndexBundle> {
     Ok(if let Some(gate) = gate {
         let control: Arc<dyn SessionControl> = Arc::new(HeldCommit {
             inner: original.indexes().session_control.clone(),
@@ -101,7 +98,7 @@ pub(super) fn held_indexes(
         });
         let domain = TransactionDomain::new(control.clone());
         let set = original.indexes();
-        ComputationIndexes::try_new(
+        IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -110,18 +107,18 @@ pub(super) fn held_indexes(
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .checkpoint_store()
                     .expect("actual checkpoint store")
                     .clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("actual outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .live_results_writer()
                     .expect("actual live results")
@@ -211,7 +208,7 @@ impl Fixture {
         specification
             .dependencies
             .insert("processing".into(), vec![indexes.clone()]);
-        let mut graph = ComputationGraph::builder(GRAPH)
+        let mut graph = Graph::builder(GRAPH)
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
                 role: ResourceRole::StateStore,
@@ -344,7 +341,7 @@ async fn actual_destinations() -> Result<()> {
     run?;
     stopped?;
     drop(first);
-    let owner = ComputationTransaction::try_new(
+    let owner = Transaction::try_new(
         provider(&root.join("query"))?
             .create_indexes(GRAPH, &component_id()?)
             .await?,

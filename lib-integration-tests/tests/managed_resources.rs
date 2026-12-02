@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, management::*, DrasiLib};
@@ -37,7 +37,7 @@ fn topology_component_id(name: &str) -> ComponentId {
 }
 
 struct Journals {
-    indexes: Arc<dyn ComputationIndexProvider>,
+    indexes: Arc<dyn IndexProvider>,
     latest: Mutex<Option<Weak<QosChannel>>>,
     fail: AtomicBool,
     crash: std::sync::atomic::AtomicUsize,
@@ -114,7 +114,7 @@ fn definition(capacity: usize) -> QosChannelDefinition {
 }
 
 fn desired(capacity: usize) -> Result<DesiredInstance> {
-    let mut topology = ComputationGraph::empty("managed")?
+    let mut topology = Graph::empty("managed")?
         .snapshot()
         .select(GraphSelection::All)?;
     let id = ResourceId::try_new("journal")?;
@@ -169,7 +169,7 @@ async fn live_same_path_journal_replacement_preserves_unhandled_data_and_closes_
     let (core, resolver) = open(directory.path()).await?;
     core.apply_desired_state(0, "initial", desired(2)?).await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let configuration = core.snapshot_computation_configuration().await?;
+    let configuration = core.snapshot_graph_configuration().await?;
     let plugin = configuration
         .graph_components
         .as_ref()
@@ -497,7 +497,7 @@ struct ListenerService {
 }
 
 #[async_trait]
-impl ComputationComponent for ListenerService {
+impl Component for ListenerService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -525,7 +525,7 @@ impl ComputationComponent for ListenerService {
 }
 
 #[async_trait]
-impl ComputationService for ListenerService {
+impl Service for ListenerService {
     async fn run(&mut self) -> Result<()> {
         std::future::pending().await
     }
@@ -598,7 +598,7 @@ async fn open_listeners(
 
 fn listener_desired() -> Result<DesiredInstance> {
     let implementation = ImplementationIdentity::try_new("test/listener-user", "1")?;
-    let mut target = ComputationGraph::empty("listeners")?
+    let mut target = Graph::empty("listeners")?
         .snapshot()
         .select(GraphSelection::All)?;
     for name in ["changed", "unrelated"] {
@@ -658,7 +658,7 @@ async fn assert_listener_ready(core: &DrasiLib) -> Result<()> {
             status.applied && status.error.is_none() && status.resource_errors.is_empty(),
             "{status:?}"
         );
-        let graph = core.computation_control()?;
+        let graph = core.graph_control()?;
         tokio::time::timeout(
             std::time::Duration::from_secs(3),
             graph.subscribe_observed().wait_for(|state| {
@@ -682,7 +682,7 @@ async fn assert_listener_ready(core: &DrasiLib) -> Result<()> {
     assert!(
         status.converged(),
         "{status:?}; {:?}",
-        core.computation_control()?.observed()
+        core.graph_control()?.observed()
     );
     Ok(())
 }
@@ -1213,7 +1213,7 @@ async fn wrong_role_resource_is_not_injected_and_retains_cleanup_ownership_until
     let status = core.management_status().await?;
     assert!(!status.converged());
     assert!(status.resource_errors[&id].contains("role differs"));
-    let graph = core.computation_control()?;
+    let graph = core.graph_control()?;
     assert_eq!(
         graph.observed().resources[&id].realization,
         ResourceRealization::CleanupRequired
@@ -1297,7 +1297,7 @@ impl Drop for TrafficNode {
 }
 
 #[async_trait]
-impl ComputationComponent for TrafficNode {
+impl Component for TrafficNode {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1652,7 +1652,7 @@ async fn live_traffic_transition(
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
     core.start().await?;
-    let graph = core.computation_control()?;
+    let graph = core.graph_control()?;
     let before = graph.observed();
     let mut expected_versions = Vec::new();
     let mut capacity = 2;
@@ -1945,7 +1945,7 @@ async fn active_handover_crash_worker() -> Result<()> {
         .await?;
     assert!(receipt.durable);
     assert_eq!(receipt.revision, 2);
-    let graph = core.computation_control()?;
+    let graph = core.graph_control()?;
     let producer = topology_component_id("producer");
     tokio::time::timeout(
         std::time::Duration::from_secs(3),

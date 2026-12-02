@@ -15,7 +15,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementReference, SourceChange},
 };
@@ -100,7 +100,7 @@ async fn journal(directory: &Path, input: &Input) -> Result<Arc<QosChannel>> {
 }
 
 struct Run {
-    graph: ComputationGraph,
+    graph: Graph,
     journals: Vec<Arc<QosChannel>>,
     admissions: Vec<Arc<SourceAdmission>>,
     catalog: QueryResultsCatalog,
@@ -119,7 +119,7 @@ async fn open(directory: &Path, policy: &str) -> Result<Run> {
     )?;
     let catalog = QueryResultsCatalog::new(GRAPH)?;
     let query_input = Endpoint::new(ComponentId::try_new(QUERY)?, PortId::try_new("in")?);
-    let mut builder = ComputationGraph::builder(GRAPH);
+    let mut builder = Graph::builder(GRAPH);
     // An empty bootstrap: a reset would lose the committed rows.
     for (dependency, role, handle) in [
         (

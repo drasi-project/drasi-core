@@ -14,10 +14,10 @@
 
 use anyhow::{Context, Result};
 use direct::PostgresTransactionSource;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{
     graph::*,
@@ -384,7 +384,7 @@ pub(crate) struct PluginQuery {
     pub(crate) recovery: QueryRecoveryPolicy,
     pub(crate) transactions: Option<SourceTransactionLimits>,
     pub(crate) progress: Option<Arc<QuerySourceProgress>>,
-    pub(crate) bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    pub(crate) bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     /// Bootstrap from the graph: the source's paired provider, through the
     /// source, which also catches the query up when it returns.
     pub(crate) lane: bool,
@@ -416,7 +416,7 @@ impl PluginQuery {
     /// The query component. As with the former in-process query, the
     /// settings are checked together when the query starts, so a recovery
     /// policy may wait for its bootstrap provider.
-    pub(crate) fn create(self, provider: Arc<dyn ComputationIndexProvider>) -> Result<Query> {
+    pub(crate) fn create(self, provider: Arc<dyn IndexProvider>) -> Result<Query> {
         let (proxy, rejected) = match self.construct(&provider) {
             Ok(proxy) => (Some(proxy), None),
             Err(error) => (None, Some(error)),
@@ -432,7 +432,7 @@ impl PluginQuery {
 
     fn construct(
         &self,
-        provider: &Arc<dyn ComputationIndexProvider>,
+        provider: &Arc<dyn IndexProvider>,
     ) -> Result<drasi_host_sdk::plugins::PluginComponentProxy> {
         let plugin = PluginLibrary::from_definition(drasi_transformer_query::plugin()?)?;
         let factory = plugin
@@ -486,7 +486,7 @@ impl PluginQuery {
 /// reach the plugin component itself.
 pub(crate) struct Query {
     spec: PluginQuery,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     // Present except while a reconfiguration replaces it: a query's progress
     // owner accepts one writer at a time.
     proxy: Option<drasi_host_sdk::plugins::PluginComponentProxy>,
@@ -515,7 +515,7 @@ impl Query {
     /// query, a provider the query rejects fails its start.
     pub(crate) fn with_bootstrap(
         mut self,
-        bootstrap: Arc<dyn ComputationBootstrapProvider>,
+        bootstrap: Arc<dyn SubscriberBootstrapProvider>,
     ) -> Self {
         let mut spec = self.spec.clone();
         spec.bootstrap = Some(bootstrap);
@@ -635,8 +635,8 @@ impl QueryResults {
     }
 }
 
-fn rocksdb(path: &Path) -> Result<Arc<dyn ComputationIndexProvider>> {
-    Ok(Arc::new(RocksDbComputationProvider::new(
+fn rocksdb(path: &Path) -> Result<Arc<dyn IndexProvider>> {
+    Ok(Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -1086,7 +1086,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
             QueryChangeCodec::schema().descriptor().clone(),
             size(1),
         )?;
-        let graph = ComputationGraph::builder("plugin-postgres")
+        let graph = Graph::builder("plugin-postgres")
             .transformer(
                 drasi_lib::graph::ComponentName::try_new("query").expect("query component name"),
                 Box::new(query.into_component()),

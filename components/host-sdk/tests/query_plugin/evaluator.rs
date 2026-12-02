@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet, StorageDurability},
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -90,24 +90,24 @@ impl ElementIndex for ObservedElements {
 }
 
 struct ObservedProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     calls: Arc<Calls>,
 }
 
 #[async_trait]
-impl ComputationIndexProvider for ObservedProvider {
+impl IndexProvider for ObservedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
         original
             .atomic_result_transaction()
             .map_err(IndexError::other)?;
         let set = original.indexes();
         let domain = TransactionDomain::new(set.session_control.clone());
-        let indexes = ComputationIndexes::try_new(
+        let indexes = IndexBundle::try_new(
             IndexSet {
                 element_index: Arc::new(ObservedElements {
                     inner: set.element_index.clone(),
@@ -119,18 +119,18 @@ impl ComputationIndexProvider for ObservedProvider {
                 session_control: set.session_control.clone(),
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .checkpoint_store()
                     .expect("actual checkpoint store")
                     .clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("actual outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original
                     .live_results_writer()
                     .expect("actual live results")
@@ -152,7 +152,7 @@ impl ComputationIndexProvider for ObservedProvider {
         self.inner.durability()
     }
 
-    fn provider_dependency(&self) -> Option<&Arc<dyn ComputationIndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
         Some(&self.inner)
     }
 }

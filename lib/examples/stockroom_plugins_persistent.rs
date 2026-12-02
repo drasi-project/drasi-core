@@ -11,14 +11,14 @@
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{graph::*, DrasiLib};
 use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
@@ -94,7 +94,7 @@ struct Inventory {
 }
 
 #[async_trait]
-impl ComputationComponent for Inventory {
+impl Component for Inventory {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -178,7 +178,7 @@ struct Alerts {
 }
 
 #[async_trait]
-impl ComputationComponent for Alerts {
+impl Component for Alerts {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -217,7 +217,7 @@ impl EnvelopeSink for Alerts {
 
 async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
     std::fs::create_dir_all(directory)?;
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         directory,
         RocksIndexOptions::new(
             false,

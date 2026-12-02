@@ -122,7 +122,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -145,7 +145,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -202,7 +202,7 @@ async fn declared_factory_uses_the_supplied_shared_registry_in_a_complete_graph(
     )
     .expect("input");
     let mut graph = tracing::dispatcher::with_default(&subscriber, || {
-        ComputationGraph::builder("middleware-factory")
+        Graph::builder("middleware-factory")
             .with_telemetry(
                 TelemetryOptions::new(
                     TelemetrySettings::new(TelemetryProfile::Basic).with_metrics(false),
@@ -444,7 +444,7 @@ struct QueuedSource {
 }
 
 #[async_trait]
-impl ComputationComponent for QueuedSource {
+impl Component for QueuedSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -473,7 +473,7 @@ struct ForwardSink {
 }
 
 #[async_trait]
-impl ComputationComponent for ForwardSink {
+impl Component for ForwardSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -505,12 +505,12 @@ async fn evaluate(
         graph_id: "middleware-progress".into(),
         id: fixture_support::component_id(46),
         query: "MATCH (n:Item) RETURN n.value AS value".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").expect("stream"),
         outbox_capacity: std::num::NonZeroUsize::new(8).expect("capacity"),
     };
     let (sender, mut received) = tokio::sync::mpsc::channel(outputs.max(1));
-    let mut builder = ComputationGraph::builder("middleware-progress")
+    let mut builder = Graph::builder("middleware-progress")
         .sink(
             ComponentName::try_new("results").expect("name"),
             Box::new(ForwardSink {
@@ -550,7 +550,7 @@ async fn evaluate(
         builder,
         ComponentName::try_new("query").expect("name"),
         &definition,
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
         QueryPublicationMode::Atomic,
     )
     .expect("query")

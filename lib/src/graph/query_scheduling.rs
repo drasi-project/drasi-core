@@ -74,7 +74,7 @@ impl QuerySchedulingResource {
 
     pub fn observe_query(
         &self,
-        _inspector: &ComputationInspector,
+        _inspector: &GraphInspector,
         _id: ComponentId,
         _generation: ComponentGeneration,
     ) -> Option<QuerySchedulingObservation> {
@@ -89,7 +89,7 @@ impl QuerySchedulingResource {
         None
     }
 
-    pub fn bind_processing(&self, owner: &drasi_core::graph::ComputationTransaction) {
+    pub fn bind_processing(&self, owner: &drasi_core::graph::Transaction) {
         self.ready(owner.resources().indexes().future_queue.clone());
     }
 
@@ -221,7 +221,7 @@ impl QueryScheduledSource {
     }
 }
 #[async_trait]
-impl ComputationComponent for QueryScheduledSource {
+impl Component for QueryScheduledSource {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -630,11 +630,11 @@ mod tests {
                 graph_id: "scheduled-order".into(),
                 id: crate::test_helpers::component_id(46),
                 query: text.into(),
-                language: ComputationQueryLanguage::Cypher,
+                language: GraphQueryLanguage::Cypher,
                 output_stream: StreamId::try_new("query/out").unwrap(),
                 outbox_capacity: NonZeroUsize::new(16).unwrap(),
             },
-            Arc::new(drasi_core::graph::InMemoryComputationProvider),
+            Arc::new(drasi_core::graph::InMemoryIndexProvider),
         )
         .await
         .unwrap();

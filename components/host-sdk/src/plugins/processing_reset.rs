@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use drasi_contracts::BOOTSTRAP_STATE_CHECKPOINT;
-use drasi_core::graph::ComputationIndexes;
+use drasi_core::graph::IndexBundle;
 use drasi_core::interface::{CheckpointStore, SourceCheckpoint};
 use drasi_core_types::{CheckpointKey, ComponentId, OutputPartition};
 use drasi_query_common::QueryResetMarker;
@@ -24,7 +24,7 @@ fn non_atomic_key(component: &ComponentId) -> OutputPartition {
 }
 
 async fn non_atomic_marker(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
 ) -> Result<Option<NonAtomicReset>> {
     let rows = resources
@@ -58,7 +58,7 @@ async fn non_atomic_marker(
 }
 
 async fn write_non_atomic_marker(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
     marker: &NonAtomicReset,
 ) -> Result<()> {
@@ -71,7 +71,7 @@ async fn write_non_atomic_marker(
 }
 
 pub(super) async fn non_atomic_info(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
 ) -> Result<Option<drasi_plugin_sdk::processing::ProcessingResetInfo>> {
     Ok(non_atomic_marker(resources, component)
@@ -83,7 +83,7 @@ pub(super) async fn non_atomic_info(
 }
 
 pub(super) async fn begin_non_atomic(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
     progress: &Draft,
     preserve_bootstrap: bool,
@@ -116,7 +116,7 @@ pub(super) async fn begin_non_atomic(
 }
 
 pub(super) async fn reset_non_atomic(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
     progress: &Draft,
     preserve_bootstrap: bool,
@@ -158,7 +158,7 @@ pub(super) async fn reset_non_atomic(
 }
 
 pub(super) async fn finish_non_atomic(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
     progress: &Draft,
 ) -> Result<()> {
@@ -247,7 +247,7 @@ async fn metadata(
     Ok((generation, bootstrap))
 }
 
-pub(super) async fn clear_indexes(resources: &ComputationIndexes) -> Result<()> {
+pub(super) async fn clear_indexes(resources: &IndexBundle) -> Result<()> {
     resources.indexes().element_index.clear().await?;
     resources.indexes().archive_index.clear().await?;
     resources.indexes().result_index.clear().await?;
@@ -286,7 +286,7 @@ async fn stage_metadata(
 }
 
 pub(super) async fn reset_volatile(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
     progress: &Draft,
     preserve_bootstrap: bool,
@@ -308,7 +308,7 @@ pub(super) async fn reset_volatile(
 }
 
 pub(super) async fn reset(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     component: &ComponentId,
     progress: &Draft,
     preserve_bootstrap: bool,

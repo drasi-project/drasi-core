@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use drasi_contracts::{BinaryEnvelopeCodec, ChangeEnvelope, GraphProducerProgress};
-use drasi_core::graph::{ComputationIndexProvider, ComputationIndexes, ComputationTransaction};
+use drasi_core::graph::{IndexBundle, IndexProvider, Transaction};
 use drasi_core_types::{CheckpointKey, ComponentId, OutputPartition};
 use drasi_lib::graph::{
     OutputBindingError, OutputBindingState, OutputBindings, OutputReservations,
@@ -66,8 +66,8 @@ impl Output {
 
     pub(super) fn bind_owner(
         &self,
-        provider: &Arc<dyn ComputationIndexProvider>,
-        owner: &Arc<ComputationTransaction>,
+        provider: &Arc<dyn IndexProvider>,
+        owner: &Arc<Transaction>,
     ) -> Result<()> {
         if self.atomic {
             owner.resources().atomic_result_transaction()?;
@@ -112,7 +112,7 @@ impl Output {
 
     pub(super) fn validate_bindings(
         &self,
-        owner: &ComputationTransaction,
+        owner: &Transaction,
         bindings: &OutputBindings,
     ) -> Result<()> {
         anyhow::ensure!(
@@ -176,11 +176,7 @@ impl Draft {
         })
     }
 
-    async fn load(
-        &self,
-        resources: &ComputationIndexes,
-        component: &ComponentId,
-    ) -> Result<Stored> {
+    async fn load(&self, resources: &IndexBundle, component: &ComponentId) -> Result<Stored> {
         if let Some(state) = self
             .state
             .lock()
@@ -242,7 +238,7 @@ impl Draft {
 
     pub(super) async fn read(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
     ) -> Result<Option<u64>> {
         Ok(self.load(resources, component).await?.delivered)
@@ -250,7 +246,7 @@ impl Draft {
 
     pub(super) async fn stage_delivery(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
         sequence: u64,
     ) -> Result<()> {
@@ -263,7 +259,7 @@ impl Draft {
         self.stage(resources, state).await
     }
 
-    async fn stage(&self, resources: &ComputationIndexes, state: Stored) -> Result<()> {
+    async fn stage(&self, resources: &IndexBundle, state: Stored) -> Result<()> {
         let store = resources
             .checkpoint_store()
             .context("missing output checkpoint store")?;
@@ -290,7 +286,7 @@ impl Draft {
 
     pub(super) async fn bind(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
         bindings: &OutputBindings,
     ) -> Result<()> {
@@ -302,7 +298,7 @@ impl Draft {
 
     pub(super) async fn stage_head(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
         sequence: u64,
     ) -> Result<()> {
@@ -323,7 +319,7 @@ impl Draft {
 
     pub(super) async fn validate_append(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
     ) -> Result<()> {
         anyhow::ensure!(
@@ -382,7 +378,7 @@ impl Draft {
 
     pub(super) async fn validate_reset(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
         preserve: bool,
     ) -> Result<()> {
@@ -400,7 +396,7 @@ impl Draft {
 
     pub(super) async fn validate_rebuild(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
     ) -> Result<()> {
         let state = self.load(resources, component).await?;
@@ -427,7 +423,7 @@ impl Draft {
 
     pub(super) async fn initialize_reset_output(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         component: &ComponentId,
         sequence: u64,
     ) -> Result<()> {

@@ -22,7 +22,7 @@ use rocksdb::{Direction, IteratorMode, WriteBatchWithTransaction};
 
 use crate::{checkpoint::STREAM_STATE_CF, IndexDb, RocksDbSessionState};
 
-use drasi_core::graph::ComputationIoScope as BlockingScope;
+use drasi_core::graph::BlockingScope;
 
 const SOURCE_SEQUENCE: &str = "source_sequence:";
 const SOURCE_POSITION: &str = "source_position:";
@@ -70,13 +70,13 @@ fn checkpoints(
     Ok(result)
 }
 
-pub(super) struct ComputationCheckpointStore {
+pub(super) struct ScopedCheckpointStore {
     db: Arc<IndexDb>,
     session: Arc<RocksDbSessionState>,
     work: Arc<BlockingScope>,
 }
 
-impl ComputationCheckpointStore {
+impl ScopedCheckpointStore {
     pub(super) fn new(
         db: Arc<IndexDb>,
         session: Arc<RocksDbSessionState>,
@@ -102,7 +102,7 @@ impl ComputationCheckpointStore {
 }
 
 #[async_trait]
-impl CheckpointStore for ComputationCheckpointStore {
+impl CheckpointStore for ScopedCheckpointStore {
     fn is_persistent(&self) -> bool {
         true
     }

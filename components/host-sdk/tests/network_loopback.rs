@@ -17,7 +17,7 @@ use axum::{
 use drasi_contracts::{InputBinding, OutputAliases};
 use drasi_core::{
     evaluation::{context::QueryPartEvaluationContext, variable_value::VariableValue},
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, SourceChange},
 };
 use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
@@ -1259,7 +1259,7 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             endpoint(NETWORK_SOURCE_ID, "out")?,
             endpoint(RESULT_QUERY_ID, "in")?,
         );
-        let mut graph = ComputationGraph::builder("network-evaluator")
+        let mut graph = Graph::builder("network-evaluator")
             .declare_resource(ResourceSpecification {
                 id: indexes.clone(),
                 role: ResourceRole::IndexBackend,
@@ -1270,7 +1270,7 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
                 indexes,
                 drasi_lib::graph::QueryIndexProviderResource::handle(
                     ResourceRole::IndexBackend,
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 ),
             )?
             .component(

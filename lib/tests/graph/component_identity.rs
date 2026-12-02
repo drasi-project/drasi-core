@@ -81,7 +81,7 @@ impl Fixture {
 }
 
 #[async_trait]
-impl ComputationComponent for Fixture {
+impl Component for Fixture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -115,7 +115,7 @@ impl ComputationComponent for Fixture {
 }
 
 #[async_trait]
-impl ComputationService for Fixture {
+impl Service for Fixture {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -218,7 +218,7 @@ fn named_topology_and_configuration_roundtrip_without_changing_execution_descrip
         },
         dependencies: BTreeMap::new(),
     }));
-    let graph = ComputationGraph::builder("names")
+    let graph = Graph::builder("names")
         .component(name("orders"), spec.clone(), factory.clone())
         .build()
         .expect("component identity fixture");
@@ -286,7 +286,7 @@ fn named_topology_and_configuration_roundtrip_without_changing_execution_descrip
         Err(GraphError::DuplicateComponentName { existing }) if existing.id == id(A)
     ));
 
-    let duplicate_id = ComputationGraph::builder("duplicates")
+    let duplicate_id = Graph::builder("duplicates")
         .service(
             name("source"),
             Box::new(Fixture::new(A, ComponentSemanticKind::Source, None)),
@@ -306,7 +306,7 @@ fn named_topology_and_configuration_roundtrip_without_changing_execution_descrip
 #[tokio::test]
 async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handles() {
     tokio::time::timeout(Duration::from_secs(10), async {
-        let mut graph = ComputationGraph::empty(ComponentBatch::GRAPH_ID).expect("component identity fixture");
+        let mut graph = Graph::empty(ComponentBatch::GRAPH_ID).expect("component identity fixture");
         let run = graph.run().expect("component identity fixture");
         let control = run.control();
         let (result, ()) = tokio::join!(run, async {
@@ -385,8 +385,7 @@ async fn conflicts_reserve_stopped_waiting_and_failed_names_and_fence_old_handle
 #[tokio::test]
 async fn concurrent_add_and_rename_have_one_owner_per_name() {
     tokio::time::timeout(Duration::from_secs(10), async {
-        let mut graph =
-            ComputationGraph::empty("concurrent-names").expect("component identity fixture");
+        let mut graph = Graph::empty("concurrent-names").expect("component identity fixture");
         let run = graph.run().expect("component identity fixture");
         let control = run.control();
         let (result, ()) = tokio::join!(run, async {
@@ -444,7 +443,7 @@ async fn concurrent_add_and_rename_have_one_owner_per_name() {
     .expect("component identity fixture");
 }
 
-async fn projection(source: &mut ComputationTopologySource) -> Vec<SourceChange> {
+async fn projection(source: &mut TopologySource) -> Vec<SourceChange> {
     let mut changes = Vec::new();
     while let Ok(event) = tokio::time::timeout(Duration::from_millis(20), source.next()).await {
         changes.extend(
@@ -474,13 +473,13 @@ async fn running_and_stopped_renames_preserve_object_wiring_progress_and_node_uu
         let sink_starts = sink.starts.clone();
         let sink_stops = sink.stops.clone();
         let edge = EdgeDefinition::new(Endpoint::new(id(A), port("out")), Endpoint::new(id(B), port("in")));
-        let mut graph = ComputationGraph::builder("live-rename")
+        let mut graph = Graph::builder("live-rename")
             .source(name("orders"), Box::new(source))
             .sink(name("totals"), Box::new(sink))
             .bind_stream(Endpoint::new(id(A), port("out")), stream())
             .connect(edge.clone(), Box::new(BoundedPipeConfig { capacity: 2 }))
             .build().expect("component identity fixture");
-        let mut topology_source = ComputationTopologySource::new(id(OBSERVER), StreamId::try_new("topology").expect("component identity fixture"), graph.inspector());
+        let mut topology_source = TopologySource::new(id(OBSERVER), StreamId::try_new("topology").expect("component identity fixture"), graph.inspector());
         let run = graph.start().expect("component identity fixture");
         let control = run.control();
         let (result, ()) = tokio::join!(run, async {

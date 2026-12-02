@@ -145,7 +145,7 @@ impl Profile {
 }
 
 pub fn timed_event(sequence: u64) -> ChangeEnvelope {
-    let original = super::computation::root(
+    let original = super::graph_fixtures::root(
         &drasi_lib::ComponentId::try_new("00000000-0000-0000-0000-00000000004d")
             .expect("fixture UUID"),
         "source",

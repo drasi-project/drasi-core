@@ -6,7 +6,7 @@
 use super::*;
 use crate::graph::*;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use opentelemetry::trace::TracerProvider;
@@ -92,7 +92,7 @@ fn definition(text: &str) -> ContinuousQueryDefinition {
         graph_id: "async-tests".into(),
         id: crate::test_helpers::named_component_id("query"),
         query: text.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),
         outbox_capacity: NonZeroUsize::new(8).unwrap(),
     }
@@ -421,7 +421,7 @@ async fn query_phase_detail_is_debug_only_bounded_and_keeps_output_parentage() {
         let spans = record_filtered(profile, true, async {
             let mut query = ContinuousQueryTransformer::new(
                 definition("MATCH (a:Item), (b:Item) RETURN a.name AS first, b.name AS second"),
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             )
             .await
             .unwrap();
@@ -638,7 +638,7 @@ async fn query_phase_enabled_overhead_characterization() {
             let spans = record_filtered(TelemetryProfile::Debug, enabled, async {
                 let mut query = ContinuousQueryTransformer::new(
                     definition("MATCH (n:Item) RETURN n.name AS name"),
-                    Arc::new(InMemoryComputationProvider),
+                    Arc::new(InMemoryIndexProvider),
                 )
                 .await
                 .unwrap();
@@ -695,7 +695,7 @@ async fn scheduled_work_is_a_new_attempt_even_without_output_and_empty_probes_ar
     let spans = record(async {
         let mut query = ContinuousQueryTransformer::new(
             definition("MATCH (n:Item) WITH n, drasi.trueNowOrLater(datetime.realtime().epochMillis >= n.report_time + 1000, n.report_time + 1000) AS expired RETURN n.name AS name"),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         ).await.unwrap();
         query.start(&lifecycle_contexts::start()).await.unwrap();
         assert!(query.on_wakeup().await.unwrap().is_empty());
@@ -814,7 +814,7 @@ struct ReplayBootstrap {
 }
 
 #[async_trait::async_trait]
-impl ComputationBootstrapProvider for ReplayBootstrap {
+impl SubscriberBootstrapProvider for ReplayBootstrap {
     async fn prepare(&self) -> anyhow::Result<BootstrapPreparation> {
         if self.pending.load(Ordering::Acquire) {
             let trace = BootstrapTrace::current().expect("query preparation binds lazy tracing");
@@ -834,7 +834,7 @@ impl ComputationBootstrapProvider for ReplayBootstrap {
         Ok(self.pending.load(Ordering::Acquire))
     }
 
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
         self.pending.store(false, Ordering::Release);
         if let Some(context) = self.preparations.lock().unwrap().last() {
             assert_eq!(
@@ -842,7 +842,7 @@ impl ComputationBootstrapProvider for ReplayBootstrap {
                 context.trace().unwrap().trace_id()
             );
         }
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(input(1).envelope)])),
             watermarks: vec![],
         })
@@ -863,7 +863,7 @@ async fn prepared_input_replay_is_not_bootstrap_and_does_not_duplicate_processin
         });
         let mut query = ContinuousQueryTransformer::new(
             definition("MATCH (n:Item) RETURN n.name AS name"),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )
         .await
         .unwrap()
@@ -969,9 +969,9 @@ async fn service_work_is_bounded_and_idle_waiting_has_no_processing_span() {
 struct PendingBootstrap;
 
 #[async_trait::async_trait]
-impl ComputationBootstrapProvider for PendingBootstrap {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-        Ok(ComputationBootstrapSnapshot {
+impl SubscriberBootstrapProvider for PendingBootstrap {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::pending()),
             watermarks: vec![],
         })
@@ -983,7 +983,7 @@ async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
     let spans = record(async {
         let mut query = ContinuousQueryTransformer::new(
             definition("MATCH (n:Item) RETURN n.name AS name"),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )
         .await
         .unwrap()
@@ -1015,12 +1015,12 @@ async fn cancelled_bootstrap_closes_its_root_without_publishing_success() {
 #[tokio::test]
 async fn output_replay_after_reconstruction_has_new_context_but_no_evaluation() {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir().unwrap();
     let spans = record(async {
         let make = || {
-            Arc::new(RocksDbComputationProvider::new(
+            Arc::new(RocksDbGraphIndexProvider::new(
                 directory.path(),
                 RocksIndexOptions::new(
                     false,

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes},
+    graph::{IndexBundle, IndexProvider},
     interface::{
         CheckpointKey, IndexBackendPlugin, OutboxWriter, OutputPartition, RowMutation,
         SessionGuard, StorageScope,
@@ -25,7 +25,7 @@ use drasi_core::{
     ComponentId,
 };
 use drasi_index_garnet::{
-    provider::GarnetComputationProvider, GarnetIndexProvider, GarnetOutboxWriter,
+    provider::GarnetGraphIndexProvider, GarnetIndexProvider, GarnetOutboxWriter,
 };
 use shared_tests::redis_helpers::setup_redis;
 
@@ -39,7 +39,7 @@ fn source_checkpoint() -> CheckpointKey {
     )
 }
 
-async fn stage_output(resources: &ComputationIndexes, query_id: &ComponentId, sequence: u64) {
+async fn stage_output(resources: &IndexBundle, query_id: &ComponentId, sequence: u64) {
     let output = OutputPartition::Component(query_id.clone());
     resources
         .indexes()
@@ -91,7 +91,7 @@ async fn stage_output(resources: &ComputationIndexes, query_id: &ComponentId, se
 }
 
 async fn assert_committed_output(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     output: &OutputPartition,
     sequence: Option<u64>,
 ) {
@@ -121,7 +121,7 @@ async fn assert_committed_output(
 #[ignore = "requires Docker through the existing Redis fixture"]
 async fn graph_indexes_checkpoint_and_output_commit_and_roll_back_together() {
     let redis = setup_redis().await;
-    let provider = GarnetComputationProvider::new(redis.url(), false);
+    let provider = GarnetGraphIndexProvider::new(redis.url(), false);
     let query_id = query_id();
     let output = OutputPartition::Component(query_id.clone());
     {
@@ -298,7 +298,7 @@ async fn graph_indexes_checkpoint_and_output_commit_and_roll_back_together() {
 #[ignore = "requires Docker through the existing Redis fixture"]
 async fn output_generation_and_committed_head_survive_checkpoint_clear_and_reopen() {
     let redis = setup_redis().await;
-    let provider = GarnetComputationProvider::new(redis.url(), false);
+    let provider = GarnetGraphIndexProvider::new(redis.url(), false);
     let query_id = query_id();
     let output = OutputPartition::Component(query_id.clone());
     let transient = CheckpointKey::Source(
@@ -524,7 +524,7 @@ async fn output_generation_and_committed_head_survive_checkpoint_clear_and_reope
 #[ignore = "requires Docker through the existing Redis fixture"]
 async fn output_namespaces_keep_primary_keys_and_isolate_recovery_metadata() {
     let redis = setup_redis().await;
-    let provider = GarnetComputationProvider::new(redis.url(), false);
+    let provider = GarnetGraphIndexProvider::new(redis.url(), false);
     let query_id = query_id();
     let output = OutputPartition::Component(query_id.clone());
     let metadata = output.metadata("recovery:{query}");
@@ -684,7 +684,7 @@ async fn output_namespaces_keep_primary_keys_and_isolate_recovery_metadata() {
 #[ignore = "requires Docker through the existing Redis fixture"]
 async fn retention_handles_staged_appends_and_full_width_sequences() {
     let redis = setup_redis().await;
-    let provider = GarnetComputationProvider::new(redis.url(), false);
+    let provider = GarnetGraphIndexProvider::new(redis.url(), false);
     let query_id = query_id();
     let output = OutputPartition::Component(query_id.clone());
     let resources = provider

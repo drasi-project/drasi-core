@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Independent query pipelines sharing one source in a DrasiLib instance.
-//! Run: cargo run -p drasi-lib --example computation_instance
+//! Run: cargo run -p drasi-lib --example graph_instance
 
 use anyhow::{Context, Result};
 use drasi_lib::application::{ApplicationSource, PropertyMapBuilder};
@@ -60,11 +60,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
     let stream = StreamId::try_new("orders/out")?;
     let (source, input) = ApplicationSource::channel(
         INSTANCE,
-        drasi
-            .computation_control()?
-            .desired_snapshot()
-            .id
-            .to_string(),
+        drasi.graph_control()?.desired_snapshot().id.to_string(),
         component_id(227).clone(),
         stream.clone(),
         NonZeroUsize::new(16).context("source capacity")?,
@@ -89,7 +85,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
         )
     };
     let pipeline = drasi
-        .computation_pipeline()?
+        .pipeline()?
         .graph_source(output)?
         .query(query(
             drasi_core_types::ComponentName::try_new("primary").expect("fixture component name"),
@@ -142,7 +138,7 @@ async fn run(drasi: &DrasiLib) -> Result<()> {
     println!("Both queries produced: {:?}", second.results);
     println!(
         "Instance computation revision: {:?}",
-        drasi.computation_info().await?.revision
+        drasi.graph_info().await?.revision
     );
 
     drasi

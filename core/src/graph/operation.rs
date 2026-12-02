@@ -20,10 +20,10 @@ use std::{
     },
 };
 
-use super::{ComputationIndexes, ComputationQueryError, Result};
+use super::{IndexBundle, QueryExecutionError, Result};
 
 struct PendingOperation<'a> {
-    resources: &'a ComputationIndexes,
+    resources: &'a IndexBundle,
     recovery_required: &'a AtomicBool,
     completed: bool,
 }
@@ -42,15 +42,15 @@ impl Drop for PendingOperation<'_> {
 }
 
 fn rollback_failure(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     recovery_required: &AtomicBool,
-    failure: ComputationQueryError,
-) -> ComputationQueryError {
+    failure: QueryExecutionError,
+) -> QueryExecutionError {
     match resources.indexes().session_control.rollback() {
         Ok(()) => failure,
         Err(rollback) => {
             recovery_required.store(true, Ordering::Release);
-            ComputationQueryError::Rollback {
+            QueryExecutionError::Rollback {
                 failure: Box::new(failure),
                 rollback,
             }
@@ -60,7 +60,7 @@ fn rollback_failure(
 
 /// The caller must serialize access to the bundle, including shutdown.
 pub(crate) async fn in_operation<T>(
-    resources: &ComputationIndexes,
+    resources: &IndexBundle,
     recovery_required: &AtomicBool,
     atomic: bool,
     observer: Option<&Arc<dyn super::QueryObserver>>,
@@ -72,7 +72,7 @@ pub(crate) async fn in_operation<T>(
             .as_ref()
             .is_some_and(|group| group.recovery_required())
     {
-        return Err(ComputationQueryError::RecoveryRequired);
+        return Err(QueryExecutionError::RecoveryRequired);
     }
     let mut pending = PendingOperation {
         resources,
@@ -120,29 +120,29 @@ pub(crate) async fn in_operation<T>(
 /// claiming rollback or atomic output. An interrupted operation or uncertain
 /// commit fences this owner. After dropping/awaiting the operation, call
 /// [`Self::shutdown`] to join provider I/O before opening a replacement.
-pub struct ComputationTransaction {
+pub struct Transaction {
     observer: std::sync::RwLock<Option<Arc<dyn super::QueryObserver>>>,
-    resources: ComputationIndexes,
+    resources: IndexBundle,
     lock: Arc<tokio::sync::Mutex<()>>,
     retirement: Mutex<Weak<RetirementGate>>,
     recovery_required: AtomicBool,
     atomic: bool,
 }
 
-impl ComputationTransaction {
-    pub fn try_new(resources: ComputationIndexes) -> Result<Self> {
+impl Transaction {
+    pub fn try_new(resources: IndexBundle) -> Result<Self> {
         resources.atomic_result_transaction()?;
         Ok(Self::for_processing(resources))
     }
 
     /// Own the actual provider bundle without upgrading its durability or
     /// transaction guarantees. Failed non-atomic operations fence the owner.
-    pub fn for_processing(resources: ComputationIndexes) -> Self {
+    pub fn for_processing(resources: IndexBundle) -> Self {
         Self::for_query_with_observer(resources, None)
     }
 
     pub(crate) fn for_query_with_observer(
-        resources: ComputationIndexes,
+        resources: IndexBundle,
         observer: Option<Arc<dyn super::QueryObserver>>,
     ) -> Self {
         Self {
@@ -155,7 +155,7 @@ impl ComputationTransaction {
         }
     }
 
-    pub fn resources(&self) -> &ComputationIndexes {
+    pub fn resources(&self) -> &IndexBundle {
         &self.resources
     }
 
@@ -172,24 +172,24 @@ impl ComputationTransaction {
 
     /// Hold this actual standalone owner's operation gate through a decision.
     /// Shared members require their group's gate instead.
-    pub fn freeze_for_retirement(self: &Arc<Self>) -> Result<ComputationTransactionRetirement> {
+    pub fn freeze_for_retirement(self: &Arc<Self>) -> Result<TransactionRetirement> {
         if !self.atomic || self.resources.group_session.is_some() {
-            return Err(ComputationQueryError::TransactionMismatch);
+            return Err(QueryExecutionError::TransactionMismatch);
         }
         let gate = self
             .lock
             .clone()
             .try_lock_owned()
-            .map_err(|_| ComputationQueryError::OperationInProgress)?;
+            .map_err(|_| QueryExecutionError::OperationInProgress)?;
         if self.recovery_required() {
-            return Err(ComputationQueryError::RecoveryRequired);
+            return Err(QueryExecutionError::RecoveryRequired);
         }
         let gate = Arc::new(Mutex::new(Some(gate)));
         *self.retirement.lock().map_err(|_| retirement_poisoned())? = Arc::downgrade(&gate);
         if self.recovery_required() {
-            return Err(ComputationQueryError::RecoveryRequired);
+            return Err(QueryExecutionError::RecoveryRequired);
         }
-        Ok(ComputationTransactionRetirement {
+        Ok(TransactionRetirement {
             owner: self.clone(),
             _gate: gate,
             resolved: false,
@@ -254,7 +254,7 @@ impl ComputationTransaction {
             .resources
             .group_session
             .as_ref()
-            .ok_or(ComputationQueryError::TransactionMismatch)?;
+            .ok_or(QueryExecutionError::TransactionMismatch)?;
         group.wait_for_failure().await;
         Ok(())
     }
@@ -267,7 +267,7 @@ impl ComputationTransaction {
                 Box::pin(async {
                     tokio::select! {
                         biased;
-                        _ = group.wait_for_failure() => Err(ComputationQueryError::RecoveryRequired),
+                        _ = group.wait_for_failure() => Err(QueryExecutionError::RecoveryRequired),
                         lock = lock => Ok(lock),
                     }
                 })
@@ -328,7 +328,7 @@ impl ComputationTransaction {
             .resources
             .group_session
             .as_ref()
-            .ok_or(ComputationQueryError::TransactionMismatch)?;
+            .ok_or(QueryExecutionError::TransactionMismatch)?;
         self.run_observed(
             async {
                 let (value, mutations) = operation.await?;
@@ -343,7 +343,7 @@ impl ComputationTransaction {
     pub(crate) async fn inspect<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let _lock = self.lock_operation().await?;
         if self.recovery_required() {
-            return Err(ComputationQueryError::RecoveryRequired);
+            return Err(QueryExecutionError::RecoveryRequired);
         }
         operation.await
     }
@@ -352,9 +352,9 @@ impl ComputationTransaction {
         let _lock = self
             .lock
             .try_lock()
-            .map_err(|_| ComputationQueryError::OperationInProgress)?;
+            .map_err(|_| QueryExecutionError::OperationInProgress)?;
         if self.recovery_required() {
-            return Err(ComputationQueryError::RecoveryRequired);
+            return Err(QueryExecutionError::RecoveryRequired);
         }
         if let Some(cleanup) = self.resources.cleanup() {
             if let Err(error) = cleanup.quiesce().await {
@@ -370,7 +370,7 @@ impl ComputationTransaction {
         let _lock = self
             .lock
             .try_lock()
-            .map_err(|_| ComputationQueryError::OperationInProgress)?;
+            .map_err(|_| QueryExecutionError::OperationInProgress)?;
         self.recovery_required.store(true, Ordering::Release);
         if let Some(cleanup) = self.resources.cleanup() {
             cleanup.cancel();
@@ -381,7 +381,7 @@ impl ComputationTransaction {
     }
 }
 
-impl Drop for ComputationTransaction {
+impl Drop for Transaction {
     fn drop(&mut self) {
         if let Some(cleanup) = self.resources.cleanup() {
             cleanup.cancel();
@@ -391,7 +391,7 @@ impl Drop for ComputationTransaction {
 
 type RetirementGate = Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>;
 
-fn retirement_poisoned() -> ComputationQueryError {
+fn retirement_poisoned() -> QueryExecutionError {
     crate::interface::IndexError::other(std::io::Error::other(
         "standalone transaction retirement ownership is poisoned",
     ))
@@ -400,16 +400,16 @@ fn retirement_poisoned() -> ComputationQueryError {
 
 /// A live operation gate, not an empty-state sample or a persisted migration.
 #[must_use]
-pub struct ComputationTransactionRetirement {
-    owner: Arc<ComputationTransaction>,
+pub struct TransactionRetirement {
+    owner: Arc<Transaction>,
     _gate: Arc<RetirementGate>,
     resolved: bool,
 }
 
-impl ComputationTransactionRetirement {
+impl TransactionRetirement {
     pub async fn has_scheduled_work(&self) -> Result<bool> {
         if self.owner.recovery_required() {
-            return Err(ComputationQueryError::RecoveryRequired);
+            return Err(QueryExecutionError::RecoveryRequired);
         }
         let pending = self
             .owner
@@ -419,7 +419,7 @@ impl ComputationTransactionRetirement {
             .peek_due_time()
             .await?;
         if self.owner.recovery_required() {
-            return Err(ComputationQueryError::RecoveryRequired);
+            return Err(QueryExecutionError::RecoveryRequired);
         }
         Ok(pending.is_some())
     }
@@ -436,7 +436,7 @@ impl ComputationTransactionRetirement {
     }
 }
 
-impl Drop for ComputationTransactionRetirement {
+impl Drop for TransactionRetirement {
     fn drop(&mut self) {
         if !self.resolved {
             self.owner.recovery_required.store(true, Ordering::Release);

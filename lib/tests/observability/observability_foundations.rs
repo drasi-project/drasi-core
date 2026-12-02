@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use drasi_lib::{
-    graph::{ComponentId, ComputationGraph, GraphSelection},
+    graph::{ComponentId, Graph, GraphSelection},
     observability::{
         ComponentLogKey, ComponentLogRuntime, ComponentLogType, LogPolicy, LoggingError,
         TelemetryOptions, TelemetryProfile, TelemetrySettings, TELEMETRY_TARGET,
@@ -61,7 +61,7 @@ fn run_async(work: impl std::future::Future<Output = ()>) {
 
 fn log_component(instance: &str) {
     let span = tracing::info_span!(
-        "computation_component",
+        "graph_component",
         instance_id = instance,
         component_id = SHARED_COMPONENT,
         component_type = "source"
@@ -242,13 +242,13 @@ fn direct_graph_identity_is_runtime_only_and_construction_is_passive() {
     isolated(
         "direct_graph_identity_is_runtime_only_and_construction_is_passive",
         || {
-            let off = ComputationGraph::builder("graph").build().unwrap();
+            let off = Graph::builder("graph").build().unwrap();
             let settings = TelemetrySettings::new(TelemetryProfile::Basic).with_metrics(false);
-            assert!(ComputationGraph::builder("graph")
+            assert!(Graph::builder("graph")
                 .with_telemetry(settings.clone())
                 .build()
                 .is_err());
-            let on = ComputationGraph::builder("graph")
+            let on = Graph::builder("graph")
                 .with_telemetry(TelemetryOptions::new(settings).with_instance_id("host"))
                 .build()
                 .unwrap();

@@ -538,7 +538,7 @@ impl Driver {
                 {
                     continue;
                 }
-                let pending = ComputationPipelineBuilder::pending_graph_endpoint(&config.id, id)?;
+                let pending = PipelineBuilder::pending_graph_endpoint(&config.id, id)?;
                 let explicit = input.port.clone();
                 for edge in desired
                     .topology

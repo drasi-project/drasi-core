@@ -22,7 +22,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
     BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
-    BootstrapState, BootstrapWatermark, ComponentId, ComputationBootstrapSnapshot, SourceCatchUp,
+    BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId, SourceCatchUp,
     SourceProgressView, StreamId,
 };
 use drasi_mssql_common::cdc::{
@@ -254,10 +254,7 @@ impl DurableBootstrapProvider for Provider {
     fn has_pending_snapshot(&self) -> Result<bool> {
         Ok(false)
     }
-    async fn snapshot(
-        &self,
-        _state: Option<&dyn BootstrapState>,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self, _state: Option<&dyn BootstrapState>) -> Result<BootstrapSnapshot> {
         self.inner.snapshot().await
     }
     async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {

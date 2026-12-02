@@ -25,10 +25,10 @@ use drasi_contracts::{OutputReadError, QueryRecoveryHead, QueryRecoveryReader};
 use tokio::sync::Mutex;
 
 use super::{
-    ComponentDescriptor, ComponentId, ComputationComponent, EnvelopeSink, InputEnvelope,
-    OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, QueryChangeCodec,
-    QueryHistoryError, QueryIdentityError, QueryRecoveryIdentity, QueryRecoveryView, QueryResults,
-    SinkCompletion, SnapshotConsumer, StreamId, SystemMetadata, Transformer, WakeupSource,
+    Component, ComponentDescriptor, ComponentId, EnvelopeSink, InputEnvelope, OutputEnvelope,
+    PipeRequirements, PortDescriptor, PortDirection, PortId, QueryChangeCodec, QueryHistoryError,
+    QueryIdentityError, QueryRecoveryIdentity, QueryRecoveryView, QueryResults, SinkCompletion,
+    SnapshotConsumer, StreamId, SystemMetadata, Transformer, WakeupSource,
 };
 
 #[async_trait]
@@ -227,7 +227,7 @@ struct CheckpointRecord {
 /// An interrupted or uncertain commit fences this view; reopen it to continue.
 /// [`ConsumerProgressStore::erase`] removes only this consumer's progress.
 pub struct IndexConsumerProgress {
-    transaction: drasi_core::graph::ComputationTransaction,
+    transaction: drasi_core::graph::Transaction,
     durability: drasi_core::graph::StorageDurability,
 }
 
@@ -235,7 +235,7 @@ const PROGRESS_SOURCE: &str = "drasi.consumer-progress";
 
 impl IndexConsumerProgress {
     pub async fn open(
-        provider: &dyn drasi_core::graph::ComputationIndexProvider,
+        provider: &dyn drasi_core::graph::IndexProvider,
         graph: &str,
         consumer: &super::ComponentId,
     ) -> anyhow::Result<Self> {
@@ -245,7 +245,7 @@ impl IndexConsumerProgress {
             .await?;
         Ok(Self {
             durability: indexes.durability(),
-            transaction: drasi_core::graph::ComputationTransaction::for_processing(indexes),
+            transaction: drasi_core::graph::Transaction::for_processing(indexes),
         })
     }
 
@@ -945,7 +945,7 @@ impl QueryReplayTransformer {
 }
 
 #[async_trait]
-impl ComputationComponent for QueryReplayTransformer {
+impl Component for QueryReplayTransformer {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1031,7 +1031,7 @@ impl CheckpointedSink {
 }
 
 #[async_trait]
-impl ComputationComponent for CheckpointedSink {
+impl Component for CheckpointedSink {
     fn description(&self) -> crate::graph::ComponentDescription {
         crate::graph::ComponentDescription::undeclared()
     }
@@ -1484,7 +1484,7 @@ mod capability_tests {
     }
 
     #[async_trait]
-    impl ComputationComponent for Sink {
+    impl Component for Sink {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }

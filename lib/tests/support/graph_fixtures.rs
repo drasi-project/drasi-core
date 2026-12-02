@@ -320,7 +320,7 @@ impl CollectSink {
 macro_rules! component_impl {
     ($type:ty) => {
         #[async_trait]
-        impl ComputationComponent for $type {
+        impl Component for $type {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

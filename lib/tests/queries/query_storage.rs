@@ -21,11 +21,11 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use std::{
@@ -40,7 +40,7 @@ fn definition(query: &str) -> ContinuousQueryDefinition {
         graph_id: "query-storage".into(),
         id: fixture_support::component_id(46),
         query: query.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").expect("stream"),
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     }
@@ -69,7 +69,7 @@ struct Feed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -97,7 +97,7 @@ struct Collect {
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collect {
+impl Component for Collect {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -146,7 +146,7 @@ struct Run {
 /// published `expected` envelopes or failed, then read its row count.
 async fn run(
     graph: &str,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     publication: QueryPublicationMode,
     text: &str,
     inputs: Vec<ChangeEnvelope>,
@@ -160,7 +160,7 @@ async fn run(
     let events = Arc::new(Mutex::new(Vec::new()));
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
     let builder = plugin_query::add(
-        ComputationGraph::builder(graph)
+        Graph::builder(graph)
             .source(
                 ComponentName::try_new("source").unwrap(),
                 Box::new(Feed {
@@ -239,8 +239,8 @@ async fn run(
     }
 }
 
-fn rocks(path: &std::path::Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn rocks(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,

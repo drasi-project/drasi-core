@@ -95,7 +95,7 @@ volatile pipes or to per-message processing.
 
 ## Shared producer/output commits
 
-Supply a dedicated, proven persistent `ComputationIndexes` bundle to
+Supply a dedicated, proven persistent `IndexBundle` bundle to
 `SharedStorageGroup::new(graph_id, producer_id, indexes)`. Its `resource()` is
 the producer's graph-owned `IndexBackend`. The continuous-query, durable
 middleware and linear-transaction factories all accept it through their existing
@@ -176,7 +176,7 @@ Fast configurations do not allocate these reservations, journals or workers.
 ## Opt-in operation completion
 
 `DeliveryRunner` supplies one ordered delivery loop for Rust sinks. It uses a
-dedicated atomic `ComputationIndexes` bundle for progress, not another input
+dedicated atomic `IndexBundle` bundle for progress, not another input
 journal. Keep the incoming envelope in its lossless upstream pipe until the
 runner succeeds.
 
@@ -342,8 +342,8 @@ required consumer remains unavailable.
 
 ## Persistent storage
 
-Storage implementations remain external. Obtain an isolated `ComputationIndexes`
-bundle from a `ComputationIndexProvider`, then construct the channel:
+Storage implementations remain external. Obtain an isolated `IndexBundle`
+bundle from a `IndexProvider`, then construct the channel:
 
 ```rust,ignore
 let mut definition = definition;
@@ -486,7 +486,7 @@ same-domain publication participation remains unfinished, and the broad
 
 For a graph whose awaited processing callbacks submit feedback to admitted
 Sources, enable `DrasiLib::builder().with_feedback_shutdown(true)` (or
-`ComputationGraph::builder(...).feedback_shutdown(true)` for a standalone graph).
+`Graph::builder(...).feedback_shutdown(true)` for a standalone graph).
 The serializable instance option is `feedback_shutdown`, defaulting to `false`.
 This opts into a **bounded finite feedback drain** on whole-graph stop, including
 `DrasiLib::stop()` and `shutdown()`. It is not a promise to finish future scheduled

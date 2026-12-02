@@ -12,11 +12,11 @@ use anyhow::Result;
 use async_trait::async_trait;
 use drasi_core::interface::StorageDurability;
 use drasi_lib::graph::{
-    BootstrapPreparation, BootstrapState, BootstrapWatermark, ComponentDescription,
-    ComponentDescriptor, ComponentId, ComponentRecovery, ComputationBootstrapProvider,
-    ComputationBootstrapSnapshot, ComputationComponent, DisposeContext, EnvelopeSource,
-    InitializeContext, OutputEnvelope, PauseContext, QuerySourceProgress, ResumeContext,
-    SourceProgressReader, StartContext, StopContext, StreamId,
+    BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, Component,
+    ComponentDescription, ComponentDescriptor, ComponentId, ComponentRecovery, DisposeContext,
+    EnvelopeSource, InitializeContext, OutputEnvelope, PauseContext, QuerySourceProgress,
+    ResumeContext, SourceProgressReader, StartContext, StopContext, StreamId,
+    SubscriberBootstrapProvider,
 };
 use drasi_plugin_sdk::{
     lifecycle as plugin_lifecycle, DurableBootstrapProvider, PluginComponent, PluginSource,
@@ -117,7 +117,7 @@ impl PostgresTransactionSource {
 }
 
 #[async_trait]
-impl ComputationComponent for PostgresTransactionSource {
+impl Component for PostgresTransactionSource {
     /// The loaded plugin's declaration for the same mode: whole commits
     /// whose cursors require durable query progress.
     fn description(&self) -> ComponentDescription {
@@ -213,7 +213,7 @@ impl PostgresSnapshot {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for PostgresSnapshot {
+impl SubscriberBootstrapProvider for PostgresSnapshot {
     fn recovery_reader(&self) -> Option<SourceProgressReader> {
         Some(self.progress.clone())
     }
@@ -229,13 +229,10 @@ impl ComputationBootstrapProvider for PostgresSnapshot {
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.inner.prepare(Some(state)).await
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.inner.snapshot(None).await
     }
-    async fn snapshot_with_state(
-        &self,
-        state: &dyn BootstrapState,
-    ) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapSnapshot> {
         self.inner.snapshot(Some(state)).await
     }
     async fn complete_snapshot(&self) -> Result<Vec<BootstrapWatermark>> {

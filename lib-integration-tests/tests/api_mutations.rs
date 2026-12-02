@@ -216,7 +216,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         )
         .await??;
     }
-    let root = core.computation_info().await?.id;
+    let root = core.graph_info().await?.id;
     let old = named_query(
         &core,
         &drasi_core::ComponentName::try_new("items").expect("fixture component name"),
@@ -403,7 +403,7 @@ async fn query_mutations(plugin: bool) -> Result<()> {
         .is_err());
     assert!(core.component_by_id(&items_id).is_err());
     assert!(old.fetch_snapshot().await.is_err());
-    assert_eq!(core.computation_info().await?.id, root);
+    assert_eq!(core.graph_info().await?.id, root);
     assert_eq!(
         core.get_query_status_by_name(
             &drasi_core::ComponentName::try_new("sibling").expect("fixture component name")

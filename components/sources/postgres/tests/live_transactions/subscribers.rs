@@ -14,9 +14,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{
-        ComputationIndexes, ComputationResource, InMemoryComputationProvider, TransactionDomain,
-    },
+    graph::{BundleResource, InMemoryIndexProvider, IndexBundle, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl},
 };
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
@@ -216,7 +214,7 @@ impl Subscriber {
 
 /// A durable query's RocksDB indexes whose transactions wait while held.
 struct HeldIndexes {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     held: watch::Sender<bool>,
 }
 
@@ -240,12 +238,12 @@ impl SessionControl for HeldControl {
 }
 
 #[async_trait::async_trait]
-impl ComputationIndexProvider for HeldIndexes {
+impl IndexProvider for HeldIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
         let set = original.indexes();
         let control: Arc<dyn SessionControl> = Arc::new(HeldControl {
@@ -253,9 +251,9 @@ impl ComputationIndexProvider for HeldIndexes {
             held: self.held.clone(),
         });
         let domain = TransactionDomain::new(control.clone());
-        let participating = |resource| Some(ComputationResource::participating(resource, &domain));
+        let participating = |resource| Some(BundleResource::participating(resource, &domain));
         let indexes =
-            ComputationIndexes::try_new(
+            IndexBundle::try_new(
                 IndexSet {
                     element_index: set.element_index.clone(),
                     archive_index: set.archive_index.clone(),
@@ -267,13 +265,13 @@ impl ComputationIndexProvider for HeldIndexes {
                 participating(original.checkpoint_store().cloned().ok_or_else(|| {
                     IndexError::other(std::io::Error::other("RocksDB checkpoints"))
                 })?),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     original.outbox_writer().cloned().ok_or_else(|| {
                         IndexError::other(std::io::Error::other("RocksDB outbox"))
                     })?,
                     &domain,
                 )),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     original.live_results_writer().cloned().ok_or_else(|| {
                         IndexError::other(std::io::Error::other("RocksDB live results"))
                     })?,
@@ -299,7 +297,7 @@ struct Capture {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -403,7 +401,7 @@ fn subscribe(
 ) -> Result<ComponentBatchBuilder> {
     let spec = subscriber.spec;
     let label = spec.label;
-    let (indexes, capabilities): (Arc<dyn ComputationIndexProvider>, _) = match spec.storage {
+    let (indexes, capabilities): (Arc<dyn IndexProvider>, _) = match spec.storage {
         Storage::Durable => (
             Arc::new(HeldIndexes {
                 inner: rocksdb(&directory.join(label))?,
@@ -412,7 +410,7 @@ fn subscribe(
             ResourceCapabilities::DURABLE,
         ),
         Storage::Memory => (
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
             ResourceCapabilities::VOLATILE,
         ),
     };
@@ -628,7 +626,7 @@ impl Graph {
     ) -> Result<Self> {
         let graph =
             Self::build(output, database, directory, subscribers, tune, coordinated).await?;
-        let inspector = graph.core.inspect_computation_graph()?;
+        let inspector = graph.core.inspect_graph()?;
         tokio::time::timeout(DEADLINE, graph.core.start())
             .await
             .with_context(|| {
@@ -1645,7 +1643,7 @@ async fn stopped_subscribers_keep_history_only_up_to_the_limit() -> Result<()> {
         // The slot records the release: a restarted source resumes there.
         graph.stop("source").await?;
         graph.start("source").await?;
-        let observed = graph.core.computation_control()?.observed();
+        let observed = graph.core.graph_control()?.observed();
         assert!(
             observed.components[&source_id()].failure.is_none(),
             "{:?}",
@@ -1670,7 +1668,7 @@ async fn stopped_subscribers_keep_history_only_up_to_the_limit() -> Result<()> {
             Err(_) => true,
             Ok(()) => tokio::time::timeout(DEADLINE, async {
                 loop {
-                    let observed = graph.core.computation_control()?.observed();
+                    let observed = graph.core.graph_control()?.observed();
                     if observed.components[&graph.subscriber("strict").spec.query()]
                         .failure
                         .is_some()
@@ -1828,7 +1826,7 @@ async fn a_source_restart_accepts_a_confirmation_beyond_where_it_resumed() -> Re
         let started = std::time::Instant::now();
         tokio::time::timeout(DEADLINE * 2, async {
             while confirmed(&database, &slot).await? < ahead.feedback_lsn() {
-                let observed = graph.core.computation_control()?.observed();
+                let observed = graph.core.graph_control()?.observed();
                 anyhow::ensure!(
                     observed.components[&source_id()].failure.is_none(),
                     "the source failed: {:?}",
@@ -1847,7 +1845,7 @@ async fn a_source_restart_accepts_a_confirmation_beyond_where_it_resumed() -> Re
         )
         .await?;
         graph.converge(&database, &["ahead"]).await?;
-        let observed = graph.core.computation_control()?.observed();
+        let observed = graph.core.graph_control()?.observed();
         assert!(
             observed.components[&source_id()].failure.is_none(),
             "{:?}",
@@ -2084,7 +2082,7 @@ async fn partial_feedback_and_a_reconnect_filter_queued_duplicates() -> Result<(
             graph.subscriber("b").position()?
         );
         let source = |graph: &Graph| -> Result<_> {
-            let observed = graph.core.computation_control()?.observed();
+            let observed = graph.core.graph_control()?.observed();
             let source = &observed.components[&source_id()];
             anyhow::ensure!(source.failure.is_none(), "the source failed: {source:?}");
             Ok((source.generation, source.operation))
@@ -2264,7 +2262,7 @@ async fn interrupted_late_snapshot(
                 assert!(terminated);
                 tokio::time::timeout(DEADLINE, async {
                     loop {
-                        let observed = graph.core.computation_control()?.observed();
+                        let observed = graph.core.graph_control()?.observed();
                         if observed.components[&graph.subscriber("late").spec.query()]
                             .failure
                             .is_some()

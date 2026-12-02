@@ -14,7 +14,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 
 use super::{StorageBackendRef, StorageBackendSpec};
 
@@ -32,7 +32,7 @@ pub struct UnknownIndexProvider {
 /// of queries that do not select one.
 #[derive(Clone, Default)]
 pub struct IndexProviders {
-    providers: BTreeMap<String, Arc<dyn ComputationIndexProvider>>,
+    providers: BTreeMap<String, Arc<dyn IndexProvider>>,
     default: Option<StorageBackendRef>,
 }
 
@@ -47,7 +47,7 @@ impl std::fmt::Debug for IndexProviders {
 
 impl IndexProviders {
     pub fn new(
-        providers: impl IntoIterator<Item = (String, Arc<dyn ComputationIndexProvider>)>,
+        providers: impl IntoIterator<Item = (String, Arc<dyn IndexProvider>)>,
         default: Option<StorageBackendRef>,
     ) -> Result<Self, UnknownIndexProvider> {
         let providers: BTreeMap<_, _> = providers.into_iter().collect();
@@ -61,7 +61,7 @@ impl IndexProviders {
 
     /// The distinct registered providers. A provider registered under several
     /// names appears once, under the first of its names in order.
-    pub fn providers(&self) -> impl Iterator<Item = (&str, &Arc<dyn ComputationIndexProvider>)> {
+    pub fn providers(&self) -> impl Iterator<Item = (&str, &Arc<dyn IndexProvider>)> {
         self.providers
             .iter()
             .enumerate()
@@ -80,7 +80,7 @@ impl IndexProviders {
     pub fn selected(
         &self,
         requested: Option<&StorageBackendRef>,
-    ) -> Option<(&str, &Arc<dyn ComputationIndexProvider>)> {
+    ) -> Option<(&str, &Arc<dyn IndexProvider>)> {
         let StorageBackendRef::Named(name) = requested.or(self.default.as_ref())? else {
             return None;
         };
@@ -89,7 +89,7 @@ impl IndexProviders {
             .find(|(_, provider)| Arc::ptr_eq(provider, selected))
     }
 
-    pub fn get(&self, name: &str) -> Option<&Arc<dyn ComputationIndexProvider>> {
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn IndexProvider>> {
         self.providers.get(name)
     }
 

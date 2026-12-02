@@ -24,14 +24,14 @@ use std::{
 use tokio::{sync::watch, task::JoinHandle};
 
 use super::{
-    ComponentBatch, ComputationGraph, DeploymentReport, DesiredMutation, GraphControl, GraphError,
+    ComponentBatch, DeploymentReport, DesiredMutation, Graph, GraphControl, GraphError,
     GraphRevision, GraphRun, GraphSelection, GraphState, ObservedGraph, OperationSummary,
     RejectedResources, ResourceOwnership, StartReport, TopologyBindings,
 };
 use crate::error::{DrasiError, Result};
 
 #[derive(Debug, Clone)]
-pub struct ComputationInfo {
+pub struct GraphInfo {
     pub id: String,
     pub state: GraphState,
     pub revision: GraphRevision,
@@ -41,12 +41,12 @@ pub struct ComputationInfo {
 /// A failed construction/registration rollback whose asynchronous cleanup is
 /// still owned. Downcast the cause of `DrasiError::Internal` to this type and
 /// keep it alive while retrying `cleanup()`.
-pub struct ComputationCleanupError {
+pub struct GraphCleanupError {
     cause: DrasiError,
     cleanup_error: Option<DrasiError>,
-    owner: RejectedComputations,
+    owner: RejectedBatches,
 }
-impl ComputationCleanupError {
+impl GraphCleanupError {
     pub fn cause(&self) -> &DrasiError {
         &self.cause
     }
@@ -76,15 +76,15 @@ impl ComputationCleanupError {
         }
     }
 }
-impl std::fmt::Debug for ComputationCleanupError {
+impl std::fmt::Debug for GraphCleanupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ComputationCleanupError")
+        f.debug_struct("GraphCleanupError")
             .field("cause", &self.cause)
             .field("cleanup_error", self.cleanup_error())
             .finish_non_exhaustive()
     }
 }
-impl std::fmt::Display for ComputationCleanupError {
+impl std::fmt::Display for GraphCleanupError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
@@ -94,18 +94,18 @@ impl std::fmt::Display for ComputationCleanupError {
         )
     }
 }
-impl std::error::Error for ComputationCleanupError {
+impl std::error::Error for GraphCleanupError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.cause)
     }
 }
 
-struct RejectedComputations {
+struct RejectedBatches {
     core: Mutex<Option<crate::DrasiLib>>,
     batches: Vec<Arc<PendingComponents>>,
     cleanup: tokio::sync::Mutex<()>,
 }
-impl RejectedComputations {
+impl RejectedBatches {
     async fn shutdown(&self) -> Result<()> {
         let _cleanup = self.cleanup.lock().await;
         let mut failures = Vec::new();
@@ -143,7 +143,7 @@ impl RejectedComputations {
         }
     }
 }
-impl Drop for RejectedComputations {
+impl Drop for RejectedBatches {
     fn drop(&mut self) {
         let pending = self.core.get_mut().map_or(true, |core| core.is_some())
             || self.batches.iter().any(|batch| !batch.complete());
@@ -160,10 +160,10 @@ enum DriverState {
     Finished(Option<crate::error::RetainedError>),
 }
 
-pub(super) struct GraphSlot(pub(super) Mutex<Option<ComputationGraph>>);
+pub(super) struct GraphSlot(pub(super) Mutex<Option<Graph>>);
 pub(super) struct GraphLease {
     slot: Arc<GraphSlot>,
-    pub(super) graph: Option<ComputationGraph>,
+    pub(super) graph: Option<Graph>,
 }
 impl GraphSlot {
     pub(super) fn take(self: &Arc<Self>) -> anyhow::Result<GraphLease> {
@@ -180,7 +180,7 @@ impl GraphSlot {
     }
 }
 impl Deref for GraphLease {
-    type Target = ComputationGraph;
+    type Target = Graph;
     fn deref(&self) -> &Self::Target {
         self.graph.as_ref().expect("leased graph")
     }
@@ -290,7 +290,7 @@ async fn finish_driver(
 }
 
 impl Entry {
-    fn new(mut graph: ComputationGraph, instance: &str) -> Arc<Self> {
+    fn new(mut graph: Graph, instance: &str) -> Arc<Self> {
         let id = graph.snapshot().id.to_string();
         graph.set_execution_scope(Arc::from(instance));
         let graph = Arc::new(GraphSlot(Mutex::new(Some(graph))));
@@ -351,7 +351,7 @@ impl Entry {
         entry
     }
 
-    async fn ready(self: &Arc<Self>) -> Result<ComputationHandle> {
+    async fn ready(self: &Arc<Self>) -> Result<GraphHandle> {
         let mut state = self.driver.subscribe();
         state
             .wait_for(|state| !matches!(state, DriverState::Initializing))
@@ -367,7 +367,7 @@ impl Entry {
                 "driver failed before publishing its control",
             ));
         }
-        Ok(ComputationHandle {
+        Ok(GraphHandle {
             entry: self.clone(),
         })
     }
@@ -503,11 +503,11 @@ fn operation_cause(id: &str, action: &str, error: impl Into<anyhow::Error>) -> D
 /// An instance-owned graph handle. The underlying controller remains the only
 /// graph state writer; this handle does not acquire a graph lock while it runs.
 #[derive(Clone)]
-pub(crate) struct ComputationHandle {
+pub(crate) struct GraphHandle {
     entry: Arc<Entry>,
 }
 
-impl ComputationHandle {
+impl GraphHandle {
     pub fn id(&self) -> &str {
         &self.entry.id
     }
@@ -521,10 +521,10 @@ impl ComputationHandle {
     pub fn observed(&self) -> Arc<ObservedGraph> {
         self.control().observed()
     }
-    pub fn inspector(&self) -> super::ComputationInspector {
+    pub fn inspector(&self) -> super::GraphInspector {
         self.control().inspector()
     }
-    pub fn info(&self) -> ComputationInfo {
+    pub fn info(&self) -> GraphInfo {
         let control = self.control();
         let driver_error = match &*self.entry.driver.borrow() {
             DriverState::Finished(error) => {
@@ -532,7 +532,7 @@ impl ComputationHandle {
             }
             _ => None,
         };
-        ComputationInfo {
+        GraphInfo {
             id: self.id().to_owned(),
             state: control.state(),
             revision: control.desired_snapshot().revision,
@@ -735,7 +735,7 @@ pub(crate) async fn build_instance(
     match build(pending.clone()).await {
         Ok(core) => Ok(core),
         Err(error) => {
-            let owner = RejectedComputations {
+            let owner = RejectedBatches {
                 core: Mutex::new(None),
                 batches: pending,
                 cleanup: tokio::sync::Mutex::new(()),
@@ -743,7 +743,7 @@ pub(crate) async fn build_instance(
             match owner.shutdown().await {
                 Ok(()) => Err(error),
                 Err(cleanup) => Err(DrasiError::Internal(anyhow::Error::new(
-                    ComputationCleanupError {
+                    GraphCleanupError {
                         cause: error,
                         cleanup_error: Some(cleanup),
                         owner,
@@ -759,7 +759,7 @@ async fn dispose_rejected(
     core: Option<crate::DrasiLib>,
     error: DrasiError,
 ) -> DrasiError {
-    let owner = RejectedComputations {
+    let owner = RejectedBatches {
         core: Mutex::new(core),
         batches: batches
             .into_iter()
@@ -769,7 +769,7 @@ async fn dispose_rejected(
     };
     match owner.shutdown().await {
         Ok(()) => error,
-        Err(cleanup) => DrasiError::Internal(anyhow::Error::new(ComputationCleanupError {
+        Err(cleanup) => DrasiError::Internal(anyhow::Error::new(GraphCleanupError {
             cause: error,
             cleanup_error: Some(cleanup),
             owner,
@@ -792,10 +792,10 @@ pub(crate) fn components_cleanup_error(
     cause: DrasiError,
     cleanup_error: Option<DrasiError>,
 ) -> DrasiError {
-    DrasiError::Internal(anyhow::Error::new(ComputationCleanupError {
+    DrasiError::Internal(anyhow::Error::new(GraphCleanupError {
         cause,
         cleanup_error,
-        owner: RejectedComputations {
+        owner: RejectedBatches {
             core: Mutex::new(None),
             batches: vec![batch],
             cleanup: tokio::sync::Mutex::new(()),
@@ -822,7 +822,7 @@ impl InstanceGraph {
             entry.request_shutdown();
         }
     }
-    pub(crate) async fn initialize(&self, graph: ComputationGraph) -> Result<ComputationHandle> {
+    pub(crate) async fn initialize(&self, graph: Graph) -> Result<GraphHandle> {
         let entry = {
             let mut current = self
                 .entry
@@ -839,7 +839,7 @@ impl InstanceGraph {
         };
         entry.ready().await
     }
-    pub(crate) async fn get(&self) -> Result<ComputationHandle> {
+    pub(crate) async fn get(&self) -> Result<GraphHandle> {
         let entry = self
             .entry
             .lock()
@@ -1085,9 +1085,7 @@ impl Drop for PendingComponents {
 mod tests {
     use super::*;
     use crate::graph::ResourceId;
-    use crate::graph::{
-        ComponentDescriptor, ComponentId, ComputationComponent, ComputationService, LifecyclePolicy,
-    };
+    use crate::graph::{Component, ComponentDescriptor, ComponentId, LifecyclePolicy, Service};
     use std::sync::atomic::AtomicUsize;
 
     struct IdleService {
@@ -1096,7 +1094,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl ComputationComponent for IdleService {
+    impl Component for IdleService {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -1112,7 +1110,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl ComputationService for IdleService {
+    impl Service for IdleService {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
@@ -1121,7 +1119,7 @@ mod tests {
     async fn shutdown_after_accepted_revision_change() -> anyhow::Result<()> {
         let id = ComponentId::generate();
         let stops = Arc::new(AtomicUsize::new(0));
-        let mut graph = ComputationGraph::builder("shutdown-revision")
+        let mut graph = Graph::builder("shutdown-revision")
             .service(
                 super::super::ComponentName::try_new("idle")?,
                 Box::new(IdleService {
@@ -1171,7 +1169,7 @@ mod tests {
     async fn shutdown_after_external_cancellation() -> anyhow::Result<()> {
         for _ in 0..8 {
             let stops = Arc::new(AtomicUsize::new(0));
-            let graph = ComputationGraph::builder("external-cancellation")
+            let graph = Graph::builder("external-cancellation")
                 .service(
                     super::super::ComponentName::try_new("idle")?,
                     Box::new(IdleService {

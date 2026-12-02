@@ -84,7 +84,7 @@ impl Drop for Handles {
     }
 }
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
     handles: Option<Handles>,
 }
@@ -94,7 +94,7 @@ fn component_id(value: u128) -> ComponentId {
 }
 
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -116,7 +116,7 @@ impl ComputationComponent for Service {
 }
 
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> Result<()> {
         std::future::pending().await
     }
@@ -167,12 +167,12 @@ async fn sample(cycle: usize) -> Result<Sample> {
 async fn cycle(path: &Path, stopped: bool, replacement: bool) -> Result<()> {
     let before = descriptors()?;
     let owners = if replacement { 16 } else { 1 };
-    let mut builder = ComputationGraph::builder("resource-soak");
+    let mut builder = Graph::builder("resource-soak");
     for index in 0..owners {
         let name = format!("handles-{index}");
         builder = builder.service(
             ComponentName::try_new(name.as_str())?,
-            Box::new(Service {
+            Box::new(TestService {
                 descriptor: ComponentDescriptor::try_new(component_id(index as u128 + 1), vec![])?,
                 handles: Some(Handles::new(path)?),
             }),
@@ -218,7 +218,7 @@ async fn cycle(path: &Path, stopped: bool, replacement: bool) -> Result<()> {
                     let mut bindings = TopologyBindings::default();
                     bindings.components.insert(
                         binding,
-                        ConstructedComponent::service(Box::new(Service {
+                        ConstructedComponent::service(Box::new(TestService {
                             descriptor,
                             handles: Some(Handles::new(path)?),
                         })),

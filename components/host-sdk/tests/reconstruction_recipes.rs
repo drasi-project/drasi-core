@@ -14,7 +14,7 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResourceCleanup},
+    graph::{BundleCleanup, IndexBundle, IndexProvider},
     interface::IndexError,
     models::{ElementMetadata, ElementReference, SourceChange},
 };
@@ -23,7 +23,7 @@ use drasi_host_sdk::{
     PluginRegistry,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{
     graph::*,
@@ -239,14 +239,14 @@ impl Factory {
     }
 }
 
-struct Component {
+struct TestComponent {
     descriptor: ComponentDescriptor,
     configuration: serde_json::Value,
     fixtures: Arc<Fixtures>,
 }
 
 #[async_trait]
-impl ComputationComponent for Component {
+impl Component for TestComponent {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -260,7 +260,7 @@ impl ComputationComponent for Component {
 }
 
 #[async_trait]
-impl EnvelopeSource for Component {
+impl EnvelopeSource for TestComponent {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         Ok(self
             .fixtures
@@ -278,7 +278,7 @@ impl EnvelopeSource for Component {
 }
 
 #[async_trait]
-impl EnvelopeSink for Component {
+impl EnvelopeSink for TestComponent {
     fn completion(&self) -> SinkCompletion {
         SinkCompletion::Handled
     }
@@ -320,7 +320,7 @@ impl ComponentFactory for Factory {
                 )));
             }
         }
-        let component = Box::new(Component {
+        let component = Box::new(TestComponent {
             descriptor: context.specification.descriptor.clone(),
             configuration: serde_json::to_value(context.configuration())
                 .map_err(ComponentCreationError::terminal)?,
@@ -335,18 +335,18 @@ impl ComponentFactory for Factory {
 }
 
 struct CountedProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     open: Arc<AtomicUsize>,
 }
 
 struct CountedCleanup {
-    inner: Arc<dyn ComputationResourceCleanup>,
+    inner: Arc<dyn BundleCleanup>,
     open: Arc<AtomicUsize>,
     closed: AtomicBool,
 }
 
 #[async_trait]
-impl ComputationResourceCleanup for CountedCleanup {
+impl BundleCleanup for CountedCleanup {
     fn cancel(&self) {
         self.inner.cancel();
     }
@@ -363,12 +363,12 @@ impl ComputationResourceCleanup for CountedCleanup {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for CountedProvider {
+impl IndexProvider for CountedProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         let indexes = self.inner.create_indexes(graph, component).await?;
         let cleanup = indexes.cleanup().expect("persistent cleanup").clone();
         self.open.fetch_add(1, Ordering::SeqCst);
@@ -386,9 +386,9 @@ impl ComputationIndexProvider for CountedProvider {
     }
 }
 
-fn provider(path: &std::path::Path, open: Arc<AtomicUsize>) -> Arc<dyn ComputationIndexProvider> {
+fn provider(path: &std::path::Path, open: Arc<AtomicUsize>) -> Arc<dyn IndexProvider> {
     Arc::new(CountedProvider {
-        inner: Arc::new(RocksDbComputationProvider::new(
+        inner: Arc::new(RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(
                 false,
@@ -407,8 +407,7 @@ fn storage_identity() -> ImplementationIdentity {
 #[tokio::test]
 async fn unversioned_provider_bindings_remain_supported_but_do_not_invent_an_identity() -> Result<()>
 {
-    let provider: Arc<dyn ComputationIndexProvider> =
-        Arc::new(drasi_core::graph::InMemoryComputationProvider);
+    let provider: Arc<dyn IndexProvider> = Arc::new(drasi_core::graph::InMemoryIndexProvider);
     let resolver = HostManagementResources::new(
         &PluginRegistry::new(),
         Arc::new(drasi_core::middleware::MiddlewareTypeRegistry::new()),
@@ -664,7 +663,7 @@ async fn declared_component(
         .iter()
         .all(|allocation| allocation.requested.is_none()));
     let assignment = &creation.components[0];
-    let mut observations = core.computation_control()?.subscribe_observed();
+    let mut observations = core.graph_control()?.subscribe_observed();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if observations
@@ -695,7 +694,7 @@ fn factories(source: Option<Arc<Factory>>, sink: Arc<Factory>) -> Result<Factory
 async fn instance(
     factories: FactoryRegistry,
     secrets: MemorySecrets,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
 ) -> Result<drasi_lib::DrasiLibBuilder> {
     instance_for("recipe-instance", factories, secrets, provider).await
 }
@@ -704,7 +703,7 @@ async fn instance_for(
     name: &str,
     factories: FactoryRegistry,
     secrets: MemorySecrets,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
 ) -> Result<drasi_lib::DrasiLibBuilder> {
     let resources = host_resources(secrets)
         .await?
@@ -821,7 +820,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     .await?;
     let waiting = declared_component(&core, receipt).await?;
     let source_id = waiting.id().clone();
-    let mut observations = core.computation_control()?.subscribe_observed();
+    let mut observations = core.graph_control()?.subscribe_observed();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let waiting = observations.borrow_and_update().components.get(&source_id).cloned();
@@ -871,7 +870,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     assert!(
         status.applied && status.error.is_none(),
         "relationship realization failed: {status:?}; graph: {:?}",
-        core.computation_control().map(|control| control.observed())
+        core.graph_control().map(|control| control.observed())
     );
         phase = "registering the missing factory";
         core.register_component_factory(source.clone()).await?;
@@ -886,7 +885,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
             && entry.status == drasi_lib::ComponentStatus::Error
     }));
     assert_eq!(sink.observed()?.realization, RealizationState::Created);
-    assert_ne!(core.computation_control()?.observed().relationships[&edge].binding, BindingState::Bound);
+    assert_ne!(core.graph_control()?.observed().relationships[&edge].binding, BindingState::Bound);
     assert!(core
         .list_reactions()
         .await?
@@ -906,7 +905,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     let count = fixtures.creates.load(Ordering::SeqCst);
     phase = "exporting reconstructible configuration";
     let exported = core
-        .snapshot_computation_configuration()
+        .snapshot_graph_configuration()
         .await?
         .graph_components
         .context("recipes")?
@@ -948,7 +947,7 @@ async fn component_factory_facades_retain_failures_retry_and_restore_the_same_co
     result.with_context(|| {
         format!(
             "timed out while {phase}; graph observation: {:?}",
-            core.computation_control().map(|control| control.observed())
+            core.graph_control().map(|control| control.observed())
         )
     })?
 }
@@ -958,7 +957,7 @@ async fn reconcile_created_recipes(
     open: &AtomicUsize,
 ) -> Result<drasi_lib::management::ManagementStatus> {
     let target = core.desired_configuration()?;
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     let mut changes = control.subscribe_observed();
     let mut latest = None;
     let result: Result<_> = async {
@@ -1056,7 +1055,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         assert_eq!(first[0].0, main_id.to_string());
         let progress = GraphProducerProgress::from_envelope(&first[0].1)?.context("producer")?;
         assert_eq!(progress.identity().construction_scope(), "recipe-instance");
-        let snapshot = core.snapshot_computation_configuration().await?;
+        let snapshot = core.snapshot_graph_configuration().await?;
         let exported = snapshot
             .graph_components
             .context("recipes")?
@@ -1088,7 +1087,7 @@ async fn merger_recipes_restore_connections_scope_and_not_processing_history() -
         let failure = if status.converged() {
             None
         } else {
-            let observed = core.computation_control().map(|control| control.observed());
+            let observed = core.graph_control().map(|control| control.observed());
             let cleanup = core.shutdown().await;
             Some((observed, cleanup, open.load(Ordering::SeqCst)))
         };
@@ -1215,7 +1214,7 @@ async fn incompatible_provider_recipe_versions_remain_visible_without_opening_me
 struct EmptyCleanup;
 
 #[async_trait]
-impl ComputationResourceCleanup for EmptyCleanup {
+impl BundleCleanup for EmptyCleanup {
     fn cancel(&self) {}
     async fn shutdown(&self) -> std::result::Result<(), IndexError> {
         Ok(())
@@ -1225,13 +1224,13 @@ impl ComputationResourceCleanup for EmptyCleanup {
 struct InvalidPersistentProvider(Arc<AtomicUsize>);
 
 #[async_trait]
-impl ComputationIndexProvider for InvalidPersistentProvider {
+impl IndexProvider for InvalidPersistentProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
-        let indexes = drasi_core::graph::InMemoryComputationProvider
+    ) -> std::result::Result<IndexBundle, IndexError> {
+        let indexes = drasi_core::graph::InMemoryIndexProvider
             .create_indexes(graph, component)
             .await?;
         self.0.fetch_add(1, Ordering::SeqCst);
@@ -1387,7 +1386,7 @@ async fn unavailable_factory_version_secret_and_constructor_retain_retryable_rec
         let failed_retry = if status.converged() {
             None
         } else {
-            let observed = core.computation_control().map(|control| control.observed());
+            let observed = core.graph_control().map(|control| control.observed());
             let cleanup = core.shutdown().await;
             Some((observed, cleanup, open.load(Ordering::SeqCst)))
         };

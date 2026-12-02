@@ -20,17 +20,17 @@ use async_trait::async_trait;
 use crate::interface::{CheckpointStore, IndexError, IndexSet, LiveResultsWriter, OutboxWriter};
 
 use super::{
-    AtomicResultTransaction, ComputationQueryError, Result, StorageDurability, TransactionDomain,
+    AtomicResultTransaction, QueryExecutionError, Result, StorageDurability, TransactionDomain,
 };
 
 /// A constructed resource and its explicit, optional transaction participation.
 /// This does not extend the legacy writer/plugin traits.
-pub struct ComputationResource<T: ?Sized> {
+pub struct BundleResource<T: ?Sized> {
     resource: Arc<T>,
     domain: Option<TransactionDomain>,
 }
 
-impl<T: ?Sized> ComputationResource<T> {
+impl<T: ?Sized> BundleResource<T> {
     pub fn independent(resource: Arc<T>) -> Self {
         Self {
             resource,
@@ -57,33 +57,33 @@ impl<T: ?Sized> ComputationResource<T> {
 
 /// One graph-owned stateful component's indexes and explicit output resources.
 ///
-/// A query or [`super::ComputationTransaction`] consumes the bundle. Its index
+/// A query or [`super::Transaction`] consumes the bundle. Its index
 /// fields cannot subsequently be replaced behind an already validated transaction.
-pub struct ComputationIndexes {
+pub struct IndexBundle {
     set: IndexSet,
     domain: Option<TransactionDomain>,
-    checkpoint: Option<ComputationResource<dyn CheckpointStore>>,
-    outbox: Option<ComputationResource<dyn OutboxWriter>>,
-    live_results: Option<ComputationResource<dyn LiveResultsWriter>>,
+    checkpoint: Option<BundleResource<dyn CheckpointStore>>,
+    outbox: Option<BundleResource<dyn OutboxWriter>>,
+    live_results: Option<BundleResource<dyn LiveResultsWriter>>,
     identity: Arc<()>,
-    cleanup: Option<Arc<dyn ComputationResourceCleanup>>,
+    cleanup: Option<Arc<dyn BundleCleanup>>,
     durability: StorageDurability,
     pub(super) group_session: Option<Arc<super::transaction_group::GroupSession>>,
 }
 
-impl ComputationIndexes {
+impl IndexBundle {
     pub fn try_new(
         set: IndexSet,
         domain: Option<TransactionDomain>,
-        checkpoint: Option<ComputationResource<dyn CheckpointStore>>,
-        outbox: Option<ComputationResource<dyn OutboxWriter>>,
-        live_results: Option<ComputationResource<dyn LiveResultsWriter>>,
+        checkpoint: Option<BundleResource<dyn CheckpointStore>>,
+        outbox: Option<BundleResource<dyn OutboxWriter>>,
+        live_results: Option<BundleResource<dyn LiveResultsWriter>>,
     ) -> Result<Self> {
         if domain
             .as_ref()
             .is_some_and(|domain| !domain.belongs_to(&set.session_control))
         {
-            return Err(ComputationQueryError::TransactionMismatch);
+            return Err(QueryExecutionError::TransactionMismatch);
         }
         Ok(Self {
             set,
@@ -126,18 +126,18 @@ impl ComputationIndexes {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 self.checkpoint_store().expect("atomic checkpoint").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(super::group_outbox::GroupOutbox::new(
                     self.outbox_writer().expect("atomic outbox").clone(),
                     journal,
                 )),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 self.live_results_writer()
                     .expect("atomic projection")
                     .clone(),
@@ -150,12 +150,12 @@ impl ComputationIndexes {
         Ok(resources)
     }
 
-    pub fn with_cleanup(mut self, cleanup: Arc<dyn ComputationResourceCleanup>) -> Self {
+    pub fn with_cleanup(mut self, cleanup: Arc<dyn BundleCleanup>) -> Self {
         self.cleanup = Some(cleanup);
         self
     }
 
-    pub fn cleanup(&self) -> Option<&Arc<dyn ComputationResourceCleanup>> {
+    pub fn cleanup(&self) -> Option<&Arc<dyn BundleCleanup>> {
         self.cleanup.as_ref()
     }
 
@@ -164,23 +164,21 @@ impl ComputationIndexes {
     }
 
     pub fn checkpoint_store(&self) -> Option<&Arc<dyn CheckpointStore>> {
-        self.checkpoint.as_ref().map(ComputationResource::resource)
+        self.checkpoint.as_ref().map(BundleResource::resource)
     }
     pub fn outbox_writer(&self) -> Option<&Arc<dyn OutboxWriter>> {
-        self.outbox.as_ref().map(ComputationResource::resource)
+        self.outbox.as_ref().map(BundleResource::resource)
     }
 
     pub fn live_results_writer(&self) -> Option<&Arc<dyn LiveResultsWriter>> {
-        self.live_results
-            .as_ref()
-            .map(ComputationResource::resource)
+        self.live_results.as_ref().map(BundleResource::resource)
     }
 
     /// Validate all output resources and the actual core session as one scope.
     /// No partial bundle or independent writer is upgraded to atomic output.
     pub fn atomic_result_transaction(&self) -> Result<AtomicResultTransaction> {
         let Some(domain) = &self.domain else {
-            return Err(ComputationQueryError::AtomicOutputUnsupported);
+            return Err(QueryExecutionError::AtomicOutputUnsupported);
         };
         let complete = self
             .checkpoint
@@ -195,7 +193,7 @@ impl ComputationIndexes {
                 .as_ref()
                 .is_some_and(|resource| resource.participates_in(domain));
         if !complete {
-            return Err(ComputationQueryError::AtomicOutputUnsupported);
+            return Err(QueryExecutionError::AtomicOutputUnsupported);
         }
         Ok(AtomicResultTransaction {
             domain: domain.clone(),
@@ -207,25 +205,25 @@ impl ComputationIndexes {
 /// Explicit graph-only provider. A legacy plugin is never inferred to implement
 /// this interface or to support atomic computation output.
 #[async_trait]
-pub trait ComputationIndexProvider: Send + Sync {
+pub trait IndexProvider: Send + Sync {
     /// Construct isolated resources for one component in the supplied graph scope.
     /// The component exclusively owns the returned bundle.
     async fn create_indexes(
         &self,
         graph_id: &str,
         component_id: &ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError>;
+    ) -> std::result::Result<IndexBundle, IndexError>;
 
     fn is_volatile(&self) -> bool;
 
     /// The actual prerequisite of a namespace-only wrapper. This is a declared
     /// ownership link, never a matching path or a shared transaction guarantee.
-    fn provider_dependency(&self) -> Option<&Arc<dyn ComputationIndexProvider>> {
+    fn provider_dependency(&self) -> Option<&Arc<dyn IndexProvider>> {
         None
     }
 
     /// Actual shared-session owner, when the provider exposes grouped resources.
-    fn transaction_group(&self) -> Option<&super::ComputationTransactionGroup> {
+    fn transaction_group(&self) -> Option<&super::TransactionGroup> {
         None
     }
 
@@ -242,7 +240,7 @@ pub trait ComputationIndexProvider: Send + Sync {
 /// Cancellation stops new submissions; shutdown must await registered work and
 /// preserve cleanup responsibility if its own future is dropped.
 #[async_trait]
-pub trait ComputationResourceCleanup: Send + Sync {
+pub trait BundleCleanup: Send + Sync {
     fn cancel(&self);
     async fn shutdown(&self) -> std::result::Result<(), IndexError>;
     /// Await already submitted work without sealing a healthy resource scope.
@@ -253,22 +251,22 @@ pub trait ComputationResourceCleanup: Send + Sync {
 
 /// Explicit volatile provider for the parallel graph; no durable/atomic claim.
 #[derive(Default)]
-pub struct InMemoryComputationProvider;
+pub struct InMemoryIndexProvider;
 
 #[async_trait]
-impl ComputationIndexProvider for InMemoryComputationProvider {
+impl IndexProvider for InMemoryIndexProvider {
     async fn create_indexes(
         &self,
         _graph_id: &str,
         _component_id: &ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         use crate::in_memory_index::{
             in_memory_element_index::InMemoryElementIndex,
             in_memory_future_queue::InMemoryFutureQueue,
             in_memory_result_index::InMemoryResultIndex,
         };
         let elements = Arc::new(InMemoryElementIndex::new());
-        ComputationIndexes::try_new(
+        IndexBundle::try_new(
             IndexSet {
                 element_index: elements.clone(),
                 archive_index: elements,

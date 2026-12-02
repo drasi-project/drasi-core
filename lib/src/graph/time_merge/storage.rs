@@ -6,12 +6,12 @@ use std::{future::Future, pin::Pin};
 use tokio::sync::Mutex;
 
 type IndexConstruction =
-    Pin<Box<dyn Future<Output = anyhow::Result<drasi_core::graph::ComputationIndexes>> + Send>>;
+    Pin<Box<dyn Future<Output = anyhow::Result<drasi_core::graph::IndexBundle>> + Send>>;
 
 #[derive(Default)]
 struct StorageState {
     opening: Option<IndexConstruction>,
-    transaction: Option<Arc<ComputationTransaction>>,
+    transaction: Option<Arc<Transaction>>,
 }
 
 impl StorageState {
@@ -20,7 +20,7 @@ impl StorageState {
             let indexes = opening.await;
             self.opening = None;
             // Retain cleanup before validating the extension-supplied bundle.
-            self.transaction = Some(Arc::new(ComputationTransaction::for_processing(indexes?)));
+            self.transaction = Some(Arc::new(Transaction::for_processing(indexes?)));
         }
         Ok(())
     }
@@ -43,7 +43,7 @@ pub struct SourceTimeMergeStorage {
     instance: Arc<str>,
     graph: Arc<str>,
     component: ComponentId,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     state: Mutex<StorageState>,
     closed: AtomicBool,
     leased: AtomicBool,
@@ -57,7 +57,7 @@ impl SourceTimeMergeStorage {
         instance: impl Into<Arc<str>>,
         graph: impl Into<Arc<str>>,
         component: ComponentId,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
     ) -> anyhow::Result<Arc<Self>> {
         let instance = instance.into();
         let graph = graph.into();
@@ -103,7 +103,7 @@ impl SourceTimeMergeStorage {
         Ok(())
     }
 
-    pub(super) fn provider(&self) -> &Arc<dyn ComputationIndexProvider> {
+    pub(super) fn provider(&self) -> &Arc<dyn IndexProvider> {
         &self.provider
     }
 
@@ -119,7 +119,7 @@ impl SourceTimeMergeStorage {
 
     pub(super) async fn open(
         self: &Arc<Self>,
-    ) -> anyhow::Result<(Arc<ComputationTransaction>, SourceTimeMergeStorageLease)> {
+    ) -> anyhow::Result<(Arc<Transaction>, SourceTimeMergeStorageLease)> {
         let lease = self.claim()?;
         let mut state = self.state.lock().await;
         self.validate_owner(Some(&self.instance), &self.graph, &self.component)?;
@@ -177,7 +177,7 @@ impl ResourceCleanup for SourceTimeMergeStorage {
 mod tests {
     use super::*;
     use drasi_core::{
-        graph::{ComputationIndexes, ComputationResourceCleanup, InMemoryComputationProvider},
+        graph::{BundleCleanup, InMemoryIndexProvider, IndexBundle},
         interface::IndexError,
     };
     use std::{result::Result, sync::atomic::AtomicUsize};
@@ -194,7 +194,7 @@ mod tests {
     struct Cleanup(Arc<AtomicUsize>);
 
     #[async_trait]
-    impl ComputationResourceCleanup for Cleanup {
+    impl BundleCleanup for Cleanup {
         fn cancel(&self) {}
         async fn shutdown(&self) -> Result<(), IndexError> {
             self.0.fetch_add(1, Ordering::SeqCst);
@@ -203,16 +203,16 @@ mod tests {
     }
 
     #[async_trait]
-    impl ComputationIndexProvider for Provider {
+    impl IndexProvider for Provider {
         async fn create_indexes(
             &self,
             graph: &str,
             component: &drasi_core_types::ComponentId,
-        ) -> Result<ComputationIndexes, IndexError> {
+        ) -> Result<IndexBundle, IndexError> {
             self.opens.fetch_add(1, Ordering::SeqCst);
             self.entered.notify_one();
             self.release.notified().await;
-            Ok(InMemoryComputationProvider
+            Ok(InMemoryIndexProvider
                 .create_indexes(graph, component)
                 .await?
                 .with_cleanup(Arc::new(Cleanup(self.cleanups.clone()))))

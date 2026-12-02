@@ -5,11 +5,11 @@ use std::{any::Any, num::NonZeroUsize, result::Result, sync::Arc};
 
 use super::*;
 use crate::config::AssignedQueryConfig as QueryConfig;
-use drasi_core::{graph::ComputationIndexProvider, middleware::MiddlewareTypeRegistry};
+use drasi_core::{graph::IndexProvider, middleware::MiddlewareTypeRegistry};
 use drasi_query_common::QueryExecutionSettingsExt;
 
 #[derive(Debug, thiserror::Error)]
-#[error("Query creation requires an explicitly registered query factory; use with_query_factory on DrasiLibBuilder or query_factory on ComputationPipelineBuilder")]
+#[error("Query creation requires an explicitly registered query factory; use with_query_factory on DrasiLibBuilder or query_factory on PipelineBuilder")]
 pub struct QueryFactoryNotRegistered;
 
 /// Query authoring is separate from the selected execution implementation.
@@ -39,11 +39,11 @@ pub struct QueryConstruction {
     /// Owner-accepted reconstruction intent, never an authoring configuration flag.
     pub update_directive: Option<ComponentUpdateDirective>,
     pub definition: ContinuousQueryDefinition,
-    pub provider: Arc<dyn ComputationIndexProvider>,
+    pub provider: Arc<dyn IndexProvider>,
     pub execution: QueryExecutionSettings,
     pub options: QueryOptions,
     pub middleware: Option<Arc<MiddlewareTypeRegistry>>,
-    pub bootstrap: Option<Arc<dyn ComputationBootstrapProvider>>,
+    pub bootstrap: Option<Arc<dyn SubscriberBootstrapProvider>>,
     pub source_progress: Option<Arc<QuerySourceProgress>>,
     pub catalog: Option<QueryResultsCatalog>,
     pub transport_sequence: Option<Arc<std::sync::atomic::AtomicU64>>,

@@ -89,7 +89,7 @@ async fn graph_inspection_and_events_work_without_an_observer_source() -> anyhow
         node.name.as_ref().map(ComponentName::as_str),
         Some("purchases")
     );
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     assert_eq!(control.desired_snapshot().nodes.len(), 1);
     assert_eq!(
         control.desired_snapshot().nodes[0].descriptor.id(),
@@ -120,7 +120,7 @@ async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Resu
         .with_allow_external_component_ids(true)
         .build()
         .await?;
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     assert!(core.list_sources().await?.is_empty());
     assert!(control.desired_snapshot().nodes.is_empty());
     assert!(core.snapshot_configuration().await?.sources.is_empty());
@@ -169,14 +169,14 @@ fn cause(error: &GraphError) -> &GraphError {
     }
 }
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
 }
 
 struct PluginFeed(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for PluginFeed {
+impl Component for PluginFeed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -194,7 +194,7 @@ impl EnvelopeSource for PluginFeed {
 }
 
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -205,7 +205,7 @@ impl ComputationComponent for Service {
 }
 
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -214,7 +214,7 @@ impl ComputationService for Service {
 fn service(id: ComponentId, label: &str) -> ComponentAddition {
     ComponentAddition::new(
         name(label),
-        ConstructedComponent::service(Box::new(Service {
+        ConstructedComponent::service(Box::new(TestService {
             descriptor: ComponentDescriptor::try_new(id, vec![])
                 .expect("component creation identity fixture"),
         })),
@@ -289,7 +289,7 @@ impl ComponentFactory for ServiceFactory {
         &self,
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
-        Ok(ConstructedComponent::service(Box::new(Service {
+        Ok(ConstructedComponent::service(Box::new(TestService {
             descriptor: context.specification.descriptor.clone(),
         })))
     }
@@ -330,7 +330,7 @@ async fn owned_admission_resolves_named_inputs_without_a_background_mirror() -> 
                 PipeRequirements::default(),
             )],
         )?;
-        core.add_computation_component(
+        core.add_component(
             ComponentAddition::new(
                 name("plugin"),
                 ConstructedComponent::source(Box::new(PluginFeed(descriptor))),
@@ -372,12 +372,10 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
         .build()
         .await?;
     assert!(!core.allow_external_component_ids());
-    assert!(!core.computation_control()?.allows_external_component_ids());
+    assert!(!core.graph_control()?.allows_external_component_ids());
     let factory = ServiceFactory::new();
     core.register_component_factory(factory.clone()).await?;
-    let created = core
-        .create_computation_component(factory.definition("orders"))
-        .await?;
+    let created = core.create_component(factory.definition("orders")).await?;
     created.wait_created().await?;
     assert_eq!(
         core.component_by_name(
@@ -395,11 +393,11 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
     ));
     assert!(external(
         &core
-            .add_computation_component(service(external_id.clone(), "external"))
+            .add_component(service(external_id.clone(), "external"))
             .await
             .expect_err("component creation identity fixture")
     ));
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     let error = control
         .add_component(service(external_id.clone(), "direct"))
         .await
@@ -408,7 +406,7 @@ async fn default_creation_owns_uuid_and_rejects_all_external_admission_paths() -
     let batch = ComponentBatch::builder()
         .service(
             name("batch"),
-            Box::new(Service {
+            Box::new(TestService {
                 descriptor: ComponentDescriptor::try_new(external_id.clone(), vec![])?,
             }),
         )
@@ -490,9 +488,7 @@ async fn scoped_factory_and_batch_permissions_cannot_be_reused() -> anyhow::Resu
     let core = DrasiLib::builder().build().await?;
     let factory = ServiceFactory::new();
     core.register_component_factory(factory.clone()).await?;
-    let created = core
-        .create_computation_component(factory.definition("plugin"))
-        .await?;
+    let created = core.create_component(factory.definition("plugin")).await?;
     created.wait_created().await?;
     let old_id = created.id().clone();
     let report = core
@@ -516,7 +512,7 @@ async fn scoped_factory_and_batch_permissions_cannot_be_reused() -> anyhow::Resu
             ComponentBatch::builder()
                 .service(
                     name("copied"),
-                    Box::new(Service {
+                    Box::new(TestService {
                         descriptor: ComponentDescriptor::try_new(old_id, vec![])?,
                     }),
                 )
@@ -563,7 +559,7 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
     tokio::time::timeout(Duration::from_secs(10), query.wait_created()).await??;
     let bound = core.get_query_config_by_id(&query_id).await?;
     assert_eq!(bound.inputs[0].component.as_id(), Some(upstream.id()));
-    let before = core.computation_control()?.desired_snapshot();
+    let before = core.graph_control()?.desired_snapshot();
     core.rename_component_by_id(
         upstream.id(),
         drasi_core_types::ComponentName::try_new("purchases").expect("fixture component name"),
@@ -579,7 +575,7 @@ async fn named_query_inputs_wait_then_bind_once_across_rename_and_name_reuse() -
             .iter()
             .map(|edge| &edge.definition)
             .collect::<Vec<_>>(),
-        core.computation_control()?
+        core.graph_control()?
             .desired_snapshot()
             .edges
             .iter()
@@ -717,7 +713,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
             .query_id,
             query.id().clone()
         );
-        let revision = core.computation_control()?.desired_snapshot().revision;
+        let revision = core.graph_control()?.desired_snapshot().revision;
         let generation = query.generation();
         core.rename_component_by_id(
             upstream.id(),
@@ -731,7 +727,7 @@ async fn processing_continues_under_the_same_uuid_after_rename() -> anyhow::Resu
                 .expect("fixture component name"),
         )
         .await?;
-        assert!(core.computation_control()?.desired_snapshot().revision > revision);
+        assert!(core.graph_control()?.desired_snapshot().revision > revision);
         input
             .send_node_insert(
                 "two",
@@ -1001,7 +997,7 @@ impl ComponentFactory for Factory {
             .iter()
             .any(|component| component.descriptor.id() == &context.component_id));
         self.creations.fetch_add(1, Ordering::SeqCst);
-        Ok(ConstructedComponent::service(Box::new(Service {
+        Ok(ConstructedComponent::service(Box::new(TestService {
             descriptor: context.specification.descriptor.clone(),
         })))
     }
@@ -1105,7 +1101,7 @@ async fn managed_receipts_and_trusted_restoration_preserve_ids_without_external_
     assert!(old.observed().is_err());
     let restored_handle = core.component_by_id(&id)?;
     let before_rename = factory.creations.load(Ordering::SeqCst);
-    core.computation_control()?
+    core.graph_control()?
         .rename_component(&id, name("owner-routed"))
         .await?;
     let renamed = core.desired_configuration()?;

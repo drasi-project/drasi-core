@@ -31,14 +31,14 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{CheckpointKey, IndexError, IndexSet, SessionControl},
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     },
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use serde::Deserialize;
@@ -101,8 +101,8 @@ fn size(value: usize) -> NonZeroUsize {
     NonZeroUsize::new(value).expect("nonzero")
 }
 
-fn provider(path: &std::path::Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -221,7 +221,7 @@ impl Arithmetic {
 }
 
 #[async_trait]
-impl ComputationComponent for Arithmetic {
+impl Component for Arithmetic {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -405,7 +405,7 @@ fn values(envelope: &ChangeEnvelope, property: &str) -> Vec<i64> {
 async fn open(
     definition: TransactionTransformerDefinition,
     registry: Arc<TransactionalTransformerRegistry>,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
 ) -> TransactionTransformer {
     let mut subject = TransactionTransformer::new(definition, registry, provider)
         .await
@@ -461,16 +461,16 @@ impl SessionControl for CountSession {
     }
 }
 struct CountProvider {
-    inner: Arc<dyn ComputationIndexProvider>,
+    inner: Arc<dyn IndexProvider>,
     counts: Arc<Counts>,
 }
 #[async_trait]
-impl ComputationIndexProvider for CountProvider {
+impl IndexProvider for CountProvider {
     async fn create_indexes(
         &self,
         graph: &str,
         component: &ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
         let set = original.indexes();
         let control: Arc<dyn SessionControl> = Arc::new(CountSession {
@@ -478,7 +478,7 @@ impl ComputationIndexProvider for CountProvider {
             counts: self.counts.clone(),
         });
         let domain = TransactionDomain::new(control.clone());
-        Ok(ComputationIndexes::try_new(
+        Ok(IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -487,15 +487,15 @@ impl ComputationIndexProvider for CountProvider {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.checkpoint_store().expect("checkpoints").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().expect("outbox").clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.live_results_writer().expect("live").clone(),
                 &domain,
             )),
@@ -826,7 +826,7 @@ async fn failed_commit_rolls_back_but_cancelled_commit_confirmation_recovers_sav
         let probe = Arc::new(Probe::default());
         let registry = registry(probe.clone());
         let counts = Arc::new(Counts::default());
-        let provider: Arc<dyn ComputationIndexProvider> = Arc::new(CountProvider {
+        let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
             inner: provider(directory.path()),
             counts: counts.clone(),
         });
@@ -898,7 +898,7 @@ async fn output_bindings_commit_with_the_existing_owner_and_resume_without_recom
         let probe = Arc::new(Probe::default());
         let registry = registry(probe.clone());
         let counts = Arc::new(Counts::default());
-        let provider: Arc<dyn ComputationIndexProvider> = Arc::new(CountProvider {
+        let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
             inner: provider(directory.path()),
             counts: counts.clone(),
         });
@@ -945,7 +945,7 @@ async fn output_bindings_commit_with_the_existing_owner_and_resume_without_recom
                 serde_json::to_value(bindings.destinations()).unwrap()
             );
         }
-        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes).unwrap();
+        let owner = drasi_core::graph::Transaction::try_new(indexes).unwrap();
         owner.shutdown().await.unwrap();
         drop(owner);
         let mut subject = open(definition(), registry.clone(), provider.clone()).await;
@@ -1022,7 +1022,7 @@ async fn output_bindings_cannot_disappear_from_committed_progress() {
             }
             _ => unreachable!(),
         }
-        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes).unwrap();
+        let owner = drasi_core::graph::Transaction::try_new(indexes).unwrap();
         owner
             .run(async {
                 checkpoint.clear_checkpoints().await?;
@@ -1071,7 +1071,7 @@ async fn output_bindings_cannot_disappear_from_committed_progress() {
                 "{corruption}: {key:?}"
             );
         }
-        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes).unwrap();
+        let owner = drasi_core::graph::Transaction::try_new(indexes).unwrap();
         owner.shutdown().await.unwrap();
     }
 }
@@ -1082,7 +1082,7 @@ async fn output_bindings_crash_child() {
     let directory = std::path::PathBuf::from(std::env::var(BINDING_CRASH_ROOT).unwrap());
     let before = std::env::var(BINDING_CRASH_BEFORE).unwrap() == "true";
     let counts = Arc::new(Counts::default());
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(CountProvider {
+    let provider: Arc<dyn IndexProvider> = Arc::new(CountProvider {
         inner: provider(&directory),
         counts: counts.clone(),
     });
@@ -1264,7 +1264,7 @@ async fn construction_rejects_empty_duplicate_unregistered_and_non_atomic_defini
     assert!(TransactionTransformer::new(
         valid,
         registry,
-        Arc::new(drasi_core::graph::InMemoryComputationProvider)
+        Arc::new(drasi_core::graph::InMemoryIndexProvider)
     )
     .await
     .is_err());
@@ -1300,7 +1300,7 @@ struct JournalSource {
 }
 
 #[async_trait]
-impl ComputationComponent for JournalSource {
+impl Component for JournalSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1357,7 +1357,7 @@ struct ReplayRelay {
 }
 
 #[async_trait]
-impl ComputationComponent for ReplayRelay {
+impl Component for ReplayRelay {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1391,14 +1391,14 @@ impl Transformer for ReplayRelay {
 }
 
 async fn replay_contract_builder(
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     store: Arc<IndexedEnvelopeStore>,
     progress: Arc<QuerySourceProgress>,
     stateless: bool,
     mismatched_progress: bool,
     probe: Arc<Probe>,
     output: Arc<Mutex<Vec<ChangeEnvelope>>>,
-) -> GraphResult<ComputationGraphBuilder> {
+) -> GraphResult<GraphBuilder> {
     let delivery_id = ResourceId::try_new("delivery")?;
     let mut codec = EnvelopeCodec::new(size(64 * 1024 * 1024));
     codec
@@ -1435,7 +1435,7 @@ async fn replay_contract_builder(
         scope: RecoveryScope::Failure(drasi_core::interface::FailureMode::ProcessRestart),
         guarantees: [RecoveryGuarantee::Replay, RecoveryGuarantee::CommittedProcessing].into(),
     };
-    Ok(ComputationGraph::builder("transactions")
+    Ok(Graph::builder("transactions")
         .declare_resource(ResourceSpecification {
             id: delivery_id.clone(),
             role: ResourceRole::StateStore,
@@ -1863,7 +1863,7 @@ async fn another_branch_cannot_borrow_the_transaction_owners_checkpoint() {
     store.shutdown().await.expect("journal cleanup");
 }
 #[async_trait]
-impl ComputationComponent for FiniteSource {
+impl Component for FiniteSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1887,7 +1887,7 @@ struct Collector {
     output: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Collector {
+impl Component for Collector {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1939,7 +1939,7 @@ async fn factory_constructs_one_graph_node_and_durable_external_delivery_confirm
         )
         .expect("store"),
     );
-    let mut graph = ComputationGraph::builder("transactions")
+    let mut graph = Graph::builder("transactions")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,
@@ -2299,7 +2299,7 @@ struct NumberStep {
     descriptor: ComponentDescriptor,
 }
 #[async_trait]
-impl ComputationComponent for NumberStep {
+impl Component for NumberStep {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2393,7 +2393,7 @@ struct QueryRows {
     descriptor: ComponentDescriptor,
 }
 #[async_trait]
-impl ComputationComponent for QueryRows {
+impl Component for QueryRows {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2477,7 +2477,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
         graph_id: "upstream".into(),
         id: id("query"),
         query: "MATCH (n:Item) RETURN n.value AS value".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream("query/out"),
         outbox_capacity: size(8),
     };
@@ -2644,7 +2644,7 @@ async fn query_inputs_use_query_identity_and_position_and_can_feed_another_trans
 
     let output = evaluate(
         &query_definition,
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
         vec![input(1, 3)],
     )
     .await;
@@ -2678,7 +2678,7 @@ struct QueuedSource {
 }
 
 #[async_trait]
-impl ComputationComponent for QueuedSource {
+impl Component for QueuedSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2704,7 +2704,7 @@ struct ForwardSink {
 }
 
 #[async_trait]
-impl ComputationComponent for ForwardSink {
+impl Component for ForwardSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -2729,7 +2729,7 @@ impl EnvelopeSink for ForwardSink {
 /// envelope per input.
 async fn evaluate(
     definition: &ContinuousQueryDefinition,
-    indexes: Arc<dyn ComputationIndexProvider>,
+    indexes: Arc<dyn IndexProvider>,
     inputs: Vec<InputEnvelope>,
 ) -> Vec<ChangeEnvelope> {
     let expected = inputs.len();
@@ -2746,7 +2746,7 @@ async fn evaluate(
         )
         .expect("descriptor")
     };
-    let builder = ComputationGraph::builder(definition.graph_id.as_str())
+    let builder = Graph::builder(definition.graph_id.as_str())
         .fixture_source(Box::new(QueuedSource {
             descriptor: port_descriptor(
                 "source",

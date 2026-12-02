@@ -54,7 +54,7 @@ async fn build_instance(reaction: ApplicationReaction) -> (DrasiLib, Application
     .await
     .expect("source addition");
     let pipeline = core
-        .computation_pipeline()
+        .pipeline()
         .expect("pipeline builder")
         .graph_source(output)
         .expect("source binding")

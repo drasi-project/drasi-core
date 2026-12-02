@@ -43,7 +43,7 @@ fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
     )
 }
 
-fn setup(required: bool) -> anyhow::Result<(ComputationGraph, ExecutionScope)> {
+fn setup(required: bool) -> anyhow::Result<(Graph, ExecutionScope)> {
     let mut settings = TelemetrySettings::new(TelemetryProfile::Basic).with_tracing(false);
     if required {
         settings = settings.require_plugin_query_observations();
@@ -51,10 +51,8 @@ fn setup(required: bool) -> anyhow::Result<(ComputationGraph, ExecutionScope)> {
     setup_settings(settings)
 }
 
-fn setup_settings(
-    settings: TelemetrySettings,
-) -> anyhow::Result<(ComputationGraph, ExecutionScope)> {
-    let graph = ComputationGraph::builder("query-transport")
+fn setup_settings(settings: TelemetrySettings) -> anyhow::Result<(Graph, ExecutionScope)> {
+    let graph = Graph::builder("query-transport")
         .with_telemetry(
             TelemetryOptions::new(settings)
                 .with_instance_id("query-transport")

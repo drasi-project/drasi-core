@@ -4,10 +4,10 @@
 //! Static and dynamically loaded SQLite source/bootstrap qualification.
 
 use anyhow::{Context, Result};
-use drasi_core::graph::{ComputationIndexProvider, InMemoryComputationProvider};
+use drasi_core::graph::{InMemoryIndexProvider, IndexProvider};
 use drasi_host_sdk::plugins::{self, PluginLibrary};
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{graph::*, DrasiLib};
 use drasi_plugin_sdk::testing::network::free_port;
@@ -33,7 +33,7 @@ struct Capture {
     events: Events,
 }
 #[async_trait::async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -340,7 +340,7 @@ async fn plain_graph(
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
             },
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         )?;
         query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(bootstrap)))?;
         results.push(result_reader(&query)?);
@@ -512,7 +512,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
                 ids(handle.current_state(stream).await?).await?,
                 [1, 2, 3, 4, 5, 6]
             );
-            let observed = core.computation_control()?.observed();
+            let observed = core.graph_control()?.observed();
             assert_eq!(
                 observed.relationships.keys().collect::<Vec<_>>(),
                 [&seed_edge]
@@ -896,15 +896,14 @@ async fn transaction_graph(
     let mut handled = Vec::new();
     for (name, owner) in names.iter().zip(&owners) {
         let live = EdgeDefinition::new(endpoint("source", "out"), endpoint(name, "in"));
-        let provider: Arc<dyn ComputationIndexProvider> =
-            Arc::new(RocksDbComputationProvider::new(
-                indexes.join(name),
-                RocksIndexOptions::new(
-                    false,
-                    false,
-                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-                ),
-            ));
+        let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
+            indexes.join(name),
+            RocksIndexOptions::new(
+                false,
+                false,
+                RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
+            ),
+        ));
         let query = indexed_query_factory()?.create_component_with_processing_resource(
             id(name),
             json!({
@@ -1391,7 +1390,7 @@ async fn replay_stop_drains_accepted_sql() -> Result<()> {
             let mut interim = [0; 25];
             tokio::time::timeout(DEADLINE, request.read_exact(&mut interim)).await??;
             anyhow::ensure!(&interim == b"HTTP/1.1 100 Continue\r\n\r\n", "request was not accepted");
-            let control = graph.core.computation_control()?;
+            let control = graph.core.graph_control()?;
             let revision = control.desired_snapshot().revision;
             let complete_request = async {
                 let mut observed = control.subscribe_observed();

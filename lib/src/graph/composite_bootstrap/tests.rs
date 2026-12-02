@@ -168,7 +168,7 @@ impl Drop for LeafLease {
     }
 }
 #[async_trait]
-impl ComputationBootstrapProvider for Leaf {
+impl SubscriberBootstrapProvider for Leaf {
     fn validate_query_scope(&self, instance: &str, graph: &str, query: &ComponentId) -> Result<()> {
         anyhow::ensure!(
             instance == "instance" && graph == "graph" && query == &component(1),
@@ -185,7 +185,7 @@ impl ComputationBootstrapProvider for Leaf {
     async fn prepare_with_state(&self, state: &dyn BootstrapState) -> Result<BootstrapPreparation> {
         self.prepare_inner(Some(state)).await
     }
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.opened.notify_one();
         if self.block_open.load(Ordering::Acquire) {
             self.release.notified().await;
@@ -201,7 +201,7 @@ impl ComputationBootstrapProvider for Leaf {
         let polls = self.polls.clone();
         let release = self.release.clone();
         let blocked = self.block_rows.load(Ordering::Acquire);
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(0, move |ordinal| {
                 let name = name.clone();
                 let polls = polls.clone();
@@ -289,7 +289,7 @@ fn compose(leaves: &[Arc<Leaf>]) -> Result<CompositeBootstrapProvider> {
             .map(|leaf| {
                 (
                     resource(&leaf.name),
-                    leaf.clone() as Arc<dyn ComputationBootstrapProvider>,
+                    leaf.clone() as Arc<dyn SubscriberBootstrapProvider>,
                 )
             })
             .collect(),

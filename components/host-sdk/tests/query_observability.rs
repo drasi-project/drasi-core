@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
@@ -79,12 +79,8 @@ fn input(sequence: u64, labels: &[&str], count: usize) -> Result<InputEnvelope> 
     ))
 }
 
-fn graph(
-    metrics: &RecordingMetrics,
-    instance: &str,
-    profile: TelemetryProfile,
-) -> Result<ComputationGraph> {
-    Ok(ComputationGraph::builder("query-observations")
+fn graph(metrics: &RecordingMetrics, instance: &str, profile: TelemetryProfile) -> Result<Graph> {
+    Ok(Graph::builder("query-observations")
         .with_telemetry(
             TelemetryOptions::new(
                 TelemetrySettings::new(profile)
@@ -100,7 +96,7 @@ fn graph(
         .build()?)
 }
 
-fn binding(graph: &ComputationGraph, instance: &str) -> Result<ExecutionScope> {
+fn binding(graph: &Graph, instance: &str) -> Result<ExecutionScope> {
     let scope = TelemetryScope::graph(instance, "query-observations")?.component(
         ComponentId::try_new(QUERY_ID)?,
         ComponentRole::Transformer,
@@ -118,7 +114,7 @@ fn create(
     plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
-    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+    provider: Arc<dyn drasi_core::graph::IndexProvider>,
     volatile: bool,
 ) -> Result<PluginComponentProxy> {
     create_with_text(
@@ -135,7 +131,7 @@ fn create_with_text(
     plugin: &PluginLibrary,
     execution: &ExecutionScope,
     instance: &str,
-    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+    provider: Arc<dyn drasi_core::graph::IndexProvider>,
     volatile: bool,
     text: &str,
 ) -> Result<PluginComponentProxy> {
@@ -167,7 +163,7 @@ async fn counts_and_idle_work(instance: &str, profile: TelemetryProfile) -> Resu
         &plugin,
         &execution,
         instance,
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         true,
     )?;
     query.initialize(&hooks::initialize_ctx()).await?;
@@ -282,7 +278,7 @@ async fn standalone_volatile_evaluation_does_not_invent_storage_commit() -> Resu
         &plugin,
         &execution,
         "standalone-volatile",
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         true,
     )?;
     query.initialize(&hooks::initialize_ctx()).await?;
@@ -307,10 +303,10 @@ async fn standalone_volatile_evaluation_does_not_invent_storage_commit() -> Resu
 
 struct Bootstrap(std::sync::atomic::AtomicUsize);
 #[async_trait::async_trait]
-impl ComputationBootstrapProvider for Bootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for Bootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter((1..=3).map(|sequence| {
                 input(sequence, &["Item"], 1).map(|input| input.envelope)
             }))),
@@ -333,7 +329,7 @@ async fn bootstrap_metrics(instance: &str) -> Result<()> {
         ComponentId::try_new(QUERY_ID)?,
         serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "volatile": true, "bootstrap": true}),
         drasi_plugin_sdk::Scope { instance_id: instance.into(), graph_id: "query-observations".into(), generation: 1 },
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
     ))?;
     let bootstrap = Arc::new(Bootstrap(std::sync::atomic::AtomicUsize::new(0)));
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(
@@ -406,7 +402,7 @@ async fn real_scheduled_work(instance: &str) -> Result<()> {
     let graph = graph(&metrics, instance, TelemetryProfile::Debug)?;
     let execution = binding(&graph, instance)?;
     let mut query = create_with_text(
-        &plugin, &execution, instance, Arc::new(InMemoryComputationProvider), true,
+        &plugin, &execution, instance, Arc::new(InMemoryIndexProvider), true,
         "MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({seconds: 1})) RETURN n.value AS value",
     )?;
     query.initialize(&hooks::initialize_ctx()).await?;
@@ -481,10 +477,10 @@ async fn scheduled_work_is_distinct_from_input_and_empty_probes_multi_thread() -
 
 async fn replay_does_not_evaluate(instance: &str) -> Result<()> {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -550,10 +546,10 @@ async fn retained_output_replay_does_not_count_fresh_work_multi_thread() -> Resu
 #[tokio::test(flavor = "current_thread")]
 async fn non_atomic_evaluation_and_publication_keep_one_input_and_result_count() -> Result<()> {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir()?;
-    let provider = Arc::new(RocksDbComputationProvider::new(
+    let provider = Arc::new(RocksDbGraphIndexProvider::new(
         directory.path(),
         RocksIndexOptions::new(
             false,
@@ -612,7 +608,7 @@ struct ChannelSource(
     Arc<tokio::sync::Mutex<tokio::sync::mpsc::Receiver<OutputEnvelope>>>,
 );
 #[async_trait::async_trait]
-impl ComputationComponent for ChannelSource {
+impl Component for ChannelSource {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -812,7 +808,7 @@ mod traces {
         let subscriber = tracing_subscriber::registry()
             .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("query-bootstrap")));
         async {
-            let graph = ComputationGraph::builder("query-observations")
+            let graph = Graph::builder("query-observations")
                 .with_telemetry(
                     TelemetryOptions::new(TelemetryProfile::Debug)
                         .with_instance_id("bootstrap-traces")
@@ -830,7 +826,7 @@ mod traces {
                 ComponentId::try_new(QUERY_ID)?,
                 serde_json::json!({"query": "MATCH (n:Item) RETURN n.value AS value", "volatile": true, "bootstrap": true}),
                 drasi_plugin_sdk::Scope { instance_id: "bootstrap-traces".into(), graph_id: "query-observations".into(), generation: 1 },
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             ))?;
             query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
                 Bootstrap(std::sync::atomic::AtomicUsize::new(0)),
@@ -888,7 +884,7 @@ mod traces {
 
     struct InputSource(ComponentDescriptor, Option<OutputEnvelope>);
     #[async_trait::async_trait]
-    impl ComputationComponent for InputSource {
+    impl Component for InputSource {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -905,7 +901,7 @@ mod traces {
     }
     struct OutputSink(ComponentDescriptor, Arc<tokio::sync::Notify>);
     #[async_trait::async_trait]
-    impl ComputationComponent for OutputSink {
+    impl Component for OutputSink {
         fn description(&self) -> ComponentDescription {
             ComponentDescription::undeclared()
         }
@@ -971,7 +967,7 @@ mod traces {
                     PipeRequirements::default(),
                 ))
             };
-            let mut graph = ComputationGraph::builder("query-graph")
+            let mut graph = Graph::builder("query-graph")
                 .with_telemetry(
                     TelemetryOptions::new(TelemetryProfile::Debug)
                         .with_instance_id("real-query-graph")
@@ -992,7 +988,7 @@ mod traces {
                     ResourceHandle::new(
                         ResourceRole::StateStore,
                         Arc::new(plugins::PluginProcessingResource::new(Arc::new(
-                            InMemoryComputationProvider,
+                            InMemoryIndexProvider,
                         ))),
                     ),
                 )?
@@ -1104,7 +1100,7 @@ mod traces {
             tracing_opentelemetry::layer().with_tracer(provider.tracer("plugin-query-tests")),
         );
         let result = async {
-            let graph = ComputationGraph::builder("query-observations")
+            let graph = Graph::builder("query-observations")
                 .with_telemetry(
                     TelemetryOptions::new(TelemetryProfile::Debug)
                         .with_instance_id(instance.to_owned())
@@ -1123,7 +1119,7 @@ mod traces {
                 &plugin,
                 &execution,
                 instance,
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
                 true,
             )?;
             query.initialize(&hooks::initialize_ctx()).await?;

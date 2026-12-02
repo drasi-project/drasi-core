@@ -176,7 +176,7 @@ impl OutputBindings {
 
     pub fn validate_transaction(
         &self,
-        transaction: &drasi_core::graph::ComputationTransaction,
+        transaction: &drasi_core::graph::Transaction,
     ) -> anyhow::Result<()> {
         for entry in &self.shared {
             let channel = entry.channel.upgrade().ok_or(super::PipeError::Closed)?;
@@ -191,7 +191,7 @@ impl OutputBindings {
     #[cfg(test)]
     pub(crate) fn validate_query(
         &self,
-        query: &drasi_core::graph::ComputationQuery,
+        query: &drasi_core::graph::QueryExecution,
     ) -> anyhow::Result<()> {
         for entry in &self.shared {
             let channel = entry.channel.upgrade().ok_or(super::PipeError::Closed)?;
@@ -335,8 +335,8 @@ pub struct OutputBindingState {
 }
 
 struct StandaloneOwner {
-    provider: Weak<dyn drasi_core::graph::ComputationIndexProvider>,
-    transaction: Weak<drasi_core::graph::ComputationTransaction>,
+    provider: Weak<dyn drasi_core::graph::IndexProvider>,
+    transaction: Weak<drasi_core::graph::Transaction>,
 }
 
 impl std::fmt::Debug for StandaloneOwner {
@@ -356,8 +356,8 @@ impl OutputBindingState {
 
     pub fn bind_standalone_owner(
         &self,
-        provider: &Arc<dyn drasi_core::graph::ComputationIndexProvider>,
-        transaction: Weak<drasi_core::graph::ComputationTransaction>,
+        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+        transaction: Weak<drasi_core::graph::Transaction>,
     ) -> Result<(), OutputBindingError> {
         if provider.transaction_group().is_none() {
             *self
@@ -373,8 +373,8 @@ impl OutputBindingState {
 
     pub(crate) fn freeze_standalone(
         &self,
-        provider: &Arc<dyn drasi_core::graph::ComputationIndexProvider>,
-    ) -> anyhow::Result<Option<drasi_core::graph::ComputationTransactionRetirement>> {
+        provider: &Arc<dyn drasi_core::graph::IndexProvider>,
+    ) -> anyhow::Result<Option<drasi_core::graph::TransactionRetirement>> {
         let owner = self
             .standalone
             .lock()
@@ -483,19 +483,16 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn standalone_retirement_matches_actual_provider_not_its_path() {
-        use drasi_core::graph::{ComputationIndexProvider, ComputationTransaction};
+        use drasi_core::graph::{IndexProvider, Transaction};
 
         let directory = tempfile::tempdir().unwrap();
-        let provider: Arc<dyn ComputationIndexProvider> =
+        let provider: Arc<dyn IndexProvider> =
             crate::test_helpers::rocks_provider(directory.path());
-        let foreign: Arc<dyn ComputationIndexProvider> =
-            crate::test_helpers::rocks_provider(directory.path());
+        let foreign: Arc<dyn IndexProvider> = crate::test_helpers::rocks_provider(directory.path());
         let query_id = crate::test_helpers::component_id(46);
         let transaction = Arc::new(
-            ComputationTransaction::try_new(
-                provider.create_indexes("graph", &query_id).await.unwrap(),
-            )
-            .unwrap(),
+            Transaction::try_new(provider.create_indexes("graph", &query_id).await.unwrap())
+                .unwrap(),
         );
         let state = OutputBindingState::new(Arc::new(AtomicBool::new(false)));
         assert!(!state.has_standalone_owner().unwrap());

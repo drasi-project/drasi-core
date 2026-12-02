@@ -14,8 +14,8 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::graph::{
-    ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId, ComponentSemanticKind,
-    ComputationComponent, Endpoint, EnvelopeSource, GraphChangeCodec, OutputEnvelope,
+    Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId,
+    ComponentSemanticKind, Endpoint, EnvelopeSource, GraphChangeCodec, OutputEnvelope,
     PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
 };
 
@@ -27,7 +27,7 @@ struct Feed {
 }
 
 #[async_trait::async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }

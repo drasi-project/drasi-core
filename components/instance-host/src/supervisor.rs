@@ -1169,7 +1169,7 @@ struct SupervisorService {
 }
 
 #[async_trait]
-impl ComputationComponent for SupervisorService {
+impl Component for SupervisorService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1240,7 +1240,7 @@ impl SupervisorService {
 }
 
 #[async_trait]
-impl ComputationService for SupervisorService {
+impl Service for SupervisorService {
     async fn run(&mut self) -> Result<()> {
         loop {
             let value = self.registration.observed.borrow_and_update().clone();

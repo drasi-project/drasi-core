@@ -481,10 +481,10 @@ fn binding_error(error: &anyhow::Error, expected: Option<OutputBindingError>) ->
 struct BindingBootstrap(Arc<AtomicUsize>);
 
 #[async_trait]
-impl ComputationBootstrapProvider for BindingBootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for BindingBootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::empty()),
             watermarks: Vec::new(),
         })
@@ -565,7 +565,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
             "automatic-reset" => {}
             _ => unreachable!(),
         }
-        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
+        let owner = drasi_core::graph::Transaction::try_new(indexes)?;
         owner
             .run(async {
                 checkpoint.clear_checkpoints().await?;
@@ -644,7 +644,7 @@ async fn query_output_bindings_cannot_be_reset_or_reopened_without_tracking() ->
                 "{corruption}: {key:?}"
             );
         }
-        let owner = drasi_core::graph::ComputationTransaction::try_new(indexes)?;
+        let owner = drasi_core::graph::Transaction::try_new(indexes)?;
         owner.shutdown().await?;
     }
     Ok(())
@@ -656,7 +656,7 @@ struct BindingSource {
 }
 
 #[async_trait]
-impl ComputationComponent for BindingSource {
+impl Component for BindingSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -690,7 +690,7 @@ struct BindingSink {
 }
 
 #[async_trait]
-impl ComputationComponent for BindingSink {
+impl Component for BindingSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -725,7 +725,7 @@ async fn binding_graph(
     fresh: bool,
     url: &str,
     seen: Arc<BindingObservations>,
-) -> Result<ComputationGraph> {
+) -> Result<Graph> {
     let ep = |component: &ComponentId, port: &str| -> Result<Endpoint> {
         Ok(Endpoint::new(component.clone(), PortId::try_new(port)?))
     };
@@ -745,7 +745,7 @@ async fn binding_graph(
     let producer = unstarted_query(producer_path, QueryOptions::default()).await?;
     let producer_id = producer.descriptor().id().clone();
     let source_id = ComponentId::try_new("9fca4635-a710-54b7-a61e-fdd13d5d58dd")?;
-    let mut builder = ComputationGraph::builder("query-graph")
+    let mut builder = Graph::builder("query-graph")
         .source(
             drasi_lib::graph::ComponentName::try_new("fixture-source-1")
                 .expect("fixture component name"),

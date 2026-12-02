@@ -33,8 +33,8 @@ pub(super) mod reconcile;
 
 use super::specification::{ConstructionContext, ResourceOwnership};
 use super::{
-    cancelled, check_descriptor, component_error, run_node, topology, Component, ComputationGraph,
-    EdgeSnapshot, GraphControl, GraphError, GraphResult, GraphSnapshot, GraphState, Incoming,
+    cancelled, check_descriptor, component_error, run_node, topology, EdgeSnapshot, Graph,
+    GraphControl, GraphError, GraphResult, GraphSnapshot, GraphState, Incoming, NodeObject,
     NodeSnapshot, Outgoing, PipeGuard,
 };
 use crate::graph::{
@@ -71,7 +71,7 @@ pub(super) struct InstanceSlot {
 }
 
 struct Instance {
-    component: Component,
+    component: NodeObject,
     sequences: BTreeMap<PortId, u64>,
     inputs: Vec<Incoming>,
     sink_batch: Option<Box<super::sink_batching::SinkBatchState>>,
@@ -121,7 +121,7 @@ impl InstanceSlot {
         })
     }
 
-    pub(super) fn take_unstarted(&self) -> Component {
+    pub(super) fn take_unstarted(&self) -> NodeObject {
         let mut value = self.value.lock().expect("unstarted component ownership");
         let instance = value.take().expect("unstarted component");
         assert!(!instance.attempted && instance.inputs.is_empty() && instance.outputs.is_empty());
@@ -129,7 +129,7 @@ impl InstanceSlot {
     }
 
     pub(super) fn new(
-        component: Component,
+        component: NodeObject,
         generation: ComponentGeneration,
         metadata_changes: super::registry::MetadataChanges,
     ) -> Arc<Self> {
@@ -139,7 +139,7 @@ impl InstanceSlot {
 
     pub(super) fn declared(
         id: ComponentId,
-        component: Component,
+        component: NodeObject,
         generation: ComponentGeneration,
         metadata_changes: super::registry::MetadataChanges,
     ) -> Arc<Self> {
@@ -278,7 +278,7 @@ impl InstanceSlot {
     pub(super) fn is_constructed(self: &Arc<Self>) -> GraphResult<bool> {
         Ok(!matches!(
             self.take()?.component,
-            Component::Deferred { .. } | Component::Unresolved(_)
+            NodeObject::Deferred { .. } | NodeObject::Unresolved(_)
         ))
     }
 
@@ -961,7 +961,7 @@ impl CommandReceiver {
     }
 }
 
-fn configuration_access(graph: &ComputationGraph, management_access: bool) -> GraphResult<()> {
+fn configuration_access(graph: &Graph, management_access: bool) -> GraphResult<()> {
     if graph.retirement_active() {
         return Err(GraphError::OperationInProgress);
     }
@@ -978,7 +978,7 @@ fn configuration_access(graph: &ComputationGraph, management_access: bool) -> Gr
 }
 
 fn component_configuration_access(
-    graph: &ComputationGraph,
+    graph: &Graph,
     management_access: bool,
     id: &ComponentId,
 ) -> GraphResult<()> {
@@ -1509,7 +1509,7 @@ pub(super) fn initial_observations(snapshot: &GraphSnapshot) -> ObservedGraph {
     }
 }
 
-pub(super) fn update(graph: &ComputationGraph, change: impl FnOnce(&mut ObservedGraph)) {
+pub(super) fn update(graph: &Graph, change: impl FnOnce(&mut ObservedGraph)) {
     graph
         .observed
         .send_modify(|snapshot| change(Arc::make_mut(snapshot)));
@@ -1565,7 +1565,7 @@ pub(super) fn failure(error: GraphError, phase: FailurePhase) -> ComponentFailur
     }
 }
 
-fn check_revision(graph: &ComputationGraph, revision: GraphRevision) -> GraphResult<()> {
+fn check_revision(graph: &Graph, revision: GraphRevision) -> GraphResult<()> {
     if revision == graph.snapshot.revision {
         Ok(())
     } else {
@@ -1576,7 +1576,7 @@ fn check_revision(graph: &ComputationGraph, revision: GraphRevision) -> GraphRes
     }
 }
 
-fn select(graph: &ComputationGraph, selection: &GraphSelection) -> GraphResult<BTreeSet<usize>> {
+fn select(graph: &Graph, selection: &GraphSelection) -> GraphResult<BTreeSet<usize>> {
     super::topology::selected(&graph.snapshot, selection)?
         .into_iter()
         .map(|id| {
@@ -1589,7 +1589,7 @@ fn select(graph: &ComputationGraph, selection: &GraphSelection) -> GraphResult<B
         .collect()
 }
 
-fn binding_dependencies(graph: &ComputationGraph, id: &ComponentId) -> Vec<ComponentId> {
+fn binding_dependencies(graph: &Graph, id: &ComponentId) -> Vec<ComponentId> {
     let state = graph.observed();
     let mut missing = BTreeSet::new();
     // A port describes what can be connected. Only desired relationships
@@ -1622,10 +1622,7 @@ fn binding_dependencies(graph: &ComputationGraph, id: &ComponentId) -> Vec<Compo
     missing.into_iter().collect()
 }
 
-fn creation_dependencies(
-    graph: &ComputationGraph,
-    index: usize,
-) -> Vec<super::super::DependencyWait> {
+fn creation_dependencies(graph: &Graph, index: usize) -> Vec<super::super::DependencyWait> {
     use super::super::DependencyWait;
     let id = graph.nodes[index].descriptor.id();
     let resources: BTreeSet<_> = graph
@@ -1743,7 +1740,7 @@ fn creation_dependencies(
         .collect()
 }
 
-fn binding_waits(graph: &ComputationGraph, id: &ComponentId) -> Vec<super::super::DependencyWait> {
+fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<super::super::DependencyWait> {
     use super::super::DependencyWait;
     let observed = graph.observed();
     let mut waiting = Vec::new();
@@ -1796,7 +1793,7 @@ fn binding_waits(graph: &ComputationGraph, id: &ComponentId) -> Vec<super::super
 }
 
 async fn deploy(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     cancel: &mut watch::Receiver<bool>,
     operations: &mut Operations,
 ) -> GraphResult<PipeGuard> {
@@ -2447,7 +2444,7 @@ impl HandleRequest {
     }
 
     fn start_dependencies_settled(
-        graph: &ComputationGraph,
+        graph: &Graph,
         operations: &Operations,
         selected: &BTreeSet<usize>,
     ) -> bool {
@@ -2572,7 +2569,7 @@ impl HandleRequest {
 
     /// Member starts join actionable construction and binding before reserving
     /// activation. A stop may interrupt an in-flight start.
-    fn ready(&self, graph: &ComputationGraph, operations: &Operations) -> bool {
+    fn ready(&self, graph: &Graph, operations: &Operations) -> bool {
         let components = self.components();
         let selected = components
             .iter()
@@ -2615,7 +2612,7 @@ impl HandleRequest {
         }
     }
 
-    fn validate(&self, graph: &ComputationGraph) -> GraphResult<BTreeSet<usize>> {
+    fn validate(&self, graph: &Graph) -> GraphResult<BTreeSet<usize>> {
         let selected = match self {
             Self::StartMembers { members, .. } | Self::StopMembers { members, .. } => {
                 member_indices(graph, members)?
@@ -2660,7 +2657,7 @@ impl HandleRequest {
 
     async fn begin(
         self,
-        graph: &mut ComputationGraph,
+        graph: &mut Graph,
         operations: &mut Operations,
         _controls: &PipeGuard,
         _cancel: &mut watch::Receiver<bool>,
@@ -2798,10 +2795,7 @@ fn declared_description(
 /// Compare one edge's declarations: the producer's output, the pipe and the
 /// consumer's input. Endpoints that are not constructed yet are not checked
 /// (the edge is not bound either).
-pub(super) fn check_edge_compatibility(
-    graph: &ComputationGraph,
-    edge: &EdgeSnapshot,
-) -> GraphResult<()> {
+pub(super) fn check_edge_compatibility(graph: &Graph, edge: &EdgeSnapshot) -> GraphResult<()> {
     let description = |id: &ComponentId| graph.components[graph.ids[id]].description();
     let (Some(producer), Some(consumer)) = (
         description(&edge.definition.from.component)?,
@@ -2866,7 +2860,7 @@ pub(super) fn check_edge_compatibility(
     })
 }
 
-fn is_bootstrap_port(graph: &ComputationGraph, endpoint: &super::Endpoint) -> bool {
+fn is_bootstrap_port(graph: &Graph, endpoint: &super::Endpoint) -> bool {
     graph
         .ids
         .get(&endpoint.component)
@@ -2884,7 +2878,7 @@ fn is_bootstrap_port(graph: &ComputationGraph, endpoint: &super::Endpoint) -> bo
 /// is not constructed yet, or is busy, is unknown: its edge is checked when it
 /// binds instead.
 fn neighbour_description(
-    graph: &ComputationGraph,
+    graph: &Graph,
     id: &ComponentId,
 ) -> Option<drasi_contracts::ComponentDescription> {
     let index = *graph.ids.get(id)?;
@@ -2895,7 +2889,7 @@ fn neighbour_description(
 /// providers on the relay's own bootstrap inputs. `None` while one of them is
 /// unknown.
 fn relayed_completion_of(
-    graph: &ComputationGraph,
+    graph: &Graph,
     relay: &ComponentId,
     visited: &mut BTreeSet<ComponentId>,
 ) -> Option<drasi_contracts::BootstrapCompletionKind> {
@@ -2928,7 +2922,7 @@ fn relayed_completion_of(
 /// completion must also be acceptable to every consumer the source already
 /// serves, so a mismatch is found by whichever edge binds last.
 fn check_bootstrap_edge_compatibility(
-    graph: &ComputationGraph,
+    graph: &Graph,
     edge: &EdgeSnapshot,
     mut output: drasi_contracts::BootstrapOutputDescription,
     consumer: &drasi_contracts::ComponentDescription,
@@ -3052,7 +3046,7 @@ fn check_bootstrap_edge_compatibility(
 /// unbound, and its consumer node carries the terminal binding failure. Both
 /// nodes stay in the graph.
 pub(super) fn record_incompatible_edge(
-    graph: &ComputationGraph,
+    graph: &Graph,
     edge: &crate::graph::EdgeDefinition,
     failed: &ComponentFailure,
 ) {
@@ -3097,7 +3091,7 @@ pub(super) fn is_edge_incompatibility(failure: &ComponentFailure) -> bool {
 }
 
 fn construct_pipe(
-    graph: &ComputationGraph,
+    graph: &Graph,
     index: usize,
     edge: &EdgeSnapshot,
 ) -> GraphResult<BoxFuture<'static, GraphResult<ProvidedBinding>>> {
@@ -3260,7 +3254,7 @@ fn construct_pipe(
 }
 
 fn install_pipe(
-    graph: &ComputationGraph,
+    graph: &Graph,
     controls: &mut PipeGuard,
     index: usize,
     edge: &EdgeSnapshot,
@@ -3393,7 +3387,7 @@ struct RetirementCompletion {
 }
 
 fn retire_callback(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     slot: Option<Arc<InstanceSlot>>,
     call: impl FnOnce(&super::execution::TaskIdentity) -> GraphResult<()> + Send + 'static,
@@ -3459,7 +3453,7 @@ fn drop_resource_handles(
 }
 
 fn retire_metadata(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     command: Command,
 ) -> GraphResult<()> {
@@ -3492,7 +3486,7 @@ fn retire_metadata(
 }
 
 async fn flush_metadata(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -3694,7 +3688,7 @@ struct ReconciliationReservation {
 }
 
 impl ReconciliationReservation {
-    fn permits(&self, graph: &ComputationGraph, command: &Command) -> bool {
+    fn permits(&self, graph: &Graph, command: &Command) -> bool {
         let disjoint = |selection: &GraphSelection| {
             select(graph, selection).map_or(true, |selected| {
                 selected.iter().all(|index| {
@@ -3820,7 +3814,7 @@ impl Operations {
 
     fn complete_retirement(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         completion: RetirementCompletion,
     ) -> GraphResult<()> {
         let RetirementCompletion { slot, result } = completion;
@@ -3905,12 +3899,7 @@ impl Operations {
                 .any(|group| group.feedback.is_some() || !group.selected.is_disjoint(selected))
     }
 
-    fn begin_drain(
-        &mut self,
-        graph: &ComputationGraph,
-        selected: BTreeSet<usize>,
-        reply: DrainReply,
-    ) {
+    fn begin_drain(&mut self, graph: &Graph, selected: BTreeSet<usize>, reply: DrainReply) {
         if self.conflicts(&selected, false) {
             reply.reject(GraphError::OperationInProgress);
             return;
@@ -4003,7 +3992,7 @@ impl Operations {
         self.draining.iter().map(|group| group.deadline).min()
     }
 
-    fn pause_for_drain(&mut self, graph: &ComputationGraph, index: usize, temporary: bool) {
+    fn pause_for_drain(&mut self, graph: &Graph, index: usize, temporary: bool) {
         if let Some(active) = self
             .active
             .get(&index)
@@ -4029,7 +4018,7 @@ impl Operations {
     /// A quiescing producer can stay blocked on a consumer that no longer
     /// processes, such as a query stopped before shutdown. Nothing restarts
     /// behind a terminal stop, so such a producer abandons its blocked send.
-    fn release_blocked_sends(&self, graph: &ComputationGraph, index: usize) {
+    fn release_blocked_sends(&self, graph: &Graph, index: usize) {
         let Some(active) = self.active.get(&index) else {
             return;
         };
@@ -4049,7 +4038,7 @@ impl Operations {
         }
     }
 
-    fn resume_quiescing(&mut self, graph: &ComputationGraph, selected: &BTreeSet<usize>) {
+    fn resume_quiescing(&mut self, graph: &Graph, selected: &BTreeSet<usize>) {
         for index in selected {
             if self.quiescing.contains(index) {
                 if let Some(active) = self.active.get(index) {
@@ -4069,7 +4058,7 @@ impl Operations {
         }
     }
 
-    fn fail_drain(&mut self, graph: &ComputationGraph, group: Draining, error: GraphError) {
+    fn fail_drain(&mut self, graph: &Graph, group: Draining, error: GraphError) {
         if let Some(abort) = group
             .feedback
             .as_ref()
@@ -4102,7 +4091,7 @@ impl Operations {
         group.reply.reject(error);
     }
 
-    fn complete_drain(&mut self, graph: &ComputationGraph, completion: DrainCompletion) {
+    fn complete_drain(&mut self, graph: &Graph, completion: DrainCompletion) {
         let Some(position) = self
             .draining
             .iter()
@@ -4144,11 +4133,7 @@ impl Operations {
         }
     }
 
-    fn advance_drains(
-        &mut self,
-        graph: &ComputationGraph,
-        controls: &PipeGuard,
-    ) -> GraphResult<()> {
+    fn advance_drains(&mut self, graph: &Graph, controls: &PipeGuard) -> GraphResult<()> {
         for mut group in std::mem::take(&mut self.draining) {
             // A failed consumer cannot satisfy an already installed handled
             // drain. Retain its actual cause instead of waiting for the deadline.
@@ -4422,7 +4407,7 @@ impl Operations {
         Ok(())
     }
 
-    fn attach_control(&mut self, graph: &ComputationGraph, index: usize) -> GraphResult<()> {
+    fn attach_control(&mut self, graph: &Graph, index: usize) -> GraphResult<()> {
         let slot = &graph.components[index];
         if slot.damage().is_some() {
             return Ok(());
@@ -4471,7 +4456,7 @@ impl Operations {
 
     fn launch_control(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         index: usize,
         driver: PeerDriver,
     ) -> GraphResult<()> {
@@ -4505,7 +4490,7 @@ impl Operations {
         Ok(())
     }
 
-    fn complete_control(&mut self, graph: &ComputationGraph, completed: ControlCompletion) {
+    fn complete_control(&mut self, graph: &Graph, completed: ControlCompletion) {
         let Some(&index) = graph.ids.get(&completed.component) else {
             return;
         };
@@ -4587,13 +4572,13 @@ impl Operations {
         self.pending_auto_start.remove(&index);
     }
 
-    fn refresh_connections(&mut self, graph: &ComputationGraph) -> GraphResult<()> {
+    fn refresh_connections(&mut self, graph: &Graph) -> GraphResult<()> {
         self.refresh_connections_for(graph, &graph.snapshot)
     }
 
     fn refresh_connections_for(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         snapshot: &GraphSnapshot,
     ) -> GraphResult<()> {
         let observed = graph.observed();
@@ -4638,7 +4623,7 @@ impl Operations {
 
     fn defer_creation(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         index: usize,
         operation: Operation,
         waiting: Vec<super::super::DependencyWait>,
@@ -4680,7 +4665,7 @@ impl Operations {
         outcome
     }
 
-    fn advance_additions(&mut self, graph: &ComputationGraph) -> GraphResult<()> {
+    fn advance_additions(&mut self, graph: &Graph) -> GraphResult<()> {
         for (index, driver) in std::mem::take(&mut self.parked_controls) {
             self.control_quiescing.remove(&index);
             if graph.ids.get(driver.control.id()) == Some(&index)
@@ -4853,7 +4838,7 @@ impl Operations {
         Ok(())
     }
 
-    fn readiness_satisfied(&self, graph: &ComputationGraph, id: &ComponentId) -> bool {
+    fn readiness_satisfied(&self, graph: &Graph, id: &ComponentId) -> bool {
         !graph.snapshot.readiness_required.contains(id)
             || ((graph
                 .snapshot
@@ -4891,12 +4876,7 @@ impl Operations {
         }
     }
 
-    fn launch(
-        &mut self,
-        graph: &ComputationGraph,
-        index: usize,
-        operation: Operation,
-    ) -> GraphResult<()> {
+    fn launch(&mut self, graph: &Graph, index: usize, operation: Operation) -> GraphResult<()> {
         if matches!(operation, Operation::Create | Operation::Reconfigure) {
             self.pending_creation.remove(&index);
         }
@@ -4905,7 +4885,7 @@ impl Operations {
 
     fn launch_cleanup(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         index: usize,
         operation: Operation,
         retirement: Option<Retirement>,
@@ -4915,7 +4895,7 @@ impl Operations {
 
     fn launch_guarded(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         index: usize,
         operation: Operation,
         retirement: Option<Retirement>,
@@ -5082,7 +5062,7 @@ impl Operations {
             token: crate::graph::CancellationToken::new(),
         };
         let operation_token = hooks.token.clone();
-        let span = tracing::info_span!("computation_component",
+        let span = tracing::info_span!("graph_component",
             instance_id = %graph.execution_scope,
             component_id = %node.descriptor.id(),
             component_type = crate::observability::ComponentLogType::for_component(
@@ -5141,7 +5121,7 @@ impl Operations {
         ));
         let lifecycle_parent = execution_scope.context().clone();
         let admission_activation = if operation == Operation::Process
-            && matches!(&lease.component, Component::Source(_))
+            && matches!(&lease.component, NodeObject::Source(_))
         {
             lease
                 .slot
@@ -5197,13 +5177,13 @@ impl Operations {
                     )?;
                     let definition = if let Some(definition) = reconfiguration {
                         Some(definition)
-                    } else if let Component::Deferred {
+                    } else if let NodeObject::Deferred {
                         specification,
                         factory,
                     } = &lease.component
                     {
                         Some((specification.clone(), factory.clone()))
-                    } else if let Component::Unresolved(definition) = &lease.component {
+                    } else if let NodeObject::Unresolved(definition) = &lease.component {
                         match &definition.construction {
                             super::ComponentConstruction::Factory(specification) => {
                                 resolved_factory.clone()
@@ -5341,7 +5321,7 @@ impl Operations {
                         }
                         lease.slot.set_description(declared);
                         lease.refresh_configuration()?;
-                    } else if let Component::Unresolved(definition) = &lease.component {
+                    } else if let NodeObject::Unresolved(definition) = &lease.component {
                         if matches!(
                             definition.construction,
                             super::ComponentConstruction::Factory(_)
@@ -5476,7 +5456,7 @@ impl Operations {
                     };
                     check_descriptor(&lease.component, &node)?;
                     super::validate_source_progress(&lease.component, &graph_id)?;
-                    if let Component::Source(source) = &lease.component {
+                    if let NodeObject::Source(source) = &lease.component {
                         if let Some(admission) = source.admission() {
                             super::validate_admission(
                                 &admission,
@@ -5951,7 +5931,7 @@ impl Operations {
 
     fn begin_start(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         selected: BTreeSet<usize>,
         reply: Option<oneshot::Sender<GraphResult<StartReport>>>,
         force: bool,
@@ -5961,7 +5941,7 @@ impl Operations {
 
     fn begin_start_with_cancellation(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         selected: BTreeSet<usize>,
         reply: Option<oneshot::Sender<GraphResult<StartReport>>>,
         force: bool,
@@ -5977,7 +5957,7 @@ impl Operations {
 
     fn begin_selected_start(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         selected: BTreeSet<usize>,
         reply: Option<oneshot::Sender<GraphResult<StartReport>>>,
         force: BTreeSet<usize>,
@@ -6028,7 +6008,7 @@ impl Operations {
         });
     }
 
-    fn advance_start(&mut self, graph: &ComputationGraph) -> GraphResult<bool> {
+    fn advance_start(&mut self, graph: &Graph) -> GraphResult<bool> {
         if graph
             .retirement
             .as_ref()
@@ -6070,11 +6050,7 @@ impl Operations {
         Ok(released)
     }
 
-    fn advance_start_group(
-        &mut self,
-        graph: &ComputationGraph,
-        group: &mut Starting,
-    ) -> GraphResult<bool> {
+    fn advance_start_group(&mut self, graph: &Graph, group: &mut Starting) -> GraphResult<bool> {
         for index in graph.order.iter().rev().copied() {
             if !group.pending.contains(&index)
                 || self.suspended_starts.contains(&index)
@@ -6330,14 +6306,14 @@ impl Operations {
 
     fn begin_stop(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         selected: BTreeSet<usize>,
         reply: oneshot::Sender<GraphResult<StopReport>>,
     ) -> GraphResult<()> {
         self.begin_stop_reply(graph, selected, StopReply::Graceful(reply))
     }
 
-    fn force_scope(graph: &ComputationGraph, selected: &BTreeSet<usize>) -> GraphResult<()> {
+    fn force_scope(graph: &Graph, selected: &BTreeSet<usize>) -> GraphResult<()> {
         let desired = graph.snapshot.select(GraphSelection::All)?;
         let requested: BTreeSet<_> = selected
             .iter()
@@ -6424,7 +6400,7 @@ impl Operations {
 
     fn begin_force_cancel(
         &mut self,
-        graph: &mut ComputationGraph,
+        graph: &mut Graph,
         selected: BTreeSet<usize>,
         reply: oneshot::Sender<GraphResult<crate::graph::ForceCancellationReport>>,
     ) -> GraphResult<()> {
@@ -6504,7 +6480,7 @@ impl Operations {
 
     fn begin_stop_reply(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         selected: BTreeSet<usize>,
         reply: StopReply,
     ) -> GraphResult<()> {
@@ -6607,7 +6583,7 @@ impl Operations {
         Ok(())
     }
 
-    fn advance_stop(&mut self, graph: &ComputationGraph) -> GraphResult<()> {
+    fn advance_stop(&mut self, graph: &Graph) -> GraphResult<()> {
         let failed: BTreeMap<_, _> = self
             .stopping
             .iter()
@@ -6657,7 +6633,7 @@ impl Operations {
         Ok(())
     }
 
-    fn propagate(&mut self, graph: &ComputationGraph, origin: usize) -> GraphResult<()> {
+    fn propagate(&mut self, graph: &Graph, origin: usize) -> GraphResult<()> {
         let mut affected = BTreeSet::from([origin]);
         loop {
             let before = affected.len();
@@ -6733,7 +6709,7 @@ impl Operations {
         Ok(())
     }
 
-    fn finish_stop(&mut self, graph: &ComputationGraph) {
+    fn finish_stop(&mut self, graph: &Graph) {
         for mut group in std::mem::take(&mut self.stopping) {
             let waiting_for_controls = match &group.reply {
                 StopReply::Forced { interrupted, .. } => interrupted
@@ -6772,7 +6748,7 @@ impl Operations {
 
     fn complete(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         completion: Completion,
         controls: &PipeGuard,
     ) -> GraphResult<()> {
@@ -7193,7 +7169,7 @@ impl Operations {
 
     fn fail_operation(
         &mut self,
-        graph: &ComputationGraph,
+        graph: &Graph,
         index: usize,
         operation: Operation,
         error: GraphError,
@@ -7289,7 +7265,7 @@ impl Operations {
 }
 
 fn accept_addition(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     addition: super::ComponentAddition,
     created: bool,
@@ -7394,7 +7370,7 @@ impl std::ops::Deref for PendingHandleRequest {
 /// component, is queued for the controller loop instead of failing. A stop
 /// supersedes the same component's queued starts.
 async fn submit_handle_request(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -7444,7 +7420,7 @@ async fn submit_handle_request(
 /// begin, and those whose caller has gone are dropped. Returns whether any
 /// request began.
 async fn begin_handle_requests(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -7472,7 +7448,7 @@ async fn begin_handle_requests(
 
 #[cfg(test)]
 async fn quiesce_before_stop(
-    graph: &ComputationGraph,
+    graph: &Graph,
     operations: &mut Operations,
     controls: &PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -7507,7 +7483,7 @@ async fn drain_deadline(deadline: Option<tokio::time::Instant>) {
 /// Binds the declared edges whose endpoints became ready, when dependencies or
 /// the desired revision changed since the last pass.
 async fn bind_dirty_dependencies(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -7522,7 +7498,7 @@ async fn bind_dirty_dependencies(
 }
 
 async fn bind_ready_dependencies(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     operations: &mut Operations,
     controls: &mut PipeGuard,
     cancel: &mut watch::Receiver<bool>,
@@ -7693,7 +7669,7 @@ async fn bind_ready_dependencies(
 }
 
 fn member_indices(
-    graph: &ComputationGraph,
+    graph: &Graph,
     members: &BTreeMap<ComponentId, ComponentGeneration>,
 ) -> GraphResult<BTreeSet<usize>> {
     members
@@ -7710,7 +7686,7 @@ fn member_indices(
 }
 
 pub(super) async fn run(
-    graph: &mut ComputationGraph,
+    graph: &mut Graph,
     cancel: &mut watch::Receiver<bool>,
     mut commands: CommandReceiver,
     auto_start: bool,
@@ -7848,7 +7824,7 @@ pub(super) async fn run(
 }
 
 fn handle_command<'a>(
-    graph: &'a mut ComputationGraph,
+    graph: &'a mut Graph,
     operations: &'a mut Operations,
     controls: &'a mut PipeGuard,
     cancel: &'a mut watch::Receiver<bool>,
@@ -8592,7 +8568,7 @@ fn handle_command<'a>(
 }
 
 fn cleanup_blockers(
-    graph: &ComputationGraph,
+    graph: &Graph,
     unfinished: &BTreeSet<usize>,
 ) -> GraphResult<BTreeMap<usize, usize>> {
     let mut blocked = BTreeMap::new();
@@ -8633,7 +8609,7 @@ fn cleanup_blockers(
     Ok(blocked)
 }
 
-pub(super) async fn cleanup(graph: &mut ComputationGraph, dispose: bool) -> Vec<GraphError> {
+pub(super) async fn cleanup(graph: &mut Graph, dispose: bool) -> Vec<GraphError> {
     mark_cleanup_required(&graph.observed);
     graph.tasks.cancel();
     let mut errors = Vec::new();
@@ -8918,7 +8894,7 @@ pub(super) async fn cleanup(graph: &mut ComputationGraph, dispose: bool) -> Vec<
     errors
 }
 
-pub(super) fn needs_cleanup(graph: &ComputationGraph) -> GraphResult<bool> {
+pub(super) fn needs_cleanup(graph: &Graph) -> GraphResult<bool> {
     if !graph.tasks.is_empty()
         || !graph.pending_exclusive_commands.is_empty()
         || !graph.pending_metadata.is_empty()
@@ -8943,7 +8919,7 @@ pub(super) fn needs_cleanup(graph: &ComputationGraph) -> GraphResult<bool> {
     Ok(false)
 }
 
-pub(super) async fn dispose_resources(graph: &mut ComputationGraph) -> GraphResult<()> {
+pub(super) async fn dispose_resources(graph: &mut Graph) -> GraphResult<()> {
     let mut failures = Vec::new();
     let order = super::resources::cleanup_order(
         graph.snapshot.resources.values(),
@@ -9020,12 +8996,12 @@ mod execution_regression_tests;
 mod command_tests {
     use super::*;
     use crate::graph::{
-        ComponentCreationError, ComponentDescriptor, ComponentFactory, ComponentRecovery,
-        ComponentRole, ComponentSpecification, ComponentUpdateData, ComponentUpdateMode,
-        ComponentUpdatePlan, ComputationComponent, ComputationService, ConfigurationSchema,
-        ConstructedComponent, ConstructionContext, EnvelopeSource, FactoryDescriptor,
-        GraphChangeCodec, ImplementationIdentity, OutputEnvelope, PipeRequirements, PortDescriptor,
-        PortDirection, RecoveryGuarantee, RecoveryRequirement, RecoveryScope, TopologyBindings,
+        Component, ComponentCreationError, ComponentDescriptor, ComponentFactory,
+        ComponentRecovery, ComponentRole, ComponentSpecification, ComponentUpdateData,
+        ComponentUpdateMode, ComponentUpdatePlan, ConfigurationSchema, ConstructedComponent,
+        ConstructionContext, EnvelopeSource, FactoryDescriptor, GraphChangeCodec,
+        ImplementationIdentity, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection,
+        RecoveryGuarantee, RecoveryRequirement, RecoveryScope, Service, TopologyBindings,
     };
 
     #[tokio::test]
@@ -9080,7 +9056,7 @@ mod command_tests {
     #[test]
     fn captured_metadata_is_published_without_a_topology_or_status_change() {
         let id = ComponentId::generate();
-        let graph = ComputationGraph::builder("metadata-publication")
+        let graph = Graph::builder("metadata-publication")
             .source(
                 ComponentName::try_new("metadata-source").unwrap(),
                 Box::new(AdmittedSource(
@@ -9125,7 +9101,7 @@ mod command_tests {
     struct AdmittedSource(ComponentDescriptor);
 
     #[async_trait::async_trait]
-    impl ComputationComponent for AdmittedSource {
+    impl Component for AdmittedSource {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -9168,7 +9144,7 @@ mod command_tests {
             scope: RecoveryScope::MemoryLifetime,
             guarantees: [RecoveryGuarantee::Acceptance].into(),
         };
-        let mut graph = ComputationGraph::builder("inspection-isolation")
+        let mut graph = Graph::builder("inspection-isolation")
             .source(
                 ComponentName::try_new("selected").unwrap(),
                 source(selected.clone()),
@@ -9264,7 +9240,7 @@ mod command_tests {
     }
 
     #[async_trait::async_trait]
-    impl ComputationComponent for ProtectionService {
+    impl Component for ProtectionService {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -9310,7 +9286,7 @@ mod command_tests {
     }
 
     #[async_trait::async_trait]
-    impl ComputationService for ProtectionService {
+    impl Service for ProtectionService {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
@@ -9393,7 +9369,7 @@ mod command_tests {
             configuration: BTreeMap::new(),
             dependencies: BTreeMap::new(),
         };
-        let mut graph = ComputationGraph::builder("protection-admission")
+        let mut graph = Graph::builder("protection-admission")
             .component(
                 ComponentName::try_new("service").unwrap(),
                 specification,

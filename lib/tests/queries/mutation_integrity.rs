@@ -23,13 +23,13 @@ use drasi_core::{
         variable_value::VariableValue,
         EvaluationError,
     },
-    graph::{ComputationIndexProvider, ComputationQuery, ComputationQueryError},
+    graph::{IndexProvider, QueryExecution, QueryExecutionError},
     interface::{IndexError, ResultKey, ResultOwner},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
     query::QueryBuilder,
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::graph::*;
 use drasi_query_cypher::CypherParser;
@@ -39,8 +39,8 @@ const GRAPH: &str = "mutation-integrity";
 const QUERY: &str = "00000000-0000-4000-8000-000000000001";
 const TEXT: &str = "MATCH (n:Item) RETURN n.key AS key, n.value AS value";
 
-fn provider(path: &std::path::Path) -> Arc<dyn ComputationIndexProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn provider(path: &std::path::Path) -> Arc<dyn IndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -78,7 +78,7 @@ fn definition() -> ContinuousQueryDefinition {
         graph_id: GRAPH.into(),
         id: ComponentId::try_new(QUERY).unwrap(),
         query: TEXT.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),
         outbox_capacity: NonZeroUsize::new(512).unwrap(),
     }
@@ -91,7 +91,7 @@ struct GatedFeed {
     events: VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for GatedFeed {
+impl Component for GatedFeed {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -200,7 +200,7 @@ async fn persisted_model() {
         let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
         let (release, gate) = tokio::sync::oneshot::channel();
         let builder = plugin_query::add(
-            ComputationGraph::builder(GRAPH)
+            Graph::builder(GRAPH)
                 .source(
                     ComponentName::try_new("source").unwrap(),
                     Box::new(GatedFeed {
@@ -277,9 +277,9 @@ async fn persistent_mutations_match_independent_model_multi_thread() {
         .unwrap();
 }
 
-async fn core_query(provider: &Arc<dyn ComputationIndexProvider>) -> ComputationQuery {
+async fn core_query(provider: &Arc<dyn IndexProvider>) -> QueryExecution {
     let functions = Arc::new(FunctionRegistry::new());
-    ComputationQuery::try_build(
+    QueryExecution::try_build(
         QueryBuilder::new(TEXT, Arc::new(CypherParser::new(functions.clone())))
             .with_function_registry(functions),
         provider
@@ -291,7 +291,7 @@ async fn core_query(provider: &Arc<dyn ComputationIndexProvider>) -> Computation
     .unwrap()
 }
 
-async fn assert_element(query: &ComputationQuery, value: Option<i64>, deleted_at: Option<u64>) {
+async fn assert_element(query: &QueryExecution, value: Option<i64>, deleted_at: Option<u64>) {
     let reference = ElementReference::new("a", "one");
     let mut stored = None;
     let mut tombstone = None;
@@ -357,7 +357,7 @@ async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
             .unwrap_err();
         assert!(matches!(
             failure,
-            ComputationQueryError::Index(IndexError::IOError)
+            QueryExecutionError::Index(IndexError::IOError)
         ));
         query.shutdown().await.unwrap();
     }
@@ -390,7 +390,7 @@ async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
             .unwrap_err();
         assert!(matches!(
             failure,
-            ComputationQueryError::Index(IndexError::IOError)
+            QueryExecutionError::Index(IndexError::IOError)
         ));
         query.shutdown().await.unwrap();
     }
@@ -474,7 +474,7 @@ async fn cancelled_delete_rolls_back_the_frontier_and_cross_kind_batch_rolls_bac
             .unwrap_err();
         assert!(matches!(
             failure,
-            ComputationQueryError::Evaluation(EvaluationError::ElementKindConflict { .. })
+            QueryExecutionError::Evaluation(EvaluationError::ElementKindConflict { .. })
         ));
         query.shutdown().await.unwrap();
     }

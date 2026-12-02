@@ -8,7 +8,7 @@
 use super::retained_recovery::replay;
 use super::*;
 use drasi_contracts::QueryRecoveryReader;
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_host_sdk::plugins::PluginBootstrapResource;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
@@ -51,7 +51,7 @@ async fn query(capacity: usize, generation: u64) -> Result<PluginComponentProxy>
             "outboxCapacity": capacity, "volatile": true,
         }),
         scope(generation),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     start(&mut query).await?;
@@ -158,7 +158,7 @@ struct Destination {
 }
 
 #[async_trait]
-impl ComputationComponent for Destination {
+impl Component for Destination {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -556,10 +556,10 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
 struct MutableBootstrap(Arc<Mutex<Vec<ChangeEnvelope>>>);
 
 #[async_trait]
-impl ComputationBootstrapProvider for MutableBootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for MutableBootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let rows = self.0.lock().expect("bootstrap rows").clone();
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(rows.into_iter().map(Ok))),
             watermarks: Vec::new(),
         })
@@ -576,7 +576,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
             "volatile": true, "bootstrap": true, "recovery": "auto_reset",
         }),
         scope(1),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
     )?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(Arc::new(
         MutableBootstrap(rows.clone()),
@@ -684,8 +684,8 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
     let codec = drasi_plugin_sdk::wire::codec(&[QueryChangeCodec::schema()])?;
     let storage = provider(directory.path())?;
     let unidentified = {
-        let owner = drasi_core::graph::ComputationTransaction::try_new(
-            drasi_core::graph::ComputationIndexProvider::create_indexes(
+        let owner = drasi_core::graph::Transaction::try_new(
+            drasi_core::graph::IndexProvider::create_indexes(
                 storage.as_ref(),
                 GRAPH,
                 &component_id()?,
@@ -714,13 +714,9 @@ async fn persistent_reopen_keeps_identity_and_rejects_unidentified_output_withou
         );
         rejected.stop(&crate::hooks::stop_ctx()).await?;
     }
-    let owner = drasi_core::graph::ComputationTransaction::try_new(
-        drasi_core::graph::ComputationIndexProvider::create_indexes(
-            storage.as_ref(),
-            GRAPH,
-            &component_id()?,
-        )
-        .await?,
+    let owner = drasi_core::graph::Transaction::try_new(
+        drasi_core::graph::IndexProvider::create_indexes(storage.as_ref(), GRAPH, &component_id()?)
+            .await?,
     )?;
     let stored = owner
         .resources()
@@ -788,9 +784,9 @@ async fn checkpointed_snapshot_handler_is_port_scoped_and_keeps_the_checkpointed
 struct Seeded;
 
 #[async_trait]
-impl ComputationBootstrapProvider for Seeded {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
-        Ok(ComputationBootstrapSnapshot {
+impl SubscriberBootstrapProvider for Seeded {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(change(1, "Alice")?.envelope)])),
             watermarks: vec![BootstrapWatermark {
                 producer: None,
@@ -812,7 +808,7 @@ async fn seeded() -> Result<PluginComponentProxy> {
             "volatile": true, "bootstrap": true,
         }),
         scope(1),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
     )?;
     query.bind_bootstrap_provider(Arc::new(PluginBootstrapResource(Arc::new(Seeded))))?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
@@ -919,7 +915,7 @@ struct LiveSource {
 }
 
 #[async_trait]
-impl ComputationComponent for LiveSource {
+impl Component for LiveSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -961,7 +957,7 @@ async fn graph_bootstrap_snapshot_and_live_handoff_run_through_real_components()
     };
     let replay_id = ComponentId::try_new("5503cf54-4f17-5fb9-a8f7-7c39938da163")?;
     let sink_id = ComponentId::try_new("6f8a6e68-eeee-539e-b571-5b0a05c0ea2f")?;
-    let mut graph = ComputationGraph::builder(GRAPH)
+    let mut graph = Graph::builder(GRAPH)
         .source(
             name("source")?,
             Box::new(LiveSource {

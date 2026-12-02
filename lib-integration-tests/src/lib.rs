@@ -37,9 +37,9 @@ pub fn query_builder() -> drasi_lib::DrasiLibBuilder {
 /// plugin factory creates.
 pub fn rocksdb_indexes(
     path: impl Into<std::path::PathBuf>,
-) -> Arc<drasi_index_rocksdb::provider::RocksDbComputationProvider> {
+) -> Arc<drasi_index_rocksdb::provider::RocksDbGraphIndexProvider> {
     Arc::new(
-        drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+        drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
             path,
             drasi_index_rocksdb::RocksIndexOptions::new(false, false, Default::default()),
         ),
@@ -50,7 +50,7 @@ pub fn rocksdb_indexes(
 /// the `drasi.rocksdb/indexes` provider plugin, through the Host SDK.
 pub async fn rocksdb_provider_instance(
     root: impl Into<std::path::PathBuf>,
-) -> anyhow::Result<Arc<dyn drasi_core::graph::ComputationIndexProvider>> {
+) -> anyhow::Result<Arc<dyn drasi_core::graph::IndexProvider>> {
     let mut registry = drasi_host_sdk::PluginRegistry::new();
     registry.register_plugin(drasi_host_sdk::plugins::PluginLibrary::from_definition(
         drasi_index_rocksdb::provider::plugin()?,
@@ -76,7 +76,7 @@ pub async fn rocksdb_provider_instance(
 
 /// The resource handle binding `provider` as a graph's index backend.
 pub fn index_resource(
-    provider: Arc<dyn drasi_core::graph::ComputationIndexProvider>,
+    provider: Arc<dyn drasi_core::graph::IndexProvider>,
 ) -> drasi_lib::graph::ResourceHandle {
     drasi_lib::graph::QueryIndexProviderResource::handle(
         drasi_lib::graph::ResourceRole::IndexBackend,

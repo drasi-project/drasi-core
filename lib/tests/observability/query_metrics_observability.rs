@@ -5,7 +5,7 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{
@@ -22,10 +22,10 @@ use std::{
     time::Duration,
 };
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::metrics as recording;
 use crate::support::query as query_support;
-use computation_support::{component, edge, endpoint, port, stream};
+use graph_support::{component, edge, endpoint, port, stream};
 use recording::RecordingMetrics;
 
 fn id(name: &str) -> ComponentId {
@@ -47,7 +47,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -75,7 +75,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -103,9 +103,9 @@ impl EnvelopeSink for Sink {
 struct Bootstrap(Vec<ChangeEnvelope>);
 
 #[async_trait]
-impl ComputationBootstrapProvider for Bootstrap {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-        Ok(ComputationBootstrapSnapshot {
+impl SubscriberBootstrapProvider for Bootstrap {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter(
                 self.0.iter().cloned().map(Ok).collect::<Vec<_>>(),
             )),
@@ -130,15 +130,12 @@ fn input(sequence: u64, changes: Vec<SourceChange>) -> ChangeEnvelope {
 }
 
 /// Declare the plugin query, with `bootstrap` as its snapshot when given.
-fn query(
-    builder: ComputationGraphBuilder,
-    bootstrap: Option<Vec<ChangeEnvelope>>,
-) -> ComputationGraphBuilder {
+fn query(builder: GraphBuilder, bootstrap: Option<Vec<ChangeEnvelope>>) -> GraphBuilder {
     let definition = ContinuousQueryDefinition {
         graph_id: "query-metrics".into(),
         id: id("query"),
         query: "MATCH (n:Person) RETURN n.name AS name".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream("query"),
         outbox_capacity: NonZeroUsize::new(8).unwrap(),
     };
@@ -160,7 +157,7 @@ fn query(
             indexes,
             QueryIndexProviderResource::handle(
                 ResourceRole::IndexBackend,
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             ),
         )
         .unwrap();
@@ -200,7 +197,7 @@ async fn run(
 ) -> Vec<ChangeEnvelope> {
     let received = Arc::new(Mutex::new(Vec::new()));
     let done = Arc::new(tokio::sync::Notify::new());
-    let builder = ComputationGraph::builder("query-metrics")
+    let builder = Graph::builder("query-metrics")
         .with_telemetry(
             TelemetryOptions::new(
                 TelemetrySettings::new(profile)

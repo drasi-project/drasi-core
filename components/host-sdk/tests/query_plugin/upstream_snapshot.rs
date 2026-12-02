@@ -10,8 +10,8 @@ use super::*;
 struct Seed;
 
 #[async_trait]
-impl ComputationBootstrapProvider for Seed {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for Seed {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let change = GraphChangeCodec::encode_change(
             SourceChange::Insert {
                 element: item_with_id("seed", 1, 1),
@@ -20,7 +20,7 @@ impl ComputationBootstrapProvider for Seed {
             1,
             None,
         )?;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(change)])),
             watermarks: Vec::new(),
         })
@@ -35,7 +35,7 @@ struct GatedSource {
 }
 
 #[async_trait]
-impl ComputationComponent for GatedSource {
+impl Component for GatedSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -108,7 +108,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
         );
         Ok(specification)
     };
-    let mut builder = ComputationGraph::builder("upstream-query-snapshot");
+    let mut builder = Graph::builder("upstream-query-snapshot");
     for id in [&upstream, &downstream] {
         let resource = ResourceId::try_new(format!("indexes-{id}"))?;
         builder = builder
@@ -123,7 +123,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
                 ResourceHandle::new(
                     ResourceRole::StateStore,
                     Arc::new(plugins::PluginProcessingResource::new(Arc::new(
-                        drasi_core::graph::InMemoryComputationProvider,
+                        drasi_core::graph::InMemoryIndexProvider,
                     ))),
                 ),
             )?;
@@ -132,9 +132,7 @@ async fn a_query_bootstraps_from_an_upstream_query_snapshot() -> Result<()> {
     let received = Arc::new(Mutex::new(Vec::new()));
     let notification = Arc::new(Notify::new());
     let seed: BootstrapProviderFactory =
-        Arc::new(
-            |_: &BootstrapRequest| Ok(Arc::new(Seed) as Arc<dyn ComputationBootstrapProvider>),
-        );
+        Arc::new(|_: &BootstrapRequest| Ok(Arc::new(Seed) as Arc<dyn SubscriberBootstrapProvider>));
     let pipe = || Box::new(BoundedPipeConfig { capacity: 4 }) as Box<dyn PipeProvider>;
     let mut graph = builder
         .source(

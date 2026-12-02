@@ -4,8 +4,8 @@
 use anyhow::Context as _;
 
 use crate::{
-    PluginComponent as ComputationComponent, PluginService as ComputationService,
-    PluginSink as EnvelopeSink, PluginSource as EnvelopeSource, PluginTransformer as Transformer,
+    PluginComponent, PluginService, PluginSink as EnvelopeSink, PluginSource as EnvelopeSource,
+    PluginTransformer as Transformer,
 };
 use drasi_contracts::{
     BinaryEnvelopeCodec, ComponentRole, ComponentSemanticKind, PluginIdentity, PortDirection,
@@ -236,10 +236,10 @@ pub enum Component {
     Sink(Box<dyn EnvelopeSink>),
     Consumer(Box<dyn crate::PluginConsumer>),
     TransactionalConsumer(Box<dyn crate::PluginTransactionalConsumer>),
-    Service(Box<dyn ComputationService>),
+    Service(Box<dyn PluginService>),
 }
 impl Component {
-    fn base(&self) -> &dyn ComputationComponent {
+    fn base(&self) -> &dyn PluginComponent {
         match self {
             Self::Source(value) => value.as_ref(),
             Self::Transformer(value) => value.as_ref(),
@@ -250,7 +250,7 @@ impl Component {
             Self::Service(value) => value.as_ref(),
         }
     }
-    fn base_mut(&mut self) -> &mut dyn ComputationComponent {
+    fn base_mut(&mut self) -> &mut dyn PluginComponent {
         match self {
             Self::Source(value) => value.as_mut(),
             Self::Transformer(value) => value.as_mut(),

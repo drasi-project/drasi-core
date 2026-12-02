@@ -23,7 +23,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_core::graph::ComputationIndexes;
+use drasi_core::graph::IndexBundle;
 use drasi_core::interface::OutboxPageLimits;
 use tokio::sync::{MappedMutexGuard, Mutex, MutexGuard, Notify};
 
@@ -362,7 +362,7 @@ impl ResourceCleanup for MemoryEnvelopeStore {
 /// A smaller reopened capacity retains old obligations until they can be pruned.
 pub struct IndexedEnvelopeStore {
     observations: Arc<crate::observability::QueueObservations>,
-    indexes: ComputationIndexes,
+    indexes: IndexBundle,
     codec: Arc<EnvelopeCodec>,
     key: drasi_core::interface::OutputPartition,
     capacity: NonZeroUsize,
@@ -396,7 +396,7 @@ pub struct IndexedJournalOptions {
 
 impl IndexedEnvelopeStore {
     pub fn try_new(
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: Arc<EnvelopeCodec>,
         key: impl Into<String>,
         capacity: NonZeroUsize,
@@ -415,7 +415,7 @@ impl IndexedEnvelopeStore {
     /// Reconstruct all existing obligations before enforcing the configured byte
     /// quota on new appends. Budgeting does not change the persisted envelope codec.
     pub fn try_new_with_byte_budget(
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: Arc<EnvelopeCodec>,
         key: impl Into<String>,
         capacity: NonZeroUsize,
@@ -436,7 +436,7 @@ impl IndexedEnvelopeStore {
     }
 
     pub fn try_new_with_options(
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
         codec: Arc<EnvelopeCodec>,
         key: impl Into<String>,
         capacity: NonZeroUsize,

@@ -1,4 +1,4 @@
-# Computation contracts
+# Drasi contracts
 
 Shared identifiers, envelopes, schemas, message codecs and component interfaces
 belong here rather than in the query runtime. Both the host and plugins

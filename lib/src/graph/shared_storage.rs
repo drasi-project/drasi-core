@@ -5,7 +5,7 @@ use std::{result::Result, sync::Arc};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationTransactionGroup},
+    graph::{IndexBundle, IndexProvider, TransactionGroup},
     interface::{IndexError, StorageDurability},
 };
 
@@ -16,14 +16,14 @@ use super::*;
 pub struct SharedStorageGroup {
     graph: String,
     processor: ComponentId,
-    owner: ComputationTransactionGroup,
+    owner: TransactionGroup,
 }
 
 impl SharedStorageGroup {
     pub fn new(
         graph: impl Into<String>,
         processor: ComponentId,
-        indexes: ComputationIndexes,
+        indexes: IndexBundle,
     ) -> anyhow::Result<Arc<Self>> {
         let graph = graph.into();
         data::validate_identifier("shared storage graph", &graph)?;
@@ -40,13 +40,13 @@ impl SharedStorageGroup {
         Ok(Arc::new(Self {
             graph,
             processor,
-            owner: ComputationTransactionGroup::try_new(indexes)?,
+            owner: TransactionGroup::try_new(indexes)?,
         }))
     }
 
     /// Bind this as the producer's IndexBackend resource with graph ownership.
     pub fn resource(self: &Arc<Self>) -> ResourceHandle {
-        let provider: Arc<dyn ComputationIndexProvider> = self.clone();
+        let provider: Arc<dyn IndexProvider> = self.clone();
         crate::graph::QueryIndexProviderResource::handle(
             ResourceRole::IndexBackend,
             provider.clone(),
@@ -86,12 +86,12 @@ impl SharedStorageGroup {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for SharedStorageGroup {
+impl IndexProvider for SharedStorageGroup {
     async fn create_indexes(
         &self,
         graph_id: &str,
         query_id: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         if graph_id != self.graph || query_id != &self.processor {
             return Err(IndexError::other(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -105,7 +105,7 @@ impl ComputationIndexProvider for SharedStorageGroup {
         false
     }
 
-    fn transaction_group(&self) -> Option<&ComputationTransactionGroup> {
+    fn transaction_group(&self) -> Option<&TransactionGroup> {
         Some(&self.owner)
     }
 

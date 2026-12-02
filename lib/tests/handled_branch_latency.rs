@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{graph::*, observability::*, ComponentName};
@@ -13,11 +13,11 @@ use tokio::sync::{Notify, Semaphore};
 // Its own test program: drasi-host-sdk's plugin_handled_branch_latency test
 // includes this file as a module, so the file includes its own fixtures, which
 // a shared program (with `crate::support`) would load twice.
-#[path = "support/computation.rs"]
-mod computation_support;
+#[path = "support/graph_fixtures.rs"]
+mod graph_support;
 #[path = "support/query/mod.rs"]
 mod query_support;
-use computation_support::{port, stream};
+use graph_support::{port, stream};
 #[path = "support/metrics.rs"]
 mod recording;
 use recording::RecordingMetrics;
@@ -26,7 +26,7 @@ const LATENCY: &str = "drasi.pipeline.end_to_end.duration";
 
 /// Stable fixture UUIDs; metric labels carry these IDs, not the component names.
 pub(crate) fn component(label: &str) -> ComponentId {
-    computation_support::component(match label {
+    graph_support::component(match label {
         "source" => 0x4a71_0001,
         "query" => 0x4a71_0002,
         "plugin" => 0x4a71_0003,
@@ -42,11 +42,11 @@ fn name(label: &str) -> ComponentName {
 }
 
 fn endpoint(id: &str, port_name: &str) -> Endpoint {
-    computation_support::endpoint(&component(id), port_name)
+    graph_support::endpoint(&component(id), port_name)
 }
 
 fn edge(from: &str, to: &str) -> EdgeDefinition {
-    computation_support::edge(&component(from), &component(to))
+    graph_support::edge(&component(from), &component(to))
 }
 
 struct Source {
@@ -55,7 +55,7 @@ struct Source {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -85,7 +85,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -155,7 +155,7 @@ fn query_definition() -> ContinuousQueryDefinition {
         graph_id: "handled-latency".into(),
         id: component("query"),
         query: "MATCH (n:Person) RETURN n.name AS name".into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream("query"),
         outbox_capacity: NonZeroUsize::new(8).expect("nonzero test outbox capacity"),
     }
@@ -165,13 +165,13 @@ trait WithQuery: Sized {
     fn plugin_query(self) -> Self;
 }
 
-impl WithQuery for ComputationGraphBuilder {
+impl WithQuery for GraphBuilder {
     fn plugin_query(self) -> Self {
         query_support::add_query(
             self,
             name("query"),
             &query_definition(),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
             QueryPublicationMode::Atomic,
         )
         .expect("declare handled-latency query")
@@ -225,7 +225,7 @@ async fn exact_fan_out_duration_is_per_envelope_and_sink_without_tracing() {
     let metrics = RecordingMetrics::default();
     let (one, a) = sink("a", SinkCompletion::Handled, false);
     let (two, b) = sink("b", SinkCompletion::Handled, false);
-    let mut graph = ComputationGraph::builder("handled-latency")
+    let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
         .source(
             name("source"),
@@ -310,7 +310,7 @@ async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latenc
     ] {
         let metrics = RecordingMetrics::default();
         let (sink, gate) = sink("sink", completion, false);
-        let mut graph = ComputationGraph::builder("handled-latency")
+        let mut graph = Graph::builder("handled-latency")
             .with_telemetry(options(&metrics, enabled, excluded))
             .source(
                 name("source"),
@@ -369,7 +369,7 @@ async fn disabled_excluded_and_acceptance_only_paths_never_record_success_latenc
 async fn failed_handler_never_records_success_latency() {
     let metrics = RecordingMetrics::default();
     let (sink, gate) = sink("sink", SinkCompletion::Handled, true);
-    let mut graph = ComputationGraph::builder("handled-latency")
+    let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
         .source(
             name("source"),
@@ -419,7 +419,7 @@ async fn failed_handler_never_records_success_latency() {
 pub(crate) async fn transformer_pipeline(transformer: Box<dyn Transformer>, expected_sample: bool) {
     let metrics = RecordingMetrics::default();
     let (sink, gate) = sink("sink", SinkCompletion::Handled, false);
-    let mut graph = ComputationGraph::builder("handled-latency")
+    let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
         .source(
             name("source"),
@@ -504,7 +504,7 @@ struct DrivenSource {
     receive: tokio::sync::mpsc::Receiver<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for DrivenSource {
+impl Component for DrivenSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -525,7 +525,7 @@ impl EnvelopeSource for DrivenSource {
 }
 struct BatchSink(Sink);
 #[async_trait]
-impl ComputationComponent for BatchSink {
+impl Component for BatchSink {
     fn descriptor(&self) -> &ComponentDescriptor {
         self.0.descriptor()
     }
@@ -561,7 +561,7 @@ async fn combined_batch_preserves_distinct_ingress_starts_and_excludes_source_wa
     let metrics = RecordingMetrics::default();
     let (sink, gate) = sink("sink", SinkCompletion::Handled, false);
     let (send, receive) = tokio::sync::mpsc::channel(2);
-    let mut graph = ComputationGraph::builder("handled-latency")
+    let mut graph = Graph::builder("handled-latency")
         .with_telemetry(options(&metrics, true, false))
         .source(
             name("source"),

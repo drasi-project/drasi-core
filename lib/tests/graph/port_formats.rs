@@ -20,7 +20,7 @@
 
 use crate::support as fixture_support;
 
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 
 use std::{
     collections::BTreeMap,
@@ -33,8 +33,8 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use computation_support::*;
 use drasi_lib::graph::*;
+use graph_support::*;
 use serde_json::json;
 
 fn default_schema() -> SchemaDescriptor {
@@ -60,7 +60,7 @@ struct FormatSink {
 macro_rules! component_impl {
     ($type:ty) => {
         #[async_trait]
-        impl ComputationComponent for $type {
+        impl Component for $type {
             fn description(&self) -> drasi_lib::graph::ComponentDescription {
                 drasi_lib::graph::ComponentDescription::undeclared()
             }
@@ -286,8 +286,8 @@ impl Fixture {
         &self,
         source: ComponentSpecification,
         sink: ComponentSpecification,
-    ) -> GraphResult<ComputationGraph> {
-        ComputationGraph::builder("port-formats")
+    ) -> GraphResult<Graph> {
+        Graph::builder("port-formats")
             .component(
                 fixture_support::component_name(),
                 source,
@@ -314,7 +314,7 @@ impl Fixture {
             .build()
     }
 
-    async fn run(&self, mut graph: ComputationGraph) {
+    async fn run(&self, mut graph: Graph) {
         tokio::time::timeout(Duration::from_secs(5), graph.start().expect("start"))
             .await
             .expect("graph did not complete")

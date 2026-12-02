@@ -9,7 +9,7 @@
 //! graph refuses it at bind (`CatchUpUnavailable`), alone.
 
 use super::*;
-use drasi_core::graph::ComputationIndexProvider;
+use drasi_core::graph::IndexProvider;
 use drasi_host_sdk::plugins::PluginBootstrapNodeFactory;
 
 /// One subscriber of the `items` source: a query over `Items` reading its
@@ -86,7 +86,7 @@ pub(crate) async fn graph(
     dynamic: bool,
     instance: &str,
     settings: &Value,
-    indexes: Arc<dyn ComputationIndexProvider>,
+    indexes: Arc<dyn IndexProvider>,
     subscribers: &[Subscriber],
     extend: impl FnOnce(ComponentBatchBuilder) -> Result<ComponentBatchBuilder>,
 ) -> Result<Subscribed> {

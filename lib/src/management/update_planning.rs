@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn resource_owner_requires_explicit_live_update_support() -> Result<()> {
-        let topology = crate::graph::ComputationGraph::empty("owner-assessment")?
+        let topology = crate::graph::Graph::empty("owner-assessment")?
             .snapshot()
             .select(crate::graph::GraphSelection::All)?;
         let error = NoManagementResources

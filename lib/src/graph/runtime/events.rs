@@ -97,8 +97,8 @@ impl Events {
 
     fn publication_kinds(
         &self,
-        previous: &ComputationInspection,
-        current: &ComputationInspection,
+        previous: &GraphInspection,
+        current: &GraphInspection,
     ) -> (Arc<ComponentKinds>, Arc<ComponentKinds>) {
         let mut cached = self.kinds.lock().unwrap_or_else(|error| {
             log::error!("Component event metadata cache is poisoned: {error}");
@@ -120,8 +120,8 @@ impl Events {
 }
 
 fn changed_components<'a>(
-    previous: &'a ComputationInspection,
-    current: &'a ComputationInspection,
+    previous: &'a GraphInspection,
+    current: &'a GraphInspection,
 ) -> (Vec<&'a ComponentId>, Vec<&'a ComponentId>) {
     // A topology edit may change kind or record identity without changing status.
     let topology_changed = !Arc::ptr_eq(&previous.desired, &current.desired);
@@ -183,7 +183,7 @@ pub(super) fn observed_status(
 }
 
 impl PublicationObserver for Events {
-    fn publish(&self, previous: &ComputationInspection, current: &ComputationInspection) {
+    fn publish(&self, previous: &GraphInspection, current: &GraphInspection) {
         let (previous_kinds, current_kinds) = self.publication_kinds(previous, current);
         let (changed, removed) = changed_components(previous, current);
         for id in changed {
@@ -268,9 +268,9 @@ impl PublicationObserver for Events {
 mod publication_tests {
     use super::*;
 
-    struct Service(ComponentDescriptor);
+    struct TestService(ComponentDescriptor);
     #[async_trait::async_trait]
-    impl ComputationComponent for Service {
+    impl Component for TestService {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -280,7 +280,7 @@ mod publication_tests {
         crate::passive_component_lifecycle!();
     }
     #[async_trait::async_trait]
-    impl ComputationService for Service {
+    impl Service for TestService {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
@@ -290,12 +290,12 @@ mod publication_tests {
         crate::test_helpers::component_id(index as u128 + 1)
     }
 
-    fn graph(count: usize) -> ComputationGraph {
-        let mut builder = ComputationGraph::builder("event-publication");
+    fn graph(count: usize) -> Graph {
+        let mut builder = Graph::builder("event-publication");
         for index in 0..count {
             builder = builder.service(
                 crate::config::ComponentName::try_new(format!("source-{index}")).unwrap(),
-                Box::new(Service(
+                Box::new(TestService(
                     ComponentDescriptor::try_new(id(index), vec![])
                         .unwrap()
                         .with_semantic_kind(ComponentSemanticKind::Source),
@@ -310,7 +310,7 @@ mod publication_tests {
             .unwrap()
     }
 
-    fn publication(count: usize) -> ComputationInspection {
+    fn publication(count: usize) -> GraphInspection {
         let graph = graph(count);
         let mut snapshot = (*graph.inspector().snapshot()).clone();
         let observed = Arc::make_mut(&mut snapshot.observed);

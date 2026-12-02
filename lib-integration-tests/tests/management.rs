@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 struct IdleQueryInput(ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for IdleQueryInput {
+impl Component for IdleQueryInput {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -114,7 +114,7 @@ async fn durable_query_semantic_update_completes_and_reopens_without_repeating_r
                         PipeRequirements::default(),
                     )],
                 )?;
-                let graph = ComputationGraph::builder(graph_id)
+                let graph = Graph::builder(graph_id)
                     .component(
                         component_name("source"),
                         ComponentSpecification {
@@ -214,7 +214,7 @@ fn component_name(name: &str) -> ComponentName {
     ComponentName::try_new(name).expect("component name")
 }
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
     config: Value,
     start_gate: Option<Arc<StartGate>>,
@@ -228,7 +228,7 @@ struct StartGate {
 }
 
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -260,7 +260,7 @@ impl ComputationComponent for Service {
     }
 }
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> Result<()> {
         std::future::pending().await
     }
@@ -358,7 +358,7 @@ impl ComponentFactory for Factory {
                 "deliberate constructor failure"
             )));
         }
-        Ok(ConstructedComponent::service(Box::new(Service {
+        Ok(ConstructedComponent::service(Box::new(TestService {
             descriptor: context.specification.descriptor.clone(),
             config: serde_json::to_value(context.configuration()).expect("factory configuration"),
             start_gate: self.start_gate.clone(),
@@ -375,7 +375,7 @@ fn registry(created: Arc<AtomicUsize>) -> FactoryRegistry {
 }
 
 fn desired(values: &[(&str, u128, bool)]) -> DesiredInstance {
-    let mut definition = ComputationGraph::empty("application")
+    let mut definition = Graph::empty("application")
         .expect("empty graph")
         .snapshot()
         .select(GraphSelection::All)
@@ -552,10 +552,10 @@ async fn persistence_is_optional_and_object_injection_remains_lightweight() -> R
         vec![],
     )?;
     let injected = core
-        .add_computation_component(ComponentAddition::new(
+        .add_component(ComponentAddition::new(
             drasi_lib::graph::ComponentName::try_new("fixture-addition-1")
                 .expect("fixture component name"),
-            ConstructedComponent::service(Box::new(Service {
+            ConstructedComponent::service(Box::new(TestService {
                 descriptor,
                 config: json!({}),
                 start_gate: None,
@@ -593,7 +593,7 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
         .apply_desired_state(0, "first", desired(&[("a", 1, false), ("b", 2, false)]))
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let handle = core.computation_control()?;
+    let handle = core.graph_control()?;
     let before = handle.observed();
     assert_eq!(count.load(Ordering::SeqCst), 2);
     let repeated = core
@@ -640,7 +640,7 @@ async fn desired_diff_retains_healthy_instances_and_replaces_changed_or_removes_
     core.apply_desired_state(second.revision, "remove-all", DesiredInstance::default())
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let remaining = core.computation_control()?.desired_snapshot();
+    let remaining = core.graph_control()?.desired_snapshot();
     assert!(remaining.nodes.is_empty());
     core.shutdown().await?;
     Ok(())
@@ -664,7 +664,7 @@ async fn redb_recovers_every_declaration_and_isolates_instances_snapshots_and_re
     .await?;
     let report = a.reconcile_desired_state().await?;
     assert!(!report.converged());
-    let observed = a.computation_control()?.observed();
+    let observed = a.graph_control()?.observed();
     assert_eq!(
         observed.components[&component_id(6)].realization,
         RealizationState::CreationFailed
@@ -698,7 +698,7 @@ async fn redb_recovers_every_declaration_and_isolates_instances_snapshots_and_re
     );
     assert_eq!(
         restored
-            .computation_control()?
+            .graph_control()?
             .observed()
             .components
             .keys()
@@ -741,7 +741,7 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
         .await?;
     assert!(!core.reconcile_desired_state().await?.converged());
     assert!(core
-        .computation_control()?
+        .graph_control()?
         .observed()
         .components
         .contains_key(&component_id(8)));
@@ -778,7 +778,7 @@ async fn unavailable_factory_is_visible_and_can_be_registered_after_restart() ->
     let opaque = ComponentBatch::builder()
         .service(
             component_name("opaque-service"),
-            Box::new(Service {
+            Box::new(TestService {
                 descriptor: ComponentDescriptor::try_new(component_id(9), Vec::new())?,
                 config: json!({}),
                 start_gate: None,
@@ -904,7 +904,7 @@ async fn restoration_preserves_intent_when_secret_provider_or_factory_versions_a
             !core.management_status().await?.converged(),
             "{unavailable}"
         );
-        let observed = core.computation_control()?.observed();
+        let observed = core.graph_control()?.observed();
         let dependent = &observed.components[&component_id(9)];
         assert!(
             dependent.realization != RealizationState::Created,
@@ -1144,7 +1144,7 @@ async fn instance_start_joins_managed_activation() -> Result<()> {
     core.apply_desired_state(0, "create", desired(&[("held", 11, false)]))
         .await?;
     assert!(core.reconcile_desired_state().await?.converged());
-    let control = core.computation_control()?;
+    let control = core.graph_control()?;
     let revision = control.desired_snapshot().revision;
     let activation = tokio::spawn(async move {
         control
@@ -2018,7 +2018,7 @@ fn process_crashes_before_commit_after_commit_and_during_creation_recover_exact_
                             .revision,
                         1
                     );
-                    let graph = core.computation_control()?;
+                    let graph = core.graph_control()?;
                     let retained = graph.component_handle_by_id(&component_id(17))?;
                     tokio::time::timeout(Duration::from_secs(3), retained.wait_created()).await??;
                     let failed = graph.component_handle_by_id(&component_id(18))?;
@@ -2049,7 +2049,7 @@ fn process_crashes_before_commit_after_commit_and_during_creation_recover_exact_
                     );
                     assert_eq!(count.load(Ordering::Acquire), 2);
                 } else {
-                    assert!(core.computation_control()?.observed().components.is_empty());
+                    assert!(core.graph_control()?.observed().components.is_empty());
                     assert!(core.configuration_receipt("crash-request").await?.is_none());
                     assert_eq!(count.load(Ordering::Acquire), 0);
                 }
@@ -2120,7 +2120,7 @@ async fn blocked_creation_does_not_delay_durable_acceptance_and_cancelled_waits_
     tokio::time::timeout(Duration::from_secs(2), entered.notified()).await?;
     assert!(!core.management_status().await?.converged());
     assert_eq!(
-        core.computation_control()?.observed().components[&component_id(19)].realization,
+        core.graph_control()?.observed().components[&component_id(19)].realization,
         RealizationState::Creating
     );
     let requested =
@@ -2313,7 +2313,7 @@ async fn desired_changes_preserve_direct_components_and_reject_implicit_adoption
         .service(
             drasi_lib::graph::ComponentName::try_new("fixture-service-1")
                 .expect("fixture component name"),
-            Box::new(Service {
+            Box::new(TestService {
                 descriptor: descriptor.clone(),
                 config: json!({"direct":true}),
                 start_gate: None,
@@ -2434,10 +2434,10 @@ async fn pending_managed_construction_allows_unrelated_admission_and_component_s
     tokio::time::timeout(Duration::from_secs(2), entered.notified()).await?;
     let unrelated = tokio::time::timeout(
         Duration::from_secs(2),
-        core.add_computation_component(ComponentAddition::new(
+        core.add_component(ComponentAddition::new(
             drasi_lib::graph::ComponentName::try_new("fixture-addition-2")
                 .expect("fixture component name"),
-            ConstructedComponent::service(Box::new(Service {
+            ConstructedComponent::service(Box::new(TestService {
                 descriptor: ComponentDescriptor::try_new(
                     ComponentId::try_new("34477fb3-de45-50e4-adb1-60b10b895741")?,
                     Vec::new(),

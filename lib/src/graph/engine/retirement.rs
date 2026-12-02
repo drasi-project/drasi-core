@@ -44,7 +44,7 @@ pub(crate) struct RecoveryFreeze {
 
 impl RecoveryFreeze {
     pub(super) fn capture(
-        graph: &mut ComputationGraph,
+        graph: &mut Graph,
         resources: &BTreeSet<ResourceId>,
         components: &BTreeSet<ComponentId>,
         allow_processing_failure: bool,
@@ -140,7 +140,7 @@ impl Drop for RecoveryFreeze {
     }
 }
 
-impl ComputationGraph {
+impl Graph {
     pub(super) fn resource_retired(&self, id: &ResourceId) -> bool {
         self.retirement.as_ref().is_some_and(|state| {
             state.retired()
@@ -195,14 +195,14 @@ impl ComputationGraph {
 mod tests {
     use super::*;
     use crate::graph::{
-        ComponentDescriptor, ComponentFailure, ComputationComponent, ComputationService,
-        FailureDisposition, FailurePhase, GraphSelection,
+        Component, ComponentDescriptor, ComponentFailure, FailureDisposition, FailurePhase,
+        GraphSelection, Service,
     };
 
-    struct Service(ComponentDescriptor);
+    struct TestService(ComponentDescriptor);
 
     #[async_trait::async_trait]
-    impl ComputationComponent for Service {
+    impl Component for TestService {
         fn description(&self) -> crate::graph::ComponentDescription {
             crate::graph::ComponentDescription::undeclared()
         }
@@ -213,7 +213,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl ComputationService for Service {
+    impl Service for TestService {
         async fn run(&mut self) -> anyhow::Result<()> {
             Ok(())
         }
@@ -223,10 +223,10 @@ mod tests {
     async fn retirement_after_completed_stop_allows_only_authorized_processing_or_control_failure()
     {
         let id = ComponentId::generate();
-        let mut graph = ComputationGraph::builder("freeze")
+        let mut graph = Graph::builder("freeze")
             .service(
                 crate::config::ComponentName::try_new("service").unwrap(),
-                Box::new(Service(
+                Box::new(TestService(
                     ComponentDescriptor::try_new(id.clone(), vec![]).unwrap(),
                 )),
             )
@@ -283,7 +283,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn recovery_freeze_requires_resolution_and_abandonment_cannot_authorize_replacement() {
         for resolution in 0..3 {
-            let mut graph = ComputationGraph::empty("freeze").unwrap();
+            let mut graph = Graph::empty("freeze").unwrap();
             let run = graph.run().unwrap();
             let control = run.control();
             let (result, ()) = tokio::join!(run, async {

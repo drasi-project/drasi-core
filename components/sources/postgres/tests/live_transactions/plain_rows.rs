@@ -4,7 +4,7 @@
 use crate::lifecycle_ctx;
 
 use super::*;
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use drasi_core::models::{Element, ElementValue, SourceChange};
 use drasi_lib::DrasiLib;
 use drasi_plugin_sdk::{PluginComponent, PluginSource};
@@ -19,7 +19,7 @@ struct Ingress {
     receiver: tokio::sync::mpsc::Receiver<OutputEnvelope>,
 }
 #[async_trait::async_trait]
-impl ComputationComponent for Ingress {
+impl Component for Ingress {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -58,9 +58,9 @@ async fn row_graph(
         ComponentBatch::GRAPH_ID,
         component_id(46),
     )?);
-    let indexes: Arc<dyn ComputationIndexProvider> = match persistent {
+    let indexes: Arc<dyn IndexProvider> = match persistent {
         Some(path) => libraries::indexes(path)?,
-        None => Arc::new(InMemoryComputationProvider),
+        None => Arc::new(InMemoryIndexProvider),
     };
     let mut query = PluginQuery {
         instance: INSTANCE.into(),
@@ -697,7 +697,7 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
                 8,
             )
         }
-        .create(Arc::new(InMemoryComputationProvider))?;
+        .create(Arc::new(InMemoryIndexProvider))?;
         let results = query.results();
         let (sender, receiver) = tokio::sync::mpsc::channel(1);
         let ingress = Ingress {

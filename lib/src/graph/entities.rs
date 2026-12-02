@@ -352,7 +352,7 @@ pub struct GraphEntityLink {
 /// Declared connection links may reference absent components. Their identities
 /// are retained rather than inventing placeholder components or pipe providers.
 #[derive(Debug, Clone)]
-pub struct ComputationTopology {
+pub struct GraphTopology {
     pub graph_id: Arc<str>,
     pub revision: GraphRevision,
     pub run_epoch: u64,
@@ -360,7 +360,7 @@ pub struct ComputationTopology {
     pub links: BTreeSet<GraphEntityLink>,
 }
 
-impl ComputationTopology {
+impl GraphTopology {
     pub fn dependencies<'a>(
         &'a self,
         dependent: &'a GraphEntityId,

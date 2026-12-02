@@ -21,8 +21,8 @@ use std::{
 use crate::{
     evaluation::context::QueryPartEvaluationContext,
     graph::{
-        AtomicResultTransaction, ComputationFutureResult, ComputationIndexes,
-        ComputationQueryError, ComputationTransaction, Result,
+        AtomicResultTransaction, FutureResult, IndexBundle, QueryExecutionError, Result,
+        Transaction,
     },
     interface::{FutureElementRef, FutureQueue, IndexError, PushType},
     models::{ChangeOrdering, SourceChange},
@@ -34,10 +34,10 @@ use crate::{
 /// Construction consumes a graph resource bundle and binds every evaluator index
 /// through the existing builder. An arbitrary prebuilt legacy query cannot be
 /// paired with unrelated indexes or a descriptive transaction token.
-pub struct ComputationQuery {
+pub struct QueryExecution {
     observer: Option<Arc<dyn super::QueryObserver>>,
     inner: QueryEvaluator,
-    transaction: Arc<ComputationTransaction>,
+    transaction: Arc<Transaction>,
     scheduling: Arc<dyn FutureQueue>,
 }
 
@@ -130,11 +130,11 @@ impl QueryEvaluator {
     pub async fn evaluate_next_future_observed(
         &self,
         observer: Option<&Arc<dyn super::QueryObserver>>,
-    ) -> Result<Option<Arc<ComputationFutureResult>>> {
+    ) -> Result<Option<Arc<FutureResult>>> {
         let Some(future_ref) = self.future_queue().pop().await? else {
             return Ok(None);
         };
-        Ok(Some(Arc::new(ComputationFutureResult {
+        Ok(Some(Arc::new(FutureResult {
             results: self
                 .evaluate_input_batch_observed::<false>(
                     vec![SourceChange::Future {
@@ -150,7 +150,7 @@ impl QueryEvaluator {
 }
 
 struct ScheduledQueue {
-    transaction: Weak<ComputationTransaction>,
+    transaction: Weak<Transaction>,
     queue: Arc<dyn FutureQueue>,
 }
 
@@ -187,14 +187,14 @@ impl FutureQueue for ScheduledQueue {
     }
 }
 
-impl ComputationQuery {
-    pub async fn try_build(builder: QueryBuilder, resources: ComputationIndexes) -> Result<Self> {
+impl QueryExecution {
+    pub async fn try_build(builder: QueryBuilder, resources: IndexBundle) -> Result<Self> {
         Self::try_build_with_observer(builder, resources, None).await
     }
 
     pub async fn try_build_with_observer(
         builder: QueryBuilder,
-        resources: ComputationIndexes,
+        resources: IndexBundle,
         observer: Option<Arc<dyn super::QueryObserver>>,
     ) -> Result<Self> {
         let set = resources.indexes();
@@ -206,9 +206,9 @@ impl ComputationQuery {
             .try_build_evaluator()
             .await?;
         if !Arc::ptr_eq(inner.element_index(), &set.element_index) {
-            return Err(ComputationQueryError::TransactionMismatch);
+            return Err(QueryExecutionError::TransactionMismatch);
         }
-        let transaction = Arc::new(ComputationTransaction::for_query_with_observer(
+        let transaction = Arc::new(Transaction::for_query_with_observer(
             resources,
             observer.clone(),
         ));
@@ -224,7 +224,7 @@ impl ComputationQuery {
         })
     }
 
-    pub fn resources(&self) -> &ComputationIndexes {
+    pub fn resources(&self) -> &IndexBundle {
         self.transaction.resources()
     }
 
@@ -237,7 +237,7 @@ impl ComputationQuery {
     }
 
     /// Observe this actual execution owner without extending its storage lifetime.
-    pub fn retirement_owner(&self) -> Weak<ComputationTransaction> {
+    pub fn retirement_owner(&self) -> Weak<Transaction> {
         Arc::downgrade(&self.transaction)
     }
 
@@ -272,7 +272,7 @@ impl ComputationQuery {
         self.transaction.recovery_required()
     }
 
-    pub fn shares_transaction_group(&self, transaction: &ComputationTransaction) -> bool {
+    pub fn shares_transaction_group(&self, transaction: &Transaction) -> bool {
         self.transaction.shares_transaction_group(transaction)
     }
 
@@ -435,7 +435,7 @@ impl ComputationQuery {
             .await
     }
 
-    pub async fn process_due_futures(&self) -> Result<Option<Arc<ComputationFutureResult>>> {
+    pub async fn process_due_futures(&self) -> Result<Option<Arc<FutureResult>>> {
         self.process_due_futures_with_result_hook(None, |_| async { Ok(()) })
             .await
     }
@@ -447,9 +447,9 @@ impl ComputationQuery {
         &self,
         transaction: Option<&AtomicResultTransaction>,
         pre_commit_hook: F,
-    ) -> Result<Option<Arc<ComputationFutureResult>>>
+    ) -> Result<Option<Arc<FutureResult>>>
     where
-        F: FnOnce(Arc<ComputationFutureResult>) -> Fut + Send,
+        F: FnOnce(Arc<FutureResult>) -> Fut + Send,
         Fut: Future<Output = std::result::Result<(), IndexError>> + Send,
     {
         if let Some(transaction) = transaction {
@@ -465,7 +465,7 @@ impl ComputationQuery {
         .await
     }
 
-    async fn evaluate_due_future(&self) -> Result<Option<Arc<ComputationFutureResult>>> {
+    async fn evaluate_due_future(&self) -> Result<Option<Arc<FutureResult>>> {
         self.inner
             .evaluate_next_future_observed(self.observer.as_ref())
             .await
@@ -475,9 +475,9 @@ impl ComputationQuery {
         &self,
         transaction: &AtomicResultTransaction,
         pre_commit_hook: F,
-    ) -> Result<Option<Arc<ComputationFutureResult>>>
+    ) -> Result<Option<Arc<FutureResult>>>
     where
-        F: FnOnce(Arc<ComputationFutureResult>) -> Fut + Send,
+        F: FnOnce(Arc<FutureResult>) -> Fut + Send,
         Fut: Future<
                 Output = std::result::Result<
                     Vec<Box<dyn super::TransactionGroupMutation>>,
@@ -502,7 +502,7 @@ impl ComputationQuery {
         if transaction.matches(&expected, &self.resources().indexes().session_control) {
             Ok(())
         } else {
-            Err(ComputationQueryError::TransactionMismatch)
+            Err(QueryExecutionError::TransactionMismatch)
         }
     }
 }

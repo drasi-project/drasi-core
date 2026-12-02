@@ -22,8 +22,8 @@ use crate::replication::{connection::Connection, file_number, MySqlConfig, MySql
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use drasi_contracts::{
-    pause::PauseControl, BootstrapPreparation, BootstrapWatermark, ChangeEnvelope, ComponentId,
-    ComputationBootstrapSnapshot, SourceCatchUp, SourceProgressView, StreamId,
+    pause::PauseControl, BootstrapPreparation, BootstrapSnapshot, BootstrapWatermark,
+    ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };
 use std::{
     collections::VecDeque,
@@ -272,7 +272,7 @@ impl MySqlCatchUp {
 
     /// Opens the second reader at the saved cursor and streams every
     /// committed transaction after it up to the binlog head read now.
-    pub async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+    pub async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let position = self.shared.take_prepared()?;
         let config = self.connection_config();
         let mut connection = Connection::connect(
@@ -396,7 +396,7 @@ impl MySqlCatchUp {
             self.source.clone(),
             self.stream.clone(),
         );
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::try_unfold(context, |context| async move {
                 let record = next(&context.0, &context.1, &context.2).await?;
                 Ok(record.map(|record| (record, context)))

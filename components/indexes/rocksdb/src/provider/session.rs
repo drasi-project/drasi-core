@@ -16,23 +16,21 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationResourceCleanup,
+    graph::BundleCleanup,
     interface::{IndexError, SessionControl},
 };
 
 use crate::RocksDbSessionState;
 
-use drasi_core::graph::{
-    ComputationIoFailures as BlockingFailures, ComputationIoScope as BlockingScope,
-};
+use drasi_core::graph::{BlockingFailures, BlockingScope};
 
-pub(super) struct ComputationSession {
+pub(super) struct ScopedSession {
     pub(super) state: Arc<RocksDbSessionState>,
     pub(super) work: Arc<BlockingScope>,
 }
 
 #[async_trait]
-impl SessionControl for ComputationSession {
+impl SessionControl for ScopedSession {
     async fn begin(&self) -> Result<(), IndexError> {
         let state = self.state.clone();
         self.work.run(move || state.begin()).await
@@ -49,7 +47,7 @@ impl SessionControl for ComputationSession {
 }
 
 #[async_trait]
-impl ComputationResourceCleanup for ComputationSession {
+impl BundleCleanup for ScopedSession {
     fn cancel(&self) {
         self.work.cancel();
     }

@@ -16,7 +16,7 @@
 //!
 //! These components connect application code directly to a ComputationGraph.
 //! They are part of DrasiLib, not plugins: they are constructed in Rust and
-//! added with `add_computation_component` or a component batch, and they are
+//! added with `add_component` or a component batch, and they are
 //! not reconstructible from a configuration snapshot.
 //!
 //! - [`ApplicationSource`] publishes graph changes. [`ApplicationSource::channel`]

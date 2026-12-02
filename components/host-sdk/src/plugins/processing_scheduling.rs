@@ -16,7 +16,7 @@ use drasi_contracts::{
     ScheduledWorkToken, MAX_SCHEDULED_REQUESTS, MAX_SCHEDULED_STATE_BYTES,
 };
 use drasi_core::{
-    graph::{ComputationIndexes, ComputationTransaction},
+    graph::{IndexBundle, Transaction},
     interface::{FailureMode, PushType},
     models::ElementReference,
 };
@@ -94,7 +94,7 @@ impl Records {
     }
 }
 
-async fn load(resources: &ComputationIndexes) -> anyhow::Result<Records> {
+async fn load(resources: &IndexBundle) -> anyhow::Result<Records> {
     let checkpoint = resources
         .checkpoint_store()
         .context("scheduled processing requires checkpoints")?
@@ -137,7 +137,7 @@ impl Scheduling {
         }
     }
 
-    pub(super) fn validate(&self, owner: &ComputationTransaction) -> anyhow::Result<()> {
+    pub(super) fn validate(&self, owner: &Transaction) -> anyhow::Result<()> {
         let resources = owner.resources();
         resources.atomic_result_transaction()?;
         resources
@@ -152,7 +152,7 @@ impl Scheduling {
         Ok(())
     }
 
-    pub(super) async fn recover(&self, owner: &ComputationTransaction) -> anyhow::Result<()> {
+    pub(super) async fn recover(&self, owner: &Transaction) -> anyhow::Result<()> {
         self.validate(owner)?;
         let deadline = owner
             .run(async {
@@ -202,7 +202,7 @@ impl Draft {
 
     pub(super) async fn apply(
         &self,
-        resources: &ComputationIndexes,
+        resources: &IndexBundle,
         code: u32,
         input: &[u8],
     ) -> anyhow::Result<Vec<u8>> {
@@ -361,7 +361,7 @@ impl Draft {
         }
     }
 
-    pub(super) async fn stage(&self, resources: &ComputationIndexes) -> anyhow::Result<()> {
+    pub(super) async fn stage(&self, resources: &IndexBundle) -> anyhow::Result<()> {
         let mut changes = self.changes.lock().await;
         if changes.is_none() {
             *changes = Some(Changes {

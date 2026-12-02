@@ -6,12 +6,12 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::ComputationIndexProvider,
+    graph::IndexProvider,
     interface::FailureMode,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{graph::*, DrasiLib};
 use tokio::sync::{mpsc, Semaphore};
@@ -19,8 +19,8 @@ use tokio::sync::{mpsc, Semaphore};
 const GRAPH: &str = "__drasi_lib_runtime__";
 const INSTANCE: &str = "admission-activation";
 
-fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbComputationProvider> {
-    Arc::new(RocksDbComputationProvider::new(
+fn rocks_provider(path: &std::path::Path) -> Arc<RocksDbGraphIndexProvider> {
+    Arc::new(RocksDbGraphIndexProvider::new(
         path,
         RocksIndexOptions::new(
             false,
@@ -77,7 +77,7 @@ struct Source {
 struct StartFailure;
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -121,7 +121,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }

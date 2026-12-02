@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{IndexError, IndexSet, SessionControl, StorageDurability},
 };
 use drasi_core::{interface::StorageScope, ComponentId};
@@ -37,15 +37,15 @@ use crate::{
     GarnetSessionControl, GarnetSessionState,
 };
 
-use checkpoint::ComputationCheckpointStore;
+use checkpoint::ScopedCheckpointStore;
 
-pub struct GarnetComputationProvider {
+pub struct GarnetGraphIndexProvider {
     connection_string: String,
     enable_archive: bool,
     durability: StorageDurability,
 }
 
-impl GarnetComputationProvider {
+impl GarnetGraphIndexProvider {
     /// A provider that declares no storage durability: the server's
     /// persistence is not visible to it, so persistent queries refuse it
     /// until [`Self::with_durability`] declares what the server guarantees.
@@ -82,12 +82,12 @@ fn partition(graph_id: &str) -> Result<StorageScope, IndexError> {
 }
 
 #[async_trait]
-impl ComputationIndexProvider for GarnetComputationProvider {
+impl IndexProvider for GarnetGraphIndexProvider {
     async fn create_indexes(
         &self,
         graph_id: &str,
         query_id: &ComponentId,
-    ) -> Result<ComputationIndexes, IndexError> {
+    ) -> Result<IndexBundle, IndexError> {
         let partition = partition(graph_id)?;
         let connection = redis::Client::open(self.connection_string.as_str())
             .map_err(IndexError::connection_failed)?
@@ -117,7 +117,7 @@ impl ComputationIndexProvider for GarnetComputationProvider {
             connection.clone(),
             session.clone(),
         ));
-        ComputationIndexes::try_new(
+        IndexBundle::try_new(
             IndexSet {
                 element_index: elements.clone(),
                 archive_index: elements,
@@ -126,8 +126,8 @@ impl ComputationIndexProvider for GarnetComputationProvider {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
-                Arc::new(ComputationCheckpointStore::new(
+            Some(BundleResource::participating(
+                Arc::new(ScopedCheckpointStore::new(
                     &partition,
                     query_id,
                     connection.clone(),
@@ -135,14 +135,14 @@ impl ComputationIndexProvider for GarnetComputationProvider {
                 )),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(
                     GarnetOutboxWriter::new(&partition, query_id, connection.clone())
                         .with_session_state(session.clone()),
                 ),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 Arc::new(
                     GarnetLiveResultsWriter::new(&partition, query_id, connection)
                         .with_session_state(session),
@@ -175,7 +175,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_graph_scope_is_rejected_before_connecting() {
-        let provider = GarnetComputationProvider::new("not-a-redis-url", false);
+        let provider = GarnetGraphIndexProvider::new("not-a-redis-url", false);
         let query = ComponentId::try_new("70a753ff-f396-5582-91b3-1c2f5948550c").unwrap();
         let error = provider.create_indexes("", &query).await.err().unwrap();
         assert!(error.to_string().contains("scope identifiers"));

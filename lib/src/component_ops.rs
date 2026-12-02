@@ -52,7 +52,7 @@ impl DrasiLib {
         component_type: Option<&'static str>,
     ) -> crate::error::Result<ComponentId> {
         self.state_guard.require_initialized()?;
-        self.computation_runtime
+        self.graph_runtime
             .component_id_by_name(name, component_type)
     }
 }

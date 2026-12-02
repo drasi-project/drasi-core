@@ -15,8 +15,8 @@
 use std::sync::{Arc, OnceLock};
 
 use super::{
-    ComponentFactory, ComputationTopologyFactory, FactoryRegistry, MiddlewareTransformerFactory,
-    QueryReplayFactory, QueryResultsOutletFactory, SourceTimeMergeFactory,
+    ComponentFactory, FactoryRegistry, MiddlewareTransformerFactory, QueryReplayFactory,
+    QueryResultsOutletFactory, SourceTimeMergeFactory, TopologySourceFactory,
     TransactionTransformerFactory,
 };
 
@@ -32,7 +32,7 @@ impl FactoryRegistry {
                     Arc::new(SourceTimeMergeFactory::default()),
                     Arc::new(QueryReplayFactory::default()),
                     Arc::new(QueryResultsOutletFactory::default()),
-                    Arc::new(ComputationTopologyFactory::default()),
+                    Arc::new(TopologySourceFactory::default()),
                     Arc::new(super::QueryScheduledSourceFactory::default()),
                 ];
                 let mut registry = Self::default();

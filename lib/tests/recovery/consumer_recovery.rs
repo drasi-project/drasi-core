@@ -22,7 +22,7 @@ use query_support::plugin_query;
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::InMemoryComputationProvider,
+    graph::InMemoryIndexProvider,
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::graph::*;
@@ -47,7 +47,7 @@ fn memory_backed_progress_does_not_become_durable_through_an_index_provider() {
         .build()
         .unwrap()
         .block_on(IndexConsumerProgress::open(
-            &InMemoryComputationProvider,
+            &InMemoryIndexProvider,
             "graph",
             &fixture_support::component_id(0x1a7),
         ))
@@ -84,7 +84,7 @@ fn definition(capacity: usize) -> ContinuousQueryDefinition {
         graph_id: "consumers".into(),
         id: id("query"),
         query: TEXT.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),
         outbox_capacity: NonZeroUsize::new(capacity).unwrap(),
     }
@@ -117,7 +117,7 @@ struct Feed {
     events: std::collections::VecDeque<ChangeEnvelope>,
 }
 #[async_trait]
-impl ComputationComponent for Feed {
+impl Component for Feed {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -145,7 +145,7 @@ struct Capture {
     outputs: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Capture {
+impl Component for Capture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -173,7 +173,7 @@ async fn emit(capacity: usize, names: &[&str]) -> Vec<ChangeEnvelope> {
     let source_out = Endpoint::new(source.clone(), PortId::try_new("out").unwrap());
     let outputs = Arc::new(Mutex::new(Vec::new()));
     let builder = plugin_query::add(
-        ComputationGraph::builder("consumers")
+        Graph::builder("consumers")
             .source(
                 ComponentName::try_new("people").unwrap(),
                 Box::new(Feed {
@@ -330,7 +330,7 @@ impl Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -601,10 +601,10 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
 
 mod construction_scopes {
     use super::*;
-    use drasi_core::graph::{ComputationIndexProvider, ComputationIndexes};
+    use drasi_core::graph::{IndexBundle, IndexProvider};
     use drasi_core::interface::IndexError;
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use drasi_lib::application::PropertyMapBuilder;
     use drasi_lib::{ComponentName, ComponentStatus, DrasiLib, Query, StorageBackendRef};
@@ -612,17 +612,17 @@ mod construction_scopes {
 
     /// Records the storage scope each query's indexes are created in.
     struct CaptureProvider {
-        inner: RocksDbComputationProvider,
+        inner: RocksDbGraphIndexProvider,
         scopes: Arc<Mutex<Vec<String>>>,
     }
 
     #[async_trait]
-    impl ComputationIndexProvider for CaptureProvider {
+    impl IndexProvider for CaptureProvider {
         async fn create_indexes(
             &self,
             graph: &str,
             query: &ComponentId,
-        ) -> Result<ComputationIndexes, IndexError> {
+        ) -> Result<IndexBundle, IndexError> {
             if query == &id("query") {
                 self.scopes.lock().unwrap().push(graph.to_owned());
             }
@@ -720,7 +720,7 @@ mod construction_scopes {
             .tempdir_in("target/computation-consumer-recovery")
             .unwrap();
         let provider = Arc::new(CaptureProvider {
-            inner: RocksDbComputationProvider::new(
+            inner: RocksDbGraphIndexProvider::new(
                 directory.path().join("indexes"),
                 RocksIndexOptions::new(
                     false,
@@ -788,7 +788,7 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
         Arc::new(MemoryConsumerProgress::default()),
         Arc::new(
             IndexConsumerProgress::open(
-                &InMemoryComputationProvider,
+                &InMemoryIndexProvider,
                 "g",
                 &fixture_support::component_id(0x1a9),
             )
@@ -829,7 +829,7 @@ struct PlainSink {
 }
 
 #[async_trait]
-impl ComputationComponent for PlainSink {
+impl Component for PlainSink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -868,19 +868,19 @@ async fn snapshot_support_is_absent_by_default_and_a_wrapped_unsupported_snapsho
 mod index_progress {
     use super::*;
     use drasi_core::{
-        graph::{ComputationIndexProvider, ComputationIndexes},
+        graph::{IndexBundle, IndexProvider},
         interface::{FailureMode, StorageDurability},
         models::ElementValue,
     };
-    use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+    use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
     use std::path::Path;
 
     fn consumer() -> ComponentId {
         fixture_support::component_id(0x1a8)
     }
 
-    fn provider(path: &Path, sync: bool) -> RocksDbComputationProvider {
-        RocksDbComputationProvider::new(
+    fn provider(path: &Path, sync: bool) -> RocksDbGraphIndexProvider {
+        RocksDbGraphIndexProvider::new(
             path,
             RocksIndexOptions::new(false, false, Default::default()).with_sync_writes(sync),
         )
@@ -893,7 +893,7 @@ mod index_progress {
     }
 
     /// The same storage the store uses, opened independently to plant records.
-    async fn raw(path: &Path) -> ComputationIndexes {
+    async fn raw(path: &Path) -> IndexBundle {
         provider(path, false)
             .create_indexes("consumer-progress.g", &consumer())
             .await
@@ -904,7 +904,7 @@ mod index_progress {
         ElementReference::new("drasi.consumer-progress", key)
     }
 
-    async fn plant(indexes: &ComputationIndexes, key: &str, value: ElementValue) {
+    async fn plant(indexes: &IndexBundle, key: &str, value: ElementValue) {
         let mut properties = ElementPropertyMap::new();
         properties.insert("record", value);
         let session = &indexes.indexes().session_control;
@@ -928,7 +928,7 @@ mod index_progress {
         session.commit().await.unwrap();
     }
 
-    async fn planted(indexes: &ComputationIndexes, key: &str) -> Option<Arc<Element>> {
+    async fn planted(indexes: &IndexBundle, key: &str) -> Option<Arc<Element>> {
         let session = &indexes.indexes().session_control;
         session.begin().await.unwrap();
         let element = indexes

@@ -152,11 +152,11 @@ impl DrasiLib {
 
     /// Check removal safety for an immutable component UUID.
     pub async fn can_remove_component_by_id(&self, id: &ComponentId) -> Result<()> {
-        let control = self.computation_control()?;
+        let control = self.graph_control()?;
         let publication = control.registry_snapshot();
         let mut dependents = publication.desired.data_dependents(id);
         if self
-            .computation_runtime
+            .graph_runtime
             .query_declarations_at(&publication)?
             .contains_key(id)
         {

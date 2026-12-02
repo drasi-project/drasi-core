@@ -13,7 +13,7 @@ mod hooks;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationIndexes, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexBundle, IndexProvider, TransactionDomain},
     interface::{ElementIndex, ElementStream, IndexError, IndexJoin, IndexSet},
     models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -25,7 +25,7 @@ use drasi_host_sdk::{
     plugin_registry::plugin_id,
     PluginCategory, PluginLoader, PluginLoaderConfig, PluginRegistry,
 };
-use drasi_index_rocksdb::{provider::RocksDbComputationProvider, RocksIndexOptions};
+use drasi_index_rocksdb::{provider::RocksDbGraphIndexProvider, RocksIndexOptions};
 use drasi_lib::graph::*;
 use serde_json::{json, Value};
 use std::{
@@ -213,7 +213,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let output_path = directory.path().join("managed.jsonl");
     let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
     let sink = factory(&plugin, STANDARD_CAPTURE)?;
-    let graph = ComputationGraph::builder("managed-plugin")
+    let graph = Graph::builder("managed-plugin")
         .component(
             name("counter"),
             source.specification(
@@ -290,7 +290,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
         .await?;
     assert!(receipt.durable);
     assert!(core.reconcile_desired_state().await?.converged());
-    let handle = core.computation_control()?;
+    let handle = core.graph_control()?;
     let generation = handle.observed().components[&id("counter")].generation;
     core.apply_desired_state(receipt.revision, "same-config", definition)
         .await?;
@@ -325,7 +325,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
         .await?;
     let target = restored.desired_configuration()?;
     assert_eq!(target.revision, receipt.revision);
-    let control = restored.computation_control()?;
+    let control = restored.graph_control()?;
     let mut changes = control.subscribe_observed();
     let mut latest = None;
     let ready: Result<()> = async {
@@ -388,7 +388,7 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     assert!(restored.management_status().await?.converged());
     assert_eq!(
         restored
-            .computation_control()?
+            .graph_control()?
             .observed()
             .components
             .keys()
@@ -421,7 +421,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         values: Arc<Mutex<Vec<Value>>>,
     }
     #[async_trait]
-    impl ComputationComponent for Sink {
+    impl Component for Sink {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -524,7 +524,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         configuration: Default::default(),
         dependencies: Default::default(),
     };
-    let graph = ComputationGraph::builder("managed-query")
+    let graph = Graph::builder("managed-query")
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,
@@ -726,7 +726,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     let capture_path = directory.path().join("shared-loader.jsonl");
     let source = factory(std::slice::from_ref(&discovered), STANDARD_VOLATILE_COUNTER)?;
     let sink = factory(&direct, STANDARD_CAPTURE)?;
-    let desired = ComputationGraph::builder("shared-family")
+    let desired = Graph::builder("shared-family")
         .component(
             name("counter"),
             source.specification(
@@ -807,7 +807,7 @@ impl HostCapture {
     }
 }
 #[async_trait]
-impl ComputationComponent for HostCapture {
+impl Component for HostCapture {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -865,7 +865,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
     }],"pipeline":["rename"]});
     let host_outputs = Arc::new(Mutex::new(Vec::new()));
     let stopped = Arc::new(AtomicBool::new(false));
-    let mut graph = ComputationGraph::builder("plugin-pipeline")
+    let mut graph = Graph::builder("plugin-pipeline")
         .component(
             name("counter"),
             source.specification(id("counter"), source_config.clone())?,
@@ -1125,7 +1125,7 @@ async fn control_and_configuration_progress_while_next_is_pending_and_cancel_cle
         let sink = factory(&plugin, STANDARD_CAPTURE)?;
         let directory = directory()?;
         let path = directory.path().join("controlled.jsonl");
-        let mut graph = ComputationGraph::builder("controlled")
+        let mut graph = Graph::builder("controlled")
             .component(
                 name("counter"),
                 source.specification(
@@ -1241,17 +1241,17 @@ fn transaction_definition(
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     })
 }
-fn rocksdb(root: impl Into<PathBuf>, archive: bool, direct_io: bool) -> RocksDbComputationProvider {
-    RocksDbComputationProvider::new(
+fn rocksdb(root: impl Into<PathBuf>, archive: bool, direct_io: bool) -> RocksDbGraphIndexProvider {
+    RocksDbGraphIndexProvider::new(
         root,
         RocksIndexOptions::new(archive, direct_io, Default::default()),
     )
 }
-fn storage(root: &Path) -> Arc<RocksDbComputationProvider> {
+fn storage(root: &Path) -> Arc<RocksDbGraphIndexProvider> {
     Arc::new(rocksdb(root, false, false))
 }
 /// The resource handle binding `provider` as an index backend.
-fn index_resource(provider: Arc<dyn ComputationIndexProvider>) -> ResourceHandle {
+fn index_resource(provider: Arc<dyn IndexProvider>) -> ResourceHandle {
     QueryIndexProviderResource::handle(ResourceRole::IndexBackend, provider.clone())
         .with_shared_identity(provider)
 }
@@ -1391,21 +1391,21 @@ impl Gate {
     }
 }
 struct FaultProvider {
-    inner: RocksDbComputationProvider,
+    inner: RocksDbGraphIndexProvider,
     gate: Arc<Gate>,
 }
 #[async_trait]
-impl ComputationIndexProvider for FaultProvider {
+impl IndexProvider for FaultProvider {
     async fn create_indexes(
         &self,
         graph_id: &str,
         component_id: &drasi_core_types::ComponentId,
-    ) -> std::result::Result<ComputationIndexes, IndexError> {
+    ) -> std::result::Result<IndexBundle, IndexError> {
         let created = self.inner.create_indexes(graph_id, component_id).await?;
         let set = created.indexes();
         let control = set.session_control.clone();
         let domain = TransactionDomain::new(control.clone());
-        let faulty = ComputationIndexes::try_new(
+        let faulty = IndexBundle::try_new(
             IndexSet {
                 element_index: Arc::new(FaultElements {
                     inner: set.element_index.clone(),
@@ -1419,13 +1419,13 @@ impl ComputationIndexProvider for FaultProvider {
             Some(domain.clone()),
             created
                 .checkpoint_store()
-                .map(|resource| ComputationResource::participating(resource.clone(), &domain)),
+                .map(|resource| BundleResource::participating(resource.clone(), &domain)),
             created
                 .outbox_writer()
-                .map(|resource| ComputationResource::participating(resource.clone(), &domain)),
+                .map(|resource| BundleResource::participating(resource.clone(), &domain)),
             created
                 .live_results_writer()
-                .map(|resource| ComputationResource::participating(resource.clone(), &domain)),
+                .map(|resource| BundleResource::participating(resource.clone(), &domain)),
         )
         .map_err(IndexError::other)?
         .with_durability(created.durability());
@@ -1644,7 +1644,7 @@ impl StableSource {
     }
 }
 #[async_trait]
-impl ComputationComponent for StableSource {
+impl Component for StableSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -1669,7 +1669,7 @@ impl EnvelopeSource for StableSource {
     }
 }
 
-fn restore_indexes(recipe: &Value) -> Result<Arc<RocksDbComputationProvider>> {
+fn restore_indexes(recipe: &Value) -> Result<Arc<RocksDbGraphIndexProvider>> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Recipe {
@@ -1743,7 +1743,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
         "schemas":[GraphChangeCodec::schema().descriptor()]});
     let specification =
         definition.specification(&registry, participants.clone(), indexes.clone())?;
-    let mut graph = ComputationGraph::builder(definition.graph_id.as_str())
+    let mut graph = Graph::builder(definition.graph_id.as_str())
         .declare_resource(ResourceSpecification {
             id: indexes.clone(),
             role: ResourceRole::IndexBackend,

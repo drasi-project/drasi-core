@@ -564,7 +564,7 @@ mod tests {
 
     fn emit(instance: &str) {
         let span = tracing::info_span!(
-            "computation_component",
+            "graph_component",
             instance_id = instance,
             component_id = %component(),
             component_type = "source"

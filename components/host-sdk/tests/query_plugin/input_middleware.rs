@@ -238,8 +238,8 @@ fn shared_query_middleware_rejects_unknown_factory_before_opening_indexes() -> R
 struct ScopedBootstrap;
 
 #[async_trait]
-impl ComputationBootstrapProvider for ScopedBootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for ScopedBootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let envelope = GraphChangeCodec::encode_change(
             SourceChange::Insert {
                 element: foreign_item("one", 1, 1),
@@ -248,7 +248,7 @@ impl ComputationBootstrapProvider for ScopedBootstrap {
             1,
             None,
         )?;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(envelope)])),
             watermarks: Vec::new(),
         })
@@ -274,7 +274,7 @@ async fn bootstrap_origin_and_live_binding() -> Result<()> {
         component_id()?,
         configuration,
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
@@ -349,8 +349,8 @@ async fn shared_query_middleware_bootstrap_origin_multi_thread() -> Result<()> {
 struct UnscopedBootstrap;
 
 #[async_trait]
-impl ComputationBootstrapProvider for UnscopedBootstrap {
-    async fn snapshot(&self) -> Result<ComputationBootstrapSnapshot> {
+impl SubscriberBootstrapProvider for UnscopedBootstrap {
+    async fn snapshot(&self) -> Result<BootstrapSnapshot> {
         let envelope = GraphChangeCodec::encode_change(
             SourceChange::Insert {
                 element: Element::Node {
@@ -366,7 +366,7 @@ impl ComputationBootstrapProvider for UnscopedBootstrap {
             1,
             None,
         )?;
-        Ok(ComputationBootstrapSnapshot {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(envelope)])),
             watermarks: Vec::new(),
         })
@@ -381,7 +381,7 @@ async fn unscoped_bootstrap_uses_input_pipeline() -> Result<()> {
         component_id()?,
         configuration,
         scope(1),
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )?;
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     query.bind_bootstrap_provider(Arc::new(plugins::PluginBootstrapResource(Arc::new(
@@ -453,7 +453,7 @@ async fn custom_factory_and_actual_index(persistent: bool) -> Result<()> {
             component_id()?,
             configuration,
             scope(1),
-            Arc::new(drasi_core::graph::InMemoryComputationProvider),
+            Arc::new(drasi_core::graph::InMemoryIndexProvider),
         )?
     };
     query.initialize(&crate::hooks::initialize_ctx()).await?;

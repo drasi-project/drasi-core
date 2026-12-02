@@ -555,7 +555,7 @@ unsafe fn read_metadata(metadata: *const abi::Metadata) -> anyhow::Result<Plugin
     let manifest: PluginMetadata = serde_json::from_slice(unsafe {
         borrowed_bytes(metadata.manifest, abi::MAX_METADATA_BYTES)?
     })
-    .context("invalid computation plugin metadata")?;
+    .context("invalid plugin metadata")?;
     manifest.validate()?;
     Ok(manifest)
 }

@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core::{
-    graph::{ComputationIndexProvider, ComputationResource, TransactionDomain},
+    graph::{BundleResource, IndexProvider, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, SessionControl},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
@@ -88,7 +88,7 @@ impl Fixture {
             gate,
         });
         let domain = TransactionDomain::new(control.clone());
-        let indexes = ComputationIndexes::try_new(
+        let indexes = IndexBundle::try_new(
             IndexSet {
                 element_index: set.element_index.clone(),
                 archive_index: set.archive_index.clone(),
@@ -97,15 +97,15 @@ impl Fixture {
                 session_control: control,
             },
             Some(domain.clone()),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.checkpoint_store().unwrap().clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.outbox_writer().unwrap().clone(),
                 &domain,
             )),
-            Some(ComputationResource::participating(
+            Some(BundleResource::participating(
                 original.live_results_writer().unwrap().clone(),
                 &domain,
             )),

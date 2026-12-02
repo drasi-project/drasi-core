@@ -280,7 +280,7 @@ impl Counter {
 }
 
 #[async_trait]
-impl ComputationComponent for Counter {
+impl Component for Counter {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -352,7 +352,7 @@ impl drasi_lib::graph::ComponentManagement for Counter {
 }
 
 #[async_trait]
-impl ComputationService for Counter {
+impl Service for Counter {
     async fn run(&mut self) -> anyhow::Result<()> {
         let mut input = self.factory.input.lock().await;
         while let Some(value) = input.recv().await {

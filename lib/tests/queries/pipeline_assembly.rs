@@ -72,13 +72,13 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
             .await
             .unwrap();
         let query_graph = core
-            .inspect_query_computation_by_name(&name("plain"))
+            .inspect_query_graph_by_name(&name("plain"))
             .await
             .unwrap();
         let before = query_graph.snapshot();
         let mut readers = Vec::new();
         for id in ["first", "second"] {
-            let pipeline = core.computation_pipeline().unwrap();
+            let pipeline = core.pipeline().unwrap();
             let catalog = pipeline.catalog();
             let output = source_output(source.id());
             let mut config = query(id);
@@ -108,7 +108,7 @@ async fn separately_assembled_pipelines_share_one_root_without_helper_collisions
                 .unwrap();
             readers.push((assigned.id, catalog));
         }
-        let inventory = core.inspect_computation_inventory().await.unwrap();
+        let inventory = core.inspect_inventory().await.unwrap();
         assert_eq!(
             inventory
                 .scopes

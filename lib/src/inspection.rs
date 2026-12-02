@@ -53,19 +53,19 @@ fn classify_component_error(
 pub struct InspectionAPI {
     state_guard: StateGuard,
     config: Arc<RuntimeConfig>,
-    computation: Arc<Runtime>,
+    runtime: Arc<Runtime>,
 }
 
 impl InspectionAPI {
     pub(crate) fn new(
-        computation: Arc<Runtime>,
+        runtime: Arc<Runtime>,
         state_guard: StateGuard,
         config: Arc<RuntimeConfig>,
     ) -> Self {
         Self {
             state_guard,
             config,
-            computation,
+            runtime,
         }
     }
 
@@ -90,7 +90,7 @@ impl InspectionAPI {
         &self,
     ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
         self.state_guard.require_initialized()?;
-        Ok(self.computation.list_components("source").await?)
+        Ok(self.runtime.list_components("source").await?)
     }
 
     /// Get detailed information about a specific source
@@ -110,7 +110,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::SourceRuntime> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .source_info(id)
             .await
             .map_err(|e| classify_component_error(e, "source", id, "get_info"))
@@ -132,7 +132,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .component_status(id, "source")
             .await
             .map_err(|e| classify_component_error(e, "source", id, "get_status"))
@@ -144,7 +144,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<Option<crate::schema::SourceSchema>> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .source_schema(id)
             .await
             .map_err(|e| classify_component_error(e, "source", id, "get_schema"))
@@ -153,7 +153,7 @@ impl InspectionAPI {
     /// Get the merged graph schema across all registered sources and queries.
     pub async fn get_graph_schema(&self) -> crate::error::Result<crate::schema::GraphSchema> {
         self.state_guard.require_initialized()?;
-        Ok(self.computation.graph_schema().await?)
+        Ok(self.runtime.graph_schema().await?)
     }
 
     // ============================================================================
@@ -177,7 +177,7 @@ impl InspectionAPI {
         &self,
     ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
         self.state_guard.require_initialized()?;
-        Ok(self.computation.list_components("query").await?)
+        Ok(self.runtime.list_components("query").await?)
     }
 
     /// Get detailed information about a specific query
@@ -198,7 +198,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::QueryRuntime> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .query_info(id)
             .await
             .map_err(|e| classify_component_error(e, "query", id, "get_info"))
@@ -220,7 +220,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .component_status(id, "query")
             .await
             .map_err(|e| classify_component_error(e, "query", id, "get_status"))
@@ -254,7 +254,7 @@ impl InspectionAPI {
         }
 
         let query = self
-            .computation
+            .runtime
             .query_instance(id)
             .await
             .map_err(|error| classify_component_error(error, "query", id, "get_results"))?;
@@ -291,7 +291,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::AssignedQueryConfig> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .query_configuration(id)
             .await
             .map_err(|error| classify_component_error(error, "query", id, "get_config"))
@@ -318,7 +318,7 @@ impl InspectionAPI {
         &self,
     ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
         self.state_guard.require_initialized()?;
-        Ok(self.computation.list_components("reaction").await?)
+        Ok(self.runtime.list_components("reaction").await?)
     }
 
     /// Get detailed information about a specific reaction
@@ -339,7 +339,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<crate::config::ReactionRuntime> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .reaction_info(id)
             .await
             .map_err(|e| classify_component_error(e, "reaction", id, "get_info"))
@@ -361,7 +361,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<crate::component_events::ComponentStatus> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .component_status(id, "reaction")
             .await
             .map_err(|e| classify_component_error(e, "reaction", id, "get_status"))
@@ -402,7 +402,7 @@ impl InspectionAPI {
             cleanup_timeout_secs: self.config.cleanup_timeout_secs,
             feedback_shutdown: self.config.feedback_shutdown,
             queries: self
-                .computation
+                .runtime
                 .query_configurations()
                 .await?
                 .into_iter()
@@ -436,7 +436,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
-        Ok(stream::iter(self.computation.component_events(id).await))
+        Ok(stream::iter(self.runtime.component_events(id).await))
     }
 
     /// Get events for a specific query as an async stream.
@@ -460,7 +460,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
-        Ok(stream::iter(self.computation.component_events(id).await))
+        Ok(stream::iter(self.runtime.component_events(id).await))
     }
 
     /// Get events for a specific reaction as an async stream.
@@ -484,7 +484,7 @@ impl InspectionAPI {
         id: &ComponentId,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
-        Ok(stream::iter(self.computation.component_events(id).await))
+        Ok(stream::iter(self.runtime.component_events(id).await))
     }
 
     /// Get all events across all sources as an async stream.
@@ -508,7 +508,7 @@ impl InspectionAPI {
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
-            self.computation
+            self.runtime
                 .events(Some(crate::ComponentType::Source))
                 .await,
         ))
@@ -535,9 +535,7 @@ impl InspectionAPI {
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
-            self.computation
-                .events(Some(crate::ComponentType::Query))
-                .await,
+            self.runtime.events(Some(crate::ComponentType::Query)).await,
         ))
     }
 
@@ -562,7 +560,7 @@ impl InspectionAPI {
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(
-            self.computation
+            self.runtime
                 .events(Some(crate::ComponentType::Reaction))
                 .await,
         ))
@@ -586,7 +584,7 @@ impl InspectionAPI {
     /// ```
     pub async fn get_all_events(&self) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
-        Ok(stream::iter(self.computation.events(None).await))
+        Ok(stream::iter(self.runtime.events(None).await))
     }
 
     // ============================================================================
@@ -624,7 +622,7 @@ impl InspectionAPI {
         tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
     )> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .subscribe_logs(id, "source")
             .await
             .map_err(|error| classify_component_error(error, "source", id, "subscribe_logs"))
@@ -642,7 +640,7 @@ impl InspectionAPI {
         tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
     )> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .subscribe_logs(id, "query")
             .await
             .map_err(|error| classify_component_error(error, "query", id, "subscribe_logs"))
@@ -660,7 +658,7 @@ impl InspectionAPI {
         tokio::sync::broadcast::Receiver<crate::observability::LogMessage>,
     )> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .subscribe_logs(id, "reaction")
             .await
             .map_err(|error| classify_component_error(error, "reaction", id, "subscribe_logs"))
@@ -698,7 +696,7 @@ impl InspectionAPI {
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .subscribe_events(id, "source")
             .await
             .map_err(|error| classify_component_error(error, "source", id, "subscribe_events"))
@@ -716,7 +714,7 @@ impl InspectionAPI {
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .subscribe_events(id, "query")
             .await
             .map_err(|error| classify_component_error(error, "query", id, "subscribe_events"))
@@ -734,7 +732,7 @@ impl InspectionAPI {
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .subscribe_events(id, "reaction")
             .await
             .map_err(|error| classify_component_error(error, "reaction", id, "subscribe_events"))
@@ -755,7 +753,7 @@ impl InspectionAPI {
         query_id: &ComponentId,
     ) -> crate::error::Result<crate::metrics::QueryOutputMetricsSnapshot> {
         self.state_guard.require_initialized()?;
-        self.computation
+        self.runtime
             .query_instance(query_id)
             .await
             .and_then(|query| {

@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_contracts::{ComponentRole, ComponentSemanticKind};
-use drasi_core::graph::InMemoryComputationProvider;
+use drasi_core::graph::InMemoryIndexProvider;
 use std::{sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;
 
@@ -104,7 +104,7 @@ fn query_exclusions_disable_query_collection_without_disabling_component_metrics
 #[tokio::test(start_paused = true)]
 async fn query_observes_only_evaluation_and_actual_session_commit() {
     use drasi_core::{
-        graph::{ComputationIndexProvider, ComputationIndexes, ComputationTransaction},
+        graph::{IndexBundle, IndexProvider, Transaction},
         interface::{IndexError, IndexSet, SessionControl},
     };
 
@@ -143,12 +143,12 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
         .unwrap();
     assert!(QueryTransactionScope::current().is_none());
     let observer = observer.unwrap();
-    let memory = InMemoryComputationProvider
+    let memory = InMemoryIndexProvider
         .create_indexes("plugin", &crate::test_helpers::named_component_id("query"))
         .await
         .unwrap();
     let indexes = memory.indexes();
-    let resources = ComputationIndexes::try_new(
+    let resources = IndexBundle::try_new(
         IndexSet {
             element_index: indexes.element_index.clone(),
             archive_index: indexes.archive_index.clone(),
@@ -162,7 +162,7 @@ async fn query_observes_only_evaluation_and_actual_session_commit() {
         None,
     )
     .unwrap();
-    let processing = ComputationTransaction::for_processing(resources);
+    let processing = Transaction::for_processing(resources);
     processing
         .run_observed(
             async {
@@ -660,7 +660,7 @@ fn query_definition(text: &str) -> crate::graph::ContinuousQueryDefinition {
         graph_id: "metric-query".into(),
         id: crate::test_helpers::named_component_id("component"),
         query: text.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: StreamId::try_new("query/out").unwrap(),
         outbox_capacity: std::num::NonZeroUsize::new(8).unwrap(),
     }
@@ -706,7 +706,7 @@ async fn real_query_distinguishes_inputs_due_work_and_idle_notifications() {
     owner.scope(async {
         let mut query = ContinuousQueryTransformer::new(
             query_definition("MATCH (n:Item) WHERE drasi.trueFor(n.ready, duration({ seconds: 5 })) RETURN n.name AS name"),
-            Arc::new(InMemoryComputationProvider),
+            Arc::new(InMemoryIndexProvider),
         ).await.unwrap();
         query.start(&lifecycle_contexts::start()).await.unwrap();
         assert!(query.on_wakeup().await.unwrap().is_empty());
@@ -739,9 +739,9 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
     use crate::graph::*;
     struct Replay(std::sync::Mutex<Vec<ChangeEnvelope>>);
     #[async_trait::async_trait]
-    impl ComputationBootstrapProvider for Replay {
-        async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-            Ok(ComputationBootstrapSnapshot {
+    impl SubscriberBootstrapProvider for Replay {
+        async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
+            Ok(BootstrapSnapshot {
                 changes: Box::pin(futures::stream::empty()),
                 watermarks: Vec::new(),
             })
@@ -765,7 +765,7 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
             ])));
             let mut query = ContinuousQueryTransformer::new(
                 query_definition("MATCH (n:Item) RETURN n.name AS name"),
-                Arc::new(InMemoryComputationProvider),
+                Arc::new(InMemoryIndexProvider),
             )
             .await
             .unwrap()
@@ -791,11 +791,11 @@ async fn prepared_input_replay_evaluates_only_fresh_inputs() {
 async fn durable_output_replay_only_observes_real_bookkeeping_commits() {
     use crate::graph::*;
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let directory = tempfile::tempdir().unwrap();
-    let provider = || -> Arc<dyn drasi_core::graph::ComputationIndexProvider> {
-        Arc::new(RocksDbComputationProvider::new(
+    let provider = || -> Arc<dyn drasi_core::graph::IndexProvider> {
+        Arc::new(RocksDbGraphIndexProvider::new(
             directory.path(),
             RocksIndexOptions::new(
                 false,

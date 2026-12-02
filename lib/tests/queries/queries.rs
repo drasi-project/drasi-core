@@ -30,7 +30,7 @@ use std::{
 
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, InMemoryComputationProvider},
+    graph::{InMemoryIndexProvider, IndexProvider},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::{channels::ResultDiff, graph::*};
@@ -50,7 +50,7 @@ struct SourceLifecycle {
 }
 
 #[async_trait]
-impl ComputationComponent for Source {
+impl Component for Source {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -101,7 +101,7 @@ struct Sink {
     events: Arc<Mutex<Vec<ChangeEnvelope>>>,
 }
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -173,7 +173,7 @@ fn definition(query: &str) -> ContinuousQueryDefinition {
         graph_id: "query-graph".into(),
         id: id("query"),
         query: query.into(),
-        language: ComputationQueryLanguage::Cypher,
+        language: GraphQueryLanguage::Cypher,
         output_stream: stream("query/out"),
         outbox_capacity: NonZeroUsize::new(8).expect("capacity"),
     }
@@ -209,7 +209,7 @@ async fn result_nodes_chain_into_another_query(
     let building_events = Arc::new(Mutex::new(Vec::new()));
     let mut input = timed_source(rooms);
     input.keep_alive = true;
-    let mut builder = ComputationGraph::builder("query-graph")
+    let mut builder = Graph::builder("query-graph")
         .fixture_source(Box::new(input))
         .bind_stream(endpoint("source", "out"), stream("source/out"));
     builder = plugin_query::add(
@@ -365,7 +365,7 @@ struct Observed {
 /// has received `expected` envelopes, then read its results.
 async fn run_query(
     definition: ContinuousQueryDefinition,
-    provider: Arc<dyn ComputationIndexProvider>,
+    provider: Arc<dyn IndexProvider>,
     changes: Vec<SourceChange>,
     expected: usize,
 ) -> Observed {
@@ -374,7 +374,7 @@ async fn run_query(
     let mut input = source(changes);
     input.keep_alive = true;
     let builder = plugin_query::add(
-        ComputationGraph::builder("query-graph").fixture_source(Box::new(input)),
+        Graph::builder("query-graph").fixture_source(Box::new(input)),
         ComponentName::try_new("query").unwrap(),
         &definition,
         plugin_query::Bindings::default()
@@ -430,7 +430,7 @@ async fn run_query(
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn real_cypher_query_runs_inside_computation_graph_with_typed_add_update_delete() {
+async fn real_cypher_query_runs_inside_the_graph_with_typed_add_update_delete() {
     let removed = SourceChange::Delete {
         metadata: ElementMetadata {
             reference: ElementReference::new("people", "one"),
@@ -444,7 +444,7 @@ async fn real_cypher_query_runs_inside_computation_graph_with_typed_add_update_d
         output,
     } = run_query(
         definition("MATCH (n:Person) RETURN n.name AS name"),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         vec![person("Alice", false, 1000), person("Alicia", true, 2000), removed],
         3,
     )
@@ -476,7 +476,7 @@ async fn an_exhausted_plugin_query_is_updated_in_place() {
     let definition = definition("MATCH (n:Person) RETURN n.name AS name");
     let events = Arc::new(Mutex::new(Vec::new()));
     let mut graph = plugin_query::add(
-        ComputationGraph::builder("query-graph")
+        Graph::builder("query-graph")
             .bind_stream(endpoint("source", "out"), stream("source/out"))
             .fixture_source(Box::new(source(vec![person("Alice", false, 1000)]))),
         ComponentName::try_new("query").unwrap(),
@@ -561,8 +561,8 @@ async fn source_fanout_to_real_queries_and_multiple_sinks() {
     ]);
     input.keep_alive = true;
     let catalog = QueryResultsCatalog::new("query-graph").unwrap();
-    let mut builder = ComputationGraph::builder("query-graph")
-        .bind_stream(endpoint("source", "out"), stream("source/out"));
+    let mut builder =
+        Graph::builder("query-graph").bind_stream(endpoint("source", "out"), stream("source/out"));
     let mut owners = Vec::new();
     let mut observations = Vec::new();
     for (name, alias) in [("left", "name"), ("right", "label")] {
@@ -702,9 +702,9 @@ struct SeedAtPosition {
 }
 
 #[async_trait]
-impl ComputationBootstrapProvider for SeedAtPosition {
-    async fn snapshot(&self) -> anyhow::Result<ComputationBootstrapSnapshot> {
-        Ok(ComputationBootstrapSnapshot {
+impl SubscriberBootstrapProvider for SeedAtPosition {
+    async fn snapshot(&self) -> anyhow::Result<BootstrapSnapshot> {
+        Ok(BootstrapSnapshot {
             changes: Box::pin(futures::stream::iter([Ok(
                 GraphChangeCodec::encode_change(
                     person(self.name, false, self.position * 100),
@@ -732,7 +732,7 @@ struct GraphRelay {
 }
 
 #[async_trait]
-impl ComputationComponent for GraphRelay {
+impl Component for GraphRelay {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -813,8 +813,8 @@ async fn independent_bootstrap_positions_filter_replay(relay: bool, positions: b
         }
     })
     .collect();
-    let mut builder = ComputationGraph::builder("query-graph")
-        .bind_stream(endpoint("source", "out"), stream("source/out"));
+    let mut builder =
+        Graph::builder("query-graph").bind_stream(endpoint("source", "out"), stream("source/out"));
     if relay {
         builder = builder
             .fixture_transformer(Box::new(GraphRelay {
@@ -1001,7 +1001,7 @@ async fn scheduled_result_times_and_provenance() {
         snapshot, output, ..
     } = run_query(
         definition("MATCH (n:Person) WHERE drasi.trueLater(true, 2000) RETURN n.name AS name"),
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         vec![person("Alice", false, 1000)],
         1,
     )
@@ -1046,10 +1046,10 @@ async fn scheduled_results_keep_production_and_logical_event_times_separate() {
 #[tokio::test]
 async fn graph_query_atomically_persists_and_recovers_typed_output_without_component_managers() {
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     let temp = tempfile::tempdir().expect("temp");
-    let provider: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+    let provider: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
         temp.path(),
         RocksIndexOptions::new(
             false,
@@ -1090,10 +1090,10 @@ async fn graph_query_atomically_persists_and_recovers_typed_output_without_compo
 #[tokio::test]
 async fn gql_and_multi_change_envelopes_use_the_same_graph_owned_query_path() {
     let mut gql = definition("MATCH (n:Person) RETURN n.name AS name");
-    gql.language = ComputationQueryLanguage::Gql;
+    gql.language = GraphQueryLanguage::Gql;
     let Observed { output, .. } = run_query(
         gql,
-        Arc::new(InMemoryComputationProvider),
+        Arc::new(InMemoryIndexProvider),
         vec![person("Alice", false, 1000)],
         1,
     )
@@ -1108,11 +1108,11 @@ async fn gql_and_multi_change_envelopes_use_the_same_graph_owned_query_path() {
 mod atomic_failure {
     use super::*;
     use drasi_core::{
-        graph::{ComputationIndexes, ComputationResource, TransactionDomain},
+        graph::{BundleResource, IndexBundle, TransactionDomain},
         interface::{IndexError, IndexSet, OutboxWriter, OutputPartition},
     };
     use drasi_index_rocksdb::{
-        provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+        provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
     };
     use std::result::Result;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1177,21 +1177,21 @@ mod atomic_failure {
     }
 
     struct Provider {
-        inner: Arc<dyn ComputationIndexProvider>,
+        inner: Arc<dyn IndexProvider>,
         fail: Arc<AtomicBool>,
         calls: Arc<AtomicUsize>,
     }
     #[async_trait]
-    impl ComputationIndexProvider for Provider {
+    impl IndexProvider for Provider {
         async fn create_indexes(
             &self,
             graph: &str,
             query: &ComponentId,
-        ) -> Result<ComputationIndexes, IndexError> {
+        ) -> Result<IndexBundle, IndexError> {
             let original = self.inner.create_indexes(graph, query).await?;
             let set = original.indexes();
             let domain = TransactionDomain::new(set.session_control.clone());
-            let resources = ComputationIndexes::try_new(
+            let resources = IndexBundle::try_new(
                 IndexSet {
                     element_index: set.element_index.clone(),
                     archive_index: set.archive_index.clone(),
@@ -1200,11 +1200,11 @@ mod atomic_failure {
                     session_control: set.session_control.clone(),
                 },
                 Some(domain.clone()),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     original.checkpoint_store().expect("checkpoint").clone(),
                     &domain,
                 )),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     Arc::new(FailingOutbox {
                         inner: original.outbox_writer().expect("outbox").clone(),
                         fail: self.fail.clone(),
@@ -1212,7 +1212,7 @@ mod atomic_failure {
                     }),
                     &domain,
                 )),
-                Some(ComputationResource::participating(
+                Some(BundleResource::participating(
                     original.live_results_writer().expect("live").clone(),
                     &domain,
                 )),
@@ -1234,13 +1234,13 @@ mod atomic_failure {
     /// fails, returning the query's failure and what its sink received.
     async fn run_to_end(
         definition: &ContinuousQueryDefinition,
-        provider: Arc<dyn ComputationIndexProvider>,
+        provider: Arc<dyn IndexProvider>,
         publication: QueryPublicationMode,
         changes: Vec<SourceChange>,
     ) -> (Option<String>, Vec<ChangeEnvelope>) {
         let events = Arc::new(Mutex::new(Vec::new()));
         let mut graph = plugin_query::add(
-            ComputationGraph::builder("query-graph").fixture_source(Box::new(source(changes))),
+            Graph::builder("query-graph").fixture_source(Box::new(source(changes))),
             ComponentName::try_new("query").unwrap(),
             definition,
             plugin_query::Bindings::default()
@@ -1297,7 +1297,7 @@ mod atomic_failure {
     async fn query_output_failure_rolls_back_and_fences_before_any_later_input_can_mutate_indexes()
     {
         let temp = tempfile::tempdir().expect("temp");
-        let base: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+        let base: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
             temp.path(),
             RocksIndexOptions::new(
                 false,
@@ -1338,7 +1338,7 @@ mod atomic_failure {
     #[tokio::test]
     async fn non_atomic_publication_failure_keeps_a_visible_durable_pending_fence() {
         let temp = tempfile::tempdir().expect("temp");
-        let base: Arc<dyn ComputationIndexProvider> = Arc::new(RocksDbComputationProvider::new(
+        let base: Arc<dyn IndexProvider> = Arc::new(RocksDbGraphIndexProvider::new(
             temp.path(),
             RocksIndexOptions::new(
                 false,
@@ -1402,7 +1402,7 @@ async fn result_label_names_published_nodes_without_changing_the_output_schema()
         let mut input = timed_source(vec![(room("a", 20, 2000), 2000)]);
         input.keep_alive = true;
         let builder = plugin_query::add(
-            ComputationGraph::builder("query-graph").fixture_source(Box::new(input)),
+            Graph::builder("query-graph").fixture_source(Box::new(input)),
             ComponentName::try_new("floor").unwrap(),
             &definition,
             bindings,
@@ -1481,7 +1481,7 @@ async fn empty_result_label_is_rejected_before_construction() {
     let rejected = match plugin_query::specification(&definition, &bindings) {
         Err(_) => true,
         Ok(_) => plugin_query::add(
-            ComputationGraph::builder("query-graph"),
+            Graph::builder("query-graph"),
             ComponentName::try_new("floor").unwrap(),
             &definition,
             bindings,

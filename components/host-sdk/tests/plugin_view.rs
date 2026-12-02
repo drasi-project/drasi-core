@@ -19,7 +19,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginComponentProxy, PluginLibrary};
-use drasi_lib::graph::{ComputationComponent, Transformer};
+use drasi_lib::graph::{Component, Transformer};
 use drasi_plugin_sdk::Scope;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -63,7 +63,7 @@ fn create(factory: &PluginComponentFactory, configuration: Value) -> Result<Plug
             graph_id: "graph".into(),
             generation: 1,
         },
-        Arc::new(drasi_core::graph::InMemoryComputationProvider),
+        Arc::new(drasi_core::graph::InMemoryIndexProvider),
     )
 }
 

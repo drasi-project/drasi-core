@@ -76,7 +76,7 @@ gates and await lifecycle cleanup, including shutdown. Controls do not introduce
 force-cancellation or bypass cleanup. Processing failures are returned with their
 causes, not reported as successful drains.
 
-Configured queries stay in the instance's shared `ComputationGraph`. Failure
+Configured queries stay in the instance's shared `Graph`. Failure
 observation is bound to the actual query generation and its immediate peers,
 not unrelated queries in that graph. Reconstructing or restarting a query
 rebinds observation through the existing graph lifecycle.

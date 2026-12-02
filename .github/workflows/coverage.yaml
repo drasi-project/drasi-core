@@ -126,9 +126,9 @@ jobs:
             --exclude xtask --exclude query-perf --exclude query-example \
             --no-report
           cargo llvm-cov --locked --no-report -p drasi-index-rocksdb \
-            --test computation_result_transactions --test outbox_live_results_tests
+            --test result_transactions --test outbox_live_results_tests
           cargo llvm-cov --locked --no-report -p drasi-index-garnet \
-            --test computation_resources --test outbox_live_results_tests \
+            --test resources --test outbox_live_results_tests \
             -- --include-ignored --test-threads=1
           cargo llvm-cov report --lcov --output-path core-lcov.info
           test -s core-lcov.info

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ChangeEnvelope, ComputationQueryLanguage, OutputCursor, OutputReadError, OutputReplay,
+    ChangeEnvelope, GraphQueryLanguage, OutputCursor, OutputReadError, OutputReplay,
     OutputSnapshot, QueryExecutionSettings, QueryResultSnapshot, StreamId,
 };
 
@@ -24,7 +24,7 @@ pub struct QueryDescription {
     /// Query text interpreted by the selected language.
     pub query: String,
     /// Language used to parse the query.
-    pub language: ComputationQueryLanguage,
+    pub language: GraphQueryLanguage,
     /// Input, middleware and evaluation settings.
     pub execution: QueryExecutionSettings,
     /// Producer stream for query-result changes.

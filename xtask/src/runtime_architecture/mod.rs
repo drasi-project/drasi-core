@@ -2637,13 +2637,13 @@ mod tests {
                 "0..1",
             ),
             (
-                "drasi_lib::graph::pipeline::ComputationPipelineBuilder",
+                "drasi_lib::graph::pipeline::PipelineBuilder",
                 "graph_sources",
                 "drasi_lib::graph::engine::Endpoint",
                 "0..*",
             ),
             (
-                "drasi_lib::graph::engine::ComputationGraph",
+                "drasi_lib::graph::engine::Graph",
                 "components",
                 "drasi_lib::graph::engine::controller::InstanceSlot",
                 "0..*",
@@ -2655,7 +2655,7 @@ mod tests {
                 "0..1",
             ),
             (
-                "drasi_core::graph::query_adapter::ComputationQuery",
+                "drasi_core::graph::query_adapter::QueryExecution",
                 "inner",
                 "drasi_core::query::evaluator::QueryEvaluator",
                 "1",

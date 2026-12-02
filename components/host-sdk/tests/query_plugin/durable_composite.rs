@@ -26,7 +26,7 @@ fn query(
     {
         let mut configuration = sqlite::provider_configuration(path);
         configuration["tables"] = json!([table]);
-        let provider: Arc<dyn ComputationBootstrapProvider> = bootstrap.create_query_provider(
+        let provider: Arc<dyn SubscriberBootstrapProvider> = bootstrap.create_query_provider(
             component_id()?,
             configuration,
             scope(generation),

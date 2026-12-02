@@ -13,7 +13,7 @@ use crate::{
         variable_value::VariableValue,
         EvaluationError,
     },
-    graph::{ComputationIndexes, ComputationQuery, ComputationQueryError},
+    graph::{IndexBundle, QueryExecution, QueryExecutionError},
     in_memory_index::{
         in_memory_element_index::InMemoryElementIndex, in_memory_future_queue::InMemoryFutureQueue,
         in_memory_result_index::InMemoryResultIndex,
@@ -44,13 +44,13 @@ impl Store {
         }
     }
 
-    async fn query(&self, text: &str) -> ComputationQuery {
+    async fn query(&self, text: &str) -> QueryExecution {
         let functions = Arc::new(FunctionRegistry::new());
         functions.register_function("count", Function::Aggregating(Arc::new(Count {})));
         functions.register_function("sum", Function::Aggregating(Arc::new(Sum {})));
         let builder = QueryBuilder::new(text, Arc::new(CypherParser::new(functions.clone())))
             .with_function_registry(functions);
-        let resources = ComputationIndexes::try_new(
+        let resources = IndexBundle::try_new(
             IndexSet {
                 element_index: self.elements.clone(),
                 archive_index: self.elements.clone(),
@@ -64,15 +64,13 @@ impl Store {
             None,
         )
         .unwrap();
-        ComputationQuery::try_build(builder, resources)
-            .await
-            .unwrap()
+        QueryExecution::try_build(builder, resources).await.unwrap()
     }
 }
 
 struct Subject {
     store: Store,
-    query: ComputationQuery,
+    query: QueryExecution,
     rows: HashMap<u64, QueryVariables>,
 }
 
@@ -173,7 +171,7 @@ async fn invalid_input_timestamps_are_not_accepted_as_source_frontiers() {
         let error = query.process_source_change(change).await.unwrap_err();
         assert!(matches!(
             error,
-            ComputationQueryError::Evaluation(EvaluationError::InvalidSourceTime {
+            QueryExecutionError::Evaluation(EvaluationError::InvalidSourceTime {
                 timestamp: u64::MAX,
                 ..
             })
@@ -234,9 +232,7 @@ async fn corrupt_persisted_frontiers_fail_instead_of_silently_skipping_valid_inp
             .unwrap_err();
         assert!(matches!(
             error,
-            ComputationQueryError::Evaluation(EvaluationError::IndexError(
-                IndexError::CorruptedData
-            ))
+            QueryExecutionError::Evaluation(EvaluationError::IndexError(IndexError::CorruptedData))
         ));
         assert_eq!(
             store.elements.get_element(&reference).await.unwrap(),
@@ -413,7 +409,7 @@ async fn incompatible_insert_and_update_fail_before_changing_the_existing_elemen
                 .unwrap_err();
             assert!(matches!(
                 error,
-                crate::graph::ComputationQueryError::Evaluation(
+                crate::graph::QueryExecutionError::Evaluation(
                     EvaluationError::ElementKindConflict { reference, .. }
                 ) if reference == ElementReference::new("a", "one")
             ));
@@ -615,7 +611,7 @@ async fn update_setting_and_removing_one_property_fails_before_changing_state() 
         .unwrap_err();
     assert!(matches!(
         error,
-        ComputationQueryError::Evaluation(EvaluationError::InvalidSourceChange(
+        QueryExecutionError::Evaluation(EvaluationError::InvalidSourceChange(
             crate::models::SourceChangeError::ConflictingProperty { ref property, .. }
         )) if property == "note"
     ));
@@ -684,7 +680,7 @@ impl Store {
     async fn query_with_pipeline(
         &self,
         pipeline_key: crate::middleware::SourcePipelineKey,
-    ) -> ComputationQuery {
+    ) -> QueryExecution {
         let functions = Arc::new(FunctionRegistry::new());
         let mut registry = crate::middleware::MiddlewareTypeRegistry::new();
         registry.register(Arc::new(StampFactory));
@@ -704,7 +700,7 @@ impl Store {
                 builder.with_namespace_pipeline(namespace, &["stamp".to_string()])
             }
         };
-        let resources = ComputationIndexes::try_new(
+        let resources = IndexBundle::try_new(
             IndexSet {
                 element_index: self.elements.clone(),
                 archive_index: self.elements.clone(),
@@ -718,9 +714,7 @@ impl Store {
             None,
         )
         .unwrap();
-        ComputationQuery::try_build(builder, resources)
-            .await
-            .unwrap()
+        QueryExecution::try_build(builder, resources).await.unwrap()
     }
 }
 

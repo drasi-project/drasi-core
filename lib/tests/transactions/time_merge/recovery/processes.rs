@@ -3,7 +3,7 @@
 
 use super::persistent_faults::process::{write_boundary, OwnedChild, WATCHDOG};
 use super::*;
-use drasi_core::{graph::ComputationIndexProvider, interface::FailureMode};
+use drasi_core::{graph::IndexProvider, interface::FailureMode};
 use drasi_lib::{ComponentName, DrasiLib};
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::atomic::AtomicBool};
@@ -59,7 +59,7 @@ async fn output_channel(path: &Path, fault: Arc<Fault>) -> Arc<QosChannel> {
 struct Ingress(Arc<SourceAdmission>, ComponentDescriptor);
 
 #[async_trait]
-impl ComputationComponent for Ingress {
+impl Component for Ingress {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -86,7 +86,7 @@ struct Sink {
 }
 
 #[async_trait]
-impl ComputationComponent for Sink {
+impl Component for Sink {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -234,7 +234,7 @@ impl Fixture {
             .expect("construct normal merger DrasiLib");
         core.start().await.expect("start normal merger DrasiLib");
         assert_eq!(
-            core.computation_control()
+            core.graph_control()
                 .expect("normal merger graph control")
                 .desired_snapshot()
                 .id
@@ -315,7 +315,7 @@ async fn merger_child_crash_worker() {
         .unwrap_or_else(|_| {
             panic!(
                 "resume failed: {:?}",
-                fixture.core.computation_control().unwrap().observed()
+                fixture.core.graph_control().unwrap().observed()
             )
         });
         let snapshot = fixture.merger.borrow().clone();
@@ -337,7 +337,7 @@ async fn merger_child_crash_worker() {
             .collect();
         let result = json!({
             "pid": std::process::id(),
-            "graph": fixture.core.computation_control().unwrap().desired_snapshot().id.as_ref(),
+            "graph": fixture.core.graph_control().unwrap().desired_snapshot().id.as_ref(),
             "buffered": snapshot.buffered_events,
             "emitted": snapshot.emitted,
             "input_accepted": fixture.input.progress().await.unwrap().accepted,
@@ -394,7 +394,7 @@ async fn merger_child_crash_worker() {
         .unwrap_or_else(|_| {
             panic!(
                 "boundary {phase} failed: {:?}",
-                fixture.core.computation_control().unwrap().observed()
+                fixture.core.graph_control().unwrap().observed()
             )
         });
     write_boundary(
@@ -402,7 +402,7 @@ async fn merger_child_crash_worker() {
         &phase,
         fixture
             .core
-            .computation_control()
+            .graph_control()
             .unwrap()
             .desired_snapshot()
             .id

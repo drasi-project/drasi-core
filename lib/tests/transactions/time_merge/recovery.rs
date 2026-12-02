@@ -5,7 +5,7 @@ use super::*;
 use async_trait::async_trait;
 use bytes::Bytes;
 use drasi_core::{
-    graph::{ComputationTransaction, InMemoryComputationProvider},
+    graph::{InMemoryIndexProvider, Transaction},
     interface::{CheckpointKey, FailureMode},
 };
 use drasi_lib::ComponentName;
@@ -210,7 +210,7 @@ async fn configuration_changes_and_volatile_producers_are_rejected() {
     assert!(SourceTimeMergeTransformer::new_durable(
         definition(),
         schema(),
-        Arc::new(InMemoryComputationProvider)
+        Arc::new(InMemoryIndexProvider)
     )
     .await
     .is_err());
@@ -225,7 +225,7 @@ async fn durable_output_cannot_connect_to_a_volatile_pipe() {
     let source_b = source_id("b");
     let sink = component(101);
     let merger = create(directory.path(), config).await;
-    let graph = ComputationGraph::builder("merge-test")
+    let graph = Graph::builder("merge-test")
         .source(
             ComponentName::try_new("a").expect("source a name"),
             Box::new(FiniteSource::new(source_a.clone(), vec![])),
@@ -326,7 +326,7 @@ async fn corrupted_retained_snapshots_fail_closed() {
                 .create_indexes("merge-test", &definition().id)
                 .await
                 .unwrap();
-            let owner = ComputationTransaction::try_new(indexes).unwrap();
+            let owner = Transaction::try_new(indexes).unwrap();
             let store = owner.resources().checkpoint_store().unwrap();
             let key = CheckpointKey::Metadata("\0computation:source-time-merge:v1".to_owned());
             let record = store.read_checkpoint(&key).await.unwrap().unwrap();

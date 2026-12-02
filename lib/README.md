@@ -55,7 +55,7 @@ reference example does not need them.
 `--no-default-features`. It owns running components, keeps failed additions
 visible, supports dependency-aware changes and lets independent queries run in
 parallel. Sources, queries, transformers and sinks are graph components built
-by computation plugins (see [Plugin Architecture](#plugin-architecture)); there
+by plugins (see [Plugin Architecture](#plugin-architecture)); there
 is no second execution engine.
 
 `QueryBase`, `SequenceDedup` and the old JSON query-output cache have been removed;
@@ -105,7 +105,7 @@ Start with the guide for your task:
 From the drasi-core repository root, run a complete in-process example:
 
 ```bash
-cargo run --locked -p drasi-lib --example computation_runtime
+cargo run --locked -p drasi-lib --example graph_runtime
 ```
 
 Use `DrasiLib::builder()` directly: no engine-selection call is needed or
@@ -214,7 +214,7 @@ async fn main() -> anyhow::Result<()> {
 
 The [developer book](docs/developer-guide/README.md#1-run-your-first-application)
 builds a complete application this way, and
-`cargo run -p drasi-lib --example computation_runtime` runs one with an
+`cargo run -p drasi-lib --example graph_runtime` runs one with an
 application source, a query and an application sink.
 
 ---
@@ -278,8 +278,8 @@ preconstructed objects with their own UUIDs requires
 | `with_query(QueryConfig)` | Query config from `Query` builder | — |
 | `with_priority_queue_capacity(usize)` | Default event queue capacity | `10,000` |
 | `with_dispatch_buffer_capacity(usize)` | Default channel buffer size | `1,000` |
-| `with_index_provider(name, Arc<dyn ComputationIndexProvider>)` | Register a named index provider for query storage | — |
-| `with_default_index_provider(name, Arc<dyn ComputationIndexProvider>)` | Register a provider as the default query storage | In-memory |
+| `with_index_provider(name, Arc<dyn IndexProvider>)` | Register a named index provider for query storage | — |
+| `with_default_index_provider(name, Arc<dyn IndexProvider>)` | Register a provider as the default query storage | In-memory |
 | `with_configuration_store(...)` / `with_management(...)` | Persist desired configuration (see [managed configuration](docs/managed-configuration.md)) | Not persisted |
 | `build() -> Result<DrasiLib>` | Validate and construct | — |
 
@@ -679,8 +679,8 @@ let broadcast = Query::cypher(ComponentName::try_new("my-query")?)
 
 By default, query indexes are held in memory. For persistent state that
 survives restarts, register an **index provider** on the instance and select
-it from queries by name. An index provider is a `ComputationIndexProvider`:
-construct it directly (for example `RocksDbComputationProvider` from
+it from queries by name. An index provider is a `IndexProvider`:
+construct it directly (for example `RocksDbGraphIndexProvider` from
 `drasi-index-rocksdb`), or from its provider
 plugin as a host does, and pass it to `with_index_provider`. Each query opens
 its own namespace of the provider, nested under its instance, so instances
@@ -688,13 +688,13 @@ can share one provider.
 
 ```rust,ignore
 use drasi_index_rocksdb::{
-    provider::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
+    provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::{ComponentName, DrasiLib, Query, StorageBackendRef};
 use std::sync::Arc;
 
 let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
-let provider = RocksDbComputationProvider::new(
+let provider = RocksDbGraphIndexProvider::new(
     "/data/drasi-indexes",
     RocksIndexOptions::new(false, false, budget),
 );
@@ -1192,7 +1192,7 @@ Providers that start snapshot work during preparation can use
 `BootstrapTrace::current()` and call `start()` immediately before that actual
 initialization, then scope the work with its returned context. Calling this for
 replay-only preparation would create a false bootstrap trace. The
-`ComputationBootstrapProvider::bind_bootstrap_trace` hook passes the same lazy
+`SubscriberBootstrapProvider::bind_bootstrap_trace` hook passes the same lazy
 run to subscription-owned initialization; it is host-local, not an ABI frame.
 
 ### Rust API migration
@@ -1527,7 +1527,7 @@ Use `error.downcast_ref::<T>()` to inspect a graph, provider or worker error ins
 of parsing its message. `error::OperationFailures::failures()` exposes every error
 from a multi-component operation; `graph::LifecycleReportError` retains
 the complete start, stop or reconciliation report. Their standard source chain
-follows only the primary failure. `ComputationCleanupError::cleanup_error()` keeps
+follows only the primary failure. `GraphCleanupError::cleanup_error()` keeps
 the failed cleanup separate from the original rejection, while its owner remains
 available for an explicit cleanup retry. None of these errors implies rollback or
 makes retrying an external effect safe.

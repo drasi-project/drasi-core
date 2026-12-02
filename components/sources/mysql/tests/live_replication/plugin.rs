@@ -8,9 +8,8 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_host_sdk::plugins::{PluginBootstrapFactory, PluginComponentFactory, PluginLibrary};
 use drasi_lib::graph::{
-    ComponentFailure, ComponentId, ComponentSpecification, ComputationGraphBuilder,
-    ConfigurationResolver, ConfigurationValue, GraphError, GraphRevision, GraphSelection,
-    ResourceId,
+    ComponentFailure, ComponentId, ComponentSpecification, ConfigurationResolver,
+    ConfigurationValue, GraphBuilder, GraphError, GraphRevision, GraphSelection, ResourceId,
 };
 use drasi_mysql_common::replication::{
     settings::StartFrom, MySqlConfig, MySqlRetention, MySqlSourceSettings, MySqlStartPosition,
@@ -154,10 +153,7 @@ impl ConfigurationResolver for Secrets {
 /// Runs the graph `builder` (which declares the source `source` and nothing
 /// that can start successfully without it) and returns the failure the graph
 /// recorded on the source's node. The source must never start.
-pub async fn node_failure(
-    builder: ComputationGraphBuilder,
-    source: &ComponentId,
-) -> Result<ComponentFailure> {
+pub async fn node_failure(builder: GraphBuilder, source: &ComponentId) -> Result<ComponentFailure> {
     let mut graph = builder.build()?;
     let run = graph.run()?;
     let control = run.control();

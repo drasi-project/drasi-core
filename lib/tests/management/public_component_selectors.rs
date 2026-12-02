@@ -26,7 +26,7 @@ struct GatedSource {
 }
 
 #[async_trait]
-impl drasi_lib::graph::ComputationComponent for GatedSource {
+impl drasi_lib::graph::Component for GatedSource {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -80,7 +80,7 @@ async fn add_gated_source(
         gate,
     };
     Ok(core
-        .add_computation_component(
+        .add_component(
             ComponentAddition::new(
                 drasi_lib::ComponentName::try_new(name)?,
                 ConstructedComponent::source(Box::new(source)),

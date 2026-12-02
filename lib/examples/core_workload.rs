@@ -16,7 +16,7 @@ use std::{
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_core::{
-    graph::{ComputationIndexProvider, InMemoryComputationProvider},
+    graph::{InMemoryIndexProvider, IndexProvider},
     models::{Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange},
 };
 use drasi_lib::application::{ApplicationReaction, ApplicationSource, ApplicationSourceHandle};
@@ -447,7 +447,7 @@ struct PluginSink {
 macro_rules! component {
     ($type:ty) => {
         #[async_trait]
-        impl ComputationComponent for $type {
+        impl Component for $type {
             fn description(&self) -> drasi_lib::graph::ComponentDescription {
                 drasi_lib::graph::ComponentDescription::undeclared()
             }
@@ -550,9 +550,9 @@ async fn run_plugins(options: &Options) -> Result<Value> {
     } else {
         None
     };
-    let provider: Arc<dyn ComputationIndexProvider> = if let Some(directory) = &directory {
+    let provider: Arc<dyn IndexProvider> = if let Some(directory) = &directory {
         Arc::new(
-            drasi_index_rocksdb::provider::RocksDbComputationProvider::new(
+            drasi_index_rocksdb::provider::RocksDbGraphIndexProvider::new(
                 directory.path(),
                 drasi_index_rocksdb::RocksIndexOptions::new(
                     false,
@@ -562,12 +562,12 @@ async fn run_plugins(options: &Options) -> Result<Value> {
             ),
         )
     } else {
-        Arc::new(InMemoryComputationProvider)
+        Arc::new(InMemoryIndexProvider)
     };
     let factory = query_plugin()?.query_factory()?;
     let (input, receiver) = mpsc::channel(options.window);
     let (output, results) = mpsc::channel(options.window * options.queries);
-    let mut builder = ComputationGraph::builder("core-workload")
+    let mut builder = Graph::builder("core-workload")
         .source(
             ComponentName::try_new("input")?,
             Box::new(PluginSource {

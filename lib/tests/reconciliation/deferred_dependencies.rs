@@ -32,13 +32,13 @@ fn resource(value: &str) -> ResourceId {
 
 struct State(u64);
 
-struct Service {
+struct TestService {
     descriptor: ComponentDescriptor,
     starts: Arc<AtomicUsize>,
 }
 
 #[async_trait]
-impl ComputationComponent for Service {
+impl Component for TestService {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -66,7 +66,7 @@ impl ComputationComponent for Service {
 }
 
 #[async_trait]
-impl ComputationService for Service {
+impl Service for TestService {
     async fn run(&mut self) -> anyhow::Result<()> {
         std::future::pending().await
     }
@@ -149,7 +149,7 @@ impl ComponentFactory for Factory {
                 "injected constructor failure"
             )));
         }
-        Ok(ConstructedComponent::service(Box::new(Service {
+        Ok(ConstructedComponent::service(Box::new(TestService {
             descriptor: context.specification.descriptor.clone(),
             starts: self.starts.clone(),
         })))
@@ -183,7 +183,7 @@ async fn verify_late_resource() {
         let creates = Arc::new(AtomicUsize::new(0));
         let starts = Arc::new(AtomicUsize::new(0));
         let factory = Factory::new(creates.clone(), starts.clone());
-        let mut graph = ComputationGraph::empty("late-resource").expect("graph");
+        let mut graph = Graph::empty("late-resource").expect("graph");
         let run = graph.run().expect("run");
         let control = run.control();
         let (outcome, ()) = tokio::join!(run, async {
@@ -221,7 +221,7 @@ async fn verify_late_resource() {
                 .add_component(ComponentAddition::new(
                     ComponentName::try_new("independent")
                         .expect("deferred dependency fixture name"),
-                    ConstructedComponent::service(Box::new(Service {
+                    ConstructedComponent::service(Box::new(TestService {
                         descriptor: ComponentDescriptor::try_new(
                             component("independent"),
                             Vec::new(),
@@ -315,7 +315,7 @@ async fn verify_unresolved_reconstruction() {
     let ComponentConstruction::Factory(specification) = addition.definition.construction else {
         panic!("factory declaration");
     };
-    let original = ComputationGraph::builder("deferred-reconstruction")
+    let original = Graph::builder("deferred-reconstruction")
         .component(
             fixture_support::component_name(),
             specification,
@@ -439,7 +439,7 @@ async fn verify_no_failure_retry() {
     let creates = Arc::new(AtomicUsize::new(0));
     let factory = Factory::new(creates.clone(), Arc::new(AtomicUsize::new(0)));
     factory.fail.store(true, Ordering::SeqCst);
-    let mut graph = ComputationGraph::empty("constructor-failure").expect("graph");
+    let mut graph = Graph::empty("constructor-failure").expect("graph");
     let run = graph.run().expect("run");
     let control = run.control();
     let (outcome, ()) = tokio::join!(run, async {
@@ -464,7 +464,7 @@ async fn verify_no_failure_retry() {
                 .add_component(ComponentAddition::new(
                     ComponentName::try_new(name.as_str())
                         .expect("deferred dependency fixture name"),
-                    ConstructedComponent::service(Box::new(Service {
+                    ConstructedComponent::service(Box::new(TestService {
                         descriptor: ComponentDescriptor::try_new(
                             fixture_support::component_id(100 + index),
                             Vec::new(),
@@ -521,7 +521,7 @@ struct GatedProducer {
 }
 
 #[async_trait]
-impl ComputationComponent for GatedProducer {
+impl Component for GatedProducer {
     fn description(&self) -> ComponentDescription {
         ComponentDescription::undeclared()
     }
@@ -539,7 +539,7 @@ impl EnvelopeSource for GatedProducer {
 }
 
 #[async_trait]
-impl ComputationComponent for Producer {
+impl Component for Producer {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -565,7 +565,7 @@ struct Consumer {
 }
 
 #[async_trait]
-impl ComputationComponent for Consumer {
+impl Component for Consumer {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -619,20 +619,19 @@ async fn verify_late_connection(late_stream: bool) {
         envelope: GraphChangeCodec::encode_change(change.clone(), stream.clone(), 1, None)
             .expect("change"),
     };
-    let builder =
-        ComputationGraph::builder("late-connection").fixture_source(Box::new(GatedProducer {
-            descriptor: ComponentDescriptor::try_new(
-                component("producer"),
-                vec![PortDescriptor::new(
-                    output.clone(),
-                    PortDirection::Output,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )],
-            )
-            .expect("source descriptor"),
-            incoming,
-        }));
+    let builder = Graph::builder("late-connection").fixture_source(Box::new(GatedProducer {
+        descriptor: ComponentDescriptor::try_new(
+            component("producer"),
+            vec![PortDescriptor::new(
+                output.clone(),
+                PortDirection::Output,
+                GraphChangeCodec::schema().descriptor().clone(),
+                PipeRequirements::default(),
+            )],
+        )
+        .expect("source descriptor"),
+        incoming,
+    }));
     let builder = if late_stream {
         builder
     } else {
@@ -800,7 +799,7 @@ async fn verify_declared_connection_before_producer() {
         )
         .expect("consumer descriptor");
         let (send, mut receive) = tokio::sync::mpsc::channel(1);
-        let mut graph = ComputationGraph::builder("declared-connection")
+        let mut graph = Graph::builder("declared-connection")
             .fixture_sink(Box::new(Consumer {
                 descriptor: descriptor.clone(),
                 output: send.clone(),
@@ -921,7 +920,7 @@ async fn verify_declared_connection_before_producer() {
                 .add_component(ComponentAddition::new(
                     ComponentName::try_new("independent")
                         .expect("deferred dependency fixture name"),
-                    ConstructedComponent::service(Box::new(Service {
+                    ConstructedComponent::service(Box::new(TestService {
                         descriptor: ComponentDescriptor::try_new(component("independent"), vec![])
                             .expect("independent service descriptor"),
                         starts: Arc::new(AtomicUsize::new(0)),

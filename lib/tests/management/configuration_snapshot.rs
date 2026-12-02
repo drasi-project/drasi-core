@@ -13,13 +13,13 @@
 // limitations under the License.
 
 use crate::support as fixture_support;
-use crate::support::computation as computation_support;
+use crate::support::graph_fixtures as graph_support;
 use crate::support::query as query_support;
 use fixture_support::lifecycle_contexts;
 
 use async_trait::async_trait;
-use computation_support::component as id;
 use drasi_lib::{graph::*, DrasiLib, Query};
+use graph_support::component as id;
 use serde_json::json;
 use std::{
     collections::BTreeMap,
@@ -50,7 +50,7 @@ impl Configured {
 }
 
 #[async_trait]
-impl ComputationComponent for Configured {
+impl Component for Configured {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         drasi_lib::graph::ComponentDescription::undeclared()
     }
@@ -96,7 +96,7 @@ impl drasi_lib::graph::ComponentManagement for Configured {
 }
 
 #[async_trait]
-impl ComputationService for Configured {
+impl Service for Configured {
     async fn run(&mut self) -> anyhow::Result<()> {
         self.entered.notify_one();
         std::future::pending().await
@@ -134,7 +134,7 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
         .await
         .expect("registered fixture factory");
     let handle = core
-        .create_computation_component(factory.definition("plugin", "private-property-value"))
+        .create_component(factory.definition("plugin", "private-property-value"))
         .await
         .expect("declaration");
     handle.wait_created().await.expect("creation");
@@ -178,13 +178,11 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
         .unwrap();
 
     let before = reads.load(Ordering::SeqCst);
-    let snapshot = tokio::time::timeout(
-        Duration::from_secs(5),
-        core.snapshot_computation_configuration(),
-    )
-    .await
-    .expect("configuration export must not await a processing boundary")
-    .expect("configuration");
+    let snapshot =
+        tokio::time::timeout(Duration::from_secs(5), core.snapshot_graph_configuration())
+            .await
+            .expect("configuration export must not await a processing boundary")
+            .expect("configuration");
     assert_eq!(snapshot.version, 2);
     assert_eq!(snapshot.instance.instance_id, "configuration-owner");
     assert_eq!(snapshot.instance.queries[0].config.query, "RETURN 1");
@@ -223,10 +221,7 @@ async fn instance_snapshot_covers_configured_and_graph_components_without_pausin
         before,
         "export reads a coherent publication"
     );
-    let inspected = format!(
-        "{:?}",
-        core.computation_control().unwrap().inspector().topology()
-    );
+    let inspected = format!("{:?}", core.graph_control().unwrap().inspector().topology());
     assert!(!inspected.contains("private-property-value"));
     let encoded = serde_json::to_string(&snapshot).expect("encode privileged configuration");
     let decoded: InstanceConfigurationSnapshot = serde_json::from_str(&encoded).expect("decode");
@@ -375,7 +370,7 @@ impl ComponentFactory for Factory {
 async fn factory_definition_survives_creation_failure_and_exports_without_an_instance() {
     let factory = Arc::new(Factory::new(true));
     let definition = factory.specification("retain-me");
-    let mut graph = ComputationGraph::builder("failed-config")
+    let mut graph = Graph::builder("failed-config")
         .component(
             drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
             definition.clone(),
@@ -417,7 +412,7 @@ async fn factory_definition_survives_creation_failure_and_exports_without_an_ins
         RealizationState::CreationFailed
     );
     let definition = factory.specification_for(assigned.clone(), "retain-me");
-    let snapshot = core.snapshot_computation_configuration().await.unwrap();
+    let snapshot = core.snapshot_graph_configuration().await.unwrap();
     let captured = snapshot.graph_components.as_ref().unwrap();
     assert!(matches!(
         &captured.configurations[&assigned],
@@ -433,7 +428,7 @@ async fn factory_definition_survives_creation_failure_and_exports_without_an_ins
 #[tokio::test]
 async fn in_place_configuration_changes_publish_with_the_new_revision_not_old_snapshots() {
     let factory = Arc::new(Factory::new(false));
-    let mut graph = ComputationGraph::builder("updates")
+    let mut graph = Graph::builder("updates")
         .component(
             drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
             factory.specification("before"),
@@ -520,7 +515,7 @@ async fn builtin_config_getters_preserve_definitions_and_do_not_include_processi
 fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resources() {
     let resource = ResourceId::try_new("indexes").unwrap();
     let recipe = json!({"kind":"rocksdbIndexes","path":"data/plugin"});
-    let graph = ComputationGraph::builder("resource-config")
+    let graph = Graph::builder("resource-config")
         .service(
             drasi_lib::ComponentName::try_new("service").expect("fixture component name"),
             Box::new(Configured::new(id(432), "value")),
@@ -541,7 +536,7 @@ fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resourc
     let encoded = exported.topology.to_json().unwrap();
     let decoded = DesiredTopology::from_json(&encoded).unwrap();
     assert_eq!(decoded.resource_configurations[&resource], recipe);
-    assert!(ComputationGraph::builder("undeclared")
+    assert!(Graph::builder("undeclared")
         .service(
             drasi_lib::ComponentName::try_new("service").expect("fixture component name"),
             Box::new(Configured::new(id(432), "value"))
@@ -556,7 +551,7 @@ fn resource_recipes_roundtrip_with_desired_topology_and_require_declared_resourc
 fn opaque_components_export_an_explicit_configuration_error_not_an_empty_configuration() {
     struct Opaque(ComponentDescriptor);
     #[async_trait]
-    impl ComputationComponent for Opaque {
+    impl Component for Opaque {
         fn description(&self) -> drasi_lib::graph::ComponentDescription {
             drasi_lib::graph::ComponentDescription::undeclared()
         }
@@ -566,12 +561,12 @@ fn opaque_components_export_an_explicit_configuration_error_not_an_empty_configu
         drasi_lib::passive_component_lifecycle!();
     }
     #[async_trait]
-    impl ComputationService for Opaque {
+    impl Service for Opaque {
         async fn run(&mut self) -> anyhow::Result<()> {
             std::future::pending().await
         }
     }
-    let graph = ComputationGraph::builder("opaque")
+    let graph = Graph::builder("opaque")
         .service(
             drasi_lib::ComponentName::try_new("opaque").expect("fixture component name"),
             Box::new(Opaque(
@@ -597,7 +592,7 @@ async fn resource_recipes_survive_component_updates_but_never_follow_a_rebound_p
     let factory = Arc::new(Factory::new(false));
     let resource = ResourceId::try_new("provider").unwrap();
     let recipe = json!({"kind":"example","setting":"old-provider"});
-    let mut graph = ComputationGraph::builder("provider-recipes")
+    let mut graph = Graph::builder("provider-recipes")
         .component(
             drasi_lib::ComponentName::try_new("configured").expect("fixture component name"),
             factory.specification("before"),

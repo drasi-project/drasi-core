@@ -215,7 +215,7 @@ impl std::error::Error for BlockingFailures {
 }
 
 #[async_trait::async_trait]
-impl super::ComputationResourceCleanup for BlockingScope {
+impl super::BundleCleanup for BlockingScope {
     fn cancel(&self) {
         BlockingScope::cancel(self);
     }
