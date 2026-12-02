@@ -29,7 +29,7 @@ mod rest;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
@@ -105,7 +105,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
 /// journal factories require durable progress; the others keep none.
 pub fn describe(
     mode: Mode,
-    descriptor: &drasi_contracts::ComponentDescriptor,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
 ) -> drasi_plugin_sdk::contracts::ComponentDescription {
     use drasi_sqlite_common::execution::SqliteProgress;
     let description = drasi_sqlite_common::execution::description(
@@ -130,7 +130,7 @@ pub fn describe(
 /// admits no live write before its coordinated snapshot.
 pub fn describe_configuration(
     config: &SourceConfig,
-    descriptor: &drasi_contracts::ComponentDescriptor,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
 ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
     let keys: Vec<drasi_sqlite_common::TableKey> = config.settings.table_keys.clone();
     let description = describe(config.mode, descriptor).with_element_identity(

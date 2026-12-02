@@ -31,9 +31,13 @@
 use crate::rows::RowEmission;
 use crate::whole::WholeEmission;
 use anyhow::{Context, Result};
-use drasi_contracts::pause::{PauseGate, PauseState};
-use drasi_contracts::reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection};
-use drasi_contracts::{OutputEnvelope, SourceProgressUpdates, SourceTransactionError, StreamId};
+use drasi_plugin_sdk::contracts::pause::{PauseGate, PauseState};
+use drasi_plugin_sdk::contracts::reconnect::{
+    reconnect_loop, Reconnect, ReconnectStatus, Reconnection,
+};
+use drasi_plugin_sdk::contracts::{
+    OutputEnvelope, SourceProgressUpdates, SourceTransactionError, StreamId,
+};
 use drasi_postgres_common::{
     decoder::PgOutputDecoder,
     protocol::BackendMessage,

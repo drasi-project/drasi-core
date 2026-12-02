@@ -13,11 +13,11 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_network_common::client_tls::ClientTls;
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, DeliveryHandler, DeliveryItem, EnvelopeCodec, GraphChangeCodec,
     PermanentFailurePolicy,
 };
-use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleError, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,

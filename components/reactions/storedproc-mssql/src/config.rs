@@ -10,10 +10,10 @@
 //! `configuration()` is the persistence hook.
 
 use anyhow::{bail, ensure, Result};
-use drasi_contracts::{
+use drasi_network_common::client_tls::ClientTls;
+use drasi_plugin_sdk::contracts::{
     DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
 };
-use drasi_network_common::client_tls::ClientTls;
 use drasi_reaction_common::{OperationType, RouteTemplates};
 pub use drasi_storedproc_common::cursor::ProgressTable;
 use drasi_storedproc_common::{settings, Commands};
@@ -129,7 +129,7 @@ impl MsSqlStoredProcConfig {
             Field::new("maxStreams", Integer, false, "Delivery streams this reaction may keep in the progress table (one per producer output).").default(DEFAULT_MAX_STREAMS).minimum(1).maximum(MAX_MAX_STREAMS as u64),
             Field::new("deliveryGuarantee", String, false, "exactlyOnce accepts only producers with a durable output identity (for example persistent queries). atLeastOnce also accepts producers with a volatile identity (for example in-memory queries): their outputs are delivered at least once, deduplicated within one producer run, and not resumed across a process restart. An incompatible producer is refused when the edge is configured.").default(json!(DeliveryGuarantee::ExactlyOnce)).allowed([json!(DeliveryGuarantee::ExactlyOnce), json!(DeliveryGuarantee::AtLeastOnce)]),
             Field::on_permanent_failure(),
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming edge is accepted; an unaliased output is named after its producing component. Routes match the alias.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming edge is accepted; an unaliased output is named after its producing component. Routes match the alias.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("routes", Object, false, "Per-output-alias command templates: {alias: {added?, updated?, deleted?: {template}}}. A route may also name the last dotted segment of an alias.").default(json!({})),
             Field::new("defaultTemplate", Object, false, "Command templates used when no route matches: {added?, updated?, deleted?: {template}}. At least one template must be configured across routes and defaultTemplate."),
             Field::new("commandTimeoutMs", Integer, false, "Deadline for each server round trip of a delivery statement (never for a whole input). An expired command drops the connection.").default(DEFAULT_COMMAND_TIMEOUT_MS).minimum(1).maximum(MAX_COMMAND_TIMEOUT_MS),

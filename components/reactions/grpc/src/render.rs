@@ -13,8 +13,8 @@
 //! fallback to the canonical payload (D-5).
 
 use anyhow::{Context, Result};
-use drasi_contracts::{ChangeNotification, ChangeRoute};
 use drasi_grpc_common::output::config::{GrpcRoute, GrpcRouting};
+use drasi_plugin_sdk::contracts::{ChangeNotification, ChangeRoute};
 use drasi_reaction_common::TemplateSpec;
 use drasi_template_common::{change_context, Templates};
 use serde_json::Value;
@@ -146,7 +146,9 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{ComponentId, InputBinding, OutputEndpoint, PortId, StreamId};
+    use drasi_plugin_sdk::contracts::{
+        ComponentId, InputBinding, OutputEndpoint, PortId, StreamId,
+    };
 
     #[test]
     fn routes_fall_back_per_operation_and_validate_with_the_same_rule() -> Result<()> {
@@ -185,7 +187,7 @@ mod tests {
         );
         assert_eq!(body("other", ChangeRoute::Updated), None);
 
-        let outputs = drasi_contracts::ReactionOutputs::from_inputs(
+        let outputs = drasi_plugin_sdk::contracts::ReactionOutputs::from_inputs(
             &[InputBinding {
                 input_port: PortId::try_new("in")?,
                 output: OutputEndpoint::new(

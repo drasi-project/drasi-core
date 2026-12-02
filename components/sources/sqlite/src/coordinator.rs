@@ -21,7 +21,7 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapProtocol, BootstrapSnapshot, BootstrapState,
     BootstrapWatermark, ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };

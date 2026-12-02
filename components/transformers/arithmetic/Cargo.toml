@@ -20,8 +20,6 @@ kind = "transformer-arithmetic"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
-drasi-core-types = { workspace = true }
-drasi-contracts = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }

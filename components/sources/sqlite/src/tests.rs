@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
     ComponentId, PortDirection, StreamId,
 };
-use drasi_contracts::{ComponentRole, ImplementationIdentity};
+use drasi_plugin_sdk::contracts::{ComponentRole, ImplementationIdentity};
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
@@ -341,7 +341,7 @@ async fn drain_timeout_keeps_ownership_and_abort_rolls_back() {
         table_keys: Vec::new(),
         output: SqliteOutput::Changes,
         replay: None,
-        transactions: drasi_contracts::SourceTransactionLimits {
+        transactions: drasi_plugin_sdk::contracts::SourceTransactionLimits {
             max_changes: std::num::NonZeroUsize::new(64).expect("limit"),
             max_bytes: std::num::NonZeroUsize::new(1 << 20).expect("limit"),
             max_duration_ms: std::num::NonZeroU64::new(60_000).expect("deadline"),

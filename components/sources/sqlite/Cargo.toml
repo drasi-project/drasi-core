@@ -22,9 +22,7 @@ abi-version = "0.1.0"
 kind = "source-sqlite"
 
 [dependencies]
-drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
-drasi-core-types.workspace = true
 drasi-sqlite-common = { workspace = true, features = ["rest"] }
 drasi-network-common = { workspace = true, features = ["listener"] }
 anyhow = "1"

@@ -23,8 +23,6 @@ kind = "source-otel"
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["ingress", "grpc-listener"] }
-drasi-contracts = { workspace = true }
-drasi-core-types = { workspace = true }
 anyhow = "1"
 log = "0.4"
 async-trait = "0.1"

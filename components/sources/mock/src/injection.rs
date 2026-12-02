@@ -10,8 +10,8 @@
 //! library. Injected changes are emitted before generated ones. The source
 //! accepts them only while it is started and not paused.
 
-use drasi_contracts::ComponentId;
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::contracts::ComponentId;
+use drasi_plugin_sdk::types::models::SourceChange;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::{mpsc, watch};

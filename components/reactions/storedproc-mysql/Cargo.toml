@@ -22,7 +22,6 @@ abi-version = "0.1.0"
 kind = "reaction-storedproc-mysql"
 
 [dependencies]
-drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-storedproc-common.workspace = true
 drasi-mysql-common = { workspace = true, features = ["storedproc"] }

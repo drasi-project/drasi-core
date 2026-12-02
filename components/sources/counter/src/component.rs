@@ -7,11 +7,11 @@ use drasi_plugin_sdk::{
 };
 
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
     ContextEntry, ContextValue, GraphChangeCodec, OutputEnvelope, PortId, StreamId,
 };
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::{

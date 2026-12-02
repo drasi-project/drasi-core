@@ -421,7 +421,8 @@ async fn retry_after_beyond_the_budget_stops_retrying() -> Result<()> {
     assert_eq!(server.state.requests().len(), 1);
     // The graph retries the input in place no sooner than the receiver asked.
     assert_eq!(
-        drasi_contracts::delivery_failure_class(&error).and_then(|class| class.retry_after()),
+        drasi_plugin_sdk::contracts::delivery_failure_class(&error)
+            .and_then(|class| class.retry_after()),
         Some(Duration::from_secs(30)),
         "{error:#}"
     );
@@ -645,7 +646,8 @@ async fn routes_fall_back_per_operation_and_validate_with_the_same_rule() -> Res
 }
 
 fn permanent(error: &anyhow::Error) -> bool {
-    drasi_contracts::delivery_failure_class(error).is_some_and(|class| class.is_permanent())
+    drasi_plugin_sdk::contracts::delivery_failure_class(error)
+        .is_some_and(|class| class.is_permanent())
 }
 
 fn batch_config(server: &Server, extra: Value) -> Value {

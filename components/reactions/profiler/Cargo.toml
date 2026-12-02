@@ -20,8 +20,6 @@ kind = "reaction-profiler"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
-drasi-contracts = { workspace = true }
-drasi-core-types = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 log = "0.4"

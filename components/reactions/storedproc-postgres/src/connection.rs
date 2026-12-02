@@ -6,8 +6,8 @@
 use crate::config::{PostgresStoredProcConfig, TlsMode};
 use anyhow::Context;
 use async_trait::async_trait;
-use drasi_contracts::{workers::spawn_component_worker, SecretString};
 use drasi_network_common::client_tls::ServerVerification;
+use drasi_plugin_sdk::contracts::{workers::spawn_component_worker, SecretString};
 pub use drasi_postgres_common::storedproc::session::ConnectError;
 use drasi_postgres_common::storedproc::session::{Driver, PgSession};
 use drasi_storedproc_common::driver::Connector;

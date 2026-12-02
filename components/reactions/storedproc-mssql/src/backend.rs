@@ -13,8 +13,8 @@ use crate::{
     MSSQL_STOREDPROC,
 };
 use anyhow::{ensure, Result};
-use drasi_contracts::ReactionOutputs;
 use drasi_mssql_common::sql::RenderedCommand;
+use drasi_plugin_sdk::contracts::ReactionOutputs;
 use drasi_plugin_sdk::{config::Schema, update_planning::BoundaryPlanner, Credentials};
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::{Settings, StoredProcBackend};

@@ -3,14 +3,14 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_middleware_common::{Mode, Pipeline};
+use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, GraphChangeCodec, GraphProducerIdentity,
     GraphProducerProgress, InputBinding, InputEnvelope, OutputCursor, OutputEnvelope,
     OutputReadError, OutputReaders, PortId, StateProjector, StreamId,
 };
-use drasi_core_types::models::{SourceChange, SourceMiddlewareConfig};
-use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
+use drasi_plugin_sdk::types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_plugin_sdk::{PluginComponent, PluginInputBindings, PluginTransformer};
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -70,7 +70,10 @@ impl StateProjector for Mapping {
     }
 
     async fn project(&self, batch: ChangeEnvelope) -> Result<ChangeEnvelope, OutputReadError> {
-        drasi_contracts::validate_state_batch(&batch, GraphChangeCodec::schema().descriptor())?;
+        drasi_plugin_sdk::contracts::validate_state_batch(
+            &batch,
+            GraphChangeCodec::schema().descriptor(),
+        )?;
         let rows = self.apply(&batch).await.map_err(OutputReadError::Failed)?;
         GraphChangeCodec::encode_changes(
             &rows,

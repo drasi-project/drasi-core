@@ -7,9 +7,9 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
-use drasi_contracts::ElementImage;
-use drasi_core_types::models::{Element, ElementReference, SourceChange};
+use drasi_plugin_sdk::contracts::ElementImage;
 use drasi_plugin_sdk::transformer::{self, StateStore};
+use drasi_plugin_sdk::types::models::{Element, ElementReference, SourceChange};
 use serde::{Deserialize, Serialize};
 
 use crate::mapping::Mapper;

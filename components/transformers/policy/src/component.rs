@@ -6,12 +6,12 @@
 
 use anyhow::{bail, ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, ElementImage, ElementPatch, GraphChangeCodec,
     GraphProducerIdentity, GraphProducerProgress, InputEnvelope, OutputEnvelope, OutputReaders,
     PortId, SystemMetadata,
 };
-use drasi_core_types::models::{Element, ElementReference, SourceChange};
+use drasi_plugin_sdk::types::models::{Element, ElementReference, SourceChange};
 use drasi_plugin_sdk::{
     lifecycle::{
         ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
@@ -183,7 +183,7 @@ impl PolicyTransformer {
         }
         self.sequence = sequence;
         Ok(OutputEnvelope {
-            execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
+            execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
             port: PortId::try_new("out")?,
             envelope,
         })
@@ -403,7 +403,7 @@ impl PluginManagement for PolicyTransformer {
         if self.inputs.len() as u64 > proposed.max_retained_inputs {
             return Ok(Assessment::supported(
                 UpdateBoundary::Replace,
-                drasi_contracts::ComponentUpdateData::Preserve,
+                drasi_plugin_sdk::contracts::ComponentUpdateData::Preserve,
             ));
         }
         Ok(assessment)

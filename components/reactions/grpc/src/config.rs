@@ -8,8 +8,6 @@
 //! defaults the constructor applies.
 
 use anyhow::{ensure, Context, Result};
-pub use drasi_contracts::PermanentFailurePolicy;
-use drasi_contracts::{OutputAliases, ReactionOutputs};
 pub use drasi_grpc_common::output::config::{GrpcRoute, GrpcRouting, OutputFormat};
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
@@ -18,6 +16,8 @@ use drasi_network_common::config::{
     duration, normalized_headers, timeout_ms, SecretString, MAX_RETRIES, RESERVED_HEADERS,
 };
 use drasi_network_common::retry::{DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS};
+pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
+use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -154,7 +154,7 @@ impl GrpcReactionConfig {
         use serde_json::json;
         let retries_max = MAX_RETRIES as u64;
         Schema::new([
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()),
             Field::new("tlsDomainName", String, false, "Server name verified against the receiver certificate instead of the endpoint host. Requires a TLS endpoint."),
             Field::new("metadata", Object, false, "ASCII gRPC request metadata (name to value), sent as headers and in the request's metadata map. Names are case-insensitive; x-drasi-component, x-drasi-port and x-drasi-delivery-id are supplied automatically and may not be set.").default(json!({})),

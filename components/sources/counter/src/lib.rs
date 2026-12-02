@@ -4,7 +4,7 @@
 
 mod component;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,

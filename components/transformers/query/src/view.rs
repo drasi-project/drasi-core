@@ -7,7 +7,7 @@
 use std::sync::{Arc, RwLockReadGuard};
 
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     OutputCursor, OutputReadError, OutputReplay, OutputSnapshot, QueryDescription,
     QueryHistoryError, QueryOutputObservation, QueryOutputView, QueryRecoveryHead,
     QueryRecoveryIdentity, QueryRecoveryReader, QueryRecoveryView, QueryResultSnapshot,

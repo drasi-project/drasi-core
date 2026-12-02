@@ -6,18 +6,18 @@
 //! instead of hanging.
 
 use super::*;
-use drasi_contracts::{
-    lifecycle::LifecycleErrorKind, SourceProgressKey, SourceProgressProvider,
-    SourceProgressSnapshot, SourceProgressUpdates,
-};
-use drasi_core_types::interface::SourceCheckpoint;
 use drasi_mssql_common::cdc::{
     memory::{lsn, MemoryDatabase},
     Cursor,
 };
+use drasi_plugin_sdk::contracts::{
+    lifecycle::LifecycleErrorKind, SourceProgressKey, SourceProgressProvider,
+    SourceProgressSnapshot, SourceProgressUpdates,
+};
 use drasi_plugin_sdk::lifecycle::CancellationToken;
 use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_plugin_sdk::lifecycle::{DisposeReason, OperationScope, StateIntent};
+use drasi_plugin_sdk::types::interface::SourceCheckpoint;
 use serde_json::json;
 use std::future::Future;
 use tokio::sync::watch;
@@ -406,8 +406,8 @@ async fn transport_failures_reconnect_without_loss_and_permanent_failures_do_not
     let error = step(f.source.next()).await.unwrap_err();
     assert!(
         matches!(
-            drasi_contracts::source_failure(&error),
-            Some(drasi_contracts::SourceFailure::SchemaChanged(_))
+            drasi_plugin_sdk::contracts::source_failure(&error),
+            Some(drasi_plugin_sdk::contracts::SourceFailure::SchemaChanged(_))
         ),
         "{error:#}"
     );

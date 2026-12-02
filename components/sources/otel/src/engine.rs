@@ -21,9 +21,9 @@
 use crate::config::Projection;
 use crate::projection::MapOutcome;
 use crate::state::{delete_change, groups, GroupOutcome, GroupUndo, ProjectionState};
-use drasi_core_types::models::SourceChange;
 use drasi_network_common::ingress::IngressErrorKind;
 use drasi_network_common::ingress::{Ingress, IngressError, Live};
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::ComponentStateService;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::Mutex;

@@ -21,14 +21,14 @@ fn defaults_are_published_and_applied() -> Result<()> {
     assert_eq!(config.max_streams, DEFAULT_MAX_STREAMS);
     assert_eq!(
         config.delivery_guarantee,
-        drasi_contracts::DeliveryGuarantee::ExactlyOnce
+        drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce
     );
     assert_eq!(config.command_timeout_ms, DEFAULT_COMMAND_TIMEOUT_MS);
     assert_eq!(config.connect_timeout_ms, DEFAULT_CONNECT_TIMEOUT_MS);
     assert_eq!(config.shutdown_timeout_ms, DEFAULT_SHUTDOWN_TIMEOUT_MS);
     assert_eq!(
         config.on_permanent_failure,
-        drasi_contracts::PermanentFailurePolicy::Stall
+        drasi_plugin_sdk::contracts::PermanentFailurePolicy::Stall
     );
 
     let details = MsSqlStoredProcFactory.configuration().details();

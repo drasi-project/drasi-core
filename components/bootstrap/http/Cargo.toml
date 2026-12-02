@@ -22,8 +22,6 @@ kind = "bootstrap-http"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
-drasi-contracts = { workspace = true }
-drasi-core-types = { workspace = true }
 drasi-http-common = { workspace = true, features = ["bootstrap"] }
 drasi-network-common = { workspace = true, features = ["http-client"] }
 anyhow = "1"

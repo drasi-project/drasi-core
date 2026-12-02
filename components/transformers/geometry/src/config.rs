@@ -4,7 +4,7 @@
 //! Geometry transformer configuration, validation and update planning.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_contracts::StreamId;
+use drasi_plugin_sdk::contracts::StreamId;
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType, transformer};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

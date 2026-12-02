@@ -5,7 +5,7 @@
 //! its decision element.
 
 use anyhow::{anyhow, Result};
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue,
 };
 use serde_json::{json, Map, Value};

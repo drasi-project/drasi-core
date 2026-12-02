@@ -8,15 +8,15 @@
 use crate::config::{self, MockSourceConfig};
 use crate::generator::{self, Generator, TickTime};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, GraphChangeCodec, OutputEnvelope, PortId, SourceSchemaReader,
 };
-use drasi_core_types::models::SourceChange;
-use drasi_core_types::schema::SourceSchema;
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, LifecycleError, LifecycleResult, PauseContext,
     ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::types::models::SourceChange;
+use drasi_plugin_sdk::types::schema::SourceSchema;
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement, PluginSource,
 };

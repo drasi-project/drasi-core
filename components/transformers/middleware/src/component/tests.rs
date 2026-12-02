@@ -2,9 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::ComponentId;
-use drasi_core_types::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
+use drasi_plugin_sdk::contracts::ComponentId;
 use drasi_plugin_sdk::testing::contexts;
+use drasi_plugin_sdk::types::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference,
+};
 use drasi_plugin_sdk::Factory;
 use serde_json::{json, Value};
 

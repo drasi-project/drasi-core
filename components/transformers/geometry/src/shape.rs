@@ -4,7 +4,7 @@
 //! Reading and validating planar geometries from element properties.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_core_types::models::{ElementPropertyMap, ElementValue};
+use drasi_plugin_sdk::types::models::{ElementPropertyMap, ElementValue};
 use geo::{
     BoundingRect, Coord, Geometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point,
     Polygon, Rect, Validation,

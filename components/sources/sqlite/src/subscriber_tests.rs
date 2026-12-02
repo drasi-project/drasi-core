@@ -13,12 +13,12 @@ use crate::{
     engine_tests::{Owner, SOURCE_ID},
 };
 use bytes::Bytes;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     workers::WorkerCleanupError, BootstrapPreparation, BootstrapState, BootstrapWatermark,
     ChangeEnvelope, ComponentId, SourceCatchUp, SourceProgressKey, SourceProgressProvider,
     SourceProgressSnapshot, SourceProgressUpdates, SourceProgressView, SourceTransactionCodec,
 };
-use drasi_core_types::{
+use drasi_plugin_sdk::types::{
     interface::{SourceCheckpoint, StorageDurability},
     models::ElementValue,
 };
@@ -218,7 +218,7 @@ async fn stop(source: &mut SqliteSource) -> Result<()> {
 
 /// The journal sequence of a transaction envelope, live or caught up.
 fn sequence(envelope: &ChangeEnvelope) -> Result<u64> {
-    let limits = drasi_contracts::SourceTransactionLimits {
+    let limits = drasi_plugin_sdk::contracts::SourceTransactionLimits {
         max_changes: std::num::NonZeroUsize::new(8).expect("limit"),
         max_bytes: std::num::NonZeroUsize::new(65536).expect("limit"),
         max_duration_ms: std::num::NonZeroU64::new(2000).expect("deadline"),
@@ -338,7 +338,7 @@ fn rows(changes: &[ChangeEnvelope]) -> Result<Vec<(i64, String)>> {
     let mut rows = Vec::new();
     for change in changes {
         for change in GraphChangeCodec::decode_changes(change)? {
-            let drasi_core_types::models::SourceChange::Insert { element } = change else {
+            let drasi_plugin_sdk::types::models::SourceChange::Insert { element } = change else {
                 anyhow::bail!("a snapshot holds only inserts");
             };
             let properties = element.properties();

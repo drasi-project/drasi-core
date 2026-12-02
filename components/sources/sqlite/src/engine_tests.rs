@@ -6,14 +6,14 @@
 //! fencing.
 
 use super::*;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
     workers::WorkerCleanupError,
     ComponentId, OutputEnvelope, SourceProgressProvider, SourceProgressSnapshot,
     SourceProgressUpdates, SourceProgressView, SourceTransactionCodec, SourceTransactionLimits,
     StreamId,
 };
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
     lifecycle::{StartContext, StopContext},
     PluginComponent, PluginSource,
@@ -244,7 +244,7 @@ fn cursor_order_validates_journal_epochs_and_logical_positions() -> Result<()> {
         .context("journal ordering rule")?;
     assert_eq!(
         declared.key(),
-        &drasi_contracts::SourceProgressKey::Source(source_id())
+        &drasi_plugin_sdk::contracts::SourceProgressKey::Source(source_id())
     );
     assert!(declared.is_after(&next, &first)?);
     Ok(())
@@ -476,7 +476,7 @@ async fn all_shadowed_rowid_aliases_require_explicit_keys() -> Result<()> {
 }
 
 async fn keyless_rowids() -> Result<()> {
-    use drasi_core_types::models::Element;
+    use drasi_plugin_sdk::types::models::Element;
     for mode in [SqliteOutput::Changes, SqliteOutput::Transactions] {
         let settings = config(mode);
         let limits = settings.transactions;
@@ -1102,8 +1102,8 @@ async fn a_journal_source_re_reads_for_a_returning_subscriber() -> Result<()> {
         let mut pinned = ready.clone();
         pinned.reread_generation = 1;
         pinned.checkpoints.insert(
-            drasi_contracts::SourceProgressKey::Source(source_id()),
-            drasi_core_types::interface::SourceCheckpoint::new(
+            drasi_plugin_sdk::contracts::SourceProgressKey::Source(source_id()),
+            drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
                 1,
                 Some(journal::identity(epoch, 1)?),
             ),
@@ -1138,10 +1138,10 @@ async fn a_journal_source_re_reads_for_a_returning_subscriber() -> Result<()> {
     Ok(())
 }
 
-fn after(epoch: uuid::Uuid, sequence: u64) -> Result<drasi_contracts::SourceCatchUp> {
-    Ok(drasi_contracts::SourceCatchUp::new(
+fn after(epoch: uuid::Uuid, sequence: u64) -> Result<drasi_plugin_sdk::contracts::SourceCatchUp> {
+    Ok(drasi_plugin_sdk::contracts::SourceCatchUp::new(
         source_id(),
-        &drasi_core_types::interface::SourceCheckpoint::new(
+        &drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
             sequence,
             Some(journal::identity(epoch, sequence)?),
         ),

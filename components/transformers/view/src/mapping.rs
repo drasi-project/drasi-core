@@ -3,8 +3,8 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_core_types::models::Element;
 use drasi_middleware_common::Pipeline;
+use drasi_plugin_sdk::types::models::Element;
 
 /// Maps one complete input image to its projected images. The shared
 /// middleware pipeline is the production mapper; tests substitute others.

@@ -11,13 +11,13 @@
 
 use anyhow::Result;
 use bytes::Bytes;
-use drasi_contracts::DeliveryFailure;
 use drasi_network_common::{
     client_tls::ClientTls,
     config::{sanitize, DELIVERY_ID_HEADER},
     http_client::{self, HttpVersion},
     retry::{parse_retry_after, Retry, RetryPolicy},
 };
+use drasi_plugin_sdk::contracts::DeliveryFailure;
 use reqwest::{header::HeaderMap, Method, StatusCode};
 use std::time::Duration;
 

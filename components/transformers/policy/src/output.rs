@@ -5,11 +5,11 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ElementImage, GraphChangeCodec, GraphProducerIdentity, OutputCursor, OutputReadError,
     OutputSnapshot, SnapshotProvider,
 };
-use drasi_core_types::models::{Element, ElementReference};
+use drasi_plugin_sdk::types::models::{Element, ElementReference};
 use std::{
     collections::HashMap,
     sync::{Arc, RwLock, Weak},

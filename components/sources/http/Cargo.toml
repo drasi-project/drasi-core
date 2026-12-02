@@ -21,8 +21,6 @@ kind = "source-http"
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["http-source"] }
-drasi-contracts = { workspace = true }
-drasi-core-types = { workspace = true }
 drasi-http-common = { workspace = true, features = ["webhook"] }
 anyhow = "1"
 log = "0.4"

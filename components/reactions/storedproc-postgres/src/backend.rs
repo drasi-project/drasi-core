@@ -11,7 +11,7 @@ use crate::{
     management, POSTGRES_STOREDPROC,
 };
 use anyhow::Result;
-use drasi_contracts::ReactionOutputs;
+use drasi_plugin_sdk::contracts::ReactionOutputs;
 use drasi_plugin_sdk::{config::Schema, update_planning::BoundaryPlanner, Credentials};
 use drasi_postgres_common::storedproc::session::{qualified, PgSession};
 use drasi_reaction_common::OperationType;

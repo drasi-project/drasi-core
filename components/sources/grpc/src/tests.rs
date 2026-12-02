@@ -129,7 +129,7 @@ fn conformance() -> SourceConformance<'static> {
 async fn started(configuration: Value) -> Result<Box<dyn PluginSource>> {
     let mut source = create_source(
         &GrpcSourceFactory,
-        &drasi_contracts::ComponentId::try_new(ID)?,
+        &drasi_plugin_sdk::contracts::ComponentId::try_new(ID)?,
         configuration,
     )?;
     source.initialize(&contexts::initialize()).await?;
@@ -445,7 +445,7 @@ async fn tls_and_mutual_tls_listeners() -> Result<()> {
 
 #[test]
 fn unauthenticated_non_loopback_listeners_are_refused_at_construction() -> Result<()> {
-    let id = drasi_contracts::ComponentId::try_new(ID)?;
+    let id = drasi_plugin_sdk::contracts::ComponentId::try_new(ID)?;
     assert!(create_source(
         &GrpcSourceFactory,
         &id,

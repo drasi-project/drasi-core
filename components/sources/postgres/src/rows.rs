@@ -14,12 +14,12 @@
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     exchange::{SourceEvent, SourceEventWrapper},
     GraphChangeCodec, OutputEnvelope, PortId, SourceProgressSnapshot, SourceTransactionLimits,
     StreamId,
 };
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_postgres_common::{
     replication::{
         rows::{compare_row_positions, row_checkpoint, RowPosition},
@@ -41,7 +41,7 @@ use tokio::time::Instant;
 /// cannot be ordered.
 pub(crate) struct RowPositionComparator;
 
-impl drasi_contracts::InputPositionComparator for RowPositionComparator {
+impl drasi_plugin_sdk::contracts::InputPositionComparator for RowPositionComparator {
     fn is_after(&self, event: &[u8], handled: &[u8]) -> Result<bool> {
         let event: RowPosition = serde_json::from_slice(event)?;
         let handled: RowPosition = serde_json::from_slice(handled)?;
@@ -52,12 +52,14 @@ impl drasi_contracts::InputPositionComparator for RowPositionComparator {
 /// The row source's ordering rule, which every subscriber receives when its
 /// edge is installed.
 pub(crate) fn position_policy(
-    source: &drasi_contracts::ComponentId,
-) -> Result<Arc<drasi_contracts::InputPositionPolicy>> {
-    Ok(Arc::new(drasi_contracts::InputPositionPolicy::new(
-        drasi_contracts::SourceProgressKey::Source(source.clone()),
-        Arc::new(RowPositionComparator),
-    )?))
+    source: &drasi_plugin_sdk::contracts::ComponentId,
+) -> Result<Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>> {
+    Ok(Arc::new(
+        drasi_plugin_sdk::contracts::InputPositionPolicy::new(
+            drasi_plugin_sdk::contracts::SourceProgressKey::Source(source.clone()),
+            Arc::new(RowPositionComparator),
+        )?,
+    ))
 }
 
 /// The transaction being decoded.
@@ -574,7 +576,7 @@ impl RowEmission {
             )?,
         };
         Ok(OutputEnvelope {
-            execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
+            execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
             port: PortId::try_new("out")?,
             envelope,
         })

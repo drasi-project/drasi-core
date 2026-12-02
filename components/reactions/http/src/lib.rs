@@ -22,8 +22,10 @@ pub mod delivery_reaction;
 mod render;
 mod transport;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
 use drasi_network_common::wire;
+use drasi_plugin_sdk::contracts::{
+    ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs,
+};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
     ControlSender, CreatedComponent, DeliveryReactionMode, Factory, FactoryMetadata,

@@ -10,8 +10,8 @@
 
 use crate::config::{LogFormat, LogReactionConfig, RenderFailurePolicy};
 use anyhow::{Context, Result};
-use drasi_contracts::DeliveryFailure;
-use drasi_contracts::{ChangeNotification, ChangeRoute, ReactionOutputs};
+use drasi_plugin_sdk::contracts::DeliveryFailure;
+use drasi_plugin_sdk::contracts::{ChangeNotification, ChangeRoute, ReactionOutputs};
 use drasi_template_common::{change_context, Templates};
 use serde_json::Value;
 use std::collections::BTreeMap;

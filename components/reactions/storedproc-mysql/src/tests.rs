@@ -3,7 +3,7 @@
 
 use super::*;
 use anyhow::Context;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentId, ComponentRole, InputBinding, OutputEndpoint, PortId,
     ReactionCompletion, ReactionOutputs, StreamId,
 };
@@ -259,14 +259,20 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
     assert!(planner(&update(unrouted)).is_err());
     // Reconstruction keeps the destination cursor.
     for (data, accepted) in [
-        (drasi_contracts::ComponentUpdateData::Preserve, true),
-        (drasi_contracts::ComponentUpdateData::Reset, false),
+        (
+            drasi_plugin_sdk::contracts::ComponentUpdateData::Preserve,
+            true,
+        ),
+        (
+            drasi_plugin_sdk::contracts::ComponentUpdateData::Reset,
+            false,
+        ),
     ] {
         let mut recreate = request(settings());
         recreate.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
             operation_id: "update-1".into(),
-            plan: drasi_contracts::ComponentUpdatePlan {
-                mode: drasi_contracts::ComponentUpdateMode::Recreate,
+            plan: drasi_plugin_sdk::contracts::ComponentUpdatePlan {
+                mode: drasi_plugin_sdk::contracts::ComponentUpdateMode::Recreate,
                 data,
             },
         });

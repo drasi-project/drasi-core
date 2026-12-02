@@ -16,7 +16,7 @@ mod connection;
 pub mod management;
 
 use anyhow::Result;
-use drasi_contracts::GraphChangeCodec;
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
 use drasi_storedproc_common::{StoredProcFactory, StoredProcReaction};
 use std::sync::Arc;

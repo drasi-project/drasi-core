@@ -6,14 +6,14 @@
 
 use std::sync::Arc;
 
-use drasi_contracts::telemetry::{
-    QueryObservationKind, QueryObservationOutcome, QueryObservationPhase,
-};
 use drasi_core::{
     evaluation::context::QueryPartEvaluationContext,
     graph::{QueryInputBatch, QueryObservation, QueryObserver, QueryOperation},
     interface::IndexError,
     query::QueryEvaluator,
+};
+use drasi_plugin_sdk::contracts::telemetry::{
+    QueryObservationKind, QueryObservationOutcome, QueryObservationPhase,
 };
 use drasi_plugin_sdk::{
     query_telemetry::{QueryObservationGuard, QueryTelemetry},

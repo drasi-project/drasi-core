@@ -15,7 +15,9 @@
 use super::*;
 use crate::rows::RowEmission;
 use bytes::Bytes;
-use drasi_contracts::{SourceProgressKey, SourceTransactionError, SourceTransactionLimits};
+use drasi_plugin_sdk::contracts::{
+    SourceProgressKey, SourceTransactionError, SourceTransactionLimits,
+};
 use drasi_plugin_sdk::lifecycle::StopMode;
 use drasi_postgres_common::{
     config::TlsMode,
@@ -30,7 +32,7 @@ use std::{
 use tokio::sync::watch;
 
 fn unpaused() -> PauseGate {
-    drasi_contracts::pause::PauseControl::new().gate()
+    drasi_plugin_sdk::contracts::pause::PauseControl::new().gate()
 }
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -343,7 +345,7 @@ fn row_cursor(
 
 #[tokio::test]
 async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> Result<()> {
-    use drasi_core_types::interface::SourceCheckpoint;
+    use drasi_plugin_sdk::types::interface::SourceCheckpoint;
     let limits = limits(2);
     let frames = [
         begin(),
@@ -414,7 +416,7 @@ async fn an_oversized_row_transaction_streams_and_its_commit_completes_it() -> R
 
 #[tokio::test]
 async fn runtime_truncate_of_a_selected_table_is_a_typed_unsupported_failure() -> Result<()> {
-    use drasi_contracts::{source_failure, SourceFailure};
+    use drasi_plugin_sdk::contracts::{source_failure, SourceFailure};
     let truncate = |relation: u32| {
         let mut bytes = vec![b'T'];
         bytes.extend(1u32.to_be_bytes());
@@ -500,11 +502,11 @@ fn transaction_keys_preserve_tuple_boundaries_and_namespace() {
 
 #[test]
 fn checkpoint_rejects_missing_damaged_or_rebound_positions() {
-    use drasi_core_types::interface::SourceCheckpoint;
+    use drasi_plugin_sdk::types::interface::SourceCheckpoint;
 
     let source = ComponentId::try_new(SOURCE_ID).unwrap();
     let key = SourceProgressKey::Source(
-        drasi_core_types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
+        drasi_plugin_sdk::types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
             .expect("fixture UUID"),
     );
     let mut snapshot = SourceProgressSnapshot::default();
@@ -606,7 +608,7 @@ fn configuration_rejects_malformed_connection_and_limits_before_start() {
 
 #[test]
 fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() -> Result<()> {
-    use drasi_core_types::interface::SourceCheckpoint;
+    use drasi_plugin_sdk::types::interface::SourceCheckpoint;
     let source = ComponentId::try_new(SOURCE_ID)?;
     let mut config = PostgresTransactionConfig::new("host", 5432, "database", "user", "pub");
     config.resolve("graph", &source)?;
@@ -624,8 +626,10 @@ fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() ->
     ] {
         progress.checkpoints.insert(
             SourceProgressKey::Source(
-                drasi_core_types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
-                    .expect("fixture UUID"),
+                drasi_plugin_sdk::types::ComponentId::try_new(
+                    "5c3e49cc-32f8-5b75-888d-30b75b572221",
+                )
+                .expect("fixture UUID"),
             ),
             SourceCheckpoint::new(
                 100,
@@ -646,7 +650,7 @@ fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() ->
     let slot = format!("{owned}_{}", "a".repeat(32));
     progress.checkpoints.insert(
         SourceProgressKey::Source(
-            drasi_core_types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
+            drasi_plugin_sdk::types::ComponentId::try_new("5c3e49cc-32f8-5b75-888d-30b75b572221")
                 .expect("fixture UUID"),
         ),
         SourceCheckpoint::new(
@@ -676,7 +680,7 @@ fn managed_handover_requires_a_completed_owner_cursor_and_exact_slot_prefix() ->
 
 #[tokio::test]
 async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactions() -> Result<()> {
-    use drasi_core_types::interface::SourceCheckpoint;
+    use drasi_plugin_sdk::types::interface::SourceCheckpoint;
     use drasi_postgres_common::replication::rows::RowPosition;
     let limits = limits(16);
     let mut transaction = transactions();
@@ -738,7 +742,7 @@ async fn plain_rows_preserve_partial_replay_and_confirm_only_complete_transactio
 /// row never reuses a number a subscriber has seen.
 #[tokio::test]
 async fn rows_resume_from_the_port_views_oldest_position_above_its_reserved_floor() -> Result<()> {
-    use drasi_core_types::interface::SourceCheckpoint;
+    use drasi_plugin_sdk::types::interface::SourceCheckpoint;
     use drasi_postgres_common::replication::rows::RowPosition;
     let limits = limits(16);
     let mut transaction = transactions();
@@ -764,7 +768,7 @@ async fn rows_resume_from_the_port_views_oldest_position_above_its_reserved_floo
             .context("position")?
             .to_vec())
     };
-    let oldest = if drasi_contracts::InputPositionComparator::is_after(
+    let oldest = if drasi_plugin_sdk::contracts::InputPositionComparator::is_after(
         &rule,
         &position(&saved[1])?,
         &position(&saved[0])?,
@@ -949,7 +953,7 @@ async fn worker_enforces_idle_transaction_deadline_without_publishing() -> Resul
 /// position already handled, emits nothing.
 #[tokio::test]
 async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Result<()> {
-    use drasi_core_types::interface::SourceCheckpoint;
+    use drasi_plugin_sdk::types::interface::SourceCheckpoint;
     let limits = limits(16);
     for rows in [false, true] {
         let emission = if rows {
@@ -1031,7 +1035,7 @@ async fn quiet_keepalives_emit_progress_records_that_advance_feedback() -> Resul
 use drasi_postgres_common::replication::rows::RowPosition;
 
 struct NoProgress(ComponentId);
-impl drasi_contracts::SourceProgressProvider for NoProgress {
+impl drasi_plugin_sdk::contracts::SourceProgressProvider for NoProgress {
     fn graph_id(&self) -> &str {
         "graph"
     }
@@ -1041,7 +1045,7 @@ impl drasi_contracts::SourceProgressProvider for NoProgress {
     fn snapshot(&self) -> Result<Arc<SourceProgressSnapshot>> {
         Ok(Arc::default())
     }
-    fn subscribe(&self) -> Result<Box<dyn drasi_contracts::SourceProgressUpdates>> {
+    fn subscribe(&self) -> Result<Box<dyn drasi_plugin_sdk::contracts::SourceProgressUpdates>> {
         anyhow::bail!("construction must not subscribe to progress")
     }
 }
@@ -1090,7 +1094,7 @@ fn constructor_retains_capability_without_reading_and_policy_identity_is_stable(
 #[test]
 fn policy_orders_validated_wal_positions_not_logical_counters() -> Result<()> {
     let compare = |event: &RowPosition, handled: &RowPosition| {
-        drasi_contracts::InputPositionComparator::is_after(
+        drasi_plugin_sdk::contracts::InputPositionComparator::is_after(
             &crate::rows::RowPositionComparator,
             &serde_json::to_vec(event)?,
             &serde_json::to_vec(handled)?,
@@ -1111,24 +1115,30 @@ fn policy_orders_validated_wal_positions_not_logical_counters() -> Result<()> {
     invalid = old.clone();
     invalid.count += 1;
     assert!(compare(&invalid, &old).is_err());
-    assert!(drasi_contracts::InputPositionComparator::is_after(
-        &crate::rows::RowPositionComparator,
-        b"invalid",
-        b"invalid"
-    )
-    .is_err());
+    assert!(
+        drasi_plugin_sdk::contracts::InputPositionComparator::is_after(
+            &crate::rows::RowPositionComparator,
+            b"invalid",
+            b"invalid"
+        )
+        .is_err()
+    );
     Ok(())
 }
 
-fn checkpoint_of(output: &OutputEnvelope) -> Result<drasi_core_types::interface::SourceCheckpoint> {
+fn checkpoint_of(
+    output: &OutputEnvelope,
+) -> Result<drasi_plugin_sdk::types::interface::SourceCheckpoint> {
     let position = row_cursor(output)?;
-    Ok(drasi_core_types::interface::SourceCheckpoint::new(
+    Ok(drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
         position.sequence,
         Some(serde_json::to_vec(&position)?.into()),
     ))
 }
 
-fn viewing(checkpoint: drasi_core_types::interface::SourceCheckpoint) -> SourceProgressSnapshot {
+fn viewing(
+    checkpoint: drasi_plugin_sdk::types::interface::SourceCheckpoint,
+) -> SourceProgressSnapshot {
     let mut view = SourceProgressSnapshot {
         ready: true,
         recovered: true,
@@ -1174,7 +1184,7 @@ async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Re
     let mut foreign: RowPosition =
         serde_json::from_slice(sibling.source_position.as_deref().context("position")?)?;
     foreign.binding = [9; 32];
-    let rebound = drasi_core_types::interface::SourceCheckpoint::new(
+    let rebound = drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
         foreign.sequence,
         Some(serde_json::to_vec(&foreign)?.into()),
     );
@@ -1182,7 +1192,7 @@ async fn the_views_confirmation_beyond_what_this_run_emitted_is_feedback() -> Re
     let mut unsent: RowPosition =
         serde_json::from_slice(sibling.source_position.as_deref().context("position")?)?;
     unsent.sequence = floor + 1;
-    let unsent = drasi_core_types::interface::SourceCheckpoint::new(
+    let unsent = drasi_plugin_sdk::types::interface::SourceCheckpoint::new(
         unsent.sequence,
         Some(serde_json::to_vec(&unsent)?.into()),
     );

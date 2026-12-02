@@ -6,11 +6,11 @@
 //! every other field are inspectable.
 
 use anyhow::{ensure, Result};
-use drasi_contracts::{
-    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
-};
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
+use drasi_plugin_sdk::contracts::{
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
+};
 use drasi_postgres_common::storedproc::session::{
     ProgressTable, DEFAULT_MAX_STREAMS, DEFAULT_PROGRESS_TABLE, MAX_STREAMS_LIMIT,
 };
@@ -170,7 +170,7 @@ fn command_schema() -> Value {
 impl PostgresStoredProcConfig {
     /// Field descriptions, defaults and ranges published to hosts.
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
-        use drasi_contracts::ConfigurationConstraint as Constraint;
+        use drasi_plugin_sdk::contracts::ConfigurationConstraint as Constraint;
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // Constant declarations; the factory tests prove they are accepted.
         Schema::new([

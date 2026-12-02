@@ -7,7 +7,7 @@ mod stateful;
 
 pub use stateful::{StatefulMiddlewareTransformerFactory, STANDARD_STATEFUL_MIDDLEWARE};
 
-use drasi_contracts::{GraphChangeCodec, OutputProgress, PortId};
+use drasi_plugin_sdk::contracts::{GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
     wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
     FactoryMetadata, PluginDefinition,

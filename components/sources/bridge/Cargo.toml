@@ -20,7 +20,6 @@ kind = "source-bridge"
 
 [dependencies]
 drasi-bridge-common = { workspace = true }
-drasi-contracts = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"

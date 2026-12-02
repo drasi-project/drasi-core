@@ -33,7 +33,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use bytes::Bytes;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ChangeEnvelope,
     ComponentId, SourceCatchUp, SourceProgressKey, SourceProgressView, StreamId,
 };
@@ -520,7 +520,7 @@ struct Reader {
     bound: u64,
     transactions: Transactions,
     output: Output,
-    queue: VecDeque<drasi_contracts::OutputEnvelope>,
+    queue: VecDeque<drasi_plugin_sdk::contracts::OutputEnvelope>,
     done: bool,
     source: ComponentId,
     stream: StreamId,

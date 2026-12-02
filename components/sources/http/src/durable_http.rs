@@ -20,7 +20,7 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use drasi_contracts::{ComponentId, ProducerSession};
+use drasi_plugin_sdk::contracts::{ComponentId, ProducerSession};
 use drasi_plugin_sdk::{AdmissionError, AdmissionErrorKind};
 use serde::{de::DeserializeOwned, Deserialize};
 use std::sync::Arc;

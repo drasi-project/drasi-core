@@ -12,7 +12,7 @@
 //! so it survives reconstruction and process restarts.
 
 use crate::config::Projection;
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};

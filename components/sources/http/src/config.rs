@@ -4,10 +4,10 @@
 //! Configuration for `drasi.network/http-source`.
 
 use anyhow::{ensure, Result};
-use drasi_contracts::StreamId;
 pub use drasi_http_common::webhook::config::WebhookConfig;
 use drasi_network_common::batching::{AdaptiveBatchSettings, BatchLimit};
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
+use drasi_plugin_sdk::contracts::StreamId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

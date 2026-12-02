@@ -242,7 +242,7 @@ impl IndexProvider for HeldIndexes {
     async fn create_indexes(
         &self,
         graph: &str,
-        component: &drasi_core_types::ComponentId,
+        component: &drasi_plugin_sdk::types::ComponentId,
     ) -> Result<IndexBundle, IndexError> {
         let original = self.inner.create_indexes(graph, component).await?;
         let set = original.indexes();
@@ -443,7 +443,7 @@ fn subscribe(
     });
     if output == Output::Transactions {
         configuration["execution"] =
-            serde_json::to_value(drasi_contracts::QueryExecutionSettings {
+            serde_json::to_value(drasi_plugin_sdk::contracts::QueryExecutionSettings {
                 source_transactions: Some(limits(64)),
                 ..Default::default()
             })?;

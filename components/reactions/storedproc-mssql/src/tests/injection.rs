@@ -103,7 +103,7 @@ fn hostile_values_are_bound_never_interpolated() -> Result<()> {
             "r1",
             &[(
                 "name",
-                drasi_core_types::models::ElementValue::String(hostile.into()),
+                drasi_plugin_sdk::types::models::ElementValue::String(hostile.into()),
             )],
         )],
     )?;

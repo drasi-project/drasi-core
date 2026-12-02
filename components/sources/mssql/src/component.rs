@@ -12,8 +12,15 @@ use crate::{
 };
 use anyhow::{bail, ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::pause::PauseControl;
-use drasi_contracts::{
+use drasi_mssql_common::{
+    cdc::{
+        self, error::is_transient, markers, CdcConnector, CdcSettings, CursorComparator, Poller,
+        TiberiusConnector,
+    },
+    client::Authentication,
+};
+use drasi_plugin_sdk::contracts::pause::PauseControl;
+use drasi_plugin_sdk::contracts::{
     workers::{
         cancel_owned_worker, join_owned_worker, join_owned_worker_gracefully, own_component_worker,
         Shutdown, StopSignal, WorkerCleanupError, WorkerCompletion,
@@ -22,18 +29,11 @@ use drasi_contracts::{
     PipeRequirements, PortDescriptor, PortDirection, PortId, SourceProgressKey, SourceProgressView,
     SourceSchemaReader, StreamId,
 };
-use drasi_core_types::{interface::StorageDurability, schema::SourceSchema};
-use drasi_mssql_common::{
-    cdc::{
-        self, error::is_transient, markers, CdcConnector, CdcSettings, CursorComparator, Poller,
-        TiberiusConnector,
-    },
-    client::Authentication,
-};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, Credentials, PluginComponent, PluginManagement,
     PluginSource,
@@ -441,7 +441,7 @@ impl MsSqlSource {
     }
 }
 
-/// Cancelled or past the deadline ([`drasi_contracts::lifecycle::Interrupted`])
+/// Cancelled or past the deadline ([`drasi_plugin_sdk::contracts::lifecycle::Interrupted`])
 /// as classified; retryable when transient; otherwise terminal.
 fn lifecycle_error(error: anyhow::Error) -> LifecycleError {
     if is_transient(&error) {

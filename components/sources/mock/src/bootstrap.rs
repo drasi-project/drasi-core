@@ -9,8 +9,10 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{BootstrapLabels, BootstrapSnapshot, ComponentId, GraphChangeCodec};
-use drasi_core_types::models::{
+use drasi_plugin_sdk::contracts::{
+    BootstrapLabels, BootstrapSnapshot, ComponentId, GraphChangeCodec,
+};
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::{

@@ -9,12 +9,12 @@
 //! persistence hook; `Debug` never prints them.
 
 use anyhow::{ensure, Context, Result};
-use drasi_contracts::{
-    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
-};
 use drasi_mysql_common::storedproc::delivery;
 use drasi_network_common::client_tls::ClientTls;
 pub use drasi_network_common::client_tls::TlsMode;
+use drasi_plugin_sdk::contracts::{
+    DeliveryGuarantee, OutputAliases, PermanentFailurePolicy, ReactionOutputs, SecretString,
+};
 use drasi_reaction_common::{OperationType, RouteTemplates};
 use drasi_storedproc_common::settings;
 use serde::{Deserialize, Serialize};
@@ -336,7 +336,7 @@ pub fn definition() -> drasi_plugin_sdk::config::Schema {
         Field::new("password", String, false, "Password for user. Ignored when activation credentials are bound.").secret().default_description("Empty."),
         settings::ssl_mode_option(),
         Field::new("allowRemotePlaintext", Boolean, false, settings::ALLOW_REMOTE_PLAINTEXT).default(false),
-        Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. Routes are keyed by alias.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
+        Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. Routes are keyed by alias.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
         Field::new("routes", Object, false, &format!("Per-output-alias command templates. {template} A route key matches an alias or its last dotted segment.")).default(json!({})),
         Field::new("defaultTemplate", Object, false, &format!("Command templates used when no route matches. {template}")),
         Field::new("progressTable", String, false, "Destination cursor table (format 4, shared by the stored-procedure reactions), as table (in database) or schema.table, lowercase identifiers. Its dead-letter table <table>_dead_letter sits beside it. Created at Start when absent and the account may CREATE; otherwise both must be pre-created. Changing it is unsupported in place.").default(delivery::DEFAULT_PROGRESS_TABLE),

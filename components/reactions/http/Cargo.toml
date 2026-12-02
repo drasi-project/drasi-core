@@ -23,7 +23,6 @@ kind = "reaction-http"
 drasi-template-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["http-reaction"] }
-drasi-contracts = { workspace = true }
 drasi-http-common = { workspace = true, features = ["reaction"] }
 drasi-lib = { workspace = true, optional = true }
 anyhow = "1"
@@ -41,7 +40,6 @@ tokio-util = { version = "0.7", features = ["rt"], optional = true }
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 drasi-network-common = { workspace = true, features = ["http-reaction", "listener"] }
-drasi-core-types = { workspace = true }
 tokio = { version = "1", features = ["net", "sync", "time", "rt", "rt-multi-thread", "macros"] }
 
 [lints]

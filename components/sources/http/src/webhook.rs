@@ -13,7 +13,6 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use drasi_contracts::ProducerSession;
 use drasi_http_common::content::{parse_content, ContentType};
 use drasi_http_common::template::{TemplateEngine, WebhookContext};
 use drasi_http_common::webhook::{
@@ -24,6 +23,7 @@ use drasi_http_common::webhook::{
     route_matcher::{convert_method, find_matching_mappings, headers_to_map, RouteMatcher},
 };
 use drasi_network_common::security::{self, Authenticator, RequestSignature};
+use drasi_plugin_sdk::contracts::ProducerSession;
 use std::sync::Arc;
 
 /// Header carrying an explicit producer session for durable webhooks.

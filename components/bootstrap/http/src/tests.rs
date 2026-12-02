@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{BootstrapLabels, ComponentId, StreamId};
-use drasi_core_types::models::{
+use drasi_plugin_sdk::contracts::{BootstrapLabels, ComponentId, StreamId};
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};

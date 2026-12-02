@@ -77,7 +77,7 @@ fn conformance() -> SourceConformance<'static> {
 async fn started(configuration: Value) -> Result<Box<dyn PluginSource>> {
     let mut source = create_source(
         &HttpSourceFactory,
-        &drasi_contracts::ComponentId::try_new(ID)?,
+        &drasi_plugin_sdk::contracts::ComponentId::try_new(ID)?,
         configuration,
     )?;
     source.initialize(&contexts::initialize()).await?;
@@ -513,7 +513,7 @@ async fn volatile_webhooks_refuse_producer_session_headers() -> Result<()> {
 
 #[test]
 fn empty_webhook_secrets_are_refused_at_configuration_and_update() -> Result<()> {
-    let id = drasi_contracts::ComponentId::try_new(ID)?;
+    let id = drasi_plugin_sdk::contracts::ComponentId::try_new(ID)?;
     let empty = webhook_config(free_port(), json!({"bearer":{"token":""}}));
     assert!(create_source(&HttpSourceFactory, &id, empty.clone()).is_err());
     // Secrets are values (secret references the Host resolves), no longer
@@ -542,7 +542,7 @@ fn empty_webhook_secrets_are_refused_at_configuration_and_update() -> Result<()>
 
 #[test]
 fn unauthenticated_non_loopback_listeners_are_refused_at_construction() -> Result<()> {
-    let id = drasi_contracts::ComponentId::try_new(ID)?;
+    let id = drasi_plugin_sdk::contracts::ComponentId::try_new(ID)?;
     assert!(create_source(
         &HttpSourceFactory,
         &id,

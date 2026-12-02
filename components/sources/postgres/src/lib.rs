@@ -23,7 +23,7 @@ mod worker;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_contracts::{ComponentUpdateMode, StreamId};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, StreamId};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
     wire::DescribeRequest, wire::UpdateRequest, ActivationCredentialContext,
@@ -54,7 +54,7 @@ pub fn plugin() -> Result<PluginDefinition> {
             Arc::new(PostgresTransactionsFactory),
             Arc::new(PostgresChangesFactory),
         ],
-        vec![drasi_contracts::GraphChangeCodec::schema()],
+        vec![drasi_plugin_sdk::contracts::GraphChangeCodec::schema()],
     )
 }
 
@@ -129,7 +129,7 @@ fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescriptio
 /// process restart; direct (test) bindings of the same source declare the same.
 pub fn description(
     recoverable: bool,
-    descriptor: &drasi_contracts::ComponentDescriptor,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
 ) -> ComponentDescription {
     drasi_plugin_sdk::wire::progress_source_description(
         descriptor,
@@ -241,8 +241,8 @@ fn create(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{ComponentRole, ImplementationIdentity};
     use drasi_plugin_sdk::__host::ExportedPlugin;
+    use drasi_plugin_sdk::contracts::{ComponentRole, ImplementationIdentity};
 
     #[test]
     fn factory_metadata_constructs_without_database_io() -> Result<()> {
@@ -272,24 +272,24 @@ mod tests {
             assert_eq!(metadata.ports[0].id().as_str(), "out");
             assert_eq!(
                 metadata.ports[0].direction(),
-                drasi_contracts::PortDirection::Output
+                drasi_plugin_sdk::contracts::PortDirection::Output
             );
             assert_eq!(
                 metadata.ports[0].schema(),
-                drasi_contracts::GraphChangeCodec::schema().descriptor()
+                drasi_plugin_sdk::contracts::GraphChangeCodec::schema().descriptor()
             );
             assert!(metadata.configuration.fields["password"].secret);
             assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
             assert!(metadata.capabilities.services.source_progress, "{name}");
         }
-        let transaction_id = drasi_contracts::ComponentId::generate();
+        let transaction_id = drasi_plugin_sdk::contracts::ComponentId::generate();
         let transaction = PostgresTransactionSource::describe(transaction_id.clone())?;
         assert_eq!(transaction.id(), &transaction_id);
         assert_eq!(
             transaction.ports(),
             PostgresTransactionsFactory.metadata().ports.as_slice()
         );
-        let row_id = drasi_contracts::ComponentId::generate();
+        let row_id = drasi_plugin_sdk::contracts::ComponentId::generate();
         let row = PostgresTransactionSource::describe_rows(row_id.clone())?;
         assert_eq!(row.id(), &row_id);
         assert_eq!(

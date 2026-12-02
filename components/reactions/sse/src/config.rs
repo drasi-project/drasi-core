@@ -6,8 +6,8 @@
 use crate::render::SseRenderer;
 use anyhow::{ensure, Context, Result};
 use axum::http::HeaderValue;
-use drasi_contracts::{OutputAliases, ReactionOutputs};
 use drasi_network_common::config::{self as shared, ListenerDescriptions, ListenerSettings};
+use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
@@ -88,14 +88,14 @@ pub struct SseReactionConfig {
     pub listener: ListenerSettings,
     /// What the graph does with an input the reaction can never publish.
     #[serde(default)]
-    pub on_permanent_failure: drasi_contracts::PermanentFailurePolicy,
+    pub on_permanent_failure: drasi_plugin_sdk::contracts::PermanentFailurePolicy,
 }
 
 impl SseReactionConfig {
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         Schema::new([
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in routes and snapshot URLs.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in routes and snapshot URLs.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("port", Integer, false, "TCP port; zero requests an available local port.").default(port()).minimum(0).maximum(u16::MAX as u64),
             Field::new("ssePath", String, false, "Absolute event-stream path without query, fragment or control characters; /snapshot and its descendants are reserved.").default(path()),
             Field::new("heartbeatIntervalMs", Integer, false, "Interval in milliseconds between JSON heartbeat data frames ({\"type\":\"heartbeat\",\"ts\"}); suspended while paused.").default(heartbeat()).minimum(1),
@@ -340,7 +340,7 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     if inputs_changed(request) {
         return Ok(Assessment::supported(
             UpdateBoundary::Replace,
-            drasi_contracts::ComponentUpdateData::Preserve,
+            drasi_plugin_sdk::contracts::ComponentUpdateData::Preserve,
         ));
     }
     Ok(plan(&current, &proposed))

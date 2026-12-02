@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{ComponentId, ComponentUpdateData};
+use drasi_plugin_sdk::contracts::{ComponentId, ComponentUpdateData};
 use serde_json::json;
 
 /// The v3 planner view of the factory assessment: unsupported is an error.
@@ -72,7 +72,7 @@ fn factory_planning_accepts_sdk_attached_plugin_provenance_without_allowing_a_ch
         &factory,
         json!({"query": "MATCH (n) RETURN n", "outboxCapacity": 2}),
     )?;
-    current.implementation.plugin = Some(drasi_contracts::PluginIdentity {
+    current.implementation.plugin = Some(drasi_plugin_sdk::contracts::PluginIdentity {
         id: env!("CARGO_PKG_NAME").into(),
         version: env!("CARGO_PKG_VERSION").into(),
     });

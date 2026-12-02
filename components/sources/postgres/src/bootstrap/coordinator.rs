@@ -14,7 +14,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapProtocol, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::{

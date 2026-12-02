@@ -7,7 +7,7 @@ pub(crate) mod snapshot;
 mod tests;
 
 use anyhow::Result;
-use drasi_contracts::GraphChangeCodec;
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,

@@ -8,7 +8,7 @@ use crate::projection::tests::{
     client_span, gauge, metrics, point, resource, settings, traces, RECEIVED,
 };
 use crate::projection::{map_metrics, map_traces};
-use drasi_core_types::models::ElementValue;
+use drasi_plugin_sdk::types::models::ElementValue;
 use serde_json::json;
 
 const NS: &str = "6a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d";

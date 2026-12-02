@@ -186,7 +186,7 @@ impl Database {
         let mut config =
             PostgresTransactionConfig::new(host, port, "postgres", "postgres", "live_publication")
                 .with_external_slot("live_slot");
-        config.password = drasi_contracts::SecretString::new(POSTGRES_PASSWORD);
+        config.password = drasi_plugin_sdk::contracts::SecretString::new(POSTGRES_PASSWORD);
         config.tables = vec!["person".into()];
         config.ssl_mode = TlsMode::Prefer;
         config.start_lsn = Some(row.get(0));
@@ -596,12 +596,12 @@ impl std::ops::DerefMut for Query {
 
 /// A query's results, read through its recovery reader.
 #[derive(Clone)]
-pub(crate) struct QueryResults(Arc<dyn drasi_contracts::QueryRecoveryReader>);
+pub(crate) struct QueryResults(Arc<dyn drasi_plugin_sdk::contracts::QueryRecoveryReader>);
 
 impl QueryResults {
     /// The committed results; empty before the query publishes. The read runs
     /// on its own thread so synchronous assertions can use it.
-    pub(crate) fn snapshot(&self) -> Result<drasi_contracts::QueryResultSnapshot> {
+    pub(crate) fn snapshot(&self) -> Result<drasi_plugin_sdk::contracts::QueryResultSnapshot> {
         let reader = self.0.clone();
         let view = std::thread::scope(|scope| {
             scope
@@ -619,11 +619,11 @@ impl QueryResults {
             Ok(view) => Ok(view.snapshot),
             Err(error)
                 if matches!(
-                    error.downcast_ref::<drasi_contracts::OutputReadError>(),
-                    Some(drasi_contracts::OutputReadError::NotReady(_))
+                    error.downcast_ref::<drasi_plugin_sdk::contracts::OutputReadError>(),
+                    Some(drasi_plugin_sdk::contracts::OutputReadError::NotReady(_))
                 ) =>
             {
-                Ok(drasi_contracts::QueryResultSnapshot {
+                Ok(drasi_plugin_sdk::contracts::QueryResultSnapshot {
                     projector: ResultNodeProjector::try_new("unpublished", None)?,
                     as_of_sequence: 0,
                     generation: 0,
@@ -1270,7 +1270,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                         anyhow::ensure!(
                             *refused == component_id(46) && matches!(
                                 failure.cause.underlying(),
-                                GraphError::Incompatible { source: drasi_contracts::Incompatibility::CatchUpUnavailable, .. }
+                                GraphError::Incompatible { source: drasi_plugin_sdk::contracts::Incompatibility::CatchUpUnavailable, .. }
                             ),
                             "the direct source's durable query is refused at bind: {failures:?}"
                         );

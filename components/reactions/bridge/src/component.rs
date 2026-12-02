@@ -10,7 +10,7 @@ use drasi_bridge_common::{
     state::{LogicalInput, MappingFile, SenderState},
     BridgeConfig, BridgeError, ErrorCode, PortableEnvelopeCodec, TlsResource,
 };
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentRole, DeliveryFailure, DeliveryScope, InputEnvelope,
     ReactionCompletion,
 };

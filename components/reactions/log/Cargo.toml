@@ -21,7 +21,6 @@ kind = "reaction-log"
 [dependencies]
 drasi-template-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
-drasi-contracts = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 log = "0.4"
@@ -31,7 +30,6 @@ tokio = { version = "1", features = ["sync"] }
 
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
-drasi-core-types = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints]

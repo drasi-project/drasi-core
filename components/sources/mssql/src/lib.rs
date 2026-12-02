@@ -27,7 +27,7 @@ mod worker;
 
 use anyhow::{Context, Result};
 use config::SourceConfig;
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
@@ -62,10 +62,10 @@ pub fn plugin() -> Result<PluginDefinition> {
 /// resumes after a process restart, a volatile owner one that starts again
 /// at `startPosition`. Either binding is accepted.
 pub fn description(
-    source_progress: Option<drasi_contracts::ResourceDurability>,
-    descriptor: &drasi_contracts::ComponentDescriptor,
-) -> drasi_contracts::ComponentDescription {
-    use drasi_contracts::{
+    source_progress: Option<drasi_plugin_sdk::contracts::ResourceDurability>,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
+) -> drasi_plugin_sdk::contracts::ComponentDescription {
+    use drasi_plugin_sdk::contracts::{
         ComponentDescription, DependencyRequirement, DurabilityRequirement, OutputDescription,
         ProgressPersistence, ResourceDurability,
     };
@@ -222,7 +222,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::ComponentRole;
+    use drasi_plugin_sdk::contracts::ComponentRole;
 
     #[test]
     fn factory_metadata_constructs_without_database_io() -> Result<()> {
@@ -255,11 +255,11 @@ mod tests {
     /// outputs carry no producer identity.
     #[test]
     fn description_follows_the_bound_source_progress_durability() -> Result<()> {
-        use drasi_contracts::{
+        use drasi_plugin_sdk::contracts::{
             check_dependency, ComponentDescriptor, OutputDescription, PortId, ProgressPersistence,
             ResourceCapabilities, ResourceDurability,
         };
-        let id = drasi_contracts::ComponentId::generate();
+        let id = drasi_plugin_sdk::contracts::ComponentId::generate();
         let request = drasi_plugin_sdk::testing::create_request(
             &MsSqlChangesFactory,
             &id,
@@ -317,7 +317,7 @@ mod tests {
     fn activation_context_names_the_configured_endpoint() -> Result<()> {
         let request = drasi_plugin_sdk::testing::create_request(
             &MsSqlChangesFactory,
-            &drasi_contracts::ComponentId::generate(),
+            &drasi_plugin_sdk::contracts::ComponentId::generate(),
             serde_json::json!({"stream": "s/out", "host": "sql.corp", "port": 14330, "database": "d"}),
         );
         let context = MsSqlChangesFactory.activation_credential_context(&request)?;

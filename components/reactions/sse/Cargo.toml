@@ -22,7 +22,6 @@ kind = "reaction-sse"
 drasi-template-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 drasi-network-common = { workspace = true, features = ["listener"] }
-drasi-contracts = { workspace = true }
 drasi-reaction-common = { workspace = true, features = ["sse"] }
 anyhow = "1"
 log = "0.4"
@@ -38,7 +37,6 @@ tokio-util = { version = "0.7", features = ["rt"] }
 
 [dev-dependencies]
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
-drasi-core-types = { workspace = true }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 drasi-http-common = { workspace = true, features = ["client"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

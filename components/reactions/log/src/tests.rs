@@ -8,13 +8,15 @@ use crate::output::{write_lines, Emitter, StreamWriter};
 use crate::render::format_plain;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{ComponentId, InputBinding, InputEnvelope, OutputEndpoint, StreamId};
-use drasi_contracts::{ComponentRole, PortId};
-use drasi_core_types::models::{
-    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
+use drasi_plugin_sdk::contracts::{
+    ComponentId, InputBinding, InputEnvelope, OutputEndpoint, StreamId,
 };
+use drasi_plugin_sdk::contracts::{ComponentRole, PortId};
 use drasi_plugin_sdk::lifecycle::{LifecycleErrorKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_reaction, ReactionConformance, ReactionProbe};
+use drasi_plugin_sdk::types::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
+};
 use drasi_plugin_sdk::{__host::ExportedPlugin, PluginComponent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
@@ -761,8 +763,8 @@ async fn render_failure_strict_fails_and_fallback_emits_the_format() -> Result<(
     reaction.start(&mut contexts::start()).await?;
     let error = reaction.handle(insert(1)?).await.unwrap_err();
     assert_eq!(
-        drasi_contracts::delivery_failure_class(&error),
-        Some(drasi_contracts::DeliveryFailureClass::Permanent),
+        drasi_plugin_sdk::contracts::delivery_failure_class(&error),
+        Some(drasi_plugin_sdk::contracts::DeliveryFailureClass::Permanent),
         "a strict render failure is permanent, so onPermanentFailure applies"
     );
     assert!(records("test.strict").is_empty(), "strict emits nothing");

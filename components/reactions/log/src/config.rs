@@ -6,7 +6,7 @@
 //! See `CONFIGURATION.md` in this crate for the operator reference.
 
 use anyhow::{ensure, Result};
-use drasi_contracts::{ConfigurationConstraint, OutputAliases, PermanentFailurePolicy};
+use drasi_plugin_sdk::contracts::{ConfigurationConstraint, OutputAliases, PermanentFailurePolicy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

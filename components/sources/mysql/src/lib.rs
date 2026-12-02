@@ -22,11 +22,11 @@ mod tests;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_mysql_common::replication::{
     source::{SourceStatus, StatusSink},
     MySqlSource,
 };
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
     wire::DescribeRequest, wire::UpdateRequest, ActivationCredentialContext,
@@ -119,7 +119,7 @@ fn describe(mode: Mode, request: &DescribeRequest) -> Result<ComponentDescriptio
 /// The description of a `mode` source.
 pub fn description(
     mode: Mode,
-    descriptor: &drasi_contracts::ComponentDescriptor,
+    descriptor: &drasi_plugin_sdk::contracts::ComponentDescriptor,
 ) -> ComponentDescription {
     drasi_mysql_common::replication::description(progress(mode), descriptor)
 }
@@ -137,7 +137,7 @@ pub fn progress(mode: Mode) -> MySqlProgress {
 /// Logs readiness changes with the component identity. The host's
 /// `ControlSender` is bound only for components with a control interface,
 /// which this source does not have.
-fn status_sink(id: &drasi_contracts::ComponentId) -> StatusSink {
+fn status_sink(id: &drasi_plugin_sdk::contracts::ComponentId) -> StatusSink {
     let id = id.clone();
     Arc::new(move |status| match status {
         SourceStatus::Ready => log::info!("MySQL source {id} is streaming"),

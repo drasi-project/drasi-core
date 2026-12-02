@@ -5,16 +5,16 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_network_common::client_tls::ClientTls;
+use drasi_plugin_sdk::contracts::{
     lifecycle::CancellationToken,
     workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec,
     SecretString, StreamId, TableKey,
 };
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::{
     config::{default_tls_mode, TlsMode},
@@ -292,7 +292,7 @@ impl PostgresBootstrapProvider {
         let mut metadata_bytes = 0usize;
         for selected in self.config.tables.iter().filter(|selected| {
             let (schema, table) = table_name(selected);
-            drasi_contracts::labels_select(
+            drasi_plugin_sdk::contracts::labels_select(
                 self.labels.as_ref(),
                 &drasi_postgres_common::replication::schema::table_label(schema, table),
             )

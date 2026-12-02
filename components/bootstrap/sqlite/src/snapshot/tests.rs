@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_core_types::models::Element;
+use drasi_plugin_sdk::types::models::Element;
 use futures::{StreamExt, TryStreamExt};
 use serde_json::json;
 use std::{future::Future, path::Path};

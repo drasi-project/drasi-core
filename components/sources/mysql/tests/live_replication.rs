@@ -903,12 +903,12 @@ impl std::ops::DerefMut for LiveQuery {
 
 /// A query's results, read through its recovery reader.
 #[derive(Clone)]
-pub(crate) struct LiveResults(std::sync::Arc<dyn drasi_contracts::QueryRecoveryReader>);
+pub(crate) struct LiveResults(std::sync::Arc<dyn drasi_plugin_sdk::contracts::QueryRecoveryReader>);
 
 impl LiveResults {
     /// The committed results; empty before the query publishes. The read runs
     /// on its own thread so synchronous assertions can use it.
-    pub(crate) fn snapshot(&self) -> Result<drasi_contracts::QueryResultSnapshot> {
+    pub(crate) fn snapshot(&self) -> Result<drasi_plugin_sdk::contracts::QueryResultSnapshot> {
         let reader = self.0.clone();
         let view = std::thread::scope(|scope| {
             scope
@@ -926,12 +926,15 @@ impl LiveResults {
             Ok(view) => Ok(view.snapshot),
             Err(error)
                 if matches!(
-                    error.downcast_ref::<drasi_contracts::OutputReadError>(),
-                    Some(drasi_contracts::OutputReadError::NotReady(_))
+                    error.downcast_ref::<drasi_plugin_sdk::contracts::OutputReadError>(),
+                    Some(drasi_plugin_sdk::contracts::OutputReadError::NotReady(_))
                 ) =>
             {
-                Ok(drasi_contracts::QueryResultSnapshot {
-                    projector: drasi_contracts::ResultNodeProjector::try_new("unpublished", None)?,
+                Ok(drasi_plugin_sdk::contracts::QueryResultSnapshot {
+                    projector: drasi_plugin_sdk::contracts::ResultNodeProjector::try_new(
+                        "unpublished",
+                        None,
+                    )?,
                     as_of_sequence: 0,
                     generation: 0,
                     rows: Default::default(),
@@ -1405,7 +1408,7 @@ async fn factory_and_direct_sources_deliver_transactions_through_graph_pipes() -
                                     failure.cause.underlying(),
                                     GraphError::Incompatible {
                                         source:
-                                            drasi_contracts::Incompatibility::CatchUpUnavailable,
+                                            drasi_plugin_sdk::contracts::Incompatibility::CatchUpUnavailable,
                                         ..
                                     }
                                 ),

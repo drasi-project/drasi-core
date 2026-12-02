@@ -4,7 +4,7 @@
 //! Configuration, its published definition and update classification.
 
 use anyhow::{ensure, Context, Result};
-use drasi_contracts::StreamId;
+use drasi_plugin_sdk::contracts::StreamId;
 use drasi_plugin_sdk::{
     config::Field,
     config::Schema,

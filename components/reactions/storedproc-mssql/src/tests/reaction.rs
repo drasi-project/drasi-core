@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::{MsSql, MsSqlStoredProcFactory, MsSqlStoredProcReaction};
-use drasi_contracts::{ComponentRole, PortDirection, ReactionCompletion};
-use drasi_core_types::models::ElementValue;
 use drasi_mssql_common::sql::MAX_BOUND_PARAMETERS;
+use drasi_plugin_sdk::contracts::{ComponentRole, PortDirection, ReactionCompletion};
+use drasi_plugin_sdk::types::models::ElementValue;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode},
@@ -329,7 +329,7 @@ async fn lifecycle_hooks_without_a_database() -> Result<()> {
 #[tokio::test]
 async fn handle_outside_an_activation_fails_without_latching() -> Result<()> {
     super::within(async {
-        use drasi_contracts::DeliveryHandler;
+        use drasi_plugin_sdk::contracts::DeliveryHandler;
         let mut reaction = reaction(config())?;
         let batch = batch(1, &[insert("r", &[("id", ElementValue::Integer(1))])])?;
         reaction

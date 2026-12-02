@@ -12,10 +12,10 @@ use crate::projection::tests::{
 use crate::projection::{map_metrics, map_traces};
 use crate::state::ElementCategory;
 use anyhow::{Context, Result};
-use drasi_contracts::{ComponentDescriptor, ComponentId, GraphChangeCodec};
-use drasi_core_types::models::SourceChange;
 use drasi_network_common::ingress::{IngressErrorKind, SourceRuntime};
+use drasi_plugin_sdk::contracts::{ComponentDescriptor, ComponentId, GraphChangeCodec};
 use drasi_plugin_sdk::lifecycle::{CancellationToken, LifecycleError, StopMode};
+use drasi_plugin_sdk::types::models::SourceChange;
 use serde_json::json;
 use std::sync::Arc;
 

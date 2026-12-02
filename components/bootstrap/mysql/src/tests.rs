@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{BootstrapLabels, StreamId};
+use drasi_plugin_sdk::contracts::{BootstrapLabels, StreamId};
 use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 
 #[test]

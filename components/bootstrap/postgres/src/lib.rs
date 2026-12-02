@@ -20,7 +20,7 @@
 mod snapshot;
 
 use anyhow::Result;
-use drasi_contracts::GraphChangeCodec;
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
@@ -124,7 +124,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{ComponentId, StreamId};
+    use drasi_plugin_sdk::contracts::{ComponentId, StreamId};
     use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 
     const SOURCE_ID: &str = "ca61606a-85bf-514b-83b4-bdf81b539289";

@@ -9,8 +9,8 @@
 //! for the other subscribers.
 
 use super::*;
-use drasi_contracts::{BootstrapPreparation, SourceCatchUp};
 use drasi_mssql_common::cdc::catch_up::next_record;
+use drasi_plugin_sdk::contracts::{BootstrapPreparation, SourceCatchUp};
 use drasi_plugin_sdk::PluginSourceBootstrapCoordinator;
 
 /// A subscriber as the graph's input progress keeps it: it takes a change
@@ -40,7 +40,7 @@ impl Subscriber {
     fn offer_record(
         &mut self,
         policy: &InputPositionPolicy,
-        record: &drasi_contracts::ChangeEnvelope,
+        record: &drasi_plugin_sdk::contracts::ChangeEnvelope,
     ) {
         let position = record.system().source_position().expect("position");
         let saved = self

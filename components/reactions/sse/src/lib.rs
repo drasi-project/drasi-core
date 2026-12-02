@@ -10,7 +10,7 @@ mod component;
 mod config;
 mod render;
 
-use drasi_contracts::GraphChangeCodec;
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::PluginDefinition;
 use std::sync::Arc;
 

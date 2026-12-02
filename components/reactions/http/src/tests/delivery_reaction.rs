@@ -6,7 +6,7 @@ use crate::{
     delivery::{HttpDeliveryError, DELIVERY_PATH},
     HttpDeliveryConfig, HttpDeliveryReactionFactory,
 };
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     DeliveryBatch, DeliveryScope, EnvelopeCodec, GraphProducerIdentity, GraphProducerProgress,
 };
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
@@ -127,7 +127,8 @@ async fn confirms_each_batch_once_with_its_identity() -> Result<()> {
 }
 
 fn permanent(error: &anyhow::Error) -> bool {
-    drasi_contracts::delivery_failure_class(error).is_some_and(|class| class.is_permanent())
+    drasi_plugin_sdk::contracts::delivery_failure_class(error)
+        .is_some_and(|class| class.is_permanent())
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -354,7 +355,7 @@ fn reject(_: &Captured) -> Reply {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_rejected_batch_is_settled_as_skipped_only_under_skip() -> Result<()> {
-    use drasi_contracts::{delivery_failure_class, DeliveryFailureClass};
+    use drasi_plugin_sdk::contracts::{delivery_failure_class, DeliveryFailureClass};
     let server = Server::start_with(None, Some(reject)).await?;
     let batch = batch(3)?;
     let mut stalling = started(json!({"url": url(&server)})).await?;

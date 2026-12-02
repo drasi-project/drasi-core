@@ -6,7 +6,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::WakeupSource;
+use drasi_plugin_sdk::contracts::WakeupSource;
 use serde_json::Value;
 use std::{
     collections::VecDeque,

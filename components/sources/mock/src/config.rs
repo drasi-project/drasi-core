@@ -4,7 +4,9 @@
 //! The mock source's configuration, its published declaration and its
 //! update assessment.
 
-use drasi_contracts::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, StreamId};
+use drasi_plugin_sdk::contracts::{
+    ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, StreamId,
+};
 use drasi_plugin_sdk::{config::Schema, lifecycle::Assessment, wire::UpdateRequest};
 use serde::{Deserialize, Serialize};
 use std::fmt;

@@ -17,8 +17,8 @@ mod state;
 mod tests;
 
 use anyhow::Context;
-use drasi_contracts::GraphChangeCodec;
 use drasi_middleware_common::Mode;
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     config::Schema,
     transformer::{self, StatefulTransformer},

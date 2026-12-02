@@ -3,15 +3,15 @@
 
 use anyhow::{ensure, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, DeliveryFailure, InputEnvelope, PermanentFailurePolicy, QueryChangeCodec,
     ReactionCompletion,
 };
-use drasi_core_types::profiling::{timestamp_ns, ProfilingMetadata};
 use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, ActivationScope, LifecycleResult, PauseContext, ResumeContext, StartContext,
     StopContext,
 };
+use drasi_plugin_sdk::types::profiling::{timestamp_ns, ProfilingMetadata};
 use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, sync::Arc, time::Duration};

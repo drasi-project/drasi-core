@@ -5,7 +5,7 @@ use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, EnvelopeCodec, GraphChangeCodec, InputEnvelope, PermanentFailurePolicy,
     ReactionCompletion,
 };
@@ -216,11 +216,11 @@ impl PluginReaction for Capture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{ComponentId, GraphChangeCodec, PortId, StreamId};
-    use drasi_core_types::models::{
+    use drasi_plugin_sdk::contracts::{ComponentId, GraphChangeCodec, PortId, StreamId};
+    use drasi_plugin_sdk::testing::contexts;
+    use drasi_plugin_sdk::types::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
     };
-    use drasi_plugin_sdk::testing::contexts;
     use drasi_plugin_sdk::Factory;
     use std::sync::Arc;
 

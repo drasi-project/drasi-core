@@ -5,11 +5,11 @@ use drasi_plugin_sdk::lifecycle::{LifecycleResult, StartContext, StopContext};
 use drasi_plugin_sdk::{PluginComponent, PluginTransformer};
 
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, GraphChangeCodec, GraphProducerIdentity,
     GraphProducerProgress, InputEnvelope, OutputEnvelope, PortId, Schema, StreamId,
 };
-use drasi_core_types::models::{Element, ElementValue, SourceChange};
+use drasi_plugin_sdk::types::models::{Element, ElementValue, SourceChange};
 use drasi_plugin_sdk::{HostTransactionContext, TransactionalComponent};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::Arc};
@@ -301,8 +301,8 @@ impl TransactionalComponent for Arithmetic {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::ComponentId;
-    use drasi_core_types::models::{ElementMetadata, ElementPropertyMap, ElementReference};
+    use drasi_plugin_sdk::contracts::ComponentId;
+    use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap, ElementReference};
     use drasi_plugin_sdk::Factory;
 
     fn subject() -> Arithmetic {

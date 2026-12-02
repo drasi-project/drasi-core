@@ -83,8 +83,14 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
     .is_err());
     // Reconstruction keeps the destination cursor.
     for (data, accepted) in [
-        (drasi_contracts::ComponentUpdateData::Preserve, true),
-        (drasi_contracts::ComponentUpdateData::Reset, false),
+        (
+            drasi_plugin_sdk::contracts::ComponentUpdateData::Preserve,
+            true,
+        ),
+        (
+            drasi_plugin_sdk::contracts::ComponentUpdateData::Reset,
+            false,
+        ),
     ] {
         let mut recreate = drasi_plugin_sdk::testing::create_request(
             &MsSqlStoredProcFactory,
@@ -99,8 +105,8 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
         });
         recreate.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
             operation_id: "update-1".into(),
-            plan: drasi_contracts::ComponentUpdatePlan {
-                mode: drasi_contracts::ComponentUpdateMode::Recreate,
+            plan: drasi_plugin_sdk::contracts::ComponentUpdatePlan {
+                mode: drasi_plugin_sdk::contracts::ComponentUpdateMode::Recreate,
                 data,
             },
         });

@@ -82,7 +82,7 @@ impl SourceConfig {
 
     /// Static validation: no I/O and no owner identity.
     pub fn validate(&self) -> Result<()> {
-        drasi_contracts::StreamId::try_new(self.stream.clone())?;
+        drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate_static()?;
         if self.coordinated_snapshot {
             anyhow::ensure!(

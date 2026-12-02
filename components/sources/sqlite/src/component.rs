@@ -12,18 +12,18 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     lifecycle::{LifecycleError, LifecycleErrorKind},
     ComponentDescriptor, ComponentId, GraphChangeCodec, OutputEnvelope, PipeRequirements,
     PortDescriptor, PortDirection, PortId, SourceProgressView, SourceSchemaReader,
     SourceTransactionCodec, StreamId,
 };
-use drasi_core_types::interface::StorageDurability;
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext as LifecycleStartContext, StopContext, StopMode,
     UpdateBoundary,
 };
+use drasi_plugin_sdk::types::interface::StorageDurability;
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, ControlSender, HostSourceProgress,
     PluginComponent, PluginManagement, PluginSource,
@@ -67,7 +67,7 @@ pub struct SqliteSource {
     tokens: Tokens,
     control: ControlSender,
     /// The journal mode's ordering rule over its journal positions.
-    positions: Option<Arc<drasi_contracts::InputPositionPolicy>>,
+    positions: Option<Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>>,
     /// The running journal's bounds, for the re-read check.
     bounds: Arc<journal::JournalBounds>,
 }
@@ -287,7 +287,9 @@ impl PluginComponent for SqliteSource {
     fn configuration(&self) -> Result<serde_json::Value> {
         self.config.to_value()
     }
-    fn input_position_policy(&self) -> Option<Arc<drasi_contracts::InputPositionPolicy>> {
+    fn input_position_policy(
+        &self,
+    ) -> Option<Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>> {
         self.positions.clone()
     }
     /// Checks that a database file's directory exists; parsing validated
@@ -493,7 +495,7 @@ struct RereadCheck {
 
 #[async_trait]
 impl drasi_plugin_sdk::SourceRereadCheck for RereadCheck {
-    async fn can_reread(&self, after: &drasi_contracts::SourceCatchUp) -> Result<bool> {
+    async fn can_reread(&self, after: &drasi_plugin_sdk::contracts::SourceCatchUp) -> Result<bool> {
         let Some(position) = after.position.clone() else {
             return Ok(false);
         };

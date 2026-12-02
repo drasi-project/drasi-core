@@ -24,11 +24,11 @@ pub use snapshot::MySqlSnapshotFactory;
 use anyhow::Result;
 use async_trait::async_trait;
 use config::BootstrapConfig;
-use drasi_contracts::{
+use drasi_mysql_common::replication::coordination;
+use drasi_plugin_sdk::contracts::{
     BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId,
     GraphChangeCodec, SourceProgressView,
 };
-use drasi_mysql_common::replication::coordination;
 use drasi_plugin_sdk::{
     wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, DurableBootstrapProvider, ElementNamespace,

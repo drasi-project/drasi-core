@@ -17,12 +17,12 @@
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{BootstrapSnapshot, ComponentId, GraphChangeCodec};
 use drasi_mssql_common::cdc::{
     coordination, definition,
     provider::{SnapshotProvider, DEFAULT_STOP_TIMEOUT_MS},
     CdcSettings,
 };
+use drasi_plugin_sdk::contracts::{BootstrapSnapshot, ComponentId, GraphChangeCodec};
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, wire::CreateRequest, BootstrapCompletionKind,
     BootstrapFactory, BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession,
@@ -197,7 +197,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::StreamId;
+    use drasi_plugin_sdk::contracts::StreamId;
     use drasi_plugin_sdk::ServedSource;
 
     const SOURCE_ID: &str = "129871df-b1dc-5c0d-aaec-9da46eb3f6b8";

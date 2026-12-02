@@ -8,16 +8,16 @@ use crate::config::SourceConfig;
 use crate::management;
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{
-    ComponentDescriptor, ComponentId, OutputEnvelope, SourceProgressKey, SourceProgressView,
-};
-use drasi_core_types::interface::StorageDurability;
 use drasi_mysql_common::replication::source::Activation;
 use drasi_mysql_common::replication::MySqlSource;
+use drasi_plugin_sdk::contracts::{
+    ComponentDescriptor, ComponentId, OutputEnvelope, SourceProgressKey, SourceProgressView,
+};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::types::interface::StorageDurability;
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement, PluginSource,
 };
@@ -188,7 +188,9 @@ impl PluginManagement for MySqlComponent {
 
 #[async_trait]
 impl PluginSource for MySqlComponent {
-    fn source_schema_reader(&self) -> Option<Arc<dyn drasi_contracts::SourceSchemaReader>> {
+    fn source_schema_reader(
+        &self,
+    ) -> Option<Arc<dyn drasi_plugin_sdk::contracts::SourceSchemaReader>> {
         Some(self.source.schema_reader())
     }
     fn recovery_reader(&self) -> Option<SourceProgressView> {

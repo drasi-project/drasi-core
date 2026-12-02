@@ -8,7 +8,7 @@ use crate::output::Emitter;
 use crate::render::Renderer;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentUpdateData, GraphChangeBatch, InputEnvelope, ReactionCompletion,
     ReactionOutputs,
 };

@@ -6,12 +6,12 @@
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentDescriptor, ComponentUpdateData, ElementImage, ElementPatch,
     GraphChangeCodec, GraphProducerIdentity, GraphProducerProgress, InputEnvelope, OutputEnvelope,
     OutputReaders, PortId, WakeupSource,
 };
-use drasi_core_types::models::{Element, ElementReference, SourceChange};
+use drasi_plugin_sdk::types::models::{Element, ElementReference, SourceChange};
 use drasi_plugin_sdk::{
     lifecycle::{
         ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleError, LifecycleResult,
@@ -297,7 +297,7 @@ impl Optimization {
         self.emitted = next;
         self.sequence = sequence;
         Ok(vec![OutputEnvelope {
-            execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
+            execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
             port: PortId::try_new("out")?,
             envelope,
         }])

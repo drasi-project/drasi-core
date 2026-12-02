@@ -23,7 +23,9 @@ use crate::otlp::proto::metrics::v1::{metric, number_data_point, ResourceMetrics
 use crate::otlp::proto::resource::v1::Resource;
 use crate::otlp::proto::trace::v1::ResourceSpans;
 use crate::state::{ElementCategory, ProjectedElement, ProjectedKind};
-use drasi_core_types::models::{ElementPropertyMap, ElementValue, MAX_REASONABLE_MILLIS_TIMESTAMP};
+use drasi_plugin_sdk::types::models::{
+    ElementPropertyMap, ElementValue, MAX_REASONABLE_MILLIS_TIMESTAMP,
+};
 use ordered_float::OrderedFloat;
 use std::sync::Arc;
 

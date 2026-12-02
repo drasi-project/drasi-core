@@ -3,12 +3,12 @@
 
 use super::*;
 use anyhow::Context;
-use drasi_contracts::ComponentUpdateData;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::ComponentUpdateData;
+use drasi_plugin_sdk::contracts::{
     lifecycle::{DisposeReason, StateIntent, StopMode},
     ComponentId, InputBinding, OutputEndpoint, PortId, StreamId,
 };
-use drasi_contracts::{ComponentRole, ReactionCompletion};
+use drasi_plugin_sdk::contracts::{ComponentRole, ReactionCompletion};
 use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
@@ -482,8 +482,8 @@ fn only_a_preserving_recreate_reconstructs() {
         let mut recreate = request(config());
         recreate.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
             operation_id: "update-1".into(),
-            plan: drasi_contracts::ComponentUpdatePlan {
-                mode: drasi_contracts::ComponentUpdateMode::Recreate,
+            plan: drasi_plugin_sdk::contracts::ComponentUpdatePlan {
+                mode: drasi_plugin_sdk::contracts::ComponentUpdateMode::Recreate,
                 data,
             },
         });

@@ -2,8 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{SourceProgressProvider, SourceProgressSnapshot, SourceProgressUpdates};
-use drasi_core_types::interface::StorageDurability;
+use drasi_plugin_sdk::contracts::{
+    SourceProgressProvider, SourceProgressSnapshot, SourceProgressUpdates,
+};
+use drasi_plugin_sdk::types::interface::StorageDurability;
 use futures::TryStreamExt;
 use std::time::Duration;
 use tokio::{
@@ -309,7 +311,7 @@ async fn snapshot_rows_use_database_clock_before_boundary_not_host_wall_clock() 
 
 #[test]
 fn query_labels_select_published_tables_by_their_labels() -> Result<()> {
-    use drasi_contracts::labels_select;
+    use drasi_plugin_sdk::contracts::labels_select;
     let labels = BootstrapLabels::new(["person", "sales.orders"], Vec::<String>::new())?;
     assert!(labels_select(
         Some(&labels),

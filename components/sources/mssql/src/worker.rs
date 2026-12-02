@@ -43,14 +43,14 @@
 
 use crate::progress::Owner;
 use anyhow::{Context, Result};
-use drasi_contracts::pause::{PauseGate, PauseState};
-use drasi_contracts::{
+use drasi_mssql_common::cdc::{
+    error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
+};
+use drasi_plugin_sdk::contracts::pause::{PauseGate, PauseState};
+use drasi_plugin_sdk::contracts::{
     reconnect::{reconnect_loop, Reconnect, ReconnectStatus, Reconnection},
     workers::StopRequest,
     ComponentId, GraphChangeCodec, OutputEnvelope, PortId, SourceProgressUpdates, StreamId,
-};
-use drasi_mssql_common::cdc::{
-    error::is_transient, CdcConnector, CdcSession, CdcSettings, Change, Cursor, Poller,
 };
 use std::{
     collections::VecDeque,
@@ -334,7 +334,7 @@ pub(crate) fn progress_envelope(
     cursor: &Cursor,
 ) -> Result<OutputEnvelope> {
     Ok(OutputEnvelope {
-        execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
+        execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
         port: port.clone(),
         envelope: GraphChangeCodec::encode_source_progress(
             source,
@@ -356,7 +356,7 @@ pub(crate) fn envelope(
     change: Change,
 ) -> Result<OutputEnvelope> {
     Ok(OutputEnvelope {
-        execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
+        execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
         port: port.clone(),
         envelope: change.encode(source, stream, sequence)?,
     })

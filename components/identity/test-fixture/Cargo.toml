@@ -21,7 +21,6 @@ kind = "identity-test-fixture"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
-drasi-contracts = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"
 serde_json = "1"

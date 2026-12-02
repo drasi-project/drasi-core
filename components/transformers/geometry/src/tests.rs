@@ -11,9 +11,11 @@
 use super::*;
 use crate::{logic::GeometryLogic, state::State};
 use anyhow::{Context, Result};
-use drasi_contracts::PortId;
-use drasi_contracts::{ChangeEnvelope, ComponentId, ComponentUpdateData, InputEnvelope, StreamId};
-use drasi_core_types::models::{
+use drasi_plugin_sdk::contracts::PortId;
+use drasi_plugin_sdk::contracts::{
+    ChangeEnvelope, ComponentId, ComponentUpdateData, InputEnvelope, StreamId,
+};
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_plugin_sdk::{
@@ -242,7 +244,7 @@ fn summary(changes: &[SourceChange]) -> Vec<(&'static str, String)> {
 
 fn id_of(element: &Element) -> String {
     match element.properties().get("id") {
-        Some(drasi_core_types::models::ElementValue::String(id)) => id.to_string(),
+        Some(drasi_plugin_sdk::types::models::ElementValue::String(id)) => id.to_string(),
         _ => element.reference().element_id.to_string(),
     }
 }

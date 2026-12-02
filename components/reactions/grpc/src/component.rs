@@ -11,10 +11,6 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
-    ChangeNotification, ComponentDescriptor, DeliveryFailure, InputEnvelope,
-    PermanentFailurePolicy, ReactionBatching, ReactionCompletion, ReactionOutputs,
-};
 use drasi_grpc_common::{
     convert_json_to_proto_struct,
     output::changes::{
@@ -27,6 +23,10 @@ use drasi_network_common::{
     config::{delivery_id, sanitize, COMPONENT_HEADER, DELIVERY_ID_HEADER, PORT_HEADER},
     retry::{InputOutcome, Retry, RetryPolicy},
     wire,
+};
+use drasi_plugin_sdk::contracts::{
+    ChangeNotification, ComponentDescriptor, DeliveryFailure, InputEnvelope,
+    PermanentFailurePolicy, ReactionBatching, ReactionCompletion, ReactionOutputs,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
@@ -562,7 +562,7 @@ pub(crate) fn assess(request: &UpdateRequest) -> Result<Assessment> {
     if inputs_changed(request) {
         return Ok(Assessment::supported(
             UpdateBoundary::Replace,
-            drasi_contracts::ComponentUpdateData::Preserve,
+            drasi_plugin_sdk::contracts::ComponentUpdateData::Preserve,
         ));
     }
     Ok(plan(&current, &proposed))

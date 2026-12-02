@@ -24,13 +24,15 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use drasi_contracts::{ComponentDescriptor, ComponentId, OutputEnvelope, SourceSchemaReader};
-use drasi_core_types::schema::SourceSchema;
 use drasi_network_common::update::IngressFields;
+use drasi_plugin_sdk::contracts::{
+    ComponentDescriptor, ComponentId, OutputEnvelope, SourceSchemaReader,
+};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::types::schema::SourceSchema;
 use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::Scope, wire::UpdateRequest, HostAdmission, PluginComponent,

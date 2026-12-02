@@ -11,7 +11,7 @@
 mod component;
 
 use drasi_bridge_common::{config, definition};
-use drasi_contracts::{ComponentRole, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::{ComponentRole, GraphChangeCodec};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, wire::CreateRequest, wire::DescribeRequest, Capabilities,
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,

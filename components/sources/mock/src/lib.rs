@@ -37,7 +37,7 @@ pub use generator::{
     schema, CONNECTED_TO, COUNTER_LABEL, GENERIC_LABEL, GENERIC_MESSAGE, SENSOR_LABEL,
 };
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, contracts::OutputDescription, contracts::ProgressPersistence,
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,

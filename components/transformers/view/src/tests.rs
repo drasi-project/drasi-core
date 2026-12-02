@@ -17,14 +17,14 @@ use std::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use drasi_contracts::{
+use drasi_middleware_common::{Mode, Pipeline};
+use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ChangeOperation, ChangeSet, ComponentId, ContextEntry, ContextValue,
     ElementImage, GraphChangeCodec, InputEnvelope, OutputEnvelope, PortId, StreamId,
 };
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     transformer::{self, MemoryState, Rows},
@@ -628,7 +628,7 @@ async fn full_kind_changes_delete_then_add_but_patch_kind_changes_fail() -> Resu
         .await
         .expect_err("kind-changing patch must fail");
     assert!(error
-        .downcast_ref::<drasi_contracts::ElementPatchError>()
+        .downcast_ref::<drasi_plugin_sdk::contracts::ElementPatchError>()
         .is_some());
     assert_rows(&view, std::slice::from_ref(&initial)).await?;
     let mut metadata = initial.metadata().clone();
@@ -1060,7 +1060,7 @@ async fn unknown_ports_and_excessive_lineage_do_not_publish_state() -> Result<()
         element: row("input", 1, json!({})),
     }];
     let mut deep = input(&changes, 1)?;
-    for sequence in 1..=drasi_contracts::MAX_LINEAGE_DEPTH {
+    for sequence in 1..=drasi_plugin_sdk::contracts::MAX_LINEAGE_DEPTH {
         deep.envelope = GraphChangeCodec::derive_changes(
             &deep.envelope,
             &changes,
@@ -1142,7 +1142,7 @@ fn invalid_or_event_oriented_mapping_configuration_fails_at_construction() -> Re
 #[tokio::test]
 async fn canonical_output_comparison_preserves_float_bits_instead_of_element_equality() -> Result<()>
 {
-    use drasi_core_types::data_value::DataValue;
+    use drasi_plugin_sdk::types::data_value::DataValue;
 
     let mut view = start(identity_configuration()).await?;
     let float_image = |bits| ElementImage::Node {

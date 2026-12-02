@@ -10,8 +10,8 @@
 //! the [`Projection`] read per request.
 
 use anyhow::{ensure, Result};
-use drasi_contracts::StreamId;
 use drasi_network_common::config::{self as shared, IngressConfig, ListenerSettings};
+use drasi_plugin_sdk::contracts::StreamId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

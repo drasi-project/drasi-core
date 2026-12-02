@@ -168,7 +168,7 @@ pub(crate) fn assess(mode: Mode, request: &UpdateRequest) -> Result<Assessment> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{ComponentUpdateData, SecretString};
+    use drasi_plugin_sdk::contracts::{ComponentUpdateData, SecretString};
     use serde_json::{json, Value};
 
     fn base() -> Value {

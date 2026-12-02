@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId};
-use drasi_core_types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_middleware_common::{Mode, Pipeline};
+use drasi_plugin_sdk::contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId};
+use drasi_plugin_sdk::types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_plugin_sdk::{
     transformer::{self, HostState, Observations, Phase, TransformerLogic},
     wire::CreateRequest,

@@ -23,7 +23,6 @@ kind = "reaction-storedproc-postgres"
 
 [dependencies]
 drasi-template-common.workspace = true
-drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-storedproc-common.workspace = true
 drasi-postgres-common = { workspace = true, features = ["storedproc"] }

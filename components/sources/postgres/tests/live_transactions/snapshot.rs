@@ -329,12 +329,12 @@ async fn completed_snapshot_refuses_missing_history_or_changed_publication_witho
             .expect_err("changed recovery boundary");
         let typed = error
             .chain()
-            .find_map(|cause| cause.downcast_ref::<drasi_contracts::SourceFailure>());
+            .find_map(|cause| cause.downcast_ref::<drasi_plugin_sdk::contracts::SourceFailure>());
         if damage == "missing-slot" {
             assert!(
                 matches!(
                     typed,
-                    Some(drasi_contracts::SourceFailure::PositionUnavailable(_))
+                    Some(drasi_plugin_sdk::contracts::SourceFailure::PositionUnavailable(_))
                 ),
                 "{error:#}"
             );
@@ -342,7 +342,7 @@ async fn completed_snapshot_refuses_missing_history_or_changed_publication_witho
             assert!(
                 matches!(
                     typed,
-                    Some(drasi_contracts::SourceFailure::SchemaChanged(_))
+                    Some(drasi_plugin_sdk::contracts::SourceFailure::SchemaChanged(_))
                 ),
                 "{error:#}"
             );

@@ -24,13 +24,13 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 
-use drasi_contracts::{
+use drasi_mysql_common::replication::{
+    coordination, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource, StartFrom,
+};
+use drasi_plugin_sdk::contracts::{
     BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
     BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId, SourceCatchUp,
     SourceProgressView, StreamId,
-};
-use drasi_mysql_common::replication::{
-    coordination, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource, StartFrom,
 };
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,

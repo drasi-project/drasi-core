@@ -3,11 +3,6 @@
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
-    workers::{SnapshotRun, SnapshotWorker},
-    BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec,
-};
-use drasi_core_types::models::{Element, SourceChange};
 use drasi_http_common::bootstrap::{
     config::HttpBootstrapConfig as RestConfig,
     reader::{HttpSnapshotReader, SnapshotRequest},
@@ -17,6 +12,11 @@ use drasi_network_common::{
     config::SecretString,
     http_client::{self, HttpVersion, MAX_REDIRECTS},
 };
+use drasi_plugin_sdk::contracts::{
+    workers::{SnapshotRun, SnapshotWorker},
+    BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec,
+};
+use drasi_plugin_sdk::types::models::{Element, SourceChange};
 use drasi_plugin_sdk::{
     validate_subscriber_scope, QuiescentBootstrapProvider, ServedSource, SubscriberScope,
 };

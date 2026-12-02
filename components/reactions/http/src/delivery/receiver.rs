@@ -13,9 +13,9 @@ use axum::{
     routing::post,
     Json, Router,
 };
-use drasi_contracts::{DeliveryHandler, EnvelopeCodec, InputEnvelope, ReplayRejection};
 use drasi_lib::graph::{DeliveryError, DeliveryRunner};
 use drasi_network_common::config::sanitize;
+use drasi_plugin_sdk::contracts::{DeliveryHandler, EnvelopeCodec, InputEnvelope, ReplayRejection};
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
@@ -180,7 +180,7 @@ async fn deliver(
         Err(error) => {
             let status = match error.downcast_ref::<DeliveryError>() {
                 Some(DeliveryError::Handling { source, .. })
-                    if drasi_contracts::delivery_failure_class(source)
+                    if drasi_plugin_sdk::contracts::delivery_failure_class(source)
                         .is_some_and(|class| class.is_permanent()) =>
                 {
                     StatusCode::UNPROCESSABLE_ENTITY

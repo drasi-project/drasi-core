@@ -20,8 +20,6 @@ kind = "transformer-view"
 
 [dependencies]
 drasi-plugin-sdk = { workspace = true }
-drasi-contracts = { workspace = true }
-drasi-core-types = { workspace = true }
 drasi-middleware-common = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"

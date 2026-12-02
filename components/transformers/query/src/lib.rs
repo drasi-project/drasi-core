@@ -11,12 +11,12 @@ mod view;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use anyhow::Context;
-use drasi_contracts::GraphQueryLanguage as QueryLanguage;
-use drasi_contracts::{
+use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
+use drasi_plugin_sdk::contracts::GraphQueryLanguage as QueryLanguage;
+use drasi_plugin_sdk::contracts::{
     ComponentSemanticKind, ComponentUpdateMode, GraphChangeCodec, PortId, QueryDescription,
     QueryExecutionSettings, QueryRecoveryPolicy, StreamId,
 };
-use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     lifecycle::Assessment,
@@ -81,7 +81,7 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             false,
             "The query's declared inputs and their labels.",
         )
-        .constraint(drasi_contracts::ConfigurationConstraint::query_inputs()),
+        .constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::query_inputs()),
         Field::new(
             "middleware",
             Array,
@@ -89,7 +89,9 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
             "Input-local middleware applied before evaluation.",
         )
         .try_constraint(
-            drasi_contracts::ConfigurationConstraint::middleware_declarations(&middleware.kinds()),
+            drasi_plugin_sdk::contracts::ConfigurationConstraint::middleware_declarations(
+                &middleware.kinds(),
+            ),
         ),
         Field::new(
             "result",
@@ -149,7 +151,7 @@ fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
 }
 
 /// `sourceTransactions`: the camelCase form of the shared
-/// [`drasi_contracts::SourceTransactionLimits`].
+/// [`drasi_plugin_sdk::contracts::SourceTransactionLimits`].
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SourceTransactionSettings {
@@ -158,7 +160,7 @@ struct SourceTransactionSettings {
     max_duration_ms: std::num::NonZeroU64,
 }
 
-impl From<SourceTransactionSettings> for drasi_contracts::SourceTransactionLimits {
+impl From<SourceTransactionSettings> for drasi_plugin_sdk::contracts::SourceTransactionLimits {
     fn from(settings: SourceTransactionSettings) -> Self {
         Self {
             max_changes: settings.max_changes,

@@ -4,10 +4,10 @@
 use super::*;
 use crate::{digest::canonical, PolicyTransformerFactory};
 use anyhow::Context;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentId, ComponentUpdateData, OutputReadError, SnapshotProvider, StreamId,
 };
-use drasi_core_types::models::{ElementMetadata, ElementPropertyMap, ElementValue};
+use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap, ElementValue};
 use drasi_plugin_sdk::UpdatePlanner;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,

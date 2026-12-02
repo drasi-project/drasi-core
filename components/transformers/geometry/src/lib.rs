@@ -21,7 +21,7 @@ mod state;
 mod tests;
 
 use anyhow::Context;
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment,
     transformer::{self, StatefulTransformer},

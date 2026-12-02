@@ -31,7 +31,6 @@ async-trait = "0.1"
 async-stream = "0.3"
 bytes = "1"
 chrono = "0.4"
-drasi-contracts = { workspace = true }
 drasi-query-common = { workspace = true }
 drasi-plugin-sdk = { workspace = true }
 drasi-core = { workspace = true }

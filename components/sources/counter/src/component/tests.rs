@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::CounterSourceFactory;
-use drasi_contracts::ComponentId;
+use drasi_plugin_sdk::contracts::ComponentId;
 use drasi_plugin_sdk::lifecycle::{DisposeReason, StateIntent, StopMode};
 use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{wire::CreateRequest, Factory};

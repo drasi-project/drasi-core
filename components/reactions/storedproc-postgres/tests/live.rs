@@ -8,7 +8,9 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{delivery_failure_class, DeliveryFailureClass, PermanentFailurePolicy};
+use drasi_plugin_sdk::contracts::{
+    delivery_failure_class, DeliveryFailureClass, PermanentFailurePolicy,
+};
 use drasi_postgres_common::storedproc::session::{qualified, PgSession};
 use drasi_storedproc_common::{
     conformance::{run_protocol_table, Backend, Probe, ReplyDropper, STREAM_A},

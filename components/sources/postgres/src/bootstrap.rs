@@ -16,7 +16,7 @@ pub(crate) mod snapshot;
 pub use snapshot::PostgresSnapshot;
 
 use crate::config::Mode;
-use drasi_contracts::{BootstrapCoordination, BootstrapProtocol};
+use drasi_plugin_sdk::contracts::{BootstrapCoordination, BootstrapProtocol};
 use drasi_postgres_common::replication::coordination;
 
 /// The coordination protocol of a source in `mode`.

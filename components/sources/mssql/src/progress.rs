@@ -9,8 +9,10 @@
 //! under another binding are fatal.
 
 use anyhow::{ensure, Context, Result};
-use drasi_contracts::{ComponentId, SourceProgressKey, SourceProgressSnapshot, StreamId};
 use drasi_mssql_common::cdc::Cursor;
+use drasi_plugin_sdk::contracts::{
+    ComponentId, SourceProgressKey, SourceProgressSnapshot, StreamId,
+};
 use std::cmp::Ordering;
 
 /// What one observation of the owner's committed progress found.

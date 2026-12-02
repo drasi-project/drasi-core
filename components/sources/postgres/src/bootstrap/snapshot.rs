@@ -16,12 +16,12 @@ use crate::live::Shared;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
-use drasi_contracts::SourceFailure;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::SourceFailure;
+use drasi_plugin_sdk::contracts::{
     BootstrapLabels, BootstrapPreparation, BootstrapSnapshot, BootstrapState, BootstrapWatermark,
     ChangeEnvelope, ComponentId, GraphChangeCodec, SourceProgressKey, SourceProgressView, StreamId,
 };
-use drasi_core_types::{interface::FailureMode, models::SourceChange};
+use drasi_plugin_sdk::types::{interface::FailureMode, models::SourceChange};
 use drasi_plugin_sdk::{DurableBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_position, RowPosition};
 use drasi_postgres_common::replication::schema::table_label;
@@ -734,7 +734,7 @@ async fn snapshot_tables(
     let mut tables = VecDeque::new();
     let mut bytes = 0usize;
     for ((namespace, name), keys) in keys.into_iter().filter(|((namespace, name), _)| {
-        drasi_contracts::labels_select(labels, &table_label(namespace, name))
+        drasi_plugin_sdk::contracts::labels_select(labels, &table_label(namespace, name))
     }) {
         connection
             .query_rows(

@@ -14,12 +14,12 @@
 //! member are re-evaluated; untouched pairs keep their records.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_core_types::models::{
-    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementTimestamp, ElementValue,
-    SourceChange,
-};
 use drasi_plugin_sdk::transformer::{
     apply_inputs_where, get_values, set_value, InputChange, StateStore,
+};
+use drasi_plugin_sdk::types::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementTimestamp, ElementValue,
+    SourceChange,
 };
 use geo::{CoordsIter, Distance, Euclidean, Intersects, Rect, Relate};
 use serde::{Deserialize, Serialize};

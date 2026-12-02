@@ -5,10 +5,10 @@
 //! for it, in order. The behaviour matches `drasi-source-mock`.
 
 use crate::config::DataType;
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
-use drasi_core_types::schema::{
+use drasi_plugin_sdk::types::schema::{
     NodeSchema, PropertySchema, PropertyType, RelationSchema, SourceSchema,
 };
 use ordered_float::OrderedFloat;

@@ -9,8 +9,8 @@
 //! paired source's coordinator uses the source's own settings.
 
 use anyhow::{Context, Result};
-use drasi_contracts::ComponentId;
 use drasi_mysql_common::replication::{definition, MySqlConfig, MySqlOutput, MySqlSourceSettings};
+use drasi_plugin_sdk::contracts::ComponentId;
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::{json, Value};
 

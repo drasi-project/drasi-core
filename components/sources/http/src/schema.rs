@@ -8,9 +8,9 @@
 //! standard event routes accept arbitrary graph changes and publish none.
 
 use async_trait::async_trait;
-use drasi_contracts::SourceSchemaReader;
-use drasi_core_types::schema::{NodeSchema, PropertySchema, RelationSchema, SourceSchema};
 use drasi_http_common::webhook::config::{ElementType, WebhookConfig};
+use drasi_plugin_sdk::contracts::SourceSchemaReader;
+use drasi_plugin_sdk::types::schema::{NodeSchema, PropertySchema, RelationSchema, SourceSchema};
 use std::collections::BTreeMap;
 
 fn property_schemas(properties: Option<&serde_json::Value>) -> Vec<PropertySchema> {

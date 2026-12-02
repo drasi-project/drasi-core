@@ -7,13 +7,15 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{delivery_failure_class, DeliveryFailureClass, PermanentFailurePolicy};
 use drasi_mysql_common::{
     replication::{catalog::field, connection::Connection},
     storedproc::{
         delivery::{quoted, Effect, MySqlConnector, Timeouts},
         session::{self, Endpoint},
     },
+};
+use drasi_plugin_sdk::contracts::{
+    delivery_failure_class, DeliveryFailureClass, PermanentFailurePolicy,
 };
 use drasi_reaction_storedproc_mysql::MySqlStoredProcConfig;
 use drasi_storedproc_common::{

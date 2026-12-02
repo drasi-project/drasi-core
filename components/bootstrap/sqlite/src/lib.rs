@@ -24,7 +24,7 @@ mod coordinated;
 mod snapshot;
 
 use anyhow::Result;
-use drasi_contracts::GraphChangeCodec;
+use drasi_plugin_sdk::contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     config::Field, config::Schema, config::ValueType, wire::CreateRequest, BootstrapCompletionKind,
     BootstrapFactory, BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession,
@@ -244,7 +244,7 @@ fn parse(configuration: &serde_json::Value) -> Result<Configuration> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::{ComponentId, StreamId};
+    use drasi_plugin_sdk::contracts::{ComponentId, StreamId};
     use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
     use serde_json::json;
 

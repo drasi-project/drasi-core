@@ -6,14 +6,14 @@ use crate::component::MockSource;
 use crate::config::DataType;
 use crate::generator::{initial_mesh_edges, Generator, TickTime};
 use anyhow::Context;
-use drasi_contracts::{BootstrapLabels, ComponentId, OutputEnvelope, StreamId};
-use drasi_core_types::models::{Element, ElementValue, SourceChange};
-use drasi_core_types::schema::PropertyType;
 use drasi_plugin_sdk::config::ensure_camel_case;
+use drasi_plugin_sdk::contracts::{BootstrapLabels, ComponentId, OutputEnvelope, StreamId};
 use drasi_plugin_sdk::lifecycle::{
     ApplyError, DisposeReason, LifecycleErrorKind, StateIntent, StopMode, UpdateBoundary,
 };
 use drasi_plugin_sdk::testing::{contexts, update_request, Offer, SourceConformance, SourceProbe};
+use drasi_plugin_sdk::types::models::{Element, ElementValue, SourceChange};
+use drasi_plugin_sdk::types::schema::PropertyType;
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, BootstrapFactory, BootstrapSession, ControlMessage,
     ControlNotification, PluginBootstrapProvider, PluginComponent, PluginControlHandler,
@@ -107,8 +107,8 @@ fn inject_message(change: &SourceChange) -> anyhow::Result<ControlMessage> {
 fn injected_node(name: &str) -> SourceChange {
     SourceChange::Insert {
         element: Element::Node {
-            metadata: drasi_core_types::models::ElementMetadata {
-                reference: drasi_core_types::models::ElementReference::new("injected", name),
+            metadata: drasi_plugin_sdk::types::models::ElementMetadata {
+                reference: drasi_plugin_sdk::types::models::ElementReference::new("injected", name),
                 labels: std::sync::Arc::from([std::sync::Arc::from("Injected")]),
                 effective_from: 7,
             },

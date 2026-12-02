@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::lifecycle_ctx;
-use drasi_contracts::SourceFailure;
+use drasi_plugin_sdk::contracts::SourceFailure;
 use drasi_plugin_sdk::{
     lifecycle::{DisposeContext, DisposeReason, StartContext, StateIntent},
     Credentials, PluginComponent as _, PluginSource as _,

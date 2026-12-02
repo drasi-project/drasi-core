@@ -20,15 +20,15 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
-    BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
-    BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId, SourceCatchUp,
-    SourceProgressView, StreamId,
-};
 use drasi_mssql_common::cdc::{
     catch_up::CatchUp,
     coordination,
     provider::{CredentialSource, SnapshotProvider},
+};
+use drasi_plugin_sdk::contracts::{
+    BootstrapCoordination, BootstrapLabels, BootstrapPreparation, BootstrapProtocol,
+    BootstrapSnapshot, BootstrapState, BootstrapWatermark, ComponentId, SourceCatchUp,
+    SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
@@ -333,17 +333,17 @@ mod tests {
     }
 
     struct Owner(ComponentId);
-    impl drasi_contracts::SourceProgressProvider for Owner {
+    impl drasi_plugin_sdk::contracts::SourceProgressProvider for Owner {
         fn graph_id(&self) -> &str {
             "graph"
         }
         fn component_id(&self) -> &ComponentId {
             &self.0
         }
-        fn snapshot(&self) -> Result<Arc<drasi_contracts::SourceProgressSnapshot>> {
+        fn snapshot(&self) -> Result<Arc<drasi_plugin_sdk::contracts::SourceProgressSnapshot>> {
             Ok(Default::default())
         }
-        fn subscribe(&self) -> Result<Box<dyn drasi_contracts::SourceProgressUpdates>> {
+        fn subscribe(&self) -> Result<Box<dyn drasi_plugin_sdk::contracts::SourceProgressUpdates>> {
             anyhow::bail!("not subscribed in this test")
         }
     }

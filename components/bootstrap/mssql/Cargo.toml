@@ -24,7 +24,6 @@ abi-version = "0.1.0"
 kind = "bootstrap-mssql"
 
 [dependencies]
-drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-mssql-common = { workspace = true }
 anyhow = "1"

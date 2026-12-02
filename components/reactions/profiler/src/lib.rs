@@ -4,7 +4,7 @@
 
 mod component;
 
-use drasi_contracts::{GraphChangeCodec, ReactionCompletion};
+use drasi_plugin_sdk::contracts::{GraphChangeCodec, ReactionCompletion};
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginDefinition,
@@ -70,8 +70,8 @@ impl Factory for ProfilerReactionFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_contracts::ComponentRole;
     use drasi_plugin_sdk::__host::ExportedPlugin;
+    use drasi_plugin_sdk::contracts::ComponentRole;
 
     #[test]
     fn factory_exports_a_handled_reaction() -> anyhow::Result<()> {

@@ -4,9 +4,8 @@
 use super::*;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{ComponentId, InputBinding, InputEnvelope, OutputEndpoint, PortId, StreamId};
-use drasi_core_types::models::{
-    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
+use drasi_plugin_sdk::contracts::{
+    ComponentId, InputBinding, InputEnvelope, OutputEndpoint, PortId, StreamId,
 };
 use drasi_plugin_sdk::lifecycle::{
     CancellationToken, LifecycleErrorKind, OperationScope, StartContext, StopMode, UpdateBoundary,
@@ -14,6 +13,9 @@ use drasi_plugin_sdk::lifecycle::{
 use drasi_plugin_sdk::testing::network::{free_port, self_signed, TestCa, Usage};
 use drasi_plugin_sdk::testing::{
     contexts, create_reaction, update_request, ReactionConformance, ReactionProbe,
+};
+use drasi_plugin_sdk::types::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::PluginReaction;
 use proto::reaction::{
@@ -218,7 +220,7 @@ fn input_of(sequence: u64, rooms: usize) -> Result<InputEnvelope> {
     Ok(InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
-        envelope: drasi_contracts::GraphChangeCodec::encode_changes(
+        envelope: drasi_plugin_sdk::contracts::GraphChangeCodec::encode_changes(
             &changes,
             StreamId::try_new("q/out")?,
             sequence,
@@ -684,7 +686,8 @@ async fn multi_change_requests_carry_a_range_identity() -> Result<()> {
 }
 
 fn permanent(error: &anyhow::Error) -> bool {
-    drasi_contracts::delivery_failure_class(error).is_some_and(|class| class.is_permanent())
+    drasi_plugin_sdk::contracts::delivery_failure_class(error)
+        .is_some_and(|class| class.is_permanent())
 }
 
 #[tokio::test(flavor = "current_thread")]

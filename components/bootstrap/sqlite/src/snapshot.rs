@@ -8,12 +8,12 @@
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     lifecycle::CancellationToken,
     workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId,
 };
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
 use drasi_sqlite_common::{read_table, read_table_schemas, validate_selection, TableKey};
 use rusqlite::{limits::Limit, Connection, ErrorCode, OpenFlags};
@@ -317,7 +317,7 @@ impl SnapshotWork {
         let labels = self.labels.clone();
         for (name, table) in tables
             .into_iter()
-            .filter(|(name, _)| drasi_contracts::labels_select(labels.as_ref(), name))
+            .filter(|(name, _)| drasi_plugin_sdk::contracts::labels_select(labels.as_ref(), name))
         {
             let outcome = read_table(
                 &connection,

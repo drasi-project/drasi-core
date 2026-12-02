@@ -21,8 +21,8 @@ mod component;
 pub mod config;
 mod durable_grpc;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_network_common::{durable, ingress, wire};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,

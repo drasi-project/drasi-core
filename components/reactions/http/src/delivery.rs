@@ -9,11 +9,11 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use axum::http::StatusCode;
-use drasi_contracts::{
+use drasi_network_common::config::{sanitize, SecretString, DELIVERY_ID_HEADER};
+use drasi_plugin_sdk::contracts::{
     DeliveryBatchIdentity, DeliveryFailure, DeliveryHandler, DeliveryItem, EnvelopeCodec,
     PermanentFailurePolicy, PortId,
 };
-use drasi_network_common::config::{sanitize, SecretString, DELIVERY_ID_HEADER};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::{num::NonZeroUsize, time::Duration};
@@ -177,7 +177,7 @@ impl DeliveryHandler for HttpDeliveryHandler {
                         error
                             .downcast_ref::<DeliveryFailure>()
                             .map(DeliveryFailure::class),
-                        Some(drasi_contracts::DeliveryFailureClass::Permanent)
+                        Some(drasi_plugin_sdk::contracts::DeliveryFailureClass::Permanent)
                     )
                     && error.chain().any(|cause| {
                         matches!(

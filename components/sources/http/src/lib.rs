@@ -24,8 +24,8 @@ mod durable_http;
 mod schema;
 mod webhook;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_network_common::{durable, ingress, server, wire};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,

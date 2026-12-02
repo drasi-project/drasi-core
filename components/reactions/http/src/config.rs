@@ -5,8 +5,6 @@
 //! published defaults and every check that does not need the graph's edges.
 
 use anyhow::{ensure, Context, Result};
-pub use drasi_contracts::PermanentFailurePolicy;
-use drasi_contracts::{OutputAliases, ReactionOutputs};
 pub use drasi_http_common::reaction::config::HttpRouting;
 pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
@@ -15,6 +13,8 @@ use drasi_network_common::{
     config::{normalized_headers, timeout_ms, MAX_RETRIES, RESERVED_HEADERS},
     retry::{RetryPolicy, DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS},
 };
+pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
+use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, time::Duration};
@@ -145,7 +145,7 @@ impl HttpReactionConfig {
         use serde_json::json;
         // Constant declarations; `metadata_is_valid` proves they are accepted.
         Schema::new([
-            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. The alias names the output in default URLs, template routes and the template context.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
+            Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. The alias names the output in default URLs, template routes and the template context.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("url", String, false, "Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.").default_description("None; url or baseUrl is required."),
             Field::new("baseUrl", String, false, "Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint. Defaults to the origin of url.").default_description("The origin of url."),
             Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret(),

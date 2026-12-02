@@ -5,7 +5,7 @@
 //! defaults and structural validation.
 
 use anyhow::{bail, ensure, Context, Result};
-use drasi_contracts::{ConfigurationConstraint, StreamId};
+use drasi_plugin_sdk::contracts::{ConfigurationConstraint, StreamId};
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

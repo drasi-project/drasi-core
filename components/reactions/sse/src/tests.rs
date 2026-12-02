@@ -5,12 +5,9 @@ use super::*;
 use crate::component::{test_support, Frame, PathEntry, Running, SseReaction, SubscriberSlot};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentDescriptor, ComponentId, InputBinding, InputEnvelope, OutputEndpoint, PortId,
     ReactionCompletion, ReactionOutputs, StreamId,
-};
-use drasi_core_types::models::{
-    Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, CancellationToken, DisposeContext, InitializeContext, LifecycleErrorKind,
@@ -20,6 +17,9 @@ use drasi_plugin_sdk::lifecycle::{
 use drasi_plugin_sdk::testing::network::{free_port, self_signed};
 use drasi_plugin_sdk::testing::{
     contexts, create_reaction, update_request, ReactionConformance, ReactionProbe,
+};
+use drasi_plugin_sdk::types::models::{
+    Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_plugin_sdk::{
     wire::CreateRequest, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
@@ -73,7 +73,7 @@ fn input(sequence: u64) -> Result<InputEnvelope> {
     Ok(InputEnvelope {
         execution_context: Default::default(),
         port: PortId::try_new("in")?,
-        envelope: drasi_contracts::GraphChangeCodec::encode_change(
+        envelope: drasi_plugin_sdk::contracts::GraphChangeCodec::encode_change(
             SourceChange::Insert { element },
             StreamId::try_new("q/out")?,
             sequence,
@@ -604,7 +604,7 @@ async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
     let mut forged = update.clone();
     forged.plan = drasi_plugin_sdk::lifecycle::Assessment::supported(
         UpdateBoundary::Stop,
-        drasi_contracts::ComponentUpdateData::Preserve,
+        drasi_plugin_sdk::contracts::ComponentUpdateData::Preserve,
     )
     .plan()
     .context("plan")?;
@@ -805,7 +805,7 @@ async fn cancelled_cleanup_retains_the_server_and_blocks_restart() -> Result<()>
         server: tokio::sync::RwLock::new(None),
         address: "127.0.0.1:0".parse()?,
     });
-    drasi_contracts::workers::spawn_owned_component_worker(
+    drasi_plugin_sdk::contracts::workers::spawn_owned_component_worker(
         &reaction.running.as_ref().context("owner")?.server,
         async {
             let _ = wait.await;
@@ -847,7 +847,7 @@ async fn stop_after_a_listener_panic_succeeds_and_allows_restart() -> Result<()>
         address: "127.0.0.1:0".parse()?,
     });
     let (panicked, observed) = tokio::sync::oneshot::channel::<()>();
-    drasi_contracts::workers::spawn_owned_component_worker(
+    drasi_plugin_sdk::contracts::workers::spawn_owned_component_worker(
         &reaction.running.as_ref().context("owner")?.server,
         async move {
             let _guard = panicked;
@@ -1219,7 +1219,7 @@ fn routes_fall_back_to_the_default_per_operation_and_validate_with_the_same_rule
     let renderer = config.renderer()?;
     let delete = |sequence: u64| -> Result<InputEnvelope> {
         let mut input = input(sequence)?;
-        input.envelope = drasi_contracts::GraphChangeCodec::encode_change(
+        input.envelope = drasi_plugin_sdk::contracts::GraphChangeCodec::encode_change(
             SourceChange::Delete {
                 metadata: ElementMetadata {
                     reference: ElementReference::new(OUTPUT_COMPONENT_ID, "e1"),
@@ -1445,8 +1445,8 @@ async fn render_failures_are_permanent_and_never_publish_a_fallback_or_raw_path(
         let mut stream = open(client().get(url(port, "/events"))).await?;
         let error = reaction.handle(input(1)?).await.unwrap_err();
         assert_eq!(
-            drasi_contracts::delivery_failure_class(&error),
-            Some(drasi_contracts::DeliveryFailureClass::Permanent),
+            drasi_plugin_sdk::contracts::delivery_failure_class(&error),
+            Some(drasi_plugin_sdk::contracts::DeliveryFailureClass::Permanent),
             "{spec}"
         );
         assert_eq!(
@@ -1499,7 +1499,7 @@ async fn routes_of_two_outputs_publish_only_on_their_own_paths() -> Result<()> {
     let mut companies = open(client.get(url(port, "/events/companies"))).await?;
     let company = |sequence: u64| -> Result<InputEnvelope> {
         let mut input = input(sequence)?;
-        input.envelope = drasi_contracts::GraphChangeCodec::encode_change(
+        input.envelope = drasi_plugin_sdk::contracts::GraphChangeCodec::encode_change(
             SourceChange::Insert {
                 element: Element::Node {
                     metadata: ElementMetadata {

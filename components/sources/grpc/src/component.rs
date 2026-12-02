@@ -11,8 +11,8 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{ComponentDescriptor, OutputEnvelope};
 use drasi_network_common::update::IngressFields;
+use drasi_plugin_sdk::contracts::{ComponentDescriptor, OutputEnvelope};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleResult, PauseContext,
     ResumeContext, StartContext, StopContext, UpdateBoundary,

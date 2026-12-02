@@ -12,7 +12,7 @@
 //! unrendered path (D-5).
 
 use anyhow::{Context, Result};
-use drasi_contracts::{ChangeNotification, ChangeRoute, DeliveryFailure};
+use drasi_plugin_sdk::contracts::{ChangeNotification, ChangeRoute, DeliveryFailure};
 use drasi_reaction_common::sse::SseRoute;
 use drasi_template_common::{change_context, Templates};
 use serde_json::{json, Value};

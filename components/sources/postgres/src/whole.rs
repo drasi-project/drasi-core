@@ -12,7 +12,7 @@
 use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentId, OutputEnvelope, PortId, SourceTransactionBuilder, SourceTransactionLimits,
     StreamId,
 };
@@ -154,7 +154,7 @@ impl WholeEmission {
             live.commit(lsn);
         }
         Ok(OutputEnvelope {
-            execution_context: drasi_contracts::telemetry::ExecutionContext::current(),
+            execution_context: drasi_plugin_sdk::contracts::telemetry::ExecutionContext::current(),
             port: PortId::try_new("out")?,
             envelope,
         })

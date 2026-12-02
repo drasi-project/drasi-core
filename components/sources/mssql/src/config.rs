@@ -40,7 +40,7 @@ impl SourceConfig {
 
     /// Static validation: no I/O and no credentials requirement.
     pub fn validate(&self) -> Result<()> {
-        drasi_contracts::StreamId::try_new(self.stream.clone())?;
+        drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate()
     }
 

@@ -8,7 +8,6 @@
 use crate::{config::MySqlStoredProcConfig, management, MYSQL_STOREDPROC};
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_contracts::{ReactionOutputs, SecretString};
 use drasi_mysql_common::{
     replication::{MySqlConnectionConfig, ServerVerification},
     storedproc::{
@@ -17,6 +16,7 @@ use drasi_mysql_common::{
         session::Endpoint,
     },
 };
+use drasi_plugin_sdk::contracts::{ReactionOutputs, SecretString};
 use drasi_plugin_sdk::{config::Schema, update_planning::BoundaryPlanner, Credentials};
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::{Settings, StoredProcBackend};

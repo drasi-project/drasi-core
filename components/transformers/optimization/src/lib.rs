@@ -15,7 +15,7 @@ mod model;
 mod output;
 mod worker;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, OutputProgress, PortId};
+use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,

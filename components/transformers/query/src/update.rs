@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::ComponentUpdatePlan;
+use drasi_plugin_sdk::contracts::ComponentUpdatePlan;
 
 #[cfg(test)]
 mod tests;

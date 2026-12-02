@@ -22,7 +22,6 @@ kind = "source-grpc"
 drasi-plugin-sdk = { workspace = true }
 drasi-grpc-common = { workspace = true, features = ["source"] }
 drasi-network-common = { workspace = true, features = ["grpc-source"] }
-drasi-contracts = { workspace = true }
 anyhow = "1"
 log = "0.4"
 async-trait = "0.1"

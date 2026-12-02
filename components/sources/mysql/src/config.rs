@@ -9,10 +9,10 @@
 //! `retention`) at the same level.
 
 use anyhow::{Context, Result};
-use drasi_contracts::ComponentId;
 use drasi_mysql_common::replication::{
     definition, settings::*, MySqlConfig, MySqlOutput, MySqlRetention, MySqlSourceSettings,
 };
+use drasi_plugin_sdk::contracts::ComponentId;
 use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::{json, Value};
 
@@ -128,7 +128,7 @@ impl SourceConfig {
 
     /// Static validation: no I/O and no owner identity.
     pub fn validate(&self) -> Result<()> {
-        drasi_contracts::StreamId::try_new(self.stream.clone())?;
+        drasi_plugin_sdk::contracts::StreamId::try_new(self.stream.clone())?;
         self.settings.validate_static()?;
         let start = self.settings.start_from;
         if start == StartFrom::Snapshot {

@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     lifecycle::{CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode},
     ComponentId, PortDirection,
 };
-use drasi_contracts::{ComponentRole, ImplementationIdentity};
+use drasi_plugin_sdk::contracts::{ComponentRole, ImplementationIdentity};
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,
     lifecycle::{
@@ -197,7 +197,7 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
 /// identity.
 #[test]
 fn every_factory_declares_its_progress_durability() -> Result<()> {
-    use drasi_contracts::{
+    use drasi_plugin_sdk::contracts::{
         check_dependency, DurabilityRequirement, OutputDescription, PortId, ProgressPersistence,
         ResourceCapabilities,
     };

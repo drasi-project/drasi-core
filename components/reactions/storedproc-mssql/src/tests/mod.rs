@@ -12,12 +12,12 @@ mod management;
 mod reaction;
 
 use anyhow::Result;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentId, DeliveryBatch, DeliveryScope, EnvelopeCodec, GraphChangeCodec,
     GraphProducerIdentity, GraphProducerProgress, InputBinding, InputEnvelope, OutputEndpoint,
     PortId, StreamId,
 };
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use serde_json::{json, Value};

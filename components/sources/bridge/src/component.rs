@@ -13,7 +13,7 @@ use drasi_bridge_common::{
     transport::Listener,
     BridgeConfig, BridgeError, ErrorCode, LinkStatus, Profile, TlsResource,
 };
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     workers::{
         join_owned_worker_gracefully, panic_message, spawn_component_worker, WorkerCleanupError,
     },

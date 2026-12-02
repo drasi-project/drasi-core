@@ -125,7 +125,7 @@ pub(crate) use tests::cases as tests_cases;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use drasi_contracts::ComponentUpdateData;
+    use drasi_plugin_sdk::contracts::ComponentUpdateData;
     use serde_json::{json, Value};
 
     pub(crate) fn base() -> Value {

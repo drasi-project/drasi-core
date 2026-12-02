@@ -11,8 +11,8 @@ use crate::whole::WholeEmission;
 use crate::worker::{decoder_resume, Emission, Worker, WorkerProgress};
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::pause::{PauseControl, PauseGate};
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::pause::{PauseControl, PauseGate};
+use drasi_plugin_sdk::contracts::{
     workers::{
         cancel_owned_worker, join_owned_worker, own_component_worker, Shutdown, StopSignal,
         WorkerCleanupError, WorkerCompletion,
@@ -21,11 +21,11 @@ use drasi_contracts::{
     PortDescriptor, PortDirection, PortId, SourceProgressSnapshot, SourceProgressView,
     SourceSchemaReader, SourceTransactionCodec, StreamId,
 };
-use drasi_core_types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_plugin_sdk::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleError,
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
+use drasi_plugin_sdk::types::{interface::StorageDurability, schema::SourceSchema};
 use drasi_plugin_sdk::{
     wire::ApplyUpdateRequest, wire::UpdateRequest, Credentials, PluginComponent, PluginManagement,
     PluginSource,
@@ -55,7 +55,7 @@ enum SourceMode {
     Transactions,
     /// One envelope per row change, ordered by this source's positions.
     Rows {
-        positions: Arc<drasi_contracts::InputPositionPolicy>,
+        positions: Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>,
     },
 }
 
@@ -434,7 +434,7 @@ impl PostgresTransactionSource {
                     row_resume,
                     snapshot
                         .checkpoints
-                        .get(&drasi_contracts::SourceProgressKey::Stream(
+                        .get(&drasi_plugin_sdk::contracts::SourceProgressKey::Stream(
                             self.stream.clone(),
                         ))
                         .map_or(0, |reserved| reserved.sequence)
@@ -638,7 +638,9 @@ impl PluginComponent for PostgresTransactionSource {
         self.source_config().to_value()
     }
     /// The row mode's ordering rule; whole transactions declare none.
-    fn input_position_policy(&self) -> Option<Arc<drasi_contracts::InputPositionPolicy>> {
+    fn input_position_policy(
+        &self,
+    ) -> Option<Arc<drasi_plugin_sdk::contracts::InputPositionPolicy>> {
         match &self.mode {
             SourceMode::Transactions => None,
             SourceMode::Rows { positions } => Some(positions.clone()),

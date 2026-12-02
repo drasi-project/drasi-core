@@ -22,9 +22,7 @@ abi-version = "0.1.0"
 kind = "bootstrap-sqlite"
 
 [dependencies]
-drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
-drasi-core-types.workspace = true
 drasi-sqlite-common = { workspace = true }
 anyhow = "1"
 async-trait = "0.1"

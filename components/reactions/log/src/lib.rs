@@ -20,7 +20,9 @@ pub mod config;
 mod output;
 mod render;
 
-use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
+use drasi_plugin_sdk::contracts::{
+    ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs,
+};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
     ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,

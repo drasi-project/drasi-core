@@ -13,7 +13,7 @@ use crate::{
     proto::admission as proto,
     wire,
 };
-use drasi_contracts::{AdmissionReceipt, ComponentId, ProducerSession, ProducerStatus};
+use drasi_plugin_sdk::contracts::{AdmissionReceipt, ComponentId, ProducerSession, ProducerStatus};
 use drasi_plugin_sdk::{AdmissionError, AdmissionErrorKind};
 use futures::Stream;
 use std::pin::Pin;

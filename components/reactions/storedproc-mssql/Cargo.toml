@@ -24,7 +24,6 @@ abi-version = "0.1.0"
 kind = "reaction-storedproc-mssql"
 
 [dependencies]
-drasi-contracts.workspace = true
 drasi-plugin-sdk.workspace = true
 drasi-storedproc-common.workspace = true
 drasi-mssql-common = { workspace = true, features = ["sql"] }
@@ -42,7 +41,6 @@ tiberius = { version = "0.13", default-features = false, features = ["tds73"] }
 drasi-storedproc-common = { workspace = true, features = ["conformance"] }
 drasi-plugin-sdk = { workspace = true, features = ["test-support"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "test-util"] }
-drasi-core-types.workspace = true
 sha2 = "0.10"
 
 [lints]

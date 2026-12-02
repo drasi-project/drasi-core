@@ -2,11 +2,11 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ComponentId, ComponentRole, ComponentUpdateMode, OutputProgress, OutputReadError,
     SnapshotProvider, StreamId,
 };
-use drasi_core_types::models::{ElementMetadata, ElementPropertyMap};
+use drasi_plugin_sdk::types::models::{ElementMetadata, ElementPropertyMap};
 use drasi_plugin_sdk::UpdatePlanner;
 use drasi_plugin_sdk::{
     __host::ExportedPlugin,

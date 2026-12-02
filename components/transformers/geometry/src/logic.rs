@@ -10,10 +10,10 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ComponentId, ComponentUpdatePlan, GraphChangeCodec, StreamId,
 };
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::types::models::SourceChange;
 use drasi_plugin_sdk::{
     transformer::{self, HostState, Observations, Phase, TransformerLogic},
     update_planning::{ensure_same_component, inputs_changed},
