@@ -54,7 +54,7 @@ redis-containers = { max-threads = 1 }
 # Responsiveness under 4096 scheduled timers: each flavor takes about 20 s of
 # full CPU and bounds `stop` at 5 s wall-clock (STOP_GUARD).
 [[profile.default.overrides]]
-filter = "package(drasi-lib) & binary(computation_query_responsiveness)"
+filter = "package(drasi-lib) & binary(queries) & test(/^query_responsiveness::/)"
 test-group = "wall-clock-bounds"
 
 [[profile.default.overrides]]
@@ -76,7 +76,7 @@ path = "junit.xml"
 # 15-second `tokio::time::timeout`. Alone the churn takes about 0.4 s; with
 # every core busy the multi-thread flavor has exceeded the timeout.
 [[profile.ci.overrides]]
-filter = "package(drasi-lib) & binary(computation_reconciliation) & test(/^sustained_multihop/)"
+filter = "package(drasi-lib) & binary(reconciliation) & test(/^reconciliation::sustained_multihop/)"
 retries = { backoff = "fixed", count = 2, delay = "1s" }
 
 # Timing-sensitive under load: after the query's output rows appear, the test
@@ -105,5 +105,5 @@ retries = { backoff = "fixed", count = 2, delay = "1s" }
 # Timing-sensitive under load: the 4096-timer responsiveness scenario bounds
 # `stop` at 5 s wall-clock and has exceeded it with every core busy.
 [[profile.ci.overrides]]
-filter = "package(drasi-lib) & binary(computation_query_responsiveness)"
+filter = "package(drasi-lib) & binary(queries) & test(/^query_responsiveness::/)"
 retries = { backoff = "fixed", count = 2, delay = "1s" }

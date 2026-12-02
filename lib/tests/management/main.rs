@@ -1,0 +1,17 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! DrasiLib integration tests: DrasiLib management and configuration: identities, snapshots, selectors and reconstruction.
+
+#[path = "../support/mod.rs"]
+mod support;
+
+mod component_api_parity;
+mod component_creation_identity;
+mod configuration_batch_identity;
+mod configuration_graph_wiring;
+mod configuration_snapshot;
+mod instance;
+mod managed_identity;
+mod public_component_selectors;
+mod reconstruction_definitions;

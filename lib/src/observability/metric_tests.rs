@@ -7,7 +7,7 @@ use drasi_core::computation::InMemoryComputationProvider;
 use std::{sync::Arc, time::Duration};
 use tracing::instrument::WithSubscriber;
 
-#[path = "../../tests/computation_support/metrics.rs"]
+#[path = "../../tests/support/metrics.rs"]
 mod recording;
 use recording::RecordingMetrics;
 

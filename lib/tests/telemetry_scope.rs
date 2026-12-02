@@ -1,6 +1,10 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+// Its own test program: the test installs the process-wide tracing subscriber,
+// which another test of a shared program has already set when libtest runs the
+// program in one process.
+#[path = "support/computation.rs"]
 mod computation_support;
 use computation_support::component;
 

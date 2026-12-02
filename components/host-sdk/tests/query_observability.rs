@@ -12,7 +12,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 #[path = "common/hooks.rs"]
 mod hooks;
-#[path = "../../../lib/tests/computation_support/metrics.rs"]
+#[path = "../../../lib/tests/support/metrics.rs"]
 mod recording;
 use recording::RecordingMetrics;
 

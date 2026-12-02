@@ -10,11 +10,15 @@ use drasi_lib::{computation::v1::*, observability::*, ComponentName};
 use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc, time::Duration};
 use tokio::sync::{Notify, Semaphore};
 
+// Its own test program: drasi-host-sdk's plugin_handled_branch_latency test
+// includes this file as a module, so the file includes its own fixtures, which
+// a shared program (with `crate::support`) would load twice.
+#[path = "support/computation.rs"]
 mod computation_support;
-#[path = "query_support/mod.rs"]
+#[path = "support/query/mod.rs"]
 mod query_support;
 use computation_support::{port, stream};
-#[path = "computation_support/metrics.rs"]
+#[path = "support/metrics.rs"]
 mod recording;
 use recording::RecordingMetrics;
 

@@ -1,10 +1,20 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! Shared fixtures of DrasiLib's integration test programs. Each program
+//! includes this module once as `crate::support`.
+
 #![allow(dead_code)]
 
+pub mod computation;
+pub mod feed;
 pub mod graph_run;
 pub mod lifecycle_contexts;
+pub mod metrics;
+pub mod persistent_faults;
+pub mod pipe_profiles;
+pub mod query;
+pub mod runtime;
 
 use drasi_lib::{
     computation::v1::{
@@ -15,6 +25,16 @@ use drasi_lib::{
     DrasiLib,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The libtest name of test function `name` declared in the module whose
+/// `module_path!()` is `module_path`, for tests that run one test of their own
+/// program in a child process (`--exact`).
+pub fn test_name(module_path: &str, name: &str) -> String {
+    match module_path.split_once("::") {
+        Some((_, module)) => format!("{module}::{name}"),
+        None => name.to_owned(),
+    }
+}
 
 /// Stable fixture UUID selected independently of the component's name.
 pub fn component_id(value: u128) -> ComponentId {

@@ -12,7 +12,7 @@
 
 #![cfg(unix)]
 
-#[path = "../../lib/tests/computation_support/persistent_faults.rs"]
+#[path = "../../lib/tests/support/persistent_faults.rs"]
 mod persistent_faults;
 
 use anyhow::{Context, Result};

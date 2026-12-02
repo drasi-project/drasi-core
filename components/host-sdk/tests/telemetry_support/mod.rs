@@ -13,7 +13,7 @@ pub use fixtures::fixture;
 
 #[path = "../common/hooks.rs"]
 pub mod hooks;
-#[path = "../../../../lib/tests/computation_support/metrics.rs"]
+#[path = "../../../../lib/tests/support/metrics.rs"]
 pub mod metrics;
 pub use metrics::RecordingMetrics;
 
