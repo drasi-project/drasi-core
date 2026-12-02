@@ -40,7 +40,7 @@ Rules checked at construction:
 * `trustServerCertificate` and `tlsCaPem` are mutually exclusive.
   Certificate settings require encryption.
 * Without an identity binding, `user` and a non-empty `password` are required.
-* The reaction needs its graph scope (the host always provides it for consumers).
+* The reaction needs its graph scope (the host always provides it for delivery reactions).
 
 `commandTimeoutMs` bounds each server round trip of a statement, not a whole
 input. An expired round trip drops the connection and the operation fails
@@ -91,7 +91,7 @@ Routes for two outputs, a private CA, a pre-created cursor table:
 }
 ```
 
-Entra ID (Azure SQL), once the Host binds identities to consumers (see
+Entra ID (Azure SQL), once the Host binds identities to delivery reactions (see
 [Authentication](#authentication)): omit `user` and `password` and bind an
 identity provider that returns a `Token` credential for
 `https://database.windows.net/`.
@@ -271,7 +271,7 @@ Credentials are refreshed at each start and never written to configuration.
 Certificate credentials are rejected.
 
 **Current limitation:** the Host SDK does not yet bind identity resources to
-external-consumer factories, so only SQL authentication with literal
+external-delivery-reaction factories, so only SQL authentication with literal
 credentials works at runtime today.
 
 ### Encryption

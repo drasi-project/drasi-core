@@ -221,7 +221,7 @@ impl PluginLibrary {
                 capabilities: abi::telemetry::CONTEXT,
                 reserved: 0,
                 begin: extension.begin,
-                begin_consumer: extension.begin_consumer,
+                begin_delivery_reaction: extension.begin_delivery_reaction,
             })
         });
         let coordination = tables.bootstrap_coordination;
@@ -270,7 +270,9 @@ impl PluginLibrary {
                     super::factory::FactoryExtensions {
                         recovery: tables.recovery.filter(|_| services.source_progress),
                         position_policy: tables.position_policy,
-                        consumer: tables.consumer.filter(|_| services.consumer.is_some()),
+                        delivery_reaction: tables
+                            .delivery_reaction
+                            .filter(|_| services.delivery_reaction.is_some()),
                         batching: tables.batching.filter(|_| services.reaction_batching),
                         coordination: coordination.filter(|_| services.bootstrap_coordination),
                         activation_credentials: tables
@@ -462,8 +464,8 @@ impl Tables {
                 "factory declares activation credentials without its extension",
             ),
             (
-                self.consumer.is_some(),
-                declared(|capabilities| capabilities.services.consumer.is_some()),
+                self.delivery_reaction.is_some(),
+                declared(|capabilities| capabilities.services.delivery_reaction.is_some()),
                 "factory declares a Host-owned consumer without its extension",
             ),
             (
@@ -680,7 +682,7 @@ mod telemetry_tests {
             capabilities: abi::telemetry::ALL,
             reserved: 0,
             begin: Some(unused),
-            begin_consumer: Some(unused),
+            begin_delivery_reaction: Some(unused),
             with_scope: Some(unused_scope),
         };
         assert!(
@@ -701,7 +703,7 @@ mod telemetry_tests {
                 2 => invalid.capabilities |= 16,
                 3 => invalid.reserved = 1,
                 4 => invalid.begin = None,
-                5 => invalid.begin_consumer = None,
+                5 => invalid.begin_delivery_reaction = None,
                 6 => invalid.with_scope = None,
                 _ => invalid.capabilities &= !abi::telemetry::CONTEXT,
             }
@@ -720,7 +722,7 @@ mod telemetry_tests {
             capabilities: abi::telemetry::CONTEXT,
             reserved: 0,
             begin: Some(unused),
-            begin_consumer: Some(unused),
+            begin_delivery_reaction: Some(unused),
         };
         assert!(
             unsafe { read_extension::<abi::telemetry::PluginTelemetryV1>(None) }
@@ -740,7 +742,7 @@ mod telemetry_tests {
                 2 => invalid.capabilities |= 2,
                 3 => invalid.reserved = 1,
                 4 => invalid.begin = None,
-                _ => invalid.begin_consumer = None,
+                _ => invalid.begin_delivery_reaction = None,
             }
             assert!(
                 unsafe { read_extension::<abi::telemetry::PluginTelemetryV1>(Some(&invalid)) }

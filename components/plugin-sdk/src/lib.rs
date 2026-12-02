@@ -29,8 +29,8 @@ mod bounded_bootstrap;
 mod component;
 pub mod component_state;
 pub mod configuration;
-pub mod consumer;
 mod control;
+pub mod delivery_reaction;
 pub mod diagnostics;
 mod export;
 pub mod identity;
@@ -84,10 +84,12 @@ pub use component::{
 };
 pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};
 pub use configuration::{ConfigDefinition, ConfigDetails, ConfigOption};
-pub use consumer::{ConsumerMode, PluginConsumer, PluginTransactionalConsumer};
 pub use control::{
     ControlDirection, ControlMessage, ControlNotification, ControlSender, ControlTarget,
     PluginControlHandler, SendControl,
+};
+pub use delivery_reaction::{
+    DeliveryReactionMode, PluginDeliveryReaction, PluginTransactionalDeliveryReaction,
 };
 pub use export::{
     ActivationCredentialEndpoint, Component, CreatedComponent, ExportedPlugin, Factory,

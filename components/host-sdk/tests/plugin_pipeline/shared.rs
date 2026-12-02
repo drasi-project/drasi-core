@@ -244,7 +244,7 @@ fn graph_with_reactions(
     Ok(builder.build()?)
 }
 
-pub(super) fn consumer_plugin() -> Result<Arc<PluginLibrary>> {
+pub(super) fn delivery_reaction_plugin() -> Result<Arc<PluginLibrary>> {
     let path = std::env::var_os("DRASI_RECOVERY_PLUGIN")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -266,7 +266,7 @@ pub(super) fn consumer_plugin() -> Result<Arc<PluginLibrary>> {
 }
 
 async fn separately_loaded_transformer_removes_only_its_owned_state_case() -> Result<()> {
-    let plugin = consumer_plugin()?;
+    let plugin = delivery_reaction_plugin()?;
     let factory = plugin
         .factories()
         .iter()
@@ -419,17 +419,20 @@ async fn consumer_state(
 
 #[tokio::test(flavor = "current_thread")]
 async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> Result<()> {
-    use drasi_plugin_sdk::{ConsumerMode, Scope};
+    use drasi_plugin_sdk::{DeliveryReactionMode, Scope};
     let producer = plugin()?;
-    let consumer = consumer_plugin()?;
+    let consumer = delivery_reaction_plugin()?;
     for shared in [false, true] {
-        for mode in [ConsumerMode::External, ConsumerMode::Transactional] {
+        for mode in [
+            DeliveryReactionMode::External,
+            DeliveryReactionMode::Transactional,
+        ] {
             let directory = directory()?;
             let root = directory.path();
             let factory = consumer
                 .factories()
                 .iter()
-                .find(|factory| factory.consumer_mode() == Some(mode))
+                .find(|factory| factory.delivery_reaction_mode() == Some(mode))
                 .context("missing consumer fixture factory")?;
             for (generation, fail) in [(1, true), (2, false)] {
                 let (storage, channels) =
@@ -441,7 +444,7 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
                         "path": root.join(format!("{name}.db")),
                     });
                     let reaction = factory
-                        .create_consumer(
+                        .create_delivery_reaction(
                             id(name),
                             configuration,
                             Scope {
@@ -517,7 +520,7 @@ async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> 
                 graph.shutdown().await?;
             }
             for name in ["left", "right"] {
-                if mode == ConsumerMode::Transactional {
+                if mode == DeliveryReactionMode::Transactional {
                     assert_eq!(
                         consumer_state(&root.join("consumers"), &id(name)).await?,
                         Some(ElementValue::Integer(3))

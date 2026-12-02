@@ -11,7 +11,9 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_request, update_request};
-use drasi_plugin_sdk::{ApplyUpdateRequest, Component, ControlSender, Factory, PluginConsumer};
+use drasi_plugin_sdk::{
+    ApplyUpdateRequest, Component, ControlSender, Factory, PluginDeliveryReaction,
+};
 use serde_json::{json, Value};
 use std::num::NonZeroUsize;
 
@@ -37,7 +39,7 @@ fn mismatch(request: &Captured) -> Reply {
     }
 }
 
-fn consumer(configuration: Value) -> Result<Box<dyn PluginConsumer>> {
+fn consumer(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
     let factory = HttpDeliveryFactory;
     let request = create_request(&factory, &ComponentId::try_new(CONSUMER_ID)?, configuration);
     match factory
@@ -48,12 +50,12 @@ fn consumer(configuration: Value) -> Result<Box<dyn PluginConsumer>> {
         )?
         .component
     {
-        Component::Consumer(consumer) => Ok(consumer),
-        _ => anyhow::bail!("factory did not create a consumer"),
+        Component::DeliveryReaction(consumer) => Ok(consumer),
+        _ => anyhow::bail!("factory did not create a delivery reaction"),
     }
 }
 
-async fn started(configuration: Value) -> Result<Box<dyn PluginConsumer>> {
+async fn started(configuration: Value) -> Result<Box<dyn PluginDeliveryReaction>> {
     let mut consumer = consumer(configuration)?;
     consumer.initialize(&contexts::initialize()).await?;
     consumer.start(&mut contexts::start()).await?;
@@ -119,7 +121,7 @@ async fn confirms_each_batch_once_with_its_identity() -> Result<()> {
     consumer.stop(&contexts::stop(StopMode::Drain)).await?;
     assert!(
         consumer.handle(batch.item(0)?).await.is_err(),
-        "a stopped consumer refuses delivery"
+        "a stopped delivery reaction refuses delivery"
     );
     Ok(())
 }

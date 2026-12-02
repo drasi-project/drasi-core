@@ -17,21 +17,21 @@
 
 mod component;
 pub mod config;
-pub mod consumer;
 pub mod delivery;
+pub mod delivery_reaction;
 mod render;
 mod transport;
 
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
 use drasi_network_common::wire;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ConsumerMode, ControlSender, CreateRequest,
-    CreatedComponent, Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
+    lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
+    DeliveryReactionMode, Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
 };
 use std::sync::Arc;
 
 pub use config::{HttpReactionConfig, PermanentFailurePolicy};
-pub use consumer::{HttpDeliveryConfig, HttpDeliveryConsumer};
+pub use delivery_reaction::{HttpDeliveryConfig, HttpDeliveryReaction};
 pub use transport::{StatusError, MAX_RESPONSE_BODY_BYTES};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
@@ -132,8 +132,9 @@ impl Factory for HttpDeliveryFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        let config = consumer::HttpDeliveryConfig::parse(request.request.configuration.clone())?;
-        Ok(request.consumer(
+        let config =
+            delivery_reaction::HttpDeliveryConfig::parse(request.request.configuration.clone())?;
+        Ok(request.delivery_reaction(
             drasi_plugin_sdk::DeliveryGuarantee::ExactlyOnce,
             config.on_permanent_failure,
         ))
@@ -150,7 +151,7 @@ impl Factory for HttpDeliveryFactory {
         )
         .with_capabilities(Capabilities {
             services: drasi_plugin_sdk::HostServices {
-                consumer: Some(ConsumerMode::External),
+                delivery_reaction: Some(DeliveryReactionMode::External),
                 ..Default::default()
             },
             ..managed()
@@ -163,11 +164,13 @@ impl Factory for HttpDeliveryFactory {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> anyhow::Result<CreatedComponent> {
-        Ok(Component::Consumer(Box::new(HttpDeliveryConsumer::new(
-            self.metadata().descriptor(request.id.clone())?,
-            HttpDeliveryConfig::parse(request.configuration.clone())?,
-        )?))
-        .into())
+        Ok(
+            Component::DeliveryReaction(Box::new(HttpDeliveryReaction::new(
+                self.metadata().descriptor(request.id.clone())?,
+                HttpDeliveryConfig::parse(request.configuration.clone())?,
+            )?))
+            .into(),
+        )
     }
     fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
         Some(self)
@@ -176,7 +179,7 @@ impl Factory for HttpDeliveryFactory {
 
 impl drasi_plugin_sdk::UpdatePlanner for HttpDeliveryFactory {
     fn assess(&self, request: &UpdateRequest) -> anyhow::Result<Assessment> {
-        consumer::assess(request)
+        delivery_reaction::assess(request)
     }
 }
 

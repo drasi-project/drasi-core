@@ -5,7 +5,7 @@
 MySQL stored procedure for each standard graph change from a source,
 transformer or query ([reaction input contract](../REACTION-INPUT.md)).
 
-- **Delivery:** an external consumer of the host `DeliveryRunner`. Each
+- **Delivery:** an external delivery reaction of the host `DeliveryRunner`. Each
   operation runs in its own MySQL transaction that commits the procedure
   effect together with this component's row in a destination cursor table
   (`drasi_delivery_progress`, format version 4), through the protocol shared

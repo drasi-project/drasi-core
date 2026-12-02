@@ -265,10 +265,10 @@ impl Factory for ProbeFactory {
                 erases_owned_state: self.options.deletion,
                 services: crate::HostServices {
                     activation_credentials: self.options.credentials,
-                    consumer: self
+                    delivery_reaction: self
                         .options
                         .consumer
-                        .then_some(crate::ConsumerMode::External),
+                        .then_some(crate::DeliveryReactionMode::External),
                     ..Default::default()
                 },
                 management: self
@@ -329,7 +329,7 @@ impl Factory for ProbeFactory {
             worker: None,
         });
         let component = if self.options.consumer {
-            Component::Consumer(component)
+            Component::DeliveryReaction(component)
         } else if self.options.transactional {
             Component::Transactional(component)
         } else {
@@ -754,7 +754,7 @@ impl Harness {
         let mut component = abi::ComponentHandle::null();
         unsafe {
             let bindings = abi::services::ServiceBindingsV1 {
-                consumer: u32::from(self.consumer),
+                delivery_reaction: u32::from(self.consumer),
                 ..abi::services::ServiceBindingsV1::none()
             };
             let status = (*self.factory.vtable).create.unwrap()(

@@ -230,11 +230,11 @@ impl DescribeRequest {
             .with_permanent_failure(on_permanent_failure)
     }
 
-    /// A consumer reaction whose inputs deliver keyed on producer identity with
+    /// A delivery reaction whose inputs deliver keyed on producer identity with
     /// `guarantee`, applying `on_permanent_failure` to an operation that can
-    /// never be delivered (under `skip` the consumer settles it itself; see
+    /// never be delivered (under `skip` the reaction settles it itself; see
     /// `DeliveryFailure::skipped`).
-    pub fn consumer(
+    pub fn delivery_reaction(
         &self,
         guarantee: drasi_contracts::DeliveryGuarantee,
         on_permanent_failure: drasi_contracts::PermanentFailurePolicy,

@@ -183,7 +183,9 @@ impl ComponentRecovery {
 
     /// Per-operation consumer state and completion use this actual transaction.
     /// A reaction publishes no outbox and this is not an external-effect guarantee.
-    pub fn transactional_consumer(indexes: &IndexBundle) -> Result<Self, QueryExecutionError> {
+    pub fn transactional_delivery_reaction(
+        indexes: &IndexBundle,
+    ) -> Result<Self, QueryExecutionError> {
         let mut contract = Self::transactional(indexes)?;
         contract.publication = None;
         Ok(contract)

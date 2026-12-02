@@ -117,7 +117,7 @@ async fn corrupted_state_recovery() -> Result<()> {
                 .recovery_reader()
                 .context("recovery reader")?;
             let initial = original_reader.recovery_head().await?;
-            let progress = Arc::new(MemoryConsumerProgress::default());
+            let progress = Arc::new(MemoryDeliveryProgress::default());
             let mut destination = reaction(progress.clone())?;
             let mut consumer = replay(
                 original_reader,

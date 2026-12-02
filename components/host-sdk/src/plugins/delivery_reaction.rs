@@ -14,20 +14,20 @@ use drasi_core::{
     interface::StorageDurability,
 };
 use drasi_lib::graph::*;
-use drasi_plugin_abi::{self as abi, consumer::PluginConsumerV1};
+use drasi_plugin_abi::{self as abi, delivery_reaction::PluginDeliveryReactionV1};
 use drasi_plugin_sdk::{
-    consumer::{BeginBatch, ConsumerMode, HandleOperation},
+    delivery_reaction::{BeginBatch, DeliveryReactionMode, HandleOperation},
     transport::take_status,
     wire, Scope,
 };
 use std::{num::NonZeroUsize, sync::Arc};
 
 /// Opt-in reaction whose progress/transactions remain owned by DeliveryRunner.
-/// No consumer ledger or request machinery is constructed by ordinary factories.
-pub struct PluginConsumerProxy {
+/// No delivery reaction ledger or request machinery is constructed by ordinary factories.
+pub struct PluginDeliveryReactionProxy {
     component: PluginComponentProxy,
-    extension: PluginConsumerV1,
-    mode: ConsumerMode,
+    extension: PluginDeliveryReactionV1,
+    mode: DeliveryReactionMode,
     scope: DeliveryScope,
     graph: String,
     provider: Arc<dyn IndexProvider>,
@@ -44,13 +44,13 @@ pub struct PluginConsumerProxy {
     cleanup_required: bool,
     disposing: bool,
 }
-impl PluginConsumerProxy {
+impl PluginDeliveryReactionProxy {
     /// Attach the plugin's declaration for this instance. An external
-    /// consumer may declare `PermanentFailurePolicy::Skip`: it then settles
+    /// delivery reaction may declare `PermanentFailurePolicy::Skip`: it then settles
     /// each undeliverable operation itself (recording the skip with its
     /// destination progress) and reports it as
     /// `DeliveryFailureClass::Skipped`, which the `DeliveryRunner` records as
-    /// completed. A transactional consumer's operation commits with the
+    /// completed. A transactional delivery reaction's operation commits with the
     /// runner's own transaction, which cannot record a skip, so it supports
     /// only `stall`.
     pub(super) fn with_description(
@@ -58,9 +58,9 @@ impl PluginConsumerProxy {
         description: drasi_lib::graph::ComponentDescription,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            self.mode == ConsumerMode::External
+            self.mode == DeliveryReactionMode::External
                 || description.component.on_permanent_failure == PermanentFailurePolicy::Stall,
-            "a transactional consumer supports only onPermanentFailure: stall"
+            "a transactional delivery reaction supports only onPermanentFailure: stall"
         );
         self.component.set_description(description);
         Ok(self)
@@ -69,9 +69,9 @@ impl PluginConsumerProxy {
     /// Enforces the declared permanent-failure policy on a failed delivery.
     /// Under `skip`, the graph acknowledges a permanently failed input, so the
     /// failure must be the runner's report of settled skips; an operation the
-    /// consumer could not settle (its destination progress refused it) would
+    /// delivery reaction could not settle (its destination progress refused it) would
     /// leave unfinished progress behind, so it fails the node instead. Under
-    /// `stall`, a consumer must never settle a skip.
+    /// `stall`, a delivery reaction must never settle a skip.
     fn enforce_policy(&self, error: anyhow::Error) -> anyhow::Error {
         let policy = self.component.description().component.on_permanent_failure;
         let class = drasi_contracts::delivery_failure_class(&error);
@@ -92,7 +92,7 @@ impl PluginConsumerProxy {
                 if reported || class == Some(DeliveryFailureClass::Skipped) =>
             {
                 LifecycleError::terminal(error.context(
-                    "consumer settled a skip although it declares onPermanentFailure: stall",
+                    "delivery reaction settled a skip although it declares onPermanentFailure: stall",
                 ))
                 .into()
             }
@@ -110,8 +110,8 @@ impl PluginConsumerProxy {
     }
     pub(super) async fn new(
         component: PluginComponentProxy,
-        extension: PluginConsumerV1,
-        mode: ConsumerMode,
+        extension: PluginDeliveryReactionV1,
+        mode: DeliveryReactionMode,
         scope: Scope,
         provider: Arc<dyn IndexProvider>,
         options: DeliveryOptions,
@@ -175,7 +175,7 @@ impl PluginConsumerProxy {
         self.pending_cleanup = None;
         anyhow::ensure!(
             recovery.with_delivery_retirement(self.retirement.clone()) == self.recovery,
-            "consumer recovery contract changed"
+            "delivery reaction recovery contract changed"
         );
         Ok(())
     }
@@ -194,7 +194,7 @@ impl PluginConsumerProxy {
     pub async fn progress(&mut self) -> anyhow::Result<Vec<DeliveryProgress>> {
         self.runner
             .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("consumer progress is closed"))?
+            .ok_or_else(|| anyhow::anyhow!("delivery reaction progress is closed"))?
             .progress()
             .await
     }
@@ -204,15 +204,16 @@ impl PluginConsumerProxy {
                 self.component.inner.state(),
             ))?
         };
-        let actual: drasi_plugin_sdk::consumer::FactoryConsumer = wire::decode(&response)?;
+        let actual: drasi_plugin_sdk::delivery_reaction::FactoryDeliveryReaction =
+            wire::decode(&response)?;
         anyhow::ensure!(
-            actual.version == abi::consumer::VERSION && actual.mode == Some(self.mode),
-            "consumer changed its negotiated mode"
+            actual.version == abi::delivery_reaction::VERSION && actual.mode == Some(self.mode),
+            "delivery reaction changed its negotiated mode"
         );
         Ok(())
     }
 }
-impl Drop for PluginConsumerProxy {
+impl Drop for PluginDeliveryReactionProxy {
     fn drop(&mut self) {
         if let Some(cleanup) = &self.pending_cleanup {
             cleanup.cancel();
@@ -229,7 +230,7 @@ impl Drop for CleanupOnError {
 }
 async fn open_runner(
     indexes: IndexBundle,
-    mode: ConsumerMode,
+    mode: DeliveryReactionMode,
     scope: &DeliveryScope,
     codec: EnvelopeCodec,
     options: &DeliveryOptions,
@@ -247,7 +248,7 @@ async fn open_runner(
                 owner.cancel();
                 if let Err(cleanup_error) = owner.shutdown().await {
                     return Err(drasi_lib::error::OperationFailures::new(
-                        "consumer construction and storage cleanup failed",
+                        "delivery reaction construction and storage cleanup failed",
                         vec![error, cleanup_error.into()],
                     )
                     .into());
@@ -260,7 +261,7 @@ async fn open_runner(
 }
 fn assemble_runner(
     indexes: IndexBundle,
-    mode: ConsumerMode,
+    mode: DeliveryReactionMode,
     scope: &DeliveryScope,
     codec: EnvelopeCodec,
     options: &DeliveryOptions,
@@ -268,17 +269,19 @@ fn assemble_runner(
 ) -> anyhow::Result<(DeliveryRunner, ComponentRecovery)> {
     anyhow::ensure!(
         expected.is_none_or(|expected| indexes.durability() == expected),
-        "consumer storage guarantee changed on restart"
+        "delivery reaction storage guarantee changed on restart"
     );
     let recovery = match mode {
-        ConsumerMode::External => ComponentRecovery::default(),
-        ConsumerMode::Transactional => ComponentRecovery::transactional_consumer(&indexes)?,
+        DeliveryReactionMode::External => ComponentRecovery::default(),
+        DeliveryReactionMode::Transactional => {
+            ComponentRecovery::transactional_delivery_reaction(&indexes)?
+        }
     };
     let runner = match mode {
-        ConsumerMode::External => {
+        DeliveryReactionMode::External => {
             DeliveryRunner::new(scope.clone(), indexes, codec, options.clone())
         }
-        ConsumerMode::Transactional => {
+        DeliveryReactionMode::Transactional => {
             DeliveryRunner::new_transactional(scope.clone(), indexes, codec, options.clone())
         }
     }?;
@@ -293,7 +296,7 @@ fn codec(schemas: &[Arc<Schema>]) -> anyhow::Result<EnvelopeCodec> {
     Ok(codec)
 }
 #[async_trait]
-impl Component for PluginConsumerProxy {
+impl Component for PluginDeliveryReactionProxy {
     fn description(&self) -> drasi_lib::graph::ComponentDescription {
         self.component.description()
     }
@@ -330,14 +333,14 @@ impl Component for PluginConsumerProxy {
     async fn pause(&mut self, context: &PauseContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.running && !self.cleanup_required,
-            "consumer cannot pause with incomplete work"
+            "delivery reaction cannot pause with incomplete work"
         );
         self.component.pause(context).await
     }
     async fn resume(&mut self, context: &ResumeContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.running && !self.cleanup_required,
-            "consumer cannot resume with incomplete work"
+            "delivery reaction cannot resume with incomplete work"
         );
         self.component.resume(context).await
     }
@@ -357,7 +360,7 @@ impl Component for PluginConsumerProxy {
     async fn start(&mut self, context: &StartContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.running && !self.cleanup_required && !self.disposing,
-            "consumer requires completed cleanup before starting"
+            "delivery reaction requires completed cleanup before starting"
         );
         self.cleanup_required = true;
         self.reopen().await?;
@@ -380,7 +383,7 @@ impl Component for PluginConsumerProxy {
     async fn dispose(&mut self, context: &DisposeContext) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.running && (!self.cleanup_required || self.disposing),
-            "consumer disposal requires completed cleanup"
+            "delivery reaction disposal requires completed cleanup"
         );
         self.disposing = true;
         self.cleanup_required = true;
@@ -391,7 +394,7 @@ impl Component for PluginConsumerProxy {
     }
 }
 #[async_trait]
-impl ComponentManagement for PluginConsumerProxy {
+impl ComponentManagement for PluginDeliveryReactionProxy {
     fn assess(
         &self,
         current: &ComponentSpecification,
@@ -409,7 +412,7 @@ impl ComponentManagement for PluginConsumerProxy {
     ) -> std::result::Result<(), ApplyError> {
         if self.cleanup_required || self.disposing {
             return Err(ApplyError::Failed(anyhow::anyhow!(
-                "consumer update requires completed delivery and cleanup"
+                "delivery reaction update requires completed delivery and cleanup"
             )));
         }
         self.component
@@ -423,7 +426,7 @@ impl ComponentManagement for PluginConsumerProxy {
     }
 }
 #[async_trait]
-impl EnvelopeReaction for PluginConsumerProxy {
+impl EnvelopeReaction for PluginDeliveryReactionProxy {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Handled
     }
@@ -432,7 +435,7 @@ impl EnvelopeReaction for PluginConsumerProxy {
             // An interrupted or uncertain delivery left work that only a
             // restart can clean up; retrying the input cannot help.
             return Err(LifecycleError::terminal(anyhow::anyhow!(
-                "consumer is not ready: incomplete delivery requires a restart"
+                "delivery reaction is not ready: incomplete delivery requires a restart"
             ))
             .into());
         }
@@ -450,7 +453,10 @@ impl EnvelopeReaction for PluginConsumerProxy {
             .delivery
             .guarantee()
             .ok_or_else(|| {
-                anyhow::anyhow!("consumer input '{}' declares no keyed delivery", input.port)
+                anyhow::anyhow!(
+                    "delivery reaction input '{}' declares no keyed delivery",
+                    input.port
+                )
             })?;
         // An uncertain progress commit fenced the runner's storage owner (a
         // storage failure during live processing). Reopening it from storage
@@ -497,7 +503,7 @@ impl EnvelopeReaction for PluginConsumerProxy {
                     .as_ref()
                     .is_some_and(DeliveryRunner::recovery_required);
                 if !closed
-                    && (self.mode == ConsumerMode::External
+                    && (self.mode == DeliveryReactionMode::External
                         || fenced
                         || error
                             .downcast_ref::<DeliveryError>()
@@ -525,11 +531,11 @@ fn missing_identity(guarantee: DeliveryGuarantee, error: anyhow::Error) -> anyho
     }
 }
 
-impl PluginConsumerProxy {
+impl PluginDeliveryReactionProxy {
     /// Exactly-once delivery through the host `DeliveryRunner` ledger, keyed
     /// on the producer's durable identity.
     async fn deliver_exactly_once(&mut self, input: &InputEnvelope) -> anyhow::Result<()> {
-        let runner = self.runner.as_mut().expect("running consumer");
+        let runner = self.runner.as_mut().expect("running delivery reaction");
         let identity = runner
             .batch_identity(input)
             .map_err(|error| missing_identity(DeliveryGuarantee::ExactlyOnce, error))?;
@@ -550,8 +556,10 @@ impl PluginConsumerProxy {
             }
         };
         let delivered = match self.mode {
-            ConsumerMode::External => runner.deliver(input, &mut batch).await,
-            ConsumerMode::Transactional => runner.deliver_transactional(input, &batch).await,
+            DeliveryReactionMode::External => runner.deliver(input, &mut batch).await,
+            DeliveryReactionMode::Transactional => {
+                runner.deliver_transactional(input, &batch).await
+            }
         };
         // The batch is closed whatever the outcome; a failed close keeps the
         // cleanup requirement.
@@ -589,7 +597,7 @@ impl PluginConsumerProxy {
             }
         };
         let delivered = async {
-            // As the runner does: an operation the consumer settled as
+            // As the runner does: an operation the delivery reaction settled as
             // skipped is passed, and the input reports the skips at the end.
             let mut skipped: Option<(usize, anyhow::Error)> = None;
             for (index, operation) in input.envelope.changes().operations().iter().enumerate() {
@@ -636,7 +644,7 @@ impl PluginConsumerProxy {
 
 struct Batch {
     component: Arc<RemoteComponent>,
-    extension: PluginConsumerV1,
+    extension: PluginDeliveryReactionV1,
     codec: Arc<BinaryEnvelopeCodec>,
     generation: u64,
     active: bool,
@@ -644,7 +652,7 @@ struct Batch {
 impl Batch {
     async fn begin(
         component: Arc<RemoteComponent>,
-        extension: PluginConsumerV1,
+        extension: PluginDeliveryReactionV1,
         codec: Arc<BinaryEnvelopeCodec>,
         input: &InputEnvelope,
         identity: DeliveryBatchIdentity,
@@ -658,7 +666,7 @@ impl Batch {
         let operation = begin(
             &component,
             extension,
-            abi::consumer::BEGIN_BATCH,
+            abi::delivery_reaction::BEGIN_BATCH,
             &wire::encode(&input)?,
             &contexts,
             None,
@@ -670,7 +678,7 @@ impl Batch {
         )?;
         anyhow::ensure!(
             generation != 0,
-            "consumer returned invalid batch generation"
+            "delivery reaction returned invalid batch generation"
         );
         Ok(Self {
             component,
@@ -703,7 +711,7 @@ impl Drop for Batch {
         if self.active {
             if let Err(error) = self.finish() {
                 log::error!(
-                    "consumer batch cleanup failed; component cleanup remains required: {error}"
+                    "delivery reaction batch cleanup failed; component cleanup remains required: {error}"
                 );
             }
         }
@@ -711,13 +719,13 @@ impl Drop for Batch {
 }
 fn begin(
     component: &RemoteComponent,
-    extension: PluginConsumerV1,
+    extension: PluginDeliveryReactionV1,
     code: u32,
     input: &[u8],
     contexts: &[drasi_lib::observability::ExecutionContext],
     context: Option<&abi::Transaction>,
 ) -> anyhow::Result<super::proxy::PluginOperation> {
-    component.begin_consumer(extension, code, input, contexts, context)
+    component.begin_delivery_reaction(extension, code, input, contexts, context)
 }
 #[async_trait]
 impl DeliveryHandler for Batch {
@@ -725,7 +733,7 @@ impl DeliveryHandler for Batch {
         let operation = begin(
             &self.component,
             self.extension,
-            abi::consumer::HANDLE,
+            abi::delivery_reaction::HANDLE,
             &self.request(&item)?,
             &[],
             None,
@@ -735,7 +743,7 @@ impl DeliveryHandler for Batch {
                 .await
                 .map_err(super::proxy::plugin_operation_cause)?
                 .is_empty(),
-            "consumer handling returned unexpected data"
+            "delivery reaction handling returned unexpected data"
         );
         Ok(())
     }
@@ -756,7 +764,7 @@ impl TransactionalDeliveryHandler for Batch {
             begin(
                 &self.component,
                 self.extension,
-                abi::consumer::HANDLE,
+                abi::delivery_reaction::HANDLE,
                 &self.request(&item)?,
                 &[],
                 Some(&table),
@@ -778,7 +786,7 @@ impl TransactionalDeliveryHandler for Batch {
         scope.revoke();
         anyhow::ensure!(
             result?.is_empty(),
-            "transactional consumer returned unexpected data"
+            "transactional delivery reaction returned unexpected data"
         );
         scope.finish()?;
         Ok(())
@@ -788,19 +796,19 @@ impl TransactionalDeliveryHandler for Batch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins::tests::consumer_tests::{
-        batch, factory, id, initialized_consumer, options, plugin, provider, scope,
+    use crate::plugins::tests::delivery_reaction_tests::{
+        batch, factory, id, initialized_delivery_reaction, options, plugin, provider, scope,
     };
     use drasi_plugin_sdk::transport::Failure;
     use serde_json::json;
 
     #[tokio::test(flavor = "current_thread")]
-    async fn consumer_rejects_forged_content_stale_batches_and_oversized_controls(
+    async fn delivery_reaction_rejects_forged_content_stale_batches_and_oversized_controls(
     ) -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let plugin = plugin()?;
-        let factory = factory(plugin.as_ref(), ConsumerMode::External);
-        let mut consumer = initialized_consumer(
+        let factory = factory(plugin.as_ref(), DeliveryReactionMode::External);
+        let mut consumer = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"path":directory.path().join("effects.db")}),
@@ -827,7 +835,7 @@ mod tests {
         assert!(begin(
             &remote,
             extension,
-            abi::consumer::BEGIN_BATCH,
+            abi::delivery_reaction::BEGIN_BATCH,
             &wire::encode(&request)?,
             std::slice::from_ref(&input.execution_context),
             None
@@ -866,7 +874,7 @@ mod tests {
             assert!(begin(
                 &remote,
                 extension,
-                abi::consumer::HANDLE,
+                abi::delivery_reaction::HANDLE,
                 &wire::encode(&request)?,
                 &[],
                 None
@@ -874,12 +882,12 @@ mod tests {
             .await
             .is_err());
         }
-        assert!(first.request(&item)?.len() < abi::consumer::MAX_CONTROL_BYTES);
+        assert!(first.request(&item)?.len() < abi::delivery_reaction::MAX_CONTROL_BYTES);
         assert!(begin(
             &remote,
             extension,
-            abi::consumer::HANDLE,
-            &vec![0; abi::consumer::MAX_CONTROL_BYTES + 1],
+            abi::delivery_reaction::HANDLE,
+            &vec![0; abi::delivery_reaction::MAX_CONTROL_BYTES + 1],
             &[],
             None
         )
@@ -891,7 +899,7 @@ mod tests {
         assert!(begin(
             &remote,
             extension,
-            abi::consumer::HANDLE,
+            abi::delivery_reaction::HANDLE,
             &first.request(&item)?,
             &[],
             None
@@ -907,12 +915,12 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn consumer_active_call_blocks_batch_retirement_and_cancel_fences_reuse(
+    async fn delivery_reaction_active_call_blocks_batch_retirement_and_cancel_fences_reuse(
     ) -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let plugin = plugin()?;
-        let factory = factory(plugin.as_ref(), ConsumerMode::External);
-        let mut consumer = initialized_consumer(
+        let factory = factory(plugin.as_ref(), DeliveryReactionMode::External);
+        let mut consumer = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"mode":"pending"}),
@@ -944,7 +952,7 @@ mod tests {
             let mut operation = begin(
                 &remote,
                 consumer.extension,
-                abi::consumer::HANDLE,
+                abi::delivery_reaction::HANDLE,
                 &batch.request(&local.item(0)?)?,
                 &[],
                 None,

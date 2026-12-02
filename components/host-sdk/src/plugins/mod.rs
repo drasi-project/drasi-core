@@ -16,8 +16,8 @@ mod bootstrap_node;
 mod component_state;
 #[cfg(feature = "test-support")]
 pub mod conformance;
-mod consumer;
 mod control;
+mod delivery_reaction;
 mod factory;
 mod identity;
 mod input_position;
@@ -40,7 +40,7 @@ pub use bootstrap::{PluginBootstrapFactories, PluginBootstrapFactory, PluginBoot
 pub use bootstrap_consumer::PluginBootstrapResource;
 pub use bootstrap_coordination::{PluginSourceBootstrapProgress, PluginSourceBootstrapResource};
 pub use bootstrap_node::PluginBootstrapNodeFactory;
-pub use consumer::PluginConsumerProxy;
+pub use delivery_reaction::PluginDeliveryReactionProxy;
 /// Plugin ABI version this host loads.
 pub use drasi_plugin_abi::ABI_VERSION;
 pub use drasi_plugin_sdk::bootstrap::BootstrapFactoryMetadata;
@@ -71,9 +71,9 @@ pub use proxy::PluginComponentProxy;
 pub(crate) use query::select_query_factory;
 
 #[derive(Debug, Clone, serde::Serialize)]
-pub struct PluginConsumerFactoryMetadata {
+pub struct PluginDeliveryReactionFactoryMetadata {
     pub implementation: drasi_lib::graph::ImplementationIdentity,
-    pub mode: drasi_plugin_sdk::ConsumerMode,
+    pub mode: drasi_plugin_sdk::DeliveryReactionMode,
 }
 
 #[cfg(test)]

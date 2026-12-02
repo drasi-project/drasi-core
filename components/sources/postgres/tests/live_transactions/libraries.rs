@@ -6,9 +6,9 @@
 
 use super::*;
 use drasi_core::interface::FailureMode;
-use drasi_host_sdk::plugins::{self, PluginConsumerProxy, PluginLibrary};
+use drasi_host_sdk::plugins::{self, PluginDeliveryReactionProxy, PluginLibrary};
 use drasi_lib::DrasiLib;
-use drasi_plugin_sdk::{ConsumerMode, Scope};
+use drasi_plugin_sdk::{DeliveryReactionMode, Scope};
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -87,8 +87,8 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
     assert_eq!(plugins.reaction.factories().len(), 1);
     assert!(plugins.reaction.bootstrap_factories().is_empty());
     assert_eq!(
-        plugins.reaction.factories()[0].consumer_mode(),
-        Some(ConsumerMode::External)
+        plugins.reaction.factories()[0].delivery_reaction_mode(),
+        Some(DeliveryReactionMode::External)
     );
     Ok(plugins)
 }
@@ -181,9 +181,9 @@ async fn reaction(
     database: &Database,
     path: &Path,
     graph: &str,
-) -> Result<PluginConsumerProxy> {
+) -> Result<PluginDeliveryReactionProxy> {
     plugin.factories()[0]
-        .create_consumer(
+        .create_delivery_reaction(
             component_id(101),
             reaction_settings(database),
             scope(graph),
@@ -765,7 +765,7 @@ async fn storedproc_cancellation_rolls_back_and_requires_joined_cleanup() -> Res
     let mut settings = reaction_settings(&database);
     settings["commandTimeoutMs"] = json!(1000);
     let mut consumer = plugins.reaction.factories()[0]
-        .create_consumer(
+        .create_delivery_reaction(
             component_id(101),
             settings,
             scope("plugin-postgres"),

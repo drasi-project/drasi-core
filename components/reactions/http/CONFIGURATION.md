@@ -51,7 +51,7 @@ Reserved headers, set by the reaction on every request and rejected in `headers`
 | `x-drasi-port` | Producing output port |
 | `x-drasi-delivery-id` | `{component}/{port}/{sequence}.{ordinal}`, or `…/{seq}.{ord}-{seq}.{ord}` for a batch run ([idempotency](DESIGN.md#idempotency-key)) |
 
-## HTTP delivery consumer fields
+## HTTP delivery reaction fields
 
 | Field | Type | Default | Range / rule | Update |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ Reserved headers, set by the reaction on every request and rejected in `headers`
 | `tlsClientCertificatePem` | string | none | As for the reaction. | Stop |
 | `tlsClientPrivateKeyPem` | string, **secret** | none | As for the reaction. | Stop |
 
-The consumer has no `outputs`: it forwards the complete input envelope.
+The delivery reaction has no `outputs`: it forwards the complete input envelope.
 
 ## Examples
 
@@ -110,7 +110,7 @@ Batched delivery to a receiver that queues work (202 accepted deliberately):
 }
 ```
 
-A confirming consumer:
+A confirming delivery reaction:
 
 ```json
 {"url": "https://receiver.internal/drasi/delivery/v1", "token": "<secret reference>"}
@@ -131,7 +131,7 @@ change notification as JSON:
 order, all from one output. Each item is the route's rendered body template
 (which must be JSON) or the notification.
 
-**Consumer:** `POST {url}` with
+**Delivery reaction:** `POST {url}` with
 `{"version":1,"port":"in","identity":{…},"envelope":{…}}`; the endpoint must
 answer `200` with exactly the `identity` object after completing the whole
 batch.
@@ -192,7 +192,7 @@ failure on the reaction; `skip` logs the change, still delivers the input's othe
 changes, and the graph counts the input as skipped. Every repeated request
 carries the same `x-drasi-delivery-id`.
 
-The `http-delivery` consumer uses the same classification and supports only
+The `http-delivery` reaction uses the same classification and supports only
 `stall`: its progress belongs to the host `DeliveryRunner`.
 
 ## Destination prerequisites
@@ -201,7 +201,7 @@ The `http-delivery` consumer uses the same classification and supports only
   the effect is complete; use 5xx, 408, 409, 425 or 429 for transient failures
   (with `Retry-After` on 429/503 to pace retries) and other 4xx for permanent
   ones. Deduplicate on `x-drasi-delivery-id` if repeats matter.
-- **Confirming endpoint (consumer):** derive the batch identity from the
+- **Confirming endpoint (delivery reaction):** derive the batch identity from the
   envelope and your configured consumer scope, run all operations, then answer
   `200` with the identity. The reference implementation is
   `delivery::HttpDeliveryEndpoint` (feature `delivery-receiver`), served at
@@ -214,7 +214,7 @@ Both factories support InPlace (Pause), Restart (Stop) and Recreate (Replace)
 updates; the required boundary is the strongest among the changed fields (the
 Update column). Neither owns processing state, so every update preserves data.
 
-| Change | Reaction | Consumer |
+| Change | Reaction | Delivery reaction |
 |---|---|---|
 | Templates, headers, secret headers, token, timeout, request/message size, retries, retry budget, failure policy, success statuses, adaptive bounds, `maxBatchBytes` | Pause | Pause (token, timeout, size) |
 | URL, base URL, batch endpoint, TLS, connect timeout, pool | Stop | Stop (URL, TLS, connect timeout) |
@@ -233,7 +233,7 @@ refuses a stale plan or the wrong boundary and leaves the object unchanged.
   `retryBudgetMs + timeoutMs`. **Stop Abort** drops it at once, including any
   backoff; the input is replayed later.
 - **Removal with erase** succeeds and is idempotent: the components own no
-  external state (the consumer's progress belongs to the host runner).
+  external state (the delivery reaction's progress belongs to the host runner).
 
 ## Operations
 

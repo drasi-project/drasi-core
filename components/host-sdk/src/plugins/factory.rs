@@ -101,7 +101,7 @@ unsafe impl Sync for PluginComponentFactory {}
 pub(super) struct FactoryExtensions {
     pub(super) recovery: Option<abi::recovery::PluginRecoveryV1>,
     pub(super) position_policy: Option<abi::position_policy::PluginPositionPolicyV1>,
-    pub(super) consumer: Option<abi::consumer::PluginConsumerV1>,
+    pub(super) delivery_reaction: Option<abi::delivery_reaction::PluginDeliveryReactionV1>,
     pub(super) batching: Option<abi::batching::PluginBatchingV1>,
     pub(super) coordination: Option<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
     pub(super) activation_credentials:
@@ -122,7 +122,7 @@ pub(super) struct ProcessingCreation {
 /// Every Host service bound to one construction, delivered to the plugin
 /// together through its single create entry. Bind any subset the factory
 /// declares (`Capabilities::services`); required services (indexed
-/// processing, consumer delivery) must be present.
+/// processing, delivery-reaction delivery) must be present.
 #[derive(Default)]
 pub struct PluginServices {
     pub admission: Option<Arc<SourceAdmission>>,
@@ -168,7 +168,7 @@ struct Bindings {
         bool,
         Option<drasi_lib::graph::OutputCatalogue>,
     )>,
-    consumer: bool,
+    delivery_reaction: bool,
     state: Option<drasi_lib::graph::ComponentState>,
 }
 
@@ -192,7 +192,7 @@ impl PluginComponentFactory {
         let services = &metadata.capabilities.services;
         anyhow::ensure!(
             extensions.recovery.is_some() == services.source_progress
-                && extensions.consumer.is_some() == services.consumer.is_some()
+                && extensions.delivery_reaction.is_some() == services.delivery_reaction.is_some()
                 && extensions.batching.is_some() == services.reaction_batching
                 && extensions.coordination.is_some() == services.bootstrap_coordination
                 && extensions.activation_credentials.is_some() == services.activation_credentials,
@@ -225,7 +225,7 @@ impl PluginComponentFactory {
                 ),
             );
         }
-        if services.consumer.is_none()
+        if services.delivery_reaction.is_none()
             && metadata.capabilities.committed_input_progress.is_none()
             && (metadata.role == ComponentRole::Transformer
                 || (metadata.role == ComponentRole::Reaction
@@ -246,10 +246,10 @@ impl PluginComponentFactory {
                 )),
             );
         }
-        if services.consumer.is_some() {
+        if services.delivery_reaction.is_some() {
             descriptor.dependencies.insert(
-                "consumer".into(),
-                ResourceRequirement::exactly_one::<drasi_lib::graph::ConsumerDeliveryResource>(
+                "delivery".into(),
+                ResourceRequirement::exactly_one::<drasi_lib::graph::DeliveryReactionResource>(
                     ResourceRole::IndexBackend,
                 ),
             );
@@ -498,8 +498,8 @@ impl PluginComponentFactory {
         }
         Ok(())
     }
-    pub fn consumer_mode(&self) -> Option<drasi_plugin_sdk::ConsumerMode> {
-        self.metadata.capabilities.services.consumer
+    pub fn delivery_reaction_mode(&self) -> Option<drasi_plugin_sdk::DeliveryReactionMode> {
+        self.metadata.capabilities.services.delivery_reaction
     }
     /// The creation request a graph construction context describes.
     fn context_request(
@@ -568,8 +568,8 @@ impl PluginComponentFactory {
             .validate(descriptor)
             .map_err(|reason| anyhow::anyhow!("invalid description: {reason}"))?;
         anyhow::ensure!(
-            self.consumer_mode().is_none() || description.has_keyed_inputs(),
-            "consumer {} must declare the delivery guarantee of its identity-keyed inputs",
+            self.delivery_reaction_mode().is_none() || description.has_keyed_inputs(),
+            "delivery reaction {} must declare the delivery guarantee of its identity-keyed inputs",
             self.metadata.implementation.name
         );
         Ok(description)
@@ -619,8 +619,8 @@ impl PluginComponentFactory {
     fn supports_input_progress(&self) -> bool {
         self.descriptor.dependencies.contains_key("input_progress")
     }
-    /// A Host-owned consumer; `inputs` are its declared incoming edges.
-    pub async fn create_consumer(
+    /// A Host-owned delivery reaction; `inputs` are its declared incoming edges.
+    pub async fn create_delivery_reaction(
         &self,
         id: ComponentId,
         configuration: serde_json::Value,
@@ -628,8 +628,8 @@ impl PluginComponentFactory {
         provider: Arc<dyn drasi_core::graph::IndexProvider>,
         options: DeliveryOptions,
         inputs: Vec<InputBinding>,
-    ) -> anyhow::Result<super::PluginConsumerProxy> {
-        self.create_consumer_request(
+    ) -> anyhow::Result<super::PluginDeliveryReactionProxy> {
+        self.create_delivery_reaction_request(
             self.request(id, configuration, Some(scope), inputs),
             Bindings::default(),
             provider,
@@ -638,38 +638,39 @@ impl PluginComponentFactory {
         .await
     }
 
-    /// A Host-owned consumer, constructed with every other service bound to it.
-    async fn create_consumer_request(
+    /// A Host-owned delivery reaction, constructed with every other service bound to it.
+    async fn create_delivery_reaction_request(
         &self,
         request: CreateRequest,
         mut bindings: Bindings,
         provider: Arc<dyn drasi_core::graph::IndexProvider>,
         options: DeliveryOptions,
-    ) -> anyhow::Result<super::PluginConsumerProxy> {
+    ) -> anyhow::Result<super::PluginDeliveryReactionProxy> {
         let scope = request
             .scope
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("consumer requires its construction scope"))?;
+            .ok_or_else(|| anyhow::anyhow!("delivery reaction requires its construction scope"))?;
         let mode = self
-            .consumer_mode()
-            .ok_or_else(|| anyhow::anyhow!("factory has no consumer service"))?;
+            .delivery_reaction_mode()
+            .ok_or_else(|| anyhow::anyhow!("factory has no delivery-reaction service"))?;
         let extension = self
             .extensions
-            .consumer
-            .expect("declared consumer extension");
-        bindings.consumer = true;
+            .delivery_reaction
+            .expect("declared delivery-reaction extension");
+        bindings.delivery_reaction = true;
         let component = self.construct(request, bindings)?;
         let response = unsafe {
             drasi_plugin_sdk::transport::take_reply(extension.inspect.expect("validated")(
                 component.inner.state(),
             ))?
         };
-        let actual: drasi_plugin_sdk::consumer::FactoryConsumer = wire::decode(&response)?;
+        let actual: drasi_plugin_sdk::delivery_reaction::FactoryDeliveryReaction =
+            wire::decode(&response)?;
         anyhow::ensure!(
-            actual.version == abi::consumer::VERSION && actual.mode == Some(mode),
-            "consumer changed its declared mode"
+            actual.version == abi::delivery_reaction::VERSION && actual.mode == Some(mode),
+            "delivery reaction changed its declared mode"
         );
-        super::PluginConsumerProxy::new(
+        super::PluginDeliveryReactionProxy::new(
             component,
             extension,
             mode,
@@ -726,7 +727,7 @@ impl PluginComponentFactory {
                 source_bootstrap: services
                     .source_bootstrap
                     .map(|coordinator| (coordinator, false, None)),
-                consumer: false,
+                delivery_reaction: false,
                 state: services.state,
             },
         )
@@ -891,7 +892,7 @@ impl PluginComponentFactory {
             identity,
             processing,
             source_bootstrap,
-            consumer,
+            delivery_reaction,
             state,
         } = bindings;
         let services = &self.metadata.capabilities.services;
@@ -968,7 +969,11 @@ impl PluginComponentFactory {
             anyhow::ensure!(!bound || declared, "factory does not declare {name}");
         }
         for (name, bound, required) in [
-            ("consumer delivery", consumer, services.consumer.is_some()),
+            (
+                "delivery-reaction delivery",
+                delivery_reaction,
+                services.delivery_reaction.is_some(),
+            ),
             (
                 "indexed processing",
                 processing.is_some(),
@@ -1073,7 +1078,7 @@ impl PluginComponentFactory {
                     coordinator,
                     credentials: pointer(&credentials_table),
                     state: pointer(&state_table),
-                    consumer: u32::from(consumer),
+                    delivery_reaction: u32::from(delivery_reaction),
                     ..abi::services::ServiceBindingsV1::none()
                 };
                 unsafe {
@@ -1289,7 +1294,7 @@ impl ComponentFactory for PluginComponentFactory {
                         "admission" => services.source_admission,
                         "source_progress" => services.source_progress,
                         "input_progress" => self.supports_input_progress(),
-                        "consumer" => services.consumer.is_some(),
+                        "delivery" => services.delivery_reaction.is_some(),
                         "output_snapshots" => services.output_snapshot_reads,
                         "identity" => services.activation_credentials || services.credentials,
                         "state" => services.component_state,
@@ -1300,7 +1305,7 @@ impl ComponentFactory for PluginComponentFactory {
             );
         }
         for (name, required) in [
-            ("consumer", services.consumer.is_some()),
+            ("delivery", services.delivery_reaction.is_some()),
             ("processing", self.metadata.capabilities.indexed_processing),
         ] {
             anyhow::ensure!(
@@ -1556,12 +1561,12 @@ impl ComponentFactory for PluginComponentFactory {
             processing,
             source_bootstrap: source_bootstrap
                 .map(|coordinator| (coordinator, true, Some(running))),
-            consumer: false,
+            delivery_reaction: false,
             state,
         };
-        if self.consumer_mode().is_some() {
+        if self.delivery_reaction_mode().is_some() {
             let resource = context
-                .resources::<drasi_lib::graph::ConsumerDeliveryResource>("consumer")
+                .resources::<drasi_lib::graph::DeliveryReactionResource>("delivery")
                 .map_err(ComponentCreationError::terminal)?
                 .pop()
                 .ok_or_else(|| {
@@ -1570,7 +1575,7 @@ impl ComponentFactory for PluginComponentFactory {
                     ))
                 })?;
             let proxy = self
-                .create_consumer_request(
+                .create_delivery_reaction_request(
                     request,
                     bindings,
                     resource.provider.clone(),

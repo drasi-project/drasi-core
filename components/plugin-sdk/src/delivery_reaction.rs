@@ -19,23 +19,23 @@ use std::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ConsumerMode {
+pub enum DeliveryReactionMode {
     External,
     Transactional,
 }
 
-impl ConsumerMode {
+impl DeliveryReactionMode {
     pub fn validate_factory(self, metadata: &crate::FactoryMetadata) -> anyhow::Result<()> {
         anyhow::ensure!(
             metadata.role == drasi_contracts::ComponentRole::Reaction
                 && metadata.completion == Some(drasi_contracts::ReactionCompletion::Handled)
                 && metadata.capabilities.snapshot_inputs.is_empty(),
-            "consumer requires a handled, non-snapshot reaction"
+            "delivery reaction requires a handled, non-snapshot reaction"
         );
         anyhow::ensure!(
             self != Self::Transactional
                 || (!metadata.capabilities.control && !metadata.capabilities.readiness),
-            "transactional consumers cannot expose independent control or readiness"
+            "transactional delivery reactions cannot expose independent control or readiness"
         );
         Ok(())
     }
@@ -43,18 +43,18 @@ impl ConsumerMode {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FactoryConsumer {
+pub struct FactoryDeliveryReaction {
     pub version: u32,
-    pub mode: Option<ConsumerMode>,
+    pub mode: Option<DeliveryReactionMode>,
 }
 
-pub trait PluginConsumer: PluginComponent + DeliveryHandler {}
-impl<T: PluginComponent + DeliveryHandler> PluginConsumer for T {}
+pub trait PluginDeliveryReaction: PluginComponent + DeliveryHandler {}
+impl<T: PluginComponent + DeliveryHandler> PluginDeliveryReaction for T {}
 
 /// Only the borrowed host context may hold commit-sensitive business state.
 /// No independent writes, external effects, workers or commit operation.
 #[async_trait]
-pub trait PluginTransactionalConsumer: PluginComponent {
+pub trait PluginTransactionalDeliveryReaction: PluginComponent {
     async fn handle(
         &self,
         item: DeliveryItem<'_>,
@@ -81,8 +81,8 @@ struct BatchSlot {
     generation: u64,
     batch: Option<Arc<DeliveryBatch>>,
 }
-pub(crate) struct ConsumerState {
-    pub(crate) mode: ConsumerMode,
+pub(crate) struct DeliveryReactionState {
+    pub(crate) mode: DeliveryReactionMode,
     scope: DeliveryScope,
     codec: EnvelopeCodec,
     batch: Mutex<BatchSlot>,
@@ -90,7 +90,7 @@ pub(crate) struct ConsumerState {
     damaged: AtomicBool,
 }
 struct CallGuard<'a> {
-    state: &'a ConsumerState,
+    state: &'a DeliveryReactionState,
     completed: bool,
 }
 impl Drop for CallGuard<'_> {
@@ -104,16 +104,16 @@ impl Drop for CallGuard<'_> {
     }
 }
 
-impl ConsumerState {
+impl DeliveryReactionState {
     pub(crate) fn new(
-        mode: ConsumerMode,
+        mode: DeliveryReactionMode,
         request: &crate::CreateRequest,
         schemas: &[Arc<Schema>],
     ) -> anyhow::Result<Self> {
         let scope = request
             .scope
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("consumer requires graph scope"))?;
+            .ok_or_else(|| anyhow::anyhow!("delivery reaction requires graph scope"))?;
         let scope = DeliveryScope::new(
             scope.instance_id.clone(),
             scope.graph_id.clone(),
@@ -139,7 +139,7 @@ impl ConsumerState {
     pub(crate) fn check_ready(&self) -> Result<(), Failure> {
         if self.damaged.load(Ordering::Acquire) {
             return Err(Failure::failed(
-                "consumer panicked; reconstruct the component",
+                "delivery reaction panicked; reconstruct the component",
             ));
         }
         if self.interrupted.load(Ordering::Acquire) {
@@ -148,7 +148,7 @@ impl ConsumerState {
             // retrying the input.
             return Err(Failure::new(
                 abi::status::CLOSED,
-                "consumer requires completed cleanup",
+                "delivery reaction requires completed cleanup",
             ));
         }
         Ok(())
@@ -193,7 +193,7 @@ impl ConsumerState {
             &envelope,
             drasi_contracts::PortDirection::Input,
         )?;
-        // The consumer re-derives identity itself and accepts a volatile
+        // The delivery reaction re-derives identity itself and accepts a volatile
         // (in-memory query) producer only when it is configured at-least-once.
         let batch = DeliveryBatch::new_with_guarantee(
             self.scope.clone(),
@@ -207,17 +207,20 @@ impl ConsumerState {
         )?;
         anyhow::ensure!(
             batch.identity() == &input.identity,
-            "consumer batch identity/content mismatch"
+            "delivery reaction batch identity/content mismatch"
         );
         let mut slot = self
             .batch
             .lock()
-            .map_err(|_| anyhow::anyhow!("consumer batch poisoned"))?;
-        anyhow::ensure!(slot.batch.is_none(), "consumer has an unreleased batch");
+            .map_err(|_| anyhow::anyhow!("delivery reaction batch poisoned"))?;
+        anyhow::ensure!(
+            slot.batch.is_none(),
+            "delivery reaction has an unreleased batch"
+        );
         slot.generation = slot
             .generation
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("consumer batch generation exhausted"))?;
+            .ok_or_else(|| anyhow::anyhow!("delivery reaction batch generation exhausted"))?;
         slot.batch = Some(Arc::new(batch));
         wire::encode(&slot.generation)
     }
@@ -225,10 +228,10 @@ impl ConsumerState {
         let mut slot = self
             .batch
             .lock()
-            .map_err(|_| anyhow::anyhow!("consumer batch poisoned"))?;
+            .map_err(|_| anyhow::anyhow!("delivery reaction batch poisoned"))?;
         anyhow::ensure!(
             generation != 0 && generation == slot.generation && slot.batch.is_some(),
-            "consumer batch is stale"
+            "delivery reaction batch is stale"
         );
         slot.batch = None;
         Ok(())
@@ -236,7 +239,7 @@ impl ConsumerState {
     pub(crate) fn clear(&self) -> anyhow::Result<()> {
         self.batch
             .lock()
-            .map_err(|_| anyhow::anyhow!("consumer batch poisoned"))?
+            .map_err(|_| anyhow::anyhow!("delivery reaction batch poisoned"))?
             .batch = None;
         self.interrupted.store(false, Ordering::Release);
         Ok(())
@@ -253,7 +256,7 @@ impl ConsumerState {
             let slot = self
                 .batch
                 .lock()
-                .map_err(|_| Failure::failed("consumer batch poisoned"))?;
+                .map_err(|_| Failure::failed("delivery reaction batch poisoned"))?;
             if request.generation == 0 || request.generation != slot.generation {
                 return Err(Failure::closed());
             }
@@ -261,22 +264,29 @@ impl ConsumerState {
         };
         let item = batch.item(request.index).map_err(Failure::from)?;
         if item.id.as_str() != request.id {
-            return Err(Failure::protocol("consumer operation identity mismatch"));
+            return Err(Failure::protocol(
+                "delivery reaction operation identity mismatch",
+            ));
         }
         let result = match component {
-            Component::Consumer(handler)
-                if self.mode == ConsumerMode::External && context.is_none() =>
+            Component::DeliveryReaction(handler)
+                if self.mode == DeliveryReactionMode::External && context.is_none() =>
             {
                 handler.handle(item).await
             }
-            Component::TransactionalConsumer(handler)
-                if self.mode == ConsumerMode::Transactional =>
+            Component::TransactionalDeliveryReaction(handler)
+                if self.mode == DeliveryReactionMode::Transactional =>
             {
-                let context = context
-                    .ok_or_else(|| Failure::protocol("consumer requires the host transaction"))?;
+                let context = context.ok_or_else(|| {
+                    Failure::protocol("delivery reaction requires the host transaction")
+                })?;
                 handler.handle(item, context).await
             }
-            _ => return Err(Failure::protocol("consumer handling mode mismatch")),
+            _ => {
+                return Err(Failure::protocol(
+                    "delivery reaction handling mode mismatch",
+                ))
+            }
         };
         // A `DeliveryFailure` in the error keeps its class across the ABI.
         result.map(|()| Vec::new()).map_err(Failure::from)

@@ -136,8 +136,8 @@ async fn volatile_processing_preserves_actual_indexes_without_claiming_atomicity
 async fn indexed_processing_progress_requires_prepared_input_to_be_staged() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -198,8 +198,8 @@ async fn indexed_processing_progress_requires_prepared_input_to_be_staged() -> a
 async fn indexed_processing_bootstrap_reset_is_atomic_and_preserves_intent() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -329,8 +329,8 @@ async fn indexed_processing_bootstrap_reset_is_atomic_and_preserves_intent() -> 
 async fn a_reset_clears_a_completed_bootstrap_handover() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -371,8 +371,8 @@ async fn a_reset_clears_a_completed_bootstrap_handover() -> anyhow::Result<()> {
 async fn indexed_processing_bootstrap_state_uses_its_actual_atomic_owner() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -465,8 +465,8 @@ fn checkpoint(view: &SourceProgressView, sequence: u64) -> anyhow::Result<()> {
 async fn publication_case() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;
@@ -648,8 +648,8 @@ async fn indexed_processing_progress_rejects_reserved_writes_and_oversized_posit
     for reserved in [false, true] {
         let directory = tempfile::tempdir()?;
         let mut binding = ProcessingBinding::new(
-            super::super::consumer_tests::provider(directory.path())?,
-            "plugin-consumer".into(),
+            super::super::delivery_reaction_tests::provider(directory.path())?,
+            "plugin-delivery-reaction".into(),
             ComponentId::try_new(super::PROCESSOR)?,
         )
         .with_committed_input_progress(Some(PortId::try_new("in")?))?;

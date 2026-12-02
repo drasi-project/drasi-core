@@ -7,7 +7,7 @@ lists every setting and how to operate them.
 | Factory | Role | Completion profile |
 |---|---|---|
 | `drasi.network/http-reaction` | `Component::Reaction` (plain `PluginReaction`) | `Handled` |
-| `drasi.network/http-delivery` | `Component::Consumer` (`ConsumerMode::External`) | `Consumer/External` through the host `DeliveryRunner` |
+| `drasi.network/http-delivery` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` through the host `DeliveryRunner` |
 
 Both have implementation version `1`, configuration version `1` and plugin
 ABI 0.1, and both consume the standard `GraphChangeCodec` schema on their `in`
@@ -23,7 +23,7 @@ factory.
   Handlebars templates (body, URL, method and headers per output and
   operation). A delivery completes when the destination answers a configured
   success status.
-- **HTTP delivery consumer**: deliver whole input batches to an endpoint that
+- **HTTP delivery reaction**: deliver whole input batches to an endpoint that
   speaks Drasi's confirmation protocol (for example the reference
   `HttpDeliveryEndpoint`), so that operation completion is tracked by the host
   `DeliveryRunner` and only an exact confirmation advances progress.
@@ -45,7 +45,7 @@ Neither component owns external state, runs a worker or opens a listener.
                  │   FailurePolicy (strict: fail input / skip: log)   │
                  └────────────────────────────────────────────────────┘
 
-                 ┌──────────────── HttpDeliveryConsumer ─────────────┐
+                 ┌──────────────── HttpDeliveryReaction ─────────────┐
  DeliveryRunner ►│ HttpDeliveryHandler: one POST per batch,          │
  (per operation) │ checks 200 + DeliveryBatchIdentity, caches it so  │
                  │ later operations of the batch complete locally    │
@@ -58,7 +58,7 @@ Neither component owns external state, runs a worker or opens a listener.
 | `HttpReactionConfig` | `src/config.rs` | Fields, published defaults, validation (URLs, headers, secrets, TLS, templates) |
 | `Renderer` | `src/render.rs` | Compiles every template once at construction and checks helper names |
 | Transport | `src/transport.rs` | Client construction (TLS, pool, timeouts), retry loop, classification, capped body reads |
-| `HttpDeliveryConsumer`, `HttpDeliveryConfig` | `src/consumer.rs` | The consumer factory's component, configuration and management |
+| `HttpDeliveryReaction`, `HttpDeliveryConfig` | `src/delivery_reaction.rs` | The delivery-reaction factory's component, configuration and management |
 | `HttpDeliveryHandler` | `src/delivery.rs` | Confirmation protocol client |
 | `HttpDeliveryEndpoint` | `src/delivery/receiver.rs` | Reference receiver (feature `delivery-receiver`, depends on `drasi-lib`) |
 | Retry, TLS, delivery identity, sanitizing | `network-common` | Shared with the gRPC reaction |
@@ -206,10 +206,10 @@ missing field is a render failure, not empty text as in the legacy reaction.
 Values are not HTML-escaped (the legacy reaction escaped `{{x}}`); use
 `{{json x}}` for a JSON value.
 
-## Delivery consumer (`drasi.network/http-delivery`)
+## Delivery reaction (`drasi.network/http-delivery`)
 
 The host `DeliveryRunner` records each input's identity before any effect and
-calls the consumer once per operation. On the first operation of a batch the
+calls the delivery reaction once per operation. On the first operation of a batch the
 handler sends one `POST` with `{"version":1,"port":"in","identity":…,"envelope":…}`
 (the complete `EnvelopeCodec` JSON envelope), `Authorization` when a token is
 configured, and `x-drasi-delivery-id: {identity stream}/{sequence}`. Only HTTP
@@ -221,7 +221,7 @@ is a failure.
 `retryable` tells the runner which failures to retry under its own bounded
 policy: transport failures (connect, timeout, in flight) and 408, 425, 429 and
 5xx rejections. A confirmation mismatch and other rejections (400, 409, 422, …)
-are permanent. The consumer runs no retry loop of its own.
+are permanent. The delivery reaction runs no retry loop of its own.
 
 Profile: only the operation in flight can repeat (a lost confirmation resends
 the batch with the same identity, which a confirming receiver recognizes). The
@@ -231,13 +231,13 @@ again from its configured consumer scope, is described in
 
 ## Owned and borrowed state
 
-Neither component owns destination state. Delivery progress for the consumer
+Neither component owns destination state. Delivery progress for the delivery reaction
 belongs to the host runner. Both declare `erases_owned_state` (D-1): erasing
 disposal has nothing to remove and is idempotent.
 
 ## Lifecycle
 
-| Hook | HTTP reaction | Delivery consumer |
+| Hook | HTTP reaction | Delivery reaction |
 |---|---|---|
 | `initialize` | Nothing to bind: templates, headers, secrets and TLS material were validated at construction. | Same. |
 | `start` | Builds the client (rustls, private CA, client identity, connect timeout, pool, no redirects). A pre-cancelled Start returns `Cancelled`, builds nothing and leaves the reaction startable. A second Start is refused. | Builds the client and handler; same cancellation rule. |
@@ -266,7 +266,7 @@ HTTP reaction:
   `poolIdleTimeoutMs`, `poolMaxIdlePerHost`.
 - **Replace (Recreate):** `outputs`, or changed input bindings.
 
-Delivery consumer: Pause for `token`, `timeoutMs`, `maxMessageBytes`; Stop for
+Delivery reaction: Pause for `token`, `timeoutMs`, `maxMessageBytes`; Stop for
 `url`, TLS fields and `connectTimeoutMs`.
 
 Assessment parses and validates the proposed configuration (for the reaction,
@@ -318,7 +318,7 @@ ID or sequence and the sanitized error.
   reference, or the whole map is one reference to a JSON secret.
 - Response bodies are read only up to 4 KiB; a larger success body is
   discarded with its connection.
-- The consumer has no headers option and uses the default pool settings.
+- The delivery reaction has no headers option and uses the default pool settings.
 
 ## Differences from the legacy HTTP reaction
 

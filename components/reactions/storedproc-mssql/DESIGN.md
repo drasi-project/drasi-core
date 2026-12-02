@@ -15,14 +15,14 @@ parameterized T-SQL batch, for each graph change it receives.
 | Part | File | Role |
 |---|---|---|
 | Configuration | `src/config.rs` | Flat camelCase settings, published defaults, validation, template rule |
-| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `MsSqlStoredProcFactory` and `MsSqlStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction` (metadata, `ConsumerMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
+| Factory and reaction | `src/lib.rs`, `storedproc-common::reaction` | `MsSqlStoredProcFactory` and `MsSqlStoredProcReaction` are the shared `StoredProcFactory` and `StoredProcReaction` (metadata, `DeliveryReactionMode::External`, `assess`, activation credentials, lifecycle hooks, `DeliveryHandler`, `PluginManagement`, rendering) |
 | Backend | `src/backend.rs` | `MsSql`: what SQL Server contributes to the shared reaction (configuration, SQL or Entra ID login, connector, `@Pn` parameter limit, transport warning) |
 | Classification | `src/delivery.rs` | SQL Server error numbers for the shared protocol |
 | Session | `src/session.rs` | The protocol's statements over one Tiberius connection |
 | Planning | `src/management.rs` | Update boundaries for the SQL Server fields; the shared rules classify the rest |
 | Shared | `mssql-common::sql` | `RenderedCommand::checked` (the parameter limit), parameter binding, `connect` |
 
-The reaction is an **external consumer**. The host `DeliveryRunner` records each
+The reaction is an **external delivery reaction**. The host `DeliveryRunner` records each
 input before any effect and calls `handle` once per operation (one change).
 The reaction owns **one persistent connection** for its activation. It opens the
 connection at Start and reopens it on demand after a failure. It starts no
@@ -71,7 +71,7 @@ One rendered command may bind at most **2 098** values. SQL Server accepts
 the limit fails before any effect with a permanent `ParameterLimitExceeded`
 error.
 
-## Delivery profile: Consumer/External with a destination cursor
+## Delivery profile: DeliveryReaction/External with a destination cursor
 
 Each operation runs in its own SQL Server transaction (`XACT_ABORT ON`)
 through the protocol shared by the three stored-procedure reactions
@@ -236,7 +236,7 @@ counts as success, and a second Erase deletes nothing. The factory declares `era
 * Certificates are rejected by the host.
 
 > **Host gap.** The Host SDK does not yet bind identity resources to
-> external-consumer factories (`"identity"` requires a non-consumer factory
+> external-delivery-reaction factories (`"identity"` requires a non-delivery-reaction factory
 > in `host-sdk/src/plugins/factory.rs`). Until it does, only literal SQL
 > authentication works at runtime; the reaction side of activation credentials and
 > Entra ID tokens is implemented and unit tested.
@@ -288,7 +288,7 @@ match an at-least-once row, nor the reverse (a permanent receipt conflict).
   `deliveryGuarantee: atLeastOnce` (at least once, no resume across a
   restart); without opt-in the edge fails when it is bound.
 * Live SQL Server qualification is deferred (CW-78).
-* Identity bindings for external consumers need a Host change (see above).
+* Identity bindings for external delivery reactions need a Host change (see above).
 * A statement cannot be cancelled in place (no ATTENTION); see above.
 * No metrics yet (X-11).
 

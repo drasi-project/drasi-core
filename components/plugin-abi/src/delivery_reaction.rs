@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Optional host-owned consumer delivery progress. The plugin handles operations, but
+//! Optional host-owned delivery reaction delivery progress. The plugin handles operations, but
 //! cannot advance progress, commit the host transaction or acknowledge transport.
 //! Each batch crosses once; subsequent requests contain generation/index/identity.
 
@@ -14,7 +14,7 @@ pub const MAX_CONTROL_BYTES: usize = 4096;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PluginConsumerV1 {
+pub struct PluginDeliveryReactionV1 {
     pub header: Header,
     pub version: u32,
     pub reserved: u32,
@@ -33,8 +33,8 @@ pub struct PluginConsumerV1 {
     pub end_batch: Option<unsafe extern "C" fn(*mut c_void, u64) -> Status>,
 }
 
-impl crate::Extension for PluginConsumerV1 {
-    const NAME: &'static str = "consumer";
+impl crate::Extension for PluginDeliveryReactionV1 {
+    const NAME: &'static str = "delivery_reaction";
     fn is_well_formed(&self) -> bool {
         self.version == VERSION
             && self.reserved == 0
@@ -50,9 +50,9 @@ mod tests {
     use std::mem::size_of;
 
     #[test]
-    fn consumer_extension_preserves_frozen_tables() {
+    fn delivery_reaction_extension_preserves_frozen_tables() {
         let pointer = size_of::<usize>();
-        assert_eq!(size_of::<PluginConsumerV1>(), 24 + 3 * pointer);
+        assert_eq!(size_of::<PluginDeliveryReactionV1>(), 24 + 3 * pointer);
         assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<Transaction>(), 16 + 4 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");

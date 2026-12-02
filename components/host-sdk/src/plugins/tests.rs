@@ -31,10 +31,10 @@ pub(crate) mod bootstrap_node_tests;
 mod bootstrap_tests;
 #[path = "configuration_tests.rs"]
 mod configuration_tests;
-#[path = "../../tests/fixtures/consumer_fixture.rs"]
-mod consumer_fixture;
-#[path = "consumer_tests.rs"]
-pub(super) mod consumer_tests;
+#[path = "../../tests/fixtures/delivery_reaction_fixture.rs"]
+mod delivery_reaction_fixture;
+#[path = "delivery_reaction_tests.rs"]
+pub(super) mod delivery_reaction_tests;
 #[path = "deprovision_tests.rs"]
 mod deprovision_tests;
 #[path = "info_tests.rs"]
@@ -506,8 +506,12 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
                 controlled: false,
                 transactional: true,
             }),
-            Arc::new(consumer_fixture::Factory(sdk::ConsumerMode::External)),
-            Arc::new(consumer_fixture::Factory(sdk::ConsumerMode::Transactional)),
+            Arc::new(delivery_reaction_fixture::Factory(
+                sdk::DeliveryReactionMode::External,
+            )),
+            Arc::new(delivery_reaction_fixture::Factory(
+                sdk::DeliveryReactionMode::Transactional,
+            )),
             Arc::new(RereadingFactory),
         ],
         vec![GraphChangeCodec::schema()],
@@ -521,7 +525,7 @@ sdk::export_plugin!(definition());
 /// The extensions the shared test definition's declared services require.
 fn entry_points() -> crate::plugins::EntryPoints {
     crate::plugins::EntryPoints {
-        consumer: Some(drasi_plugin_consumer_v1),
+        delivery_reaction: Some(drasi_plugin_delivery_reaction_v1),
         ..Default::default()
     }
 }

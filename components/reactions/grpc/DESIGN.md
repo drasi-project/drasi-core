@@ -149,7 +149,7 @@ track per-change `(component, port, sequence, ordinal)` from the items
 themselves (`Change.sequence` plus position).
 
 The receiver protocol has no acknowledgement field carrying the identity
-back, so a host `DeliveryRunner` consumer mode (`DeliveryBatchIdentity`) is not
+back, so a host `DeliveryRunner` delivery-reaction mode (`DeliveryBatchIdentity`) is not
 offered; see Known limitations.
 
 ## Retry and classification
@@ -265,7 +265,7 @@ metrics yet (X-11).
 
 ## Known limitations
 
-- **No consumer mode.** The `ChangeService` acknowledgement does not echo a
+- **No delivery-reaction mode.** The `ChangeService` acknowledgement does not echo a
   delivery identity, so the host `DeliveryRunner` profile with
   `DeliveryBatchIdentity` (D-4 (b)) is not offered. It needs a protocol change
   in `drasi-grpc-common` (an identity field in `ProcessResultsResponse`).

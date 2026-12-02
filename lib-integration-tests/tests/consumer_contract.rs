@@ -211,7 +211,7 @@ async fn insert(query: &mut Query, sequence: u64, name: &str) -> Result<ChangeEn
 
 async fn consumer(
     query: &Query,
-    progress: Arc<dyn ConsumerProgressStore>,
+    progress: Arc<dyn DeliveryProgressStore>,
     applied: Arc<Applied>,
     policy: ConsumerRecoveryPolicy,
 ) -> Result<(QueryReplayTransformer, CheckpointedReaction)> {
@@ -279,7 +279,7 @@ async fn recreated_volatile_query_cannot_reuse_a_consumers_same_numbered_checkpo
     .into_iter()
     .flat_map(|policy| [false, true].map(|empty| (policy, empty)))
     {
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let applied = Arc::new(Applied::default());
         let mut old_query = producer(8).await?;
         let stale = insert(&mut old_query, 1, "Alice").await?;
@@ -386,7 +386,7 @@ async fn live_sequence_gaps_recover_or_apply_the_explicit_policy_before_advancin
             ConsumerRecoveryPolicy::AutoReset,
             ConsumerRecoveryPolicy::AutoSkipGap,
         ] {
-            let progress = Arc::new(MemoryConsumerProgress::default());
+            let progress = Arc::new(MemoryDeliveryProgress::default());
             let applied = Arc::new(Applied::default());
             let mut query = producer(capacity).await?;
             insert(&mut query, 1, "Alice").await?;
@@ -450,7 +450,7 @@ async fn live_sequence_gaps_recover_or_apply_the_explicit_policy_before_advancin
 #[tokio::test]
 async fn checkpointed_reaction_rejects_an_unexplained_live_gap_without_running_the_handler(
 ) -> Result<()> {
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let applied = Arc::new(Applied::default());
     let mut query = producer(8).await?;
     insert(&mut query, 1, "Alice").await?;
@@ -490,7 +490,7 @@ async fn checkpointed_reaction_rejects_an_unexplained_live_gap_without_running_t
 
 #[tokio::test]
 async fn failed_gap_replay_does_not_checkpoint_the_unhandled_suffix() -> Result<()> {
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let applied = Arc::new(Applied::default());
     let mut query = producer(8).await?;
     insert(&mut query, 1, "Alice").await?;

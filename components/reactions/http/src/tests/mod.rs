@@ -4,7 +4,7 @@
 //! In-crate tests: a recording HTTP destination, the reaction conformance kit,
 //! delivery semantics, and the delivery consumer.
 
-mod consumer;
+mod delivery_reaction;
 mod reaction;
 
 use anyhow::{Context, Result};

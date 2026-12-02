@@ -79,7 +79,7 @@ enum Recipe {
     },
     SharedQos(SharedQosConfig),
     SourceTimeMergeStorage(SourceTimeMergeStorageConfig),
-    ConsumerDelivery(ConsumerDeliveryConfig),
+    DeliveryReaction(DeliveryReactionConfig),
     OutputSnapshots(OutputSnapshotsConfig),
     Middleware,
     TransactionalTransformers,
@@ -231,12 +231,12 @@ pub struct HostManagementResources {
 /// Durable consumer settings; the actual provider is a declared graph dependency.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ConsumerDeliveryConfig {
+pub struct DeliveryReactionConfig {
     pub failure_scope: drasi_core::interface::FailureMode,
     pub max_streams: NonZeroUsize,
     pub receipts_per_stream: NonZeroUsize,
 }
-impl ConsumerDeliveryConfig {
+impl DeliveryReactionConfig {
     pub fn options(&self) -> DeliveryOptions {
         DeliveryOptions {
             scope: RecoveryScope::Failure(self.failure_scope),
@@ -277,15 +277,15 @@ impl ConsumerDeliveryConfig {
         );
         Ok(ResourceHandle::new(
             ResourceRole::IndexBackend,
-            Arc::new(drasi_lib::graph::ConsumerDeliveryResource {
-                provider: plugin_services::consumer_provider(instance, graph, provider),
+            Arc::new(drasi_lib::graph::DeliveryReactionResource {
+                provider: plugin_services::delivery_reaction_provider(instance, graph, provider),
                 options: self.options(),
             }),
         ))
     }
 }
 
-impl ConsumerDeliveryConfig {
+impl DeliveryReactionConfig {
     pub fn validate_dependencies(
         &self,
         specification: &ResourceSpecification,
@@ -655,7 +655,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 .cloned()
                 .unwrap_or_default();
             match serde_json::from_value(configuration.clone())? {
-                Recipe::ConsumerDelivery(config) => {
+                Recipe::DeliveryReaction(config) => {
                     config.validate_dependencies(resource, &dependencies)?
                 }
                 Recipe::OutputSnapshots(config) => config.validate(resource, &dependencies)?,
@@ -726,7 +726,7 @@ impl ManagementResourceResolver for HostManagementResources {
                     .map_or(true, |entry| !entry.metadata().volatile),
                 Recipe::SharedStorage { .. }
                 | Recipe::SharedQos(_)
-                | Recipe::ConsumerDelivery(_)
+                | Recipe::DeliveryReaction(_)
                 | Recipe::SourceTimeMergeStorage(_) => true,
                 Recipe::Qos {
                     provider, recovery, ..
@@ -772,7 +772,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 .resolve(specification, dependencies, &self.factories)
                 .await;
         }
-        if let Recipe::ConsumerDelivery(config) = recipe {
+        if let Recipe::DeliveryReaction(config) = recipe {
             return config.resolve(instance, graph, specification, dependencies);
         }
         if let Recipe::SourceTimeMergeStorage(config) = recipe {
@@ -911,7 +911,7 @@ impl ManagementResourceResolver for HostManagementResources {
                 SharedStorageGroup::new(graph, component, indexes)?.resource()
             }
             Recipe::SharedQos(_) => unreachable!("shared QoS resolved with dependencies"),
-            Recipe::ConsumerDelivery(_) => {
+            Recipe::DeliveryReaction(_) => {
                 unreachable!("consumer resolved with dependencies")
             }
             Recipe::SourceTimeMergeStorage(_) => {

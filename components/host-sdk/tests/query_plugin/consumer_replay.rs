@@ -225,7 +225,7 @@ fn destination(state: Arc<Handled>) -> Result<Destination> {
 }
 
 fn checkpointed(
-    progress: Arc<dyn ConsumerProgressStore>,
+    progress: Arc<dyn DeliveryProgressStore>,
     state: Arc<Handled>,
     skips: bool,
 ) -> Result<CheckpointedReaction> {
@@ -273,7 +273,7 @@ async fn recreated_volatile_producers_require_explicit_recovery_even_at_identica
         for policy in POLICIES {
             let mut old = query(4, 1).await?;
             let alice = emit(&mut old, 1, "Alice").await?;
-            let progress = Arc::new(MemoryConsumerProgress::default());
+            let progress = Arc::new(MemoryDeliveryProgress::default());
             let handled = Arc::new(Handled::default());
             let mut reaction = checkpointed(progress.clone(), handled.clone(), true)?;
             let mut first = replay(reader(&old)?, progress.clone(), policy)?;
@@ -346,7 +346,7 @@ async fn a_dropped_live_event_is_replayed_before_the_later_event_and_duplicates_
     let mut query = query(4, 1).await?;
     emit(&mut query, 1, "Alice").await?;
     let reader = reader(&query)?;
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let handled = Arc::new(Handled::default());
     let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
@@ -394,7 +394,7 @@ async fn live_retention_gaps_fail_reset_or_emit_an_explicit_skip_before_retained
         let mut query = query(1, 1).await?;
         emit(&mut query, 1, "Alice").await?;
         let reader = reader(&query)?;
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let handled = Arc::new(Handled::default());
         let mut reaction = checkpointed(progress.clone(), handled.clone(), true)?;
         let mut replay = replay(reader.clone(), progress.clone(), policy)?;
@@ -455,7 +455,7 @@ async fn partial_handling_failure_restarts_from_the_last_successfully_handled_de
 {
     let mut query = query(4, 1).await?;
     emit(&mut query, 1, "Alice").await?;
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let handled = Arc::new(Handled::default());
     let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
@@ -500,7 +500,7 @@ async fn failed_or_cancelled_replacement_never_adopts_the_new_producer_checkpoin
     for cancel in [false, true] {
         let mut old = query(2, 1).await?;
         emit(&mut old, 1, "Alice").await?;
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let handled = Arc::new(Handled::default());
         let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
         let mut first = replay(
@@ -586,7 +586,7 @@ async fn live_query_reset_wakes_recovery_and_replaces_with_an_empty_snapshot() -
     query.initialize(&crate::hooks::initialize_ctx()).await?;
     start(&mut query).await?;
     let reader = reader(&query)?;
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let handled = Arc::new(Handled::default());
     let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
@@ -744,7 +744,7 @@ async fn checkpointed_snapshot_handler_is_port_scoped_and_keeps_the_checkpointed
     let mut query = query(4, 1).await?;
     emit(&mut query, 1, "Alice").await?;
     let reader = reader(&query)?;
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let handled = Arc::new(Handled::default());
     let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
     let mut replay = replay(
@@ -830,7 +830,7 @@ async fn failed_consumer_snapshot_does_not_seed_checkpoint_and_replay_handoff_is
     let mut query = seeded().await?;
     start(&mut query).await?;
     let reader = reader(&query)?;
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let handled = Arc::new(Handled::default());
     handled.fail_snapshot.store(true, Ordering::Release);
     let mut reaction = checkpointed(progress.clone(), handled.clone(), false)?;
@@ -890,7 +890,7 @@ async fn retained_history_gap_policies_are_explicit_and_do_not_persist_staged_pr
     let reader = reader(&query)?;
     let handled = checkpoint(&reader, 1).await?;
     for policy in POLICIES {
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         progress
             .commit_handled(&component_id()?, handled.clone())
             .await?;
@@ -952,7 +952,7 @@ impl EnvelopeSource for LiveSource {
 async fn graph_bootstrap_snapshot_and_live_handoff_run_through_real_components() -> Result<()> {
     let query = seeded().await?;
     let reader = reader(&query)?;
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let replay = replay(
         reader.clone(),
         progress.clone(),

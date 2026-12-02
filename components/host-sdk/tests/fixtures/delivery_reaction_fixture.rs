@@ -9,7 +9,7 @@ use drasi_lib::graph::*;
 use drasi_plugin_sdk as sdk;
 use std::sync::Mutex;
 
-pub struct Factory(pub sdk::ConsumerMode);
+pub struct Factory(pub sdk::DeliveryReactionMode);
 
 impl sdk::Factory for Factory {
     /// Every field described (fixture).
@@ -30,14 +30,14 @@ impl sdk::Factory for Factory {
         }
     }
     /// Inputs deliver keyed on producer identity with the configured
-    /// `deliveryGuarantee` (a transactional consumer only exactly once).
+    /// `deliveryGuarantee` (a transactional delivery reaction only exactly once).
     fn describe(
         &self,
         request: &sdk::wire::DescribeRequest,
     ) -> anyhow::Result<sdk::ComponentDescription> {
         let guarantee: sdk::DeliveryGuarantee = match self.0 {
-            sdk::ConsumerMode::Transactional => sdk::DeliveryGuarantee::ExactlyOnce,
-            sdk::ConsumerMode::External => {
+            sdk::DeliveryReactionMode::Transactional => sdk::DeliveryGuarantee::ExactlyOnce,
+            sdk::DeliveryReactionMode::External => {
                 serde_json::from_value(request.request.configuration["deliveryGuarantee"].clone())
                     .unwrap_or_default()
             }
@@ -45,14 +45,16 @@ impl sdk::Factory for Factory {
         let policy =
             serde_json::from_value(request.request.configuration["onPermanentFailure"].clone())
                 .unwrap_or_default();
-        Ok(request.consumer(guarantee, policy))
+        Ok(request.delivery_reaction(guarantee, policy))
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
             implementation: ImplementationIdentity::try_new(
                 match self.0 {
-                    sdk::ConsumerMode::External => "fixture/consumer-external",
-                    sdk::ConsumerMode::Transactional => "fixture/consumer-transactional",
+                    sdk::DeliveryReactionMode::External => "fixture/delivery-reaction-external",
+                    sdk::DeliveryReactionMode::Transactional => {
+                        "fixture/delivery-reaction-transactional"
+                    }
                 },
                 "1",
             )
@@ -94,7 +96,7 @@ impl sdk::Factory for Factory {
             completion: Some(ReactionCompletion::Handled),
             capabilities: sdk::Capabilities {
                 services: sdk::HostServices {
-                    consumer: Some(self.0),
+                    delivery_reaction: Some(self.0),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -114,8 +116,10 @@ impl sdk::Factory for Factory {
             attempts: 0,
         });
         Ok(match self.0 {
-            sdk::ConsumerMode::External => sdk::Component::Consumer(handler),
-            sdk::ConsumerMode::Transactional => sdk::Component::TransactionalConsumer(handler),
+            sdk::DeliveryReactionMode::External => sdk::Component::DeliveryReaction(handler),
+            sdk::DeliveryReactionMode::Transactional => {
+                sdk::Component::TransactionalDeliveryReaction(handler)
+            }
         }
         .into())
     }
@@ -142,7 +146,7 @@ impl Handler {
                     .create_new(true)
                     .open(path)
                 {
-                    // Permanent, so the graph stalls the consumer with the
+                    // Permanent, so the graph stalls the delivery reaction with the
                     // operation prefix committed instead of retrying in
                     // place; only a later activation delivers the input.
                     Ok(_) => Err(drasi_contracts::DeliveryFailure::permanent(anyhow::anyhow!(
@@ -163,7 +167,7 @@ impl Handler {
                 ))
                 .into())
             }
-            // The destination rejects this operation and the consumer
+            // The destination rejects this operation and the delivery reaction
             // records the skip with its own progress.
             "skip-second" if operation == 1 => Err(drasi_contracts::DeliveryFailure::skipped(
                 anyhow::anyhow!("fixture second operation skipped"),
@@ -175,7 +179,7 @@ impl Handler {
                 }
                 std::future::pending().await
             }
-            "panic" => panic!("fixture consumer panic"),
+            "panic" => panic!("fixture delivery reaction panic"),
             _ => Ok(()),
         }
     }
@@ -265,7 +269,7 @@ impl DeliveryHandler for Handler {
     }
 }
 #[async_trait]
-impl sdk::PluginTransactionalConsumer for Handler {
+impl sdk::PluginTransactionalDeliveryReaction for Handler {
     async fn handle(
         &self,
         item: DeliveryItem<'_>,

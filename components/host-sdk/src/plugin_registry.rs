@@ -126,13 +126,15 @@ impl PluginRegistry {
             .collect()
     }
 
-    pub fn consumer_metadata(&self) -> Vec<crate::plugins::PluginConsumerFactoryMetadata> {
+    pub fn delivery_reaction_metadata(
+        &self,
+    ) -> Vec<crate::plugins::PluginDeliveryReactionFactoryMetadata> {
         self.plugins
             .values()
             .flat_map(|plugin| {
                 plugin.factories().iter().filter_map(|factory| {
-                    factory.consumer_mode().map(|mode| {
-                        crate::plugins::PluginConsumerFactoryMetadata {
+                    factory.delivery_reaction_mode().map(|mode| {
+                        crate::plugins::PluginDeliveryReactionFactoryMetadata {
                             implementation: factory.metadata().implementation.clone(),
                             mode,
                         }

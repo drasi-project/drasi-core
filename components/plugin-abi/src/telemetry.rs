@@ -28,7 +28,7 @@ pub struct PluginTelemetryV1 {
     pub capabilities: u32,
     pub reserved: u64,
     pub begin: Option<Begin>,
-    pub begin_consumer: Option<Begin>,
+    pub begin_delivery_reaction: Option<Begin>,
 }
 
 impl crate::Extension for PluginTelemetryV1 {
@@ -38,7 +38,7 @@ impl crate::Extension for PluginTelemetryV1 {
             && self.capabilities == CONTEXT
             && self.reserved == 0
             && self.begin.is_some()
-            && self.begin_consumer.is_some()
+            && self.begin_delivery_reaction.is_some()
     }
 }
 
@@ -64,7 +64,7 @@ pub struct PluginTelemetryV2 {
     pub capabilities: u32,
     pub reserved: u64,
     pub begin: Option<Begin>,
-    pub begin_consumer: Option<Begin>,
+    pub begin_delivery_reaction: Option<Begin>,
     pub with_scope: Option<WithScope>,
 }
 
@@ -76,7 +76,7 @@ impl crate::Extension for PluginTelemetryV2 {
             && self.capabilities & CONTEXT != 0
             && self.reserved == 0
             && self.begin.is_some()
-            && self.begin_consumer.is_some()
+            && self.begin_delivery_reaction.is_some()
             && self.with_scope.is_some()
     }
 }

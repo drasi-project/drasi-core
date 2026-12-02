@@ -10,7 +10,7 @@ ignored; do not seek or run a database without renewed approval.
 plugin ABI 0.1.0. `plugin()` and the gated dynamic entry point
 (`dynamic-plugin` feature) export the same factory.
 
-It is an external consumer of the host `DeliveryRunner`. Each change runs in
+It is an external delivery reaction of the host `DeliveryRunner`. Each change runs in
 its own SQL Server transaction that executes the rendered procedure call and
 advances this reaction's row in a destination cursor table, so a change takes
 effect exactly once when the procedure does not commit on its own.
@@ -39,7 +39,7 @@ effect exactly once when the procedure does not commit on its own.
 
 | Capability | Behaviour |
 |---|---|
-| Delivery profile | `ConsumerMode::External` plus a destination cursor (`progressTable`, format 4) committed in the same transaction as each change's procedure call, through the protocol shared with the PostgreSQL and MySQL reactions ([storedproc-common](../../storedproc-common/README.md)). Exactly once per operation. A procedure that commits or rolls back is refused permanently and never run again (no duplicate on replay). `onPermanentFailure: skip` records an undeliverable operation in the dead-letter table atomically with the cursor advance. |
+| Delivery profile | `DeliveryReactionMode::External` plus a destination cursor (`progressTable`, format 4) committed in the same transaction as each change's procedure call, through the protocol shared with the PostgreSQL and MySQL reactions ([storedproc-common](../../storedproc-common/README.md)). Exactly once per operation. A procedure that commits or rolls back is refused permanently and never run again (no duplicate on replay). `onPermanentFailure: skip` records an undeliverable operation in the dead-letter table atomically with the cursor advance. |
 | Templates | Parameter-only: every value goes through `{{param …}}` and is bound as `@P1…@Pn`. Inline `{{json}}`, `{{x}}`, `{{{x}}}`, partials, decorators and other block helpers are rejected at construction. Compiled once; strict rendering. |
 | Routing | Full output alias, then its last dotted segment, then `defaultTemplate`, per operation. |
 | Context | Truthful change: `operation` (`ADD`, `REPLACE`, `PATCH`, `DELETE`), `output`, `sequence`, `timestamp`, `identity`, and only the `element`, `before`, `after`, `removedProperties`, `effectiveFrom` the record carries; plus `deliveryId`. |

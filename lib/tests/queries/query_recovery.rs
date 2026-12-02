@@ -554,7 +554,7 @@ async fn checkpointed_batches_record_each_handled_prefix_and_deduplicate_replay(
     let state = Arc::new(ConsumerState::default());
     let mut inner = RecoveryReaction::new(state.clone());
     inner.batching = true;
-    let progress = Arc::new(MemoryConsumerProgress::default());
+    let progress = Arc::new(MemoryDeliveryProgress::default());
     let mut reaction = CheckpointedReaction::new(Box::new(inner), progress.clone()).unwrap();
     let retry = inputs
         .iter()

@@ -11,7 +11,7 @@ a transformer or a query ([reaction input contract](../REACTION-INPUT.md)).
   success status (`200`, `201`, `203`, `204` by default; `202` only when
   configured). Retries are jittered, budgeted and honour `Retry-After`; every
   request carries a stable `x-drasi-delivery-id`.
-- **`drasi.network/http-delivery`** is an external consumer for the host
+- **`drasi.network/http-delivery`** is an external delivery reaction for the host
   `DeliveryRunner`. It sends each input batch once to a confirming endpoint and
   completes only on an exact `200` echoing the batch identity.
 

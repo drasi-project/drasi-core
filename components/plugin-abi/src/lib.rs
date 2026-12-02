@@ -115,7 +115,7 @@ pub mod bootstrap;
 pub mod bootstrap_coordination;
 pub mod component_state;
 pub mod configuration;
-pub mod consumer;
+pub mod delivery_reaction;
 pub mod identity;
 pub mod info;
 pub mod logging;
@@ -188,7 +188,7 @@ macro_rules! extensions {
                 => $crate::bootstrap::PluginBootstrapV1,
             providers: drasi_plugin_providers_v1
                 => $crate::providers::PluginProvidersV1,
-            consumer: drasi_plugin_consumer_v1 => $crate::consumer::PluginConsumerV1,
+            delivery_reaction: drasi_plugin_delivery_reaction_v1 => $crate::delivery_reaction::PluginDeliveryReactionV1,
         }
     };
 }

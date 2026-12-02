@@ -158,7 +158,7 @@ impl RecoveryTransitionRequired {
         allow_pending: bool,
     ) -> anyhow::Result<PreparedRecoveryTransition> {
         use crate::graph::{
-            ConsumerDeliveryResource, ProcessingRecovery, QosChannel, QueryIndexProviderResource,
+            DeliveryReactionResource, ProcessingRecovery, QosChannel, QueryIndexProviderResource,
             ResourceRole,
         };
         let resources = previous
@@ -206,8 +206,8 @@ impl RecoveryTransitionRequired {
             for resource in prepared.graph.resources.values() {
                 match resource.role() {
                     ResourceRole::IndexBackend => {
-                        let provider = if resource.is::<ConsumerDeliveryResource>() {
-                            let consumer = resource.get::<ConsumerDeliveryResource>()?;
+                        let provider = if resource.is::<DeliveryReactionResource>() {
+                            let consumer = resource.get::<DeliveryReactionResource>()?;
                             anyhow::ensure!(consumer.provider.transaction_group().is_none(),
                                 "consumer retirement requires a standalone delivery owner");
                             consumer.provider.clone()

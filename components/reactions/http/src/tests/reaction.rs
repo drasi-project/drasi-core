@@ -11,7 +11,9 @@ use drasi_plugin_sdk::testing::{
     network::{CertifiedPem, TestCa, Usage},
     update_request, ReactionConformance, ReactionProbe,
 };
-use drasi_plugin_sdk::{ApplyUpdateRequest, ConsumerMode, ExportedPlugin, Factory, PluginReaction};
+use drasi_plugin_sdk::{
+    ApplyUpdateRequest, DeliveryReactionMode, ExportedPlugin, Factory, PluginReaction,
+};
 use serde_json::{json, Value};
 use std::time::Instant;
 
@@ -81,10 +83,10 @@ fn metadata_is_valid() -> Result<()> {
             .metadata()
             .capabilities
             .services
-            .consumer,
-        Some(ConsumerMode::External)
+            .delivery_reaction,
+        Some(DeliveryReactionMode::External)
     );
-    ConsumerMode::External.validate_factory(&consumer)?;
+    DeliveryReactionMode::External.validate_factory(&consumer)?;
     assert!(consumer.capabilities.management && consumer.capabilities.erases_owned_state);
     Ok(())
 }

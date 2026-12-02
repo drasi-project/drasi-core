@@ -8,8 +8,8 @@ is inspectable. The factory publishes every default and range through its
 configuration details. [DESIGN.md](DESIGN.md) explains the behaviour behind
 each field.
 
-The consumer needs its construction scope (the graph identity), which the host
-always supplies for consumers; together with the component ID it names the
+The reaction needs its construction scope (the graph identity), which the host
+always supplies for delivery reactions; together with the component ID it names the
 destination cursor owner.
 
 ## Fields
@@ -30,7 +30,7 @@ destination cursor owner.
 | `routes` | object | `{}` | alias → `{added?, updated?, deleted?: {template}}`; each key must match an output alias or its last dotted segment | no | Pause |
 | `defaultTemplate` | object | none | `{added?, updated?, deleted?: {template}}` | no | Pause |
 | `progressTable` | string | `drasi_delivery_progress` | `table` (in schema `public`) or `schema.table`, lowercase identifiers (`[a-z_][a-z0-9_]*`; schema ≤ 63 bytes, table ≤ 51 bytes); the dead-letter table `<table>_dead_letter` sits beside it | no | Unsupported |
-| `maxStreams` | integer | `4096` | 1..=1,000,000 cursor rows for this consumer | no | Pause |
+| `maxStreams` | integer | `4096` | 1..=1,000,000 cursor rows for this reaction | no | Pause |
 | `deliveryGuarantee` | string | `exactlyOnce` | `exactlyOnce`, `atLeastOnce` (see Delivery guarantee) | no | Replace |
 | `onPermanentFailure` | string | `stall` | `stall`, `skip` (see Permanent failures) | no | Replace |
 | `commandTimeoutMs` | integer | `30000` | 1..=2,147,483,647; server `statement_timeout` per command, client waits 5 s longer | no | Pause |
@@ -249,7 +249,7 @@ plus `tlsCaPem` and checks that it names `host`. For mutual TLS supply
 supplies activation credentials (username/password or token), they replace
 `user` and `password` for that activation; certificate identity providers are
 not supported, use static PEM. The host does not yet bind identity resources
-to consumer factories (DESIGN.md, Known limitations).
+to delivery-reaction factories (DESIGN.md, Known limitations).
 
 ## Updates
 
@@ -276,13 +276,13 @@ re-created with the same identity resumes exactly where it stopped.
 
 ## Operations runbook
 
-- **Find this consumer's rows.** The owner is
+- **Find this reaction's rows.** The owner is
   `encode(sha256(convert_to('drasi.storedproc/owner/v1','UTF8') || '\x00'::bytea
   || convert_to('<graph id>','UTF8') || '\x00'::bytea ||
   convert_to('<component id>','UTF8')), 'hex')`.
   `SELECT * FROM drasi.delivery_progress WHERE owner = '<owner>'`.
 - **Manual erase** (component already gone): delete those rows. Never edit or
-  delete the rows of a live consumer: committed operations would be applied
+  delete the rows of a live reaction: committed operations would be applied
   again or unfinished batches rejected.
 - **"stream capacity is exhausted"**: the owner holds `maxStreams` rows. Raise
   `maxStreams` (in place) or remove rows of retired streams; delivery resumes on

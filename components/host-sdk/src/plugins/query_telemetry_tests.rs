@@ -29,7 +29,7 @@ fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
             capabilities: ALL,
             reserved: 0,
             begin: Some(unused),
-            begin_consumer: Some(unused),
+            begin_delivery_reaction: Some(unused),
             with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_scope),
         },
         PluginTelemetryV4 {

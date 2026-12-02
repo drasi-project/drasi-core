@@ -10,7 +10,7 @@ use super::libraries::{
     scope, Plugins,
 };
 use super::*;
-use drasi_host_sdk::plugins::PluginConsumerProxy;
+use drasi_host_sdk::plugins::PluginDeliveryReactionProxy;
 use drasi_reaction_storedproc_postgres::{create_table_sql, ProgressTable};
 use serde_json::{json, Value};
 
@@ -24,9 +24,9 @@ async fn consumer(
     graph: &str,
     component: u128,
     settings: Value,
-) -> Result<PluginConsumerProxy> {
+) -> Result<PluginDeliveryReactionProxy> {
     plugins.reaction.factories()[0]
-        .create_consumer(
+        .create_delivery_reaction(
             component_id(component),
             settings,
             scope(graph),
@@ -43,7 +43,7 @@ async fn started(
     graph: &str,
     component: u128,
     settings: Value,
-) -> Result<PluginConsumerProxy> {
+) -> Result<PluginDeliveryReactionProxy> {
     let mut consumer = consumer(plugins, path, graph, component, settings).await?;
     consumer.initialize(&lifecycle_ctx::initialize()).await?;
     consumer.start(&lifecycle_ctx::start()).await?;
@@ -59,7 +59,7 @@ fn input(output: &OutputEnvelope) -> InputEnvelope {
 }
 
 /// The linked reaction driven by a real host `DeliveryRunner`. The Host SDK's
-/// `PluginConsumerProxy` refuses every later `handle` after a failed one until
+/// `PluginDeliveryReactionProxy` refuses every later `handle` after a failed one until
 /// Stop and Start; this drives the plugin's own `DeliveryHandler` to prove the
 /// reaction itself recovers without a restart.
 struct Linked {

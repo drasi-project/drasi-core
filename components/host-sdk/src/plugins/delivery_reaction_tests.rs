@@ -12,18 +12,18 @@ use drasi_index_rocksdb::{
 };
 use std::path::Path;
 
-const GRAPH: &str = "plugin-consumer";
+const GRAPH: &str = "plugin-delivery-reaction";
 
 #[tokio::test]
-async fn disposing_an_unstarted_consumer_releases_constructor_owned_storage() -> anyhow::Result<()>
-{
+async fn disposing_an_unstarted_delivery_reaction_releases_constructor_owned_storage(
+) -> anyhow::Result<()> {
     let plugin = plugin()?;
     let directory = tempfile::tempdir()?;
     let provider = provider(directory.path())?;
-    let factory = factory(&plugin, sdk::ConsumerMode::Transactional);
+    let factory = factory(&plugin, sdk::DeliveryReactionMode::Transactional);
     let component_id = ComponentId::try_new("ad3878c1-f442-4990-b613-779cb3900083")?;
     let mut first = factory
-        .create_consumer(
+        .create_delivery_reaction(
             component_id.clone(),
             json!({"mode": "normal"}),
             scope(),
@@ -43,7 +43,7 @@ async fn disposing_an_unstarted_consumer_releases_constructor_owned_storage() ->
         .await
         .is_err());
     let mut second = factory
-        .create_consumer(
+        .create_delivery_reaction(
             component_id,
             json!({"mode": "normal"}),
             scope(),
@@ -61,7 +61,7 @@ async fn disposing_an_unstarted_consumer_releases_constructor_owned_storage() ->
     Ok(())
 }
 
-#[path = "consumer_handoff_tests.rs"]
+#[path = "delivery_reaction_handoff_tests.rs"]
 mod handoff_tests;
 
 struct BatchSource {
@@ -99,7 +99,7 @@ pub(in crate::plugins) fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
             drasi_plugin_metadata,
             drasi_plugin_entry,
             crate::plugins::EntryPoints {
-                consumer: Some(drasi_plugin_consumer_v1),
+                delivery_reaction: Some(drasi_plugin_delivery_reaction_v1),
                 ..Default::default()
             },
         )
@@ -134,26 +134,26 @@ pub(in crate::plugins) fn provider(path: &Path) -> anyhow::Result<Arc<dyn IndexP
 }
 pub(in crate::plugins) fn factory(
     plugin: &PluginLibrary,
-    mode: sdk::ConsumerMode,
+    mode: sdk::DeliveryReactionMode,
 ) -> Arc<PluginComponentFactory> {
     plugin
         .factories()
         .iter()
-        .find(|factory| factory.metadata().capabilities.services.consumer == Some(mode))
+        .find(|factory| factory.metadata().capabilities.services.delivery_reaction == Some(mode))
         .unwrap()
         .clone()
 }
 
-pub(in crate::plugins) async fn initialized_consumer(
+pub(in crate::plugins) async fn initialized_delivery_reaction(
     factory: &PluginComponentFactory,
     id: ComponentId,
     configuration: serde_json::Value,
     scope: sdk::Scope,
     provider: Arc<dyn IndexProvider>,
     options: DeliveryOptions,
-) -> anyhow::Result<PluginConsumerProxy> {
+) -> anyhow::Result<PluginDeliveryReactionProxy> {
     let mut consumer = factory
-        .create_consumer(id, configuration, scope, provider, options, Vec::new())
+        .create_delivery_reaction(id, configuration, scope, provider, options, Vec::new())
         .await?;
     consumer
         .initialize(&crate::plugins::test_hooks::initialize_ctx())
@@ -234,10 +234,10 @@ async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let destination = directory.path().join("effects.db");
     let provider = provider(&directory.path().join("progress"))?;
-    let factory = factory(plugin, sdk::ConsumerMode::External);
+    let factory = factory(plugin, sdk::DeliveryReactionMode::External);
     assert!(factory.create_component(id(423), json!({})).is_err());
     for mode in ["fail-second", "retry-once", "normal"] {
-        let mut consumer = initialized_consumer(
+        let mut consumer = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"path":destination, "mode":mode}),
@@ -283,9 +283,9 @@ async fn external_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
 async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = provider(directory.path())?;
-    let factory = factory(plugin, sdk::ConsumerMode::Transactional);
+    let factory = factory(plugin, sdk::DeliveryReactionMode::Transactional);
     for (mode, expected) in [("fail-second", 1), ("normal", 3), ("normal", 3)] {
-        let mut consumer = initialized_consumer(
+        let mut consumer = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"mode":mode}),
@@ -317,15 +317,15 @@ async fn transactional_reconstruction(plugin: &PluginLibrary) -> anyhow::Result<
 
 /// `onPermanentFailure: skip` across the ABI: a settled skip advances the
 /// runner's ledger and reports the input as permanently failed (the graph
-/// then acknowledges and counts it); a replay repeats nothing. A consumer
+/// then acknowledges and counts it); a replay repeats nothing. A delivery reaction
 /// that settles a skip while declaring `stall`, or cannot settle under
 /// `skip`, fails the node instead of leaving unfinished progress behind.
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_skip_is_settled_once_and_enforced_against_the_declaration() -> anyhow::Result<()>
-{
+async fn delivery_reaction_skip_is_settled_once_and_enforced_against_the_declaration(
+) -> anyhow::Result<()> {
     use drasi_contracts::lifecycle::{lifecycle_error_kind, LifecycleErrorKind};
     let plugin = plugin()?;
-    let factory = factory(plugin.as_ref(), sdk::ConsumerMode::External);
+    let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);
     for (policy, mode, settled) in [
         ("skip", "skip-second", true),
         ("stall", "skip-second", false),
@@ -333,7 +333,7 @@ async fn consumer_skip_is_settled_once_and_enforced_against_the_declaration() ->
     ] {
         let directory = tempfile::tempdir()?;
         let destination = directory.path().join("effects.db");
-        let mut consumer = initialized_consumer(
+        let mut consumer = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({"path": destination, "mode": mode, "onPermanentFailure": policy}),
@@ -383,26 +383,28 @@ async fn consumer_skip_is_settled_once_and_enforced_against_the_declaration() ->
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_external_retry_and_partial_reconstruction() -> anyhow::Result<()> {
+async fn delivery_reaction_external_retry_and_partial_reconstruction() -> anyhow::Result<()> {
     external_reconstruction(plugin()?.as_ref()).await
 }
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_transactional_state_and_completion_commit_together() -> anyhow::Result<()> {
+async fn delivery_reaction_transactional_state_and_completion_commit_together() -> anyhow::Result<()>
+{
     transactional_reconstruction(plugin()?.as_ref()).await
 }
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_separate_library_preserves_both_completion_modes() -> anyhow::Result<()> {
+async fn delivery_reaction_separate_library_preserves_both_completion_modes() -> anyhow::Result<()>
+{
     let plugin = super::super::factory::recovery_tests::recovery_fixture()?;
     external_reconstruction(&plugin).await?;
     transactional_reconstruction(&plugin).await
 }
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_ignored_state_errors_cannot_commit() -> anyhow::Result<()> {
+async fn delivery_reaction_ignored_state_errors_cannot_commit() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = provider(directory.path())?;
     let plugin = plugin()?;
-    let factory = factory(plugin.as_ref(), sdk::ConsumerMode::Transactional);
-    let mut consumer = initialized_consumer(
+    let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
+    let mut consumer = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"mode":"ignore-state-error"}),
@@ -423,12 +425,13 @@ async fn consumer_ignored_state_errors_cannot_commit() -> anyhow::Result<()> {
     Ok(())
 }
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_cancelled_transaction_requires_cleanup_and_replays() -> anyhow::Result<()> {
+async fn delivery_reaction_cancelled_transaction_requires_cleanup_and_replays() -> anyhow::Result<()>
+{
     let directory = tempfile::tempdir()?;
     let signal = directory.path().join("entered");
     let provider = provider(&directory.path().join("progress"))?;
-    let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::Transactional);
-    let mut consumer = initialized_consumer(
+    let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::Transactional);
+    let mut consumer = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"mode":"pending", "signal":signal}),
@@ -458,7 +461,7 @@ async fn consumer_cancelled_transaction_requires_cleanup_and_replays() -> anyhow
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
-    let mut replacement = initialized_consumer(
+    let mut replacement = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -481,12 +484,12 @@ async fn consumer_cancelled_transaction_requires_cleanup_and_replays() -> anyhow
     Ok(())
 }
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_cannot_reinterpret_existing_handling_mode() -> anyhow::Result<()> {
+async fn delivery_reaction_cannot_reinterpret_existing_handling_mode() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = provider(&directory.path().join("progress"))?;
     let plugin = plugin()?;
-    let external = factory(&plugin, sdk::ConsumerMode::External);
-    let mut consumer = initialized_consumer(
+    let external = factory(&plugin, sdk::DeliveryReactionMode::External);
+    let mut consumer = initialized_delivery_reaction(
         external.as_ref(),
         id(423),
         json!({"path":directory.path().join("effects.db")}),
@@ -502,8 +505,8 @@ async fn consumer_cannot_reinterpret_existing_handling_mode() -> anyhow::Result<
     consumer
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
-    let transactional = factory(&plugin, sdk::ConsumerMode::Transactional);
-    let mut consumer = initialized_consumer(
+    let transactional = factory(&plugin, sdk::DeliveryReactionMode::Transactional);
+    let mut consumer = initialized_delivery_reaction(
         transactional.as_ref(),
         id(423),
         json!({}),
@@ -522,21 +525,22 @@ async fn consumer_cannot_reinterpret_existing_handling_mode() -> anyhow::Result<
     Ok(())
 }
 #[test]
-fn consumer_malformed_negotiation_rejects_before_entry() {
+fn delivery_reaction_malformed_negotiation_rejects_before_entry() {
     static ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     unsafe extern "C" fn entry(_: *mut abi::PluginHandle) -> abi::Status {
         ENTERED.store(true, Ordering::Release);
         abi::Status::ok()
     }
-    unsafe extern "C" fn extension() -> *const abi::consumer::PluginConsumerV1 {
-        static TABLE: abi::consumer::PluginConsumerV1 = abi::consumer::PluginConsumerV1 {
-            header: abi::Header::new::<abi::consumer::PluginConsumerV1>(),
-            version: abi::consumer::VERSION + 1,
-            reserved: 0,
-            inspect: None,
-            begin: None,
-            end_batch: None,
-        };
+    unsafe extern "C" fn extension() -> *const abi::delivery_reaction::PluginDeliveryReactionV1 {
+        static TABLE: abi::delivery_reaction::PluginDeliveryReactionV1 =
+            abi::delivery_reaction::PluginDeliveryReactionV1 {
+                header: abi::Header::new::<abi::delivery_reaction::PluginDeliveryReactionV1>(),
+                version: abi::delivery_reaction::VERSION + 1,
+                reserved: 0,
+                inspect: None,
+                begin: None,
+                end_batch: None,
+            };
         &TABLE
     }
     assert!(unsafe {
@@ -544,7 +548,7 @@ fn consumer_malformed_negotiation_rejects_before_entry() {
             drasi_plugin_metadata,
             entry,
             crate::plugins::EntryPoints {
-                consumer: Some(extension),
+                delivery_reaction: Some(extension),
                 ..Default::default()
             },
         )
@@ -554,27 +558,28 @@ fn consumer_malformed_negotiation_rejects_before_entry() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> anyhow::Result<()> {
+async fn delivery_reaction_graph_factory_requires_and_resolves_delivery_resource(
+) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::External);
+    let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::External);
     let mut specification =
         factory.specification(id(423), json!({"path":directory.path().join("effects.db")}))?;
     assert!(factory.validate(&specification).is_err());
     let resource = ResourceId::try_new("delivery")?;
     specification
         .dependencies
-        .insert("consumer".into(), vec![resource.clone()]);
+        .insert("delivery".into(), vec![resource.clone()]);
     factory.validate(&specification)?;
     // A reaction that does not declare Host-owned delivery refuses the binding.
     let plain = super::plugin().factories()[2].clone();
     let mut plain_specification = plain.specification(id(424), json!({}))?;
     plain_specification
         .dependencies
-        .insert("consumer".into(), vec![resource.clone()]);
+        .insert("delivery".into(), vec![resource.clone()]);
     let error = plain
         .validate(&plain_specification)
-        .expect_err("an undeclared consumer binding is refused");
-    assert!(error.to_string().contains("'consumer'"), "{error:#}");
+        .expect_err("an undeclared delivery reaction binding is refused");
+    assert!(error.to_string().contains("'delivery'"), "{error:#}");
     let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
@@ -586,13 +591,13 @@ async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> any
             resource,
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(ConsumerDeliveryResource {
+                Arc::new(DeliveryReactionResource {
                     provider: provider(&directory.path().join("progress"))?,
                     options: options(),
                 }),
             ),
         )?
-        .component(ComponentName::try_new("consumer")?, specification, factory)
+        .component(ComponentName::try_new("reaction")?, specification, factory)
         .source(
             ComponentName::try_new("source")?,
             Box::new(BatchSource {
@@ -630,24 +635,24 @@ async fn consumer_graph_factory_requires_and_resolves_delivery_resource() -> any
     Ok(())
 }
 
-/// A consumer's describer declares its keyed inputs; behind an
-/// in-memory query the exactly-once edge fails on the consumer node while
+/// A delivery reaction's describer declares its keyed inputs; behind an
+/// in-memory query the exactly-once edge fails on the delivery reaction node while
 /// both nodes stay, and `atLeastOnce` binds.
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
+async fn delivery_reaction_edges_follow_described_delivery() -> anyhow::Result<()> {
     for (configuration, compatible) in [
         (json!({}), false),
         (json!({"deliveryGuarantee": "atLeastOnce"}), true),
     ] {
         let directory = tempfile::tempdir()?;
-        let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::External);
+        let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::External);
         let mut configuration = configuration;
         configuration["path"] = json!(directory.path().join("effects.db"));
         let mut specification = factory.specification(id(424), configuration)?;
         let delivery = ResourceId::try_new("delivery")?;
         specification
             .dependencies
-            .insert("consumer".into(), vec![delivery.clone()]);
+            .insert("delivery".into(), vec![delivery.clone()]);
         let queries = super::bootstrap_node_tests::query_factory();
         let mut query = queries.specification_from_config(
             id(78),
@@ -672,7 +677,7 @@ async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
                 delivery,
                 ResourceHandle::new(
                     ResourceRole::IndexBackend,
-                    Arc::new(ConsumerDeliveryResource {
+                    Arc::new(DeliveryReactionResource {
                         provider: provider(&directory.path().join("progress"))?,
                         options: options(),
                     }),
@@ -714,7 +719,7 @@ async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
             )
             .component(ComponentName::try_new("query")?, query, queries)
             .bind_stream(edge.from.clone(), StreamId::try_new("query/out")?)
-            .component(ComponentName::try_new("consumer")?, specification, factory)
+            .component(ComponentName::try_new("reaction")?, specification, factory)
             .connect(edge.clone(), Box::new(BoundedPipeConfig { capacity: 1 }))
             .build()?;
         let run = graph.run()?;
@@ -755,11 +760,11 @@ async fn consumer_edges_follow_described_delivery() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_panic_requires_reconstruction_after_cleanup() -> anyhow::Result<()> {
+async fn delivery_reaction_panic_requires_reconstruction_after_cleanup() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::Transactional);
+    let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::Transactional);
     let provider = provider(directory.path())?;
-    let mut consumer = initialized_consumer(
+    let mut consumer = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"mode":"panic"}),
@@ -783,7 +788,7 @@ async fn consumer_panic_requires_reconstruction_after_cleanup() -> anyhow::Resul
         .stop(&crate::plugins::test_hooks::stop_ctx())
         .await?;
     assert_eq!(count(provider.as_ref()).await?, None);
-    let mut replacement = initialized_consumer(
+    let mut replacement = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -803,42 +808,43 @@ async fn consumer_panic_requires_reconstruction_after_cleanup() -> anyhow::Resul
 }
 
 #[test]
-fn consumer_factory_contract_rejects_acceptance_snapshot_and_independent_control() {
-    let mut metadata = sdk::Factory::metadata(&super::consumer_fixture::Factory(
-        sdk::ConsumerMode::External,
+fn delivery_reaction_factory_contract_rejects_acceptance_snapshot_and_independent_control() {
+    let mut metadata = sdk::Factory::metadata(&super::delivery_reaction_fixture::Factory(
+        sdk::DeliveryReactionMode::External,
     ));
-    sdk::ConsumerMode::External
+    sdk::DeliveryReactionMode::External
         .validate_factory(&metadata)
         .unwrap();
-    sdk::ConsumerMode::Transactional
+    sdk::DeliveryReactionMode::Transactional
         .validate_factory(&metadata)
         .unwrap();
     metadata.capabilities.control = true;
-    assert!(sdk::ConsumerMode::Transactional
+    assert!(sdk::DeliveryReactionMode::Transactional
         .validate_factory(&metadata)
         .is_err());
-    assert!(sdk::ConsumerMode::External
+    assert!(sdk::DeliveryReactionMode::External
         .validate_factory(&metadata)
         .is_ok());
     metadata.capabilities.control = false;
     metadata.capabilities.readiness = true;
-    assert!(sdk::ConsumerMode::Transactional
+    assert!(sdk::DeliveryReactionMode::Transactional
         .validate_factory(&metadata)
         .is_err());
     metadata.capabilities.readiness = false;
     metadata.capabilities.snapshot_inputs = vec![metadata.ports[0].id().clone()];
-    assert!(sdk::ConsumerMode::External
+    assert!(sdk::DeliveryReactionMode::External
         .validate_factory(&metadata)
         .is_err());
     metadata.capabilities.snapshot_inputs.clear();
     metadata.completion = Some(ReactionCompletion::Accepted);
-    assert!(sdk::ConsumerMode::External
+    assert!(sdk::DeliveryReactionMode::External
         .validate_factory(&metadata)
         .is_err());
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> anyhow::Result<()> {
+async fn delivery_reaction_recipe_preserves_progress_and_isolates_instance_owners(
+) -> anyhow::Result<()> {
     use crate::management::HostManagementResources;
     use drasi_lib::management::ManagementResourceResolver;
     let directory = tempfile::tempdir()?;
@@ -860,7 +866,7 @@ async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> an
         ownership: ResourceOwnership::Graph,
         binding: "delivery".into(),
     };
-    let recipe = json!({"kind":"consumerDelivery","failureScope":FailureMode::ProcessRestart,
+    let recipe = json!({"kind":"deliveryReaction","failureScope":FailureMode::ProcessRestart,
         "maxStreams":2,"receiptsPerStream":2});
     assert!(resolver
         .resolve(GRAPH, GRAPH, &consumer, &recipe)
@@ -884,15 +890,15 @@ async fn consumer_recipe_preserves_progress_and_isolates_instance_owners() -> an
                 &BTreeMap::from([(indexes.id.clone(), dependency)]),
             )
             .await?;
-        let resource = binding.get::<ConsumerDeliveryResource>()?;
+        let resource = binding.get::<DeliveryReactionResource>()?;
         assert_eq!(
             count(resource.provider.as_ref()).await?,
             existing.then_some(ElementValue::Integer(3))
         );
         let mut scope = scope();
         scope.instance_id = instance.into();
-        let factory = factory(&plugin, sdk::ConsumerMode::Transactional);
-        let mut reaction = initialized_consumer(
+        let factory = factory(&plugin, sdk::DeliveryReactionMode::Transactional);
+        let mut reaction = initialized_delivery_reaction(
             factory.as_ref(),
             id(423),
             json!({}),
@@ -980,14 +986,15 @@ fn observed(path: &Path) -> anyhow::Result<Arc<ObservedProvider>> {
     }))
 }
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_rejected_construction_awaits_acquired_storage_cleanup() -> anyhow::Result<()> {
+async fn delivery_reaction_rejected_construction_awaits_acquired_storage_cleanup(
+) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = observed(directory.path())?;
-    let factory = factory(plugin()?.as_ref(), sdk::ConsumerMode::Transactional);
+    let factory = factory(plugin()?.as_ref(), sdk::DeliveryReactionMode::Transactional);
     let mut unsupported = options();
     unsupported.scope = RecoveryScope::Failure(FailureMode::PowerLoss);
     assert!(factory
-        .create_consumer(
+        .create_delivery_reaction(
             id(423),
             json!({}),
             scope(),
@@ -998,7 +1005,7 @@ async fn consumer_rejected_construction_awaits_acquired_storage_cleanup() -> any
         .await
         .is_err());
     assert_eq!(provider.closed.load(Ordering::Acquire), 1);
-    let mut consumer = initialized_consumer(
+    let mut consumer = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -1017,12 +1024,13 @@ async fn consumer_rejected_construction_awaits_acquired_storage_cleanup() -> any
     Ok(())
 }
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_cancelled_stop_retains_storage_until_cleanup_completes() -> anyhow::Result<()> {
+async fn delivery_reaction_cancelled_stop_retains_storage_until_cleanup_completes(
+) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = observed(directory.path())?;
     let plugin = plugin()?;
-    let factory = factory(plugin.as_ref(), sdk::ConsumerMode::Transactional);
-    let mut consumer = initialized_consumer(
+    let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
+    let mut consumer = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -1066,12 +1074,13 @@ async fn consumer_cancelled_stop_retains_storage_until_cleanup_completes() -> an
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_weakened_restart_retains_rejected_storage_for_cleanup() -> anyhow::Result<()> {
+async fn delivery_reaction_weakened_restart_retains_rejected_storage_for_cleanup(
+) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let provider = observed(directory.path())?;
     let plugin = plugin()?;
-    let factory = factory(plugin.as_ref(), sdk::ConsumerMode::Transactional);
-    let mut consumer = initialized_consumer(
+    let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
+    let mut consumer = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({}),
@@ -1134,7 +1143,7 @@ fn volatile_batch(incarnation: &str) -> anyhow::Result<InputEnvelope> {
         None,
         &query,
         SystemMetadata::new(StreamId::try_new("query/out")?, 1),
-        &ResultNodeProjector::try_new("test/plugin-consumer-volatile/out", None)?,
+        &ResultNodeProjector::try_new("test/plugin-delivery-reaction-volatile/out", None)?,
         &(0..3)
             .map(|index| QueryPartEvaluationContext::Adding {
                 after: [("value".into(), VariableValue::Integer(index.into()))].into(),
@@ -1164,16 +1173,17 @@ fn volatile_batch(incarnation: &str) -> anyhow::Result<InputEnvelope> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_delivers_volatile_queries_only_at_least_once_by_opt_in() -> anyhow::Result<()> {
+async fn delivery_reaction_delivers_volatile_queries_only_at_least_once_by_opt_in(
+) -> anyhow::Result<()> {
     const RUN: &str = "0b7f6f0e-8a33-4b1e-9d0c-6c3f2a1e5d01";
     let directory = tempfile::tempdir()?;
     let plugin = plugin()?;
-    let factory = factory(plugin.as_ref(), sdk::ConsumerMode::External);
+    let factory = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);
     let destination = directory.path().join("effects.db");
     // Declared exactly-once: an envelope without a durable producer identity
     // is a permanent, typed failure, never a silent at-least-once downgrade
     // (SPA-7). Nothing was opened, so no cleanup is required.
-    let mut strict = initialized_consumer(
+    let mut strict = initialized_delivery_reaction(
         factory.as_ref(),
         id(431),
         json!({"path": destination}),
@@ -1210,7 +1220,7 @@ async fn consumer_delivers_volatile_queries_only_at_least_once_by_opt_in() -> an
     // Declared at-least-once: every input is delivered without the host
     // ledger, in order, whatever identity the producer carries.
     let opted_destination = directory.path().join("opted.db");
-    let mut opted = initialized_consumer(
+    let mut opted = initialized_delivery_reaction(
         factory.as_ref(),
         id(432),
         json!({"path": opted_destination, "deliveryGuarantee": "atLeastOnce"}),
@@ -1237,11 +1247,11 @@ async fn consumer_delivers_volatile_queries_only_at_least_once_by_opt_in() -> an
 }
 
 #[test]
-fn consumer_factories_describe_their_keyed_inputs() -> anyhow::Result<()> {
+fn delivery_reaction_factories_describe_their_keyed_inputs() -> anyhow::Result<()> {
     use drasi_lib::graph::InputDelivery;
     let plugin = plugin()?;
-    let external = factory(plugin.as_ref(), sdk::ConsumerMode::External);
-    let transactional = factory(plugin.as_ref(), sdk::ConsumerMode::Transactional);
+    let external = factory(plugin.as_ref(), sdk::DeliveryReactionMode::External);
+    let transactional = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
     let describe = |factory: &PluginComponentFactory, configuration: serde_json::Value| {
         let specification = factory.specification(id(433), configuration.clone())?;
         let request = sdk::CreateRequest {

@@ -4,7 +4,7 @@ The six [independent network component crates](../PLUGINS.md) provide
 ComputationGraph HTTP/gRPC transport, HTTP bootstrap and browser SSE delivery. Each library
 registers its own factories and uses its package name as its plugin identity. The
 HTTP reaction library registers two: the ordinary reaction and the opt-in
-`drasi.network/http-delivery` consumer.
+`drasi.network/http-delivery` delivery reaction.
 Plugin ABI is **0.1.0**, independently of the workspace package version.
 Wire version is **1**, using binary computation envelopes
 and bulk MessagePack buffers. Rebuild libraries built for another plugin ABI
@@ -18,7 +18,7 @@ ordinary layouts are rejected.
 | `drasi.network/http-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
 | `drasi.network/grpc-source` | `EnvelopeSource` | `out`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
-| `drasi.network/http-delivery` | consumer (`External`) | `in`, `GraphChangeCodec::schema()` |
+| `drasi.network/http-delivery` | delivery reaction (`External`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/grpc-reaction` | `EnvelopeReaction` | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/sse-reaction` | `EnvelopeReaction` (`Accepted`) | `in`, `GraphChangeCodec::schema()` |
 | `drasi.network/http-bootstrap` | `PluginBootstrapProvider` | query-scoped snapshot, `GraphChangeCodec::schema()` |
@@ -101,10 +101,10 @@ boundaries and the snapshot resource recipe.
 
 The `drasi_reaction_http::delivery` module provides `HttpDeliveryHandler` and
 `HttpDeliveryEndpoint`. The `drasi.network/http-delivery` factory constructs
-`HttpDeliveryHandler` as a `ConsumerMode::External` consumer, so the host's shared
+`HttpDeliveryHandler` as a `DeliveryReactionMode::External` delivery reaction, so the host's shared
 [`DeliveryRunner`](../../lib/docs/computation-graph-qos.md#opt-in-operation-completion)
 drives it; configuration (URL, secret token, timeouts, message limit, client TLS)
-is listed in [the HTTP reaction configuration](../reactions/http/CONFIGURATION.md#http-delivery-consumer-fields).
+is listed in [the HTTP reaction configuration](../reactions/http/CONFIGURATION.md#http-delivery-reaction-fields).
 The ordinary `drasi.network/http-reaction` never uses it. `HttpDeliveryEndpoint` is a
 reference receiver that an application hosts itself (feature `delivery-receiver`).
 

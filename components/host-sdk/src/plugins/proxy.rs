@@ -357,9 +357,9 @@ impl RemoteComponent {
         Ok(operation)
     }
 
-    pub(super) fn begin_consumer(
+    pub(super) fn begin_delivery_reaction(
         &self,
-        extension: abi::consumer::PluginConsumerV1,
+        extension: abi::delivery_reaction::PluginDeliveryReactionV1,
         code: u32,
         input: &[u8],
         contexts: &[ExecutionContext],
@@ -375,7 +375,7 @@ impl RemoteComponent {
             transaction,
             extension.begin.expect("validated"),
             self.telemetry
-                .and_then(|extension| extension.begin_consumer),
+                .and_then(|extension| extension.begin_delivery_reaction),
             false,
         )
     }

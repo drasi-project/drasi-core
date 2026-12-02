@@ -56,7 +56,7 @@ use drasi_core::{
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginConsumerProxy};
+use drasi_host_sdk::plugins::{self, PluginComponentFactory, PluginDeliveryReactionProxy};
 use drasi_index_rocksdb::{
     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
@@ -236,14 +236,17 @@ fn factory(kind: Kind) -> Result<Arc<PluginComponentFactory>> {
     plugins::load(library)?
         .factories()
         .iter()
-        .find(|factory| factory.consumer_mode().is_some())
+        .find(|factory| factory.delivery_reaction_mode().is_some())
         .cloned()
         .context("stored-procedure consumer factory")
 }
 
-async fn consumer(case: &Case, provider: Arc<dyn IndexProvider>) -> Result<PluginConsumerProxy> {
+async fn consumer(
+    case: &Case,
+    provider: Arc<dyn IndexProvider>,
+) -> Result<PluginDeliveryReactionProxy> {
     let mut consumer = factory(case.kind)?
-        .create_consumer(
+        .create_delivery_reaction(
             case.component(),
             case.configuration.clone(),
             scope(),

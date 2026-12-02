@@ -10,7 +10,7 @@ use drasi_contracts::{
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, DisposeReason, StartContext, StateIntent, StopMode, UpdateBoundary},
     testing::{contexts, ReactionConformance},
-    Component, ConsumerMode, ControlSender, CreateRequest, CreatedComponent, Credentials,
+    Component, ControlSender, CreateRequest, CreatedComponent, Credentials, DeliveryReactionMode,
     ExportedPlugin, Factory, FactoryMetadata, Scope, UpdateRequest,
 };
 use drasi_reaction_common::OperationType;
@@ -58,7 +58,7 @@ fn request(configuration: Value) -> CreateRequest {
     }
 }
 
-fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::PluginConsumer>> {
+fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::PluginDeliveryReaction>> {
     match MySqlStoredProcFactory
         .create(
             request,
@@ -67,23 +67,23 @@ fn consumer(request: &CreateRequest) -> Result<Box<dyn drasi_plugin_sdk::PluginC
         )?
         .component
     {
-        Component::Consumer(consumer) => Ok(consumer),
+        Component::DeliveryReaction(consumer) => Ok(consumer),
         _ => anyhow::bail!("expected the MySQL stored-procedure consumer"),
     }
 }
 
 #[test]
-fn factory_is_an_external_consumer_with_flat_published_configuration() -> Result<()> {
+fn factory_is_an_external_delivery_reaction_with_flat_published_configuration() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     #[cfg(feature = "dynamic-plugin")]
     assert!(!drasi_plugin_metadata().is_null());
     let factory = MySqlStoredProcFactory;
     let metadata = factory.metadata();
     assert_eq!(
-        factory.metadata().capabilities.services.consumer,
-        Some(ConsumerMode::External)
+        factory.metadata().capabilities.services.delivery_reaction,
+        Some(DeliveryReactionMode::External)
     );
-    ConsumerMode::External.validate_factory(&metadata)?;
+    DeliveryReactionMode::External.validate_factory(&metadata)?;
     assert_eq!(metadata.role, ComponentRole::Reaction);
     assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     assert!(metadata.capabilities.erases_owned_state && metadata.capabilities.management);

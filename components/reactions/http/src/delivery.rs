@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! Batch-confirming HTTP delivery for the host `DeliveryRunner`
-//! (`ConsumerMode::External`). The `drasi.network/http-delivery` factory
+//! (`DeliveryReactionMode::External`). The `drasi.network/http-delivery` factory
 //! constructs [`HttpDeliveryHandler`]; the receiving endpoint's handler still
 //! defines effect safety.
 

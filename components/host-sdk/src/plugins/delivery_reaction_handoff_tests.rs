@@ -104,15 +104,16 @@ impl IndexProvider for FaultProvider {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "required child of consumer_completion_recovers_after_process_exit"]
-async fn consumer_completion_crash_worker() -> anyhow::Result<()> {
-    let directory = std::path::PathBuf::from(std::env::var("DRASI_CONSUMER_CRASH_DIRECTORY")?);
-    let mode = match std::env::var("DRASI_CONSUMER_CRASH_MODE")?.as_str() {
-        "external" => sdk::ConsumerMode::External,
-        "transactional" => sdk::ConsumerMode::Transactional,
+#[ignore = "required child of delivery_reaction_completion_recovers_after_process_exit"]
+async fn delivery_reaction_completion_crash_worker() -> anyhow::Result<()> {
+    let directory =
+        std::path::PathBuf::from(std::env::var("DRASI_DELIVERY_REACTION_CRASH_DIRECTORY")?);
+    let mode = match std::env::var("DRASI_DELIVERY_REACTION_CRASH_MODE")?.as_str() {
+        "external" => sdk::DeliveryReactionMode::External,
+        "transactional" => sdk::DeliveryReactionMode::Transactional,
         _ => anyhow::bail!("unknown crash mode"),
     };
-    let after: bool = std::env::var("DRASI_CONSUMER_CRASH_AFTER")?.parse()?;
+    let after: bool = std::env::var("DRASI_DELIVERY_REACTION_CRASH_AFTER")?.parse()?;
     let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     let boundary = Arc::new(Boundary {
         remaining: AtomicUsize::new(0),
@@ -123,7 +124,7 @@ async fn consumer_completion_crash_worker() -> anyhow::Result<()> {
         sustain: false,
     });
     let factory = factory(&plugin, mode);
-    let mut consumer = initialized_consumer(
+    let mut consumer = initialized_delivery_reaction(
         factory.as_ref(),
         id(423),
         json!({"path":directory.join("effects.db")}),
@@ -151,11 +152,11 @@ async fn consumer_completion_crash_worker() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_completion_recovers_after_process_exit() -> anyhow::Result<()> {
+async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::Result<()> {
     let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
-        sdk::ConsumerMode::External,
-        sdk::ConsumerMode::Transactional,
+        sdk::DeliveryReactionMode::External,
+        sdk::DeliveryReactionMode::Transactional,
     ] {
         for after in [false, true] {
             let directory = tempfile::tempdir()?;
@@ -163,21 +164,24 @@ async fn consumer_completion_recovers_after_process_exit() -> anyhow::Result<()>
             child
                 .args([
                     "--exact",
-                    concat!(module_path!(), "::consumer_completion_crash_worker")
-                        .strip_prefix("drasi_host_sdk::")
-                        .unwrap(),
+                    concat!(
+                        module_path!(),
+                        "::delivery_reaction_completion_crash_worker"
+                    )
+                    .strip_prefix("drasi_host_sdk::")
+                    .unwrap(),
                     "--ignored",
                 ])
-                .env("DRASI_CONSUMER_CRASH_DIRECTORY", directory.path())
+                .env("DRASI_DELIVERY_REACTION_CRASH_DIRECTORY", directory.path())
                 .env(
-                    "DRASI_CONSUMER_CRASH_MODE",
-                    if mode == sdk::ConsumerMode::External {
+                    "DRASI_DELIVERY_REACTION_CRASH_MODE",
+                    if mode == sdk::DeliveryReactionMode::External {
                         "external"
                     } else {
                         "transactional"
                     },
                 )
-                .env("DRASI_CONSUMER_CRASH_AFTER", after.to_string())
+                .env("DRASI_DELIVERY_REACTION_CRASH_AFTER", after.to_string())
                 .kill_on_drop(true);
             let output = tokio::time::timeout(Duration::from_secs(30), child.output()).await??;
             assert_eq!(
@@ -188,7 +192,7 @@ async fn consumer_completion_recovers_after_process_exit() -> anyhow::Result<()>
                 String::from_utf8_lossy(&output.stderr)
             );
             let provider = provider(&directory.path().join("progress"))?;
-            if mode == sdk::ConsumerMode::Transactional {
+            if mode == sdk::DeliveryReactionMode::Transactional {
                 assert_eq!(
                     count(provider.as_ref()).await?,
                     after.then_some(ElementValue::Integer(1))
@@ -197,7 +201,7 @@ async fn consumer_completion_recovers_after_process_exit() -> anyhow::Result<()>
                 assert_eq!(effects(&directory.path().join("effects.db"))?, (1, 1, 1));
             }
             let factory = factory(&plugin, mode);
-            let mut consumer = initialized_consumer(
+            let mut consumer = initialized_delivery_reaction(
                 factory.as_ref(),
                 id(423),
                 json!({"path":directory.path().join("effects.db")}),
@@ -222,7 +226,7 @@ async fn consumer_completion_recovers_after_process_exit() -> anyhow::Result<()>
             consumer
                 .stop(&crate::plugins::test_hooks::stop_ctx())
                 .await?;
-            if mode == sdk::ConsumerMode::Transactional {
+            if mode == sdk::DeliveryReactionMode::Transactional {
                 assert_eq!(
                     count(provider.as_ref()).await?,
                     Some(ElementValue::Integer(3))
@@ -239,12 +243,12 @@ async fn consumer_completion_recovers_after_process_exit() -> anyhow::Result<()>
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_real_library_recovers_uncertain_completion_without_losing_operations(
+async fn delivery_reaction_real_library_recovers_uncertain_completion_without_losing_operations(
 ) -> anyhow::Result<()> {
     let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
-        sdk::ConsumerMode::External,
-        sdk::ConsumerMode::Transactional,
+        sdk::DeliveryReactionMode::External,
+        sdk::DeliveryReactionMode::Transactional,
     ] {
         for after in [false, true] {
             for cancel in [false, true] {
@@ -264,7 +268,7 @@ async fn consumer_real_library_recovers_uncertain_completion_without_losing_oper
                     boundary: boundary.clone(),
                 });
                 let factory = factory(&plugin, mode);
-                let mut consumer = initialized_consumer(
+                let mut consumer = initialized_delivery_reaction(
                     factory.as_ref(),
                     id(423),
                     json!({"path":path}),
@@ -302,7 +306,7 @@ async fn consumer_real_library_recovers_uncertain_completion_without_losing_oper
                     consumer
                         .stop(&crate::plugins::test_hooks::stop_ctx())
                         .await?;
-                    if mode == sdk::ConsumerMode::Transactional {
+                    if mode == sdk::DeliveryReactionMode::Transactional {
                         assert_eq!(count(inner.as_ref()).await?, Some(ElementValue::Integer(3)));
                     } else {
                         assert_eq!(effects(&path)?, (3, if after { 3 } else { 4 }, 3));
@@ -315,7 +319,7 @@ async fn consumer_real_library_recovers_uncertain_completion_without_losing_oper
                 consumer
                     .stop(&crate::plugins::test_hooks::stop_ctx())
                     .await?;
-                if mode == sdk::ConsumerMode::Transactional {
+                if mode == sdk::DeliveryReactionMode::Transactional {
                     assert_eq!(
                         count(inner.as_ref()).await?,
                         after.then_some(ElementValue::Integer(1))
@@ -323,7 +327,7 @@ async fn consumer_real_library_recovers_uncertain_completion_without_losing_oper
                 } else {
                     assert_eq!(effects(&path)?, (1, 1, 1));
                 }
-                let mut consumer = initialized_consumer(
+                let mut consumer = initialized_delivery_reaction(
                     factory.as_ref(),
                     id(423),
                     json!({"path":path}),
@@ -344,7 +348,7 @@ async fn consumer_real_library_recovers_uncertain_completion_without_losing_oper
                 consumer
                     .stop(&crate::plugins::test_hooks::stop_ctx())
                     .await?;
-                if mode == sdk::ConsumerMode::Transactional {
+                if mode == sdk::DeliveryReactionMode::Transactional {
                     assert_eq!(count(inner.as_ref()).await?, Some(ElementValue::Integer(3)));
                 } else {
                     assert_eq!(effects(&path)?, (3, if after { 3 } else { 4 }, 3));
@@ -386,7 +390,7 @@ impl EnvelopeSource for HandedSource {
     }
 }
 
-/// RCA-7: the consumer-progress storage of a loaded consumer starts
+/// RCA-7: the delivery-progress storage of a loaded delivery reaction starts
 /// failing at a completion commit during live processing (the failed commit
 /// applied or not) and stays down. The node reports a retryable `Processing`
 /// failure without acknowledging its input upstream. Once storage recovers,
@@ -394,12 +398,13 @@ impl EnvelopeSource for HandedSource {
 /// the same generation: every operation reaches the destination exactly once
 /// and the source never sends the input again.
 #[tokio::test(flavor = "current_thread")]
-async fn consumer_storage_failure_is_retryable_and_resumes_without_loss() -> anyhow::Result<()> {
+async fn delivery_reaction_storage_failure_is_retryable_and_resumes_without_loss(
+) -> anyhow::Result<()> {
     use anyhow::Context as _;
     let plugin = super::super::super::factory::recovery_tests::recovery_fixture()?;
     for mode in [
-        sdk::ConsumerMode::External,
-        sdk::ConsumerMode::Transactional,
+        sdk::DeliveryReactionMode::External,
+        sdk::DeliveryReactionMode::Transactional,
     ] {
         for after in [false, true] {
             storage_failure_case(&plugin, mode, after)
@@ -410,7 +415,7 @@ async fn consumer_storage_failure_is_retryable_and_resumes_without_loss() -> any
     Ok(())
 }
 
-async fn observe_consumer(
+async fn observe_delivery_reaction(
     control: &GraphControl,
     consumer: &ComponentId,
     describe: &str,
@@ -425,7 +430,7 @@ async fn observe_consumer(
     .await
     .with_context(|| {
         format!(
-            "consumer did not become {describe}: {:?}",
+            "delivery reaction did not become {describe}: {:?}",
             control.observed().components.get(consumer)
         )
     })??;
@@ -434,7 +439,7 @@ async fn observe_consumer(
 
 async fn storage_failure_case(
     plugin: &Arc<PluginLibrary>,
-    mode: sdk::ConsumerMode,
+    mode: sdk::DeliveryReactionMode,
     after: bool,
 ) -> anyhow::Result<()> {
     use anyhow::Context as _;
@@ -456,7 +461,7 @@ async fn storage_failure_case(
     let resource = ResourceId::try_new("delivery")?;
     specification
         .dependencies
-        .insert("consumer".into(), vec![resource.clone()]);
+        .insert("delivery".into(), vec![resource.clone()]);
     let (send, inputs) = tokio::sync::mpsc::channel(1);
     let mut graph = Graph::builder(GRAPH)
         .declare_resource(ResourceSpecification {
@@ -469,7 +474,7 @@ async fn storage_failure_case(
             resource,
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(ConsumerDeliveryResource {
+                Arc::new(DeliveryReactionResource {
                     provider: Arc::new(FaultProvider {
                         inner: inner.clone(),
                         boundary: boundary.clone(),
@@ -478,7 +483,7 @@ async fn storage_failure_case(
                 }),
             ),
         )?
-        .component(ComponentName::try_new("consumer")?, specification, factory)
+        .component(ComponentName::try_new("reaction")?, specification, factory)
         .source(
             ComponentName::try_new("source")?,
             Box::new(HandedSource {
@@ -512,7 +517,7 @@ async fn storage_failure_case(
         control
             .start_components(deployment.revision, GraphSelection::All)
             .await?;
-        let first = observe_consumer(&control, &consumer, "running", |node| {
+        let first = observe_delivery_reaction(&control, &consumer, "running", |node| {
             node.lifecycle == ComponentLifecycle::Running
         })
         .await?;
@@ -522,7 +527,8 @@ async fn storage_failure_case(
         send.send(batch()?.envelope).await?;
         tokio::time::timeout(BOUND, boundary.entered.notified()).await?;
         let failed =
-            observe_consumer(&control, &consumer, "failed", |node| node.failure.is_some()).await?;
+            observe_delivery_reaction(&control, &consumer, "failed", |node| node.failure.is_some())
+                .await?;
         let failure = failed.failure.as_ref().expect("observed failure");
         assert_eq!(
             failure.disposition,
@@ -535,7 +541,7 @@ async fn storage_failure_case(
         // Nothing beyond the operation in flight reached the destination, and
         // the graph keeps the unacknowledged input for its retry.
         match mode {
-            sdk::ConsumerMode::External => {
+            sdk::DeliveryReactionMode::External => {
                 let (applied, _, distinct) = effects(&path)?;
                 assert_eq!((applied, distinct), (1, 1));
             }
@@ -549,7 +555,7 @@ async fn storage_failure_case(
         // reopens the fenced ledger from storage and resumes at the
         // completed prefix, in the same generation.
         boundary.outage.store(false, Ordering::Release);
-        let recovered = observe_consumer(&control, &consumer, "recovered", |node| {
+        let recovered = observe_delivery_reaction(&control, &consumer, "recovered", |node| {
             node.failure.is_none() && node.lifecycle == ComponentLifecycle::Running
         })
         .await?;
@@ -559,7 +565,7 @@ async fn storage_failure_case(
         tokio::time::timeout(BOUND, async {
             loop {
                 let done = match mode {
-                    sdk::ConsumerMode::External => effects(&path)?.0 == 3,
+                    sdk::DeliveryReactionMode::External => effects(&path)?.0 == 3,
                     _ => {
                         count(inner.as_ref()).await.ok().flatten() == Some(ElementValue::Integer(3))
                     }
@@ -585,7 +591,7 @@ async fn storage_failure_case(
     let (_, scenario) = tokio::join!(run, scenario);
     scenario?;
     graph.dispose().await?;
-    if mode == sdk::ConsumerMode::External {
+    if mode == sdk::DeliveryReactionMode::External {
         // Each operation took effect once. Only the first one can have been
         // attempted more than once: retries during the outage repeat it while
         // its completion is unrecorded, and the destination deduplicates them.

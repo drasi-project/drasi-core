@@ -1,7 +1,7 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! `drasi.network/http-delivery`: an external consumer that sends each input
+//! `drasi.network/http-delivery`: an external delivery reaction that sends each input
 //! batch once to a confirming endpoint through the host `DeliveryRunner`.
 //! An operation completes only when the endpoint answers exactly `200` with
 //! the batch's own `DeliveryBatchIdentity`.
@@ -41,7 +41,7 @@ fn max_message_bytes() -> usize {
     MAX_MESSAGE_BYTES
 }
 
-/// Settings of the batch-confirming delivery consumer.
+/// Settings of the batch-confirming delivery reaction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HttpDeliveryConfig {
@@ -174,15 +174,15 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
     }
 }
 
-/// The consumer object. It owns a client only while started.
-pub struct HttpDeliveryConsumer {
+/// The delivery reaction object. It owns a client only while started.
+pub struct HttpDeliveryReaction {
     descriptor: ComponentDescriptor,
     config: HttpDeliveryConfig,
     handler: Option<HttpDeliveryHandler>,
     paused: bool,
 }
 
-impl HttpDeliveryConsumer {
+impl HttpDeliveryReaction {
     pub fn new(descriptor: ComponentDescriptor, config: HttpDeliveryConfig) -> Result<Self> {
         Ok(Self {
             descriptor,
@@ -226,7 +226,7 @@ impl HttpDeliveryConsumer {
 }
 
 #[async_trait]
-impl PluginComponent for HttpDeliveryConsumer {
+impl PluginComponent for HttpDeliveryReaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -243,7 +243,7 @@ impl PluginComponent for HttpDeliveryConsumer {
             return Err(LifecycleError::cancelled());
         }
         if self.handler.is_some() {
-            return Err(anyhow::anyhow!("HTTP delivery consumer already started").into());
+            return Err(anyhow::anyhow!("HTTP delivery delivery reaction already started").into());
         }
         self.handler = Some(self.handler()?);
         self.paused = false;
@@ -263,7 +263,7 @@ impl PluginComponent for HttpDeliveryConsumer {
         self.paused = false;
         Ok(())
     }
-    /// Delivery progress belongs to the host runner; the consumer owns no
+    /// Delivery progress belongs to the host runner; the delivery reaction owns no
     /// external state, so `Erase` is an idempotent no-op.
     async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
         self.handler = None;
@@ -272,7 +272,7 @@ impl PluginComponent for HttpDeliveryConsumer {
 }
 
 #[async_trait]
-impl PluginManagement for HttpDeliveryConsumer {
+impl PluginManagement for HttpDeliveryReaction {
     fn assess(&self, request: &UpdateRequest) -> Result<Assessment> {
         assess(request)
     }
@@ -288,7 +288,7 @@ impl PluginManagement for HttpDeliveryConsumer {
             .map_err(refused)?;
         if current != self.config {
             return Err(refused(
-                "the consumer configuration changed after the update was assessed",
+                "the delivery reaction configuration changed after the update was assessed",
             ));
         }
         let assessment = assess(&update.request).map_err(refused)?;
@@ -325,7 +325,9 @@ impl PluginManagement for HttpDeliveryConsumer {
                 }
             }
             UpdateBoundary::Stop if self.handler.is_some() => {
-                return Err(refused("restart updates require a stopped consumer"));
+                return Err(refused(
+                    "restart updates require a stopped delivery reaction",
+                ));
             }
             UpdateBoundary::Stop => {}
             UpdateBoundary::Replace => return Err(refused("Replace is not an instance update")),
@@ -336,7 +338,7 @@ impl PluginManagement for HttpDeliveryConsumer {
 }
 
 #[async_trait]
-impl DeliveryHandler for HttpDeliveryConsumer {
+impl DeliveryHandler for HttpDeliveryReaction {
     async fn handle(&mut self, item: DeliveryItem<'_>) -> Result<()> {
         ensure!(
             item.port.as_str() == "in",
@@ -344,7 +346,7 @@ impl DeliveryHandler for HttpDeliveryConsumer {
         );
         self.handler
             .as_mut()
-            .context("HTTP delivery consumer is not running")?
+            .context("HTTP delivery delivery reaction is not running")?
             .handle(item)
             .await
     }

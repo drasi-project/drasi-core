@@ -124,14 +124,14 @@ its replacement.
 
 A factory declares the Host services its components are constructed with in
 its manifest, `capabilities.services` (`source_progress`,
-`source_admission`, `output_snapshot_reads`, `consumer`, `reaction_batching`,
+`source_admission`, `output_snapshot_reads`, `delivery_reaction`, `reaction_batching`,
 `bootstrap_coordination`, `activation_credentials`; indexed processing is
 `capabilities.indexed_processing`). Hosts read the declaration from the
 manifest; there are no per-factory capability probes and no per-service create
 callbacks. Manifest validation refuses role violations and contradictory
-combinations (admission with a progress owner, a consumer with Host-owned
+combinations (admission with a progress owner, a delivery reaction with Host-owned
 batching, coordination without source progress) at load.
-An extension table a declared service needs (recovery, consumer, batching,
+An extension table a declared service needs (recovery, delivery reaction, batching,
 bootstrap coordination, activation credentials) must be present then, or the
 library is refused before its entry runs.
 
@@ -140,9 +140,9 @@ library is refused before its entry runs.
 construction: `admission`, `source_progress`,
 `output_snapshots`, `processing` (a `ScheduledProcessingV1` prefix when
 scheduling is declared), the source's retained `coordinator`, and a nonzero
-`consumer` when Host-owned delivery is bound. Null means unbound. The producer
+`delivery_reaction` when Host-owned delivery is bound. Null means unbound. The producer
 refuses an undeclared binding and a missing required one (indexed processing,
-consumer delivery). Each table is borrowed for the call;
+delivery-reaction delivery). Each table is borrowed for the call;
 the producer retains what it keeps.
 
 ### Source admission
@@ -198,7 +198,7 @@ remain available while data processing is pending. The graph owns installation
 and revocation; a retained immutable comparator can outlive the component handle.
 Absence is valid and does not imply any generic ordering.
 
-## Optional bootstrap and consumer services, version 1
+## Optional bootstrap and delivery-reaction services, version 1
 
 `drasi_plugin_bootstrap_v1` negotiates bootstrap factories,
 bounded snapshot streaming and borrowed initialization-state calls. The Host
@@ -208,9 +208,9 @@ the consumer named by the session request. Preparation,
 snapshot polling, completion and stop retain their provider/generation ownership.
 The query owns the final state/watermark commit; a stream end is not that commit.
 
-`drasi_plugin_consumer_v1` is required when a factory declares
-`consumer` (external or transactional mode). Construction goes through the
-single create entry with `consumer` set; the extension carries inspection,
+`drasi_plugin_delivery_reaction_v1` is required when a factory declares
+`delivery_reaction` (external or transactional mode). Construction goes through the
+single create entry with `delivery_reaction` set; the extension carries inspection,
 batch/operation calls and batch release.
 It reuses component lifecycle handles and the existing revocable transaction
 request layout. The Host owns progress and commit; the plugin cannot acknowledge

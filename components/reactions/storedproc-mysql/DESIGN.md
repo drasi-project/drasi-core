@@ -3,8 +3,8 @@
 `drasi.mysql/storedproc` (crate `drasi-reaction-storedproc-mysql`,
 implementation `1`, configuration version `1`, plugin ABI 0.1) calls MySQL
 stored procedures for standard graph changes from any source, transformer or
-query. It is an **external consumer** of the host `DeliveryRunner`
-(`ConsumerMode::External`) with a **destination cursor**: each operation's
+query. It is an **external delivery reaction** of the host `DeliveryRunner`
+(`DeliveryReactionMode::External`) with a **destination cursor**: each operation's
 procedure effect and its receipt commit in one MySQL transaction.
 
 The factory, lifecycle, management, erase and delivery are the shared
@@ -65,7 +65,7 @@ host DeliveryRunner ──item──▶ MySqlStoredProcReaction (plugin, Deliver
 
 ## Input decoding and change projection
 
-The host hands the consumer one `DeliveryItem` per operation of an input. The
+The host hands the reaction one `DeliveryItem` per operation of an input. The
 reaction maps the item's stream to its bound output (`ReactionOutputs`), decodes the
 operation with `GraphChangeBatch::operation_notification`, and renders the
 truthful change context (`operation`, `output`, `sequence`, `timestamp`,
@@ -83,7 +83,7 @@ still advances the cursor (the operation is complete with no effect).
 
 ## Delivery profile
 
-**`Consumer/External + destination cursor`.**
+**`DeliveryReaction/External + destination cursor`.**
 
 | Window | Behaviour |
 |---|---|
@@ -260,8 +260,8 @@ and the proposed-output check are shared by the three stored-procedure reactions
 
 ## Known limitations
 
-- The host consumer path does not yet bind activation credentials
-  (identity providers) to external consumers; the plugin supports them, but
+- The host delivery-reaction path does not yet bind activation credentials
+  (identity providers) to external delivery reactions; the plugin supports them, but
   a Host must forward them before they take effect. Until then use literal
   credentials.
 - In-memory (volatile) queries are accepted only with

@@ -40,7 +40,7 @@ help:
 	@echo "  observability-demo-smoke  - Verify demo traces/metrics/logs and clean up automatically"
 	@echo "  observability-demo-suite-smoke - Verify all three scenarios and the signal-policy matrix"
 	@echo "  test-network-plugins      - Build network plugins and run wire/loopback tests"
-	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman consumer tests"
+	@echo "  test-mysql-plugins        - Build MySQL plugins and run isolated Podman delivery-reaction tests"
 	@echo "  test-mssql-plugins        - Run SQL Server tests with an explicitly configured isolated fixture"
 	@echo "  test-storedproc-crash     - Kill a child delivering through the MySQL/PostgreSQL procedure reactions (Podman)"
 	@echo "  test-paired-crash         - Kill a child around paired source/provider handover and mid-transaction (Podman, SQLite)"

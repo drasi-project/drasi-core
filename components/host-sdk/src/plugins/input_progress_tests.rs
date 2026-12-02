@@ -214,7 +214,12 @@ fn input_progress_binding_is_optional_scoped_and_not_atomic() -> anyhow::Result<
         for invalid in plugin.factories().iter().filter(|factory| {
             factory.metadata().role == ComponentRole::Source
                 || factory.metadata().completion == Some(ReactionCompletion::Accepted)
-                || factory.metadata().capabilities.services.consumer.is_some()
+                || factory
+                    .metadata()
+                    .capabilities
+                    .services
+                    .delivery_reaction
+                    .is_some()
         }) {
             assert!(!invalid
                 .descriptor()

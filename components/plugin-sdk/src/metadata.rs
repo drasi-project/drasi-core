@@ -502,7 +502,7 @@ pub struct HostServices {
     pub output_snapshot_reads: bool,
     /// A handled reaction whose deliveries the Host owns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consumer: Option<crate::ConsumerMode>,
+    pub delivery_reaction: Option<crate::DeliveryReactionMode>,
     /// An ordinary reaction whose input batches the Host collects.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reaction_batching: bool,
@@ -544,7 +544,7 @@ impl HostServices {
                 || matches!(role, ComponentRole::Reaction | ComponentRole::Transformer),
             "output snapshot reads require a reaction or transformer"
         );
-        if let Some(mode) = self.consumer {
+        if let Some(mode) = self.delivery_reaction {
             mode.validate_factory(metadata)?;
         }
         anyhow::ensure!(
@@ -562,7 +562,7 @@ impl HostServices {
             "source admission owns the source's replay; it cannot also declare a progress owner"
         );
         anyhow::ensure!(
-            !(self.consumer.is_some() && self.reaction_batching),
+            !(self.delivery_reaction.is_some() && self.reaction_batching),
             "a consumer's deliveries are Host-owned; it cannot also declare Host-owned batching"
         );
         anyhow::ensure!(

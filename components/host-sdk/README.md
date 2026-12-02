@@ -164,29 +164,29 @@ A coordinated source passes its own Identity dependency to the coordinator it
 creates; the live source still receives credentials through its normal START.
 Unpaired bootstrap providers receive no identity.
 
-## Consumer completion
+## Delivery-reaction completion
 
-Consumer-v1 factories use the Host's existing `DeliveryRunner`, not a
+Delivery-reaction factories use the Host's existing `DeliveryRunner`, not a
 plugin-owned progress store. Programmatic construction uses
-`PluginComponentFactory::create_consumer`; graph factory specifications require exactly
-one `consumer` dependency, an `IndexBackend` resource whose handle contains
-`PluginConsumerResource { provider, options }`. Scope comes from the graph.
+`PluginComponentFactory::create_delivery_reaction`; graph factory specifications require exactly
+one `delivery` dependency, an `IndexBackend` resource whose handle contains
+`DeliveryReactionResource { provider, options }`. Scope comes from the graph.
 External completion and transactional state/completion are distinct persisted
 modes; neither upgrades acceptance-only reactions or promises external exactly-once
 effects. Ordinary factories require no delivery resource and acquire no ledger.
-See the [consumer contract](../plugin-sdk/README.md#optional-host-owned-consumer-completion)
+See the [delivery-reaction contract](../plugin-sdk/README.md#optional-host-owned-delivery-reaction-completion)
 for lifecycle, storage, retry and handler restrictions.
 
 Managed construction uses a graph-owned `IndexBackend` recipe:
-`{"kind":"consumerDelivery","failureScope":"processRestart","maxStreams":16,
+`{"kind":"deliveryReaction","failureScope":"processRestart","maxStreams":16,
 "receiptsPerStream":64}`. Its `resource_dependencies` must name exactly one actual
 index-provider resource. The runner makes one attempt per delivery; a failed
 operation keeps the completed prefix and the graph retries the input in place
 under the reaction delivery-failure model. The recipe reuses the
 declared provider while isolating delivery storage by instance and graph. It
-cannot substitute a producer's shared transaction group for the consumer's
+cannot substitute a producer's shared transaction group for the reaction's
 own per-operation transaction. Component specifications bind this resource
-under `consumer`. Actual constructed storage must meet the requested guarantee.
+under `delivery`. Actual constructed storage must meet the requested guarantee.
 
 ## Handled input progress and position policy
 
@@ -197,7 +197,7 @@ The Host attaches `ComponentRecovery::with_volatile_input_progress`; the graph,
 not the proxy or plugin, publishes completed input after handling and output
 completion. The owner remains volatile (`persistent=false`) and implies neither
 restart durability nor a remote transaction. Accepted reactions, sources, services,
-transaction participants and consumer-wrapper factories cannot opt into this
+transaction participants and delivery-reaction wrapper factories cannot opt into this
 tracker. A transformer factory may also support transaction participation; that
 capability does not prevent tracking its separately constructed standalone
 instances. An instance with this tracker cannot be converted into a transaction
@@ -238,7 +238,7 @@ Ordinary operations use V3 only after an enabled timing origin binds a
 resolver. Disabled timing performs no timing callback or context-copy allocation.
 V1/V2-only propagation is an explicit coverage gap, not a loader downgrade or a
 business-processing failure. Host-observed terminal `Handled` calls remain
-measurable with retained input provenance. Existing consumer-wrapper callbacks
+measurable with retained input provenance. Existing delivery-reaction wrapper callbacks
 continue through their frozen negotiated interface, without pretending to
 transport V3 ownership or changing their completion/durability semantics.
 
@@ -615,7 +615,7 @@ A host uses this crate to:
 
 | Module | Description |
 |---|---|
-| `plugins` | Loaded plugins (`PluginLibrary`), factory and component proxies, providers, bootstrap and consumer support |
+| `plugins` | Loaded plugins (`PluginLibrary`), factory and component proxies, providers, bootstrap and delivery-reaction support |
 | `loader` | `PluginLoader` and `PluginLoaderConfig` — discovers and loads plugins from a directory; `scan_plugin_metadata` reads metadata without loading components |
 | `plugin_registry` | `PluginRegistry` — registered plugins and the registries derived from them |
 | `lifecycle` | `PluginLifecycleManager` — runtime loading with `PluginEvent`s |

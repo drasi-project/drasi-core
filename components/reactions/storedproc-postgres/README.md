@@ -2,15 +2,15 @@
 
 `drasi-reaction-storedproc-postgres` exports one
 ComputationGraph factory, `drasi.postgres/storedproc` (implementation `1`,
-configuration version `1`, plugin ABI 0.1, consumer extension). Its `in` port
+configuration version `1`, plugin ABI 0.1, delivery-reaction extension). Its `in` port
 accepts standard graph-change envelopes from any source, transformer or query
 ([reaction input contract](../REACTION-INPUT.md)). It runs inside the hosting graph,
 statically or as a separately loaded library, and does not depend on
 `drasi-lib`, the query engine or the legacy SDK.
 
-It is an external consumer for the host `DeliveryRunner`: each operation's
+It is an external delivery reaction for the host `DeliveryRunner`: each operation's
 procedure call commits in one PostgreSQL transaction together with a
-per-consumer destination cursor row, so retries after a lost connection, an
+per-reaction destination cursor row, so retries after a lost connection, an
 unknown commit outcome or a crash do not repeat committed effects. Procedures
 that `COMMIT` or `ROLLBACK` themselves are refused. With
 `onPermanentFailure: skip`, an undeliverable operation is recorded in a

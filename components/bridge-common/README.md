@@ -150,8 +150,8 @@ Calling the reaction manually makes preserving that upstream obligation the
 caller's job. Receiver journals and sender mappings belong to their respective
 instances.
 
-The SDK's consumer extension (`DeliveryRunner`) is not used for the durable
-profile: it hands a consumer one operation at a time, whereas the bridge admits
+The SDK's delivery-reaction extension (`DeliveryRunner`) is not used for the durable
+profile: it hands a delivery reaction one operation at a time, whereas the bridge admits
 a whole envelope (including a complete transaction, or an envelope with no
 operations) as one unit, and its ledger cannot pin the first-admission frame a
 replayed input must resend byte for byte.

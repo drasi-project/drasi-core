@@ -9,10 +9,10 @@
 use super::*;
 
 /// Every Host service bound to one construction. A null pointer (or zero
-/// `consumer`) means that service is not bound for this construction. The
+/// `delivery reaction`) means that service is not bound for this construction. The
 /// Host binds only services the factory's manifest declares; the producer
 /// refuses an undeclared binding and a missing required one (indexed
-/// processing, consumer delivery). Each pointer is borrowed
+/// processing, delivery reaction delivery). Each pointer is borrowed
 /// for the duration of the create call; the producer retains what it keeps.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -33,8 +33,8 @@ pub struct ServiceBindingsV1 {
     /// Durable component state, present when the factory declares the service
     /// and the Host has storage for it.
     pub state: *const component_state::ComponentStateV1,
-    /// Nonzero when the Host-owned consumer delivery service is bound.
-    pub consumer: u32,
+    /// Nonzero when the Host-owned delivery reaction delivery service is bound.
+    pub delivery_reaction: u32,
     pub reserved: u32,
 }
 
@@ -50,7 +50,7 @@ impl ServiceBindingsV1 {
             coordinator: ptr::null(),
             credentials: ptr::null(),
             state: ptr::null(),
-            consumer: 0,
+            delivery_reaction: 0,
             reserved: 0,
         }
     }
@@ -103,7 +103,7 @@ mod tests {
                 && none.processing.is_null()
                 && none.credentials.is_null()
                 && none.state.is_null()
-                && none.consumer == 0
+                && none.delivery_reaction == 0
         );
         assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);

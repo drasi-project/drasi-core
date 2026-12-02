@@ -108,7 +108,7 @@ async fn observations(path: &Path, count: usize) -> Result<Vec<Value>> {
 }
 
 async fn separately_loaded_transformer_receives_live_input_bindings_case() -> Result<()> {
-    let plugin = shared::consumer_plugin()?;
+    let plugin = shared::delivery_reaction_plugin()?;
     let factory = plugin
         .factories()
         .iter()
@@ -251,7 +251,7 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
     use drasi_core::interface::FailureMode;
     use drasi_plugin_sdk::Scope;
 
-    let plugin = shared::consumer_plugin()?;
+    let plugin = shared::delivery_reaction_plugin()?;
     let factory = plugin
         .factories()
         .iter()
@@ -262,7 +262,7 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
     let directory = directory()?;
     let path = directory.path().join("consumer-bindings.json");
     let mut consumer = factory
-        .create_consumer(
+        .create_delivery_reaction(
             id("consumer"),
             json!({"observations":path}),
             Scope {
@@ -302,7 +302,7 @@ async fn separately_loaded_consumer_receives_input_bindings_case() -> Result<()>
 
 #[test]
 fn transaction_steps_reject_required_input_binding_updates() -> Result<()> {
-    let plugin = shared::consumer_plugin()?;
+    let plugin = shared::delivery_reaction_plugin()?;
     let factory = plugin
         .transactional_factories()
         .into_iter()

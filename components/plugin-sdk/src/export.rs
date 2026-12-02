@@ -234,8 +234,8 @@ pub enum Component {
     Transformer(Box<dyn Transformer>),
     Transactional(Box<dyn TransactionalComponent>),
     Reaction(Box<dyn EnvelopeReaction>),
-    Consumer(Box<dyn crate::PluginConsumer>),
-    TransactionalConsumer(Box<dyn crate::PluginTransactionalConsumer>),
+    DeliveryReaction(Box<dyn crate::PluginDeliveryReaction>),
+    TransactionalDeliveryReaction(Box<dyn crate::PluginTransactionalDeliveryReaction>),
     Service(Box<dyn PluginService>),
 }
 impl Component {
@@ -245,8 +245,8 @@ impl Component {
             Self::Transformer(value) => value.as_ref(),
             Self::Transactional(value) => value.as_ref(),
             Self::Reaction(value) => value.as_ref(),
-            Self::Consumer(value) => value.as_ref(),
-            Self::TransactionalConsumer(value) => value.as_ref(),
+            Self::DeliveryReaction(value) => value.as_ref(),
+            Self::TransactionalDeliveryReaction(value) => value.as_ref(),
             Self::Service(value) => value.as_ref(),
         }
     }
@@ -256,8 +256,8 @@ impl Component {
             Self::Transformer(value) => value.as_mut(),
             Self::Transactional(value) => value.as_mut(),
             Self::Reaction(value) => value.as_mut(),
-            Self::Consumer(value) => value.as_mut(),
-            Self::TransactionalConsumer(value) => value.as_mut(),
+            Self::DeliveryReaction(value) => value.as_mut(),
+            Self::TransactionalDeliveryReaction(value) => value.as_mut(),
             Self::Service(value) => value.as_mut(),
         }
     }
@@ -821,8 +821,8 @@ impl ExportedPlugin {
     pub fn bootstrap(&self) -> *const abi::bootstrap::PluginBootstrapV1 {
         &PLUGIN_BOOTSTRAP
     }
-    pub fn consumer(&self) -> *const abi::consumer::PluginConsumerV1 {
-        &PLUGIN_CONSUMER
+    pub fn delivery_reaction(&self) -> *const abi::delivery_reaction::PluginDeliveryReactionV1 {
+        &PLUGIN_DELIVERY_REACTION
     }
     pub fn providers(&self) -> *const abi::providers::PluginProvidersV1 {
         &providers::EXTENSION
@@ -875,7 +875,7 @@ static PLUGIN_TELEMETRY: abi::telemetry::PluginTelemetryV1 = abi::telemetry::Plu
     capabilities: abi::telemetry::CONTEXT,
     reserved: 0,
     begin: Some(begin_context),
-    begin_consumer: Some(begin_consumer_context),
+    begin_delivery_reaction: Some(begin_delivery_reaction_context),
 };
 
 static PLUGIN_TELEMETRY_V2: abi::telemetry::PluginTelemetryV2 = abi::telemetry::PluginTelemetryV2 {
@@ -884,7 +884,7 @@ static PLUGIN_TELEMETRY_V2: abi::telemetry::PluginTelemetryV2 = abi::telemetry::
     capabilities: abi::telemetry::ALL,
     reserved: 0,
     begin: Some(begin_context),
-    begin_consumer: Some(begin_consumer_context),
+    begin_delivery_reaction: Some(begin_delivery_reaction_context),
     with_scope: Some(crate::telemetry_bridge::with_scope),
 };
 
@@ -956,51 +956,57 @@ static PLUGIN_BOOTSTRAP: abi::bootstrap::PluginBootstrapV1 = abi::bootstrap::Plu
     create: Some(create_bootstrap),
 };
 
-static PLUGIN_CONSUMER: abi::consumer::PluginConsumerV1 = abi::consumer::PluginConsumerV1 {
-    header: Header::new::<abi::consumer::PluginConsumerV1>(),
-    version: abi::consumer::VERSION,
-    reserved: 0,
-    inspect: Some(inspect_consumer),
-    begin: Some(begin_consumer),
-    end_batch: Some(end_consumer_batch),
-};
-unsafe extern "C" fn inspect_consumer(raw: *mut c_void) -> Reply {
+static PLUGIN_DELIVERY_REACTION: abi::delivery_reaction::PluginDeliveryReactionV1 =
+    abi::delivery_reaction::PluginDeliveryReactionV1 {
+        header: Header::new::<abi::delivery_reaction::PluginDeliveryReactionV1>(),
+        version: abi::delivery_reaction::VERSION,
+        reserved: 0,
+        inspect: Some(inspect_delivery_reaction),
+        begin: Some(begin_delivery_reaction),
+        end_batch: Some(end_delivery_reaction_batch),
+    };
+unsafe extern "C" fn inspect_delivery_reaction(raw: *mut c_void) -> Reply {
     transport::reply_boundary(|| {
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
-        wire::encode(&crate::consumer::FactoryConsumer {
-            version: abi::consumer::VERSION,
-            mode: instance.consumer.as_ref().map(|state| state.mode),
+        wire::encode(&crate::delivery_reaction::FactoryDeliveryReaction {
+            version: abi::delivery_reaction::VERSION,
+            mode: instance.delivery_reaction.as_ref().map(|state| state.mode),
         })
         .map_err(Failure::from)
     })
 }
-unsafe extern "C" fn end_consumer_batch(raw: *mut c_void, generation: u64) -> Status {
+unsafe extern "C" fn end_delivery_reaction_batch(raw: *mut c_void, generation: u64) -> Status {
     transport::status_boundary(|| {
         let instance = unsafe { state_ref::<Arc<Instance>>(raw)? };
         instance
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Failure::new(abi::status::BUSY, "consumer operation still active"))?;
+            .map_err(|_| {
+                Failure::new(
+                    abi::status::BUSY,
+                    "delivery-reaction operation still active",
+                )
+            })?;
         let _guard = BusyGuard(instance.clone());
         instance
-            .consumer
+            .delivery_reaction
             .as_ref()
-            .ok_or_else(|| Failure::protocol("consumer service not bound"))?
+            .ok_or_else(|| Failure::protocol("delivery-reaction service not bound"))?
             .end_batch(generation)
             .map_err(Failure::from)
     })
 }
-unsafe extern "C" fn begin_consumer(
+unsafe extern "C" fn begin_delivery_reaction(
     raw: *mut c_void,
     code: u32,
     input: BorrowedBytes,
     transaction: *const abi::Transaction,
     out: *mut abi::OperationHandle,
 ) -> Status {
-    unsafe { begin_consumer_operation(raw, code, input, transaction, out, None) }
+    unsafe { begin_delivery_reaction_operation(raw, code, input, transaction, out, None) }
 }
 
-unsafe extern "C" fn begin_consumer_context(
+unsafe extern "C" fn begin_delivery_reaction_context(
     raw: *mut c_void,
     code: u32,
     input: BorrowedBytes,
@@ -1013,7 +1019,7 @@ unsafe extern "C" fn begin_consumer_context(
         })
         .map_err(|error| Failure::protocol(error.to_string()))?;
         unsafe {
-            transport::take_status(begin_consumer_operation(
+            transport::take_status(begin_delivery_reaction_operation(
                 raw,
                 code,
                 BorrowedBytes::new(&request.payload),
@@ -1025,7 +1031,7 @@ unsafe extern "C" fn begin_consumer_context(
     })
 }
 
-unsafe fn begin_consumer_operation(
+unsafe fn begin_delivery_reaction_operation(
     raw: *mut c_void,
     code: u32,
     input: BorrowedBytes,
@@ -1046,7 +1052,7 @@ unsafe fn begin_consumer_operation(
             .or_else(|| Some(instance.execution_scope.with_context(Default::default())));
         if let Some(contexts) = &contexts {
             contexts
-                .require_inputs(usize::from(code == abi::consumer::BEGIN_BATCH))
+                .require_inputs(usize::from(code == abi::delivery_reaction::BEGIN_BATCH))
                 .map_err(Failure::from)?;
         }
         let contextual = contexts.is_some();
@@ -1054,27 +1060,28 @@ unsafe fn begin_consumer_operation(
             return Err(Failure::panicked());
         }
         let state = instance
-            .consumer
+            .delivery_reaction
             .as_ref()
-            .ok_or_else(|| Failure::protocol("consumer service not bound"))?;
+            .ok_or_else(|| Failure::protocol("delivery-reaction service not bound"))?;
         instance.administration.check_processing()?;
         if !instance.running.load(Ordering::Acquire)
-            || !(abi::consumer::BEGIN_BATCH..=abi::consumer::HANDLE).contains(&code)
+            || !(abi::delivery_reaction::BEGIN_BATCH..=abi::delivery_reaction::HANDLE)
+                .contains(&code)
             || (!transaction.is_null()
-                && (code != abi::consumer::HANDLE
-                    || state.mode != crate::ConsumerMode::Transactional))
-            || (code == abi::consumer::HANDLE
-                && state.mode == crate::ConsumerMode::Transactional
+                && (code != abi::delivery_reaction::HANDLE
+                    || state.mode != crate::DeliveryReactionMode::Transactional))
+            || (code == abi::delivery_reaction::HANDLE
+                && state.mode == crate::DeliveryReactionMode::Transactional
                 && transaction.is_null())
         {
             return Err(Failure::protocol(
-                "invalid consumer operation or transaction",
+                "invalid delivery-reaction operation or transaction",
             ));
         }
-        let limit = if code == abi::consumer::BEGIN_BATCH {
+        let limit = if code == abi::delivery_reaction::BEGIN_BATCH {
             abi::MAX_MESSAGE_BYTES
         } else {
-            abi::consumer::MAX_CONTROL_BYTES
+            abi::delivery_reaction::MAX_CONTROL_BYTES
         };
         let input = unsafe { transport::borrowed_bytes(input, limit)? }.to_vec();
         let transaction = if transaction.is_null() {
@@ -1085,14 +1092,19 @@ unsafe fn begin_consumer_operation(
         instance
             .busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Failure::new(abi::status::BUSY, "consumer operation already active"))?;
+            .map_err(|_| {
+                Failure::new(
+                    abi::status::BUSY,
+                    "delivery-reaction operation already active",
+                )
+            })?;
         let guard = BusyGuard(instance.clone());
         let runtime = instance.factory_state.plugin.io.runtime()?;
         let damaged = instance.damaged.clone();
         let operation = crate::telemetry_transport::export_operation(
             async move {
                 let _guard = guard;
-                let state = instance.consumer.as_ref().expect("validated");
+                let state = instance.delivery_reaction.as_ref().expect("validated");
                 state.check_ready()?;
                 instance.administration.check_processing()?;
                 if !instance.running.load(Ordering::Acquire) {
@@ -1100,9 +1112,11 @@ unsafe fn begin_consumer_operation(
                 }
                 let payload = state
                     .run(async {
-                        if code == abi::consumer::BEGIN_BATCH {
+                        if code == abi::delivery_reaction::BEGIN_BATCH {
                             let guarantee = match &*instance.component.lock().await {
-                                Component::Consumer(handler) => handler.delivery_guarantee(),
+                                Component::DeliveryReaction(handler) => {
+                                    handler.delivery_guarantee()
+                                }
                                 _ => drasi_contracts::DeliveryGuarantee::ExactlyOnce,
                             };
                             return state
@@ -1453,7 +1467,7 @@ struct Instance {
     progress: Option<SourceProgressView>,
     recovery: Option<crate::progress::InstanceRecovery>,
     input_position_policy: Option<crate::input_position::ExportedInputPositionPolicy>,
-    consumer: Option<Box<crate::consumer::ConsumerState>>,
+    delivery_reaction: Option<Box<crate::delivery_reaction::DeliveryReactionState>>,
 }
 
 fn source_recovery(
@@ -1540,7 +1554,7 @@ unsafe extern "C" fn create_component(
         require_output(out)?;
         let state = unsafe { state_ref::<FactoryState>(state)? };
         let bindings = *unsafe { transport::checked_table(bindings)? };
-        if bindings.reserved != 0 || bindings.consumer > 1 {
+        if bindings.reserved != 0 || bindings.delivery_reaction > 1 {
             return Err(Failure::protocol("invalid service bindings"));
         }
         let metadata = &state.plugin.definition.metadata.factories[state.index];
@@ -1556,12 +1570,12 @@ unsafe extern "C" fn create_component(
             let control = ControlSender::default();
             let factory = &state.plugin.definition.factories[state.index];
             let declared = &metadata.capabilities.services;
-            let consumer_bound = bindings.consumer == 1;
+            let delivery_reaction_bound = bindings.delivery_reaction == 1;
             anyhow::ensure!(
-                consumer_bound == declared.consumer.is_some(),
-                "consumer requires exactly its declared host-owned delivery service"
+                delivery_reaction_bound == declared.delivery_reaction.is_some(),
+                "delivery reaction requires exactly its declared host-owned delivery service"
             );
-            let consumer_mode = declared.consumer;
+            let delivery_reaction_mode = declared.delivery_reaction;
             let services = ServiceBindings {
                 source_progress: (!bindings.source_progress.is_null())
                     .then(|| unsafe {
@@ -1672,7 +1686,7 @@ unsafe extern "C" fn create_component(
                     }
                     drasi_contracts::ComponentRole::Reaction
                 }
-                Component::Consumer(_) | Component::TransactionalConsumer(_) => {
+                Component::DeliveryReaction(_) | Component::TransactionalDeliveryReaction(_) => {
                     drasi_contracts::ComponentRole::Reaction
                 }
                 Component::Service(_) => drasi_contracts::ComponentRole::Service,
@@ -1682,13 +1696,15 @@ unsafe extern "C" fn create_component(
                 "factory returned the wrong component role"
             );
             let actual_mode = match &component {
-                Component::Consumer(_) => Some(crate::ConsumerMode::External),
-                Component::TransactionalConsumer(_) => Some(crate::ConsumerMode::Transactional),
+                Component::DeliveryReaction(_) => Some(crate::DeliveryReactionMode::External),
+                Component::TransactionalDeliveryReaction(_) => {
+                    Some(crate::DeliveryReactionMode::Transactional)
+                }
                 _ => None,
             };
             anyhow::ensure!(
-                actual_mode == consumer_mode,
-                "consumer mode differs from factory declaration"
+                actual_mode == delivery_reaction_mode,
+                "delivery-reaction mode differs from factory declaration"
             );
             anyhow::ensure!(
                 metadata.capabilities.transactional
@@ -1774,9 +1790,9 @@ unsafe extern "C" fn create_component(
                 })
                 .transpose()?;
             validate_position_policy(&component, &input_position_policy)?;
-            let consumer = consumer_mode
+            let delivery_reaction = delivery_reaction_mode
                 .map(|mode| {
-                    crate::consumer::ConsumerState::new(
+                    crate::delivery_reaction::DeliveryReactionState::new(
                         mode,
                         &request,
                         &state.plugin.definition.schemas,
@@ -1843,7 +1859,7 @@ unsafe extern "C" fn create_component(
                 progress,
                 recovery,
                 input_position_policy,
-                consumer,
+                delivery_reaction,
             }))
         };
         let instance = execution_scope.in_scope(create).map_err(Failure::from)?;
@@ -2287,14 +2303,17 @@ fn start_contextual_operation(
         contexts,
     };
     let timing = crate::telemetry::ExecutionScope::current_timing_transport();
-    // Select before boxing so ordinary operations retain no consumer future.
+    // Select before boxing so ordinary operations retain no delivery-reaction future.
     // A worker-failure wait is cancelled at every processing boundary; it
-    // touches no delivery, so it must not mark the consumer interrupted.
-    let operation = if instance.consumer.is_some() && code != WORKER_FAILURE {
+    // touches no delivery, so it must not mark the delivery reaction interrupted.
+    let operation = if instance.delivery_reaction.is_some() && code != WORKER_FAILURE {
         transport::export_cancellable_operation(
             scope.scope(async move {
                 let _guard = guard;
-                let consumer = instance.consumer.as_ref().expect("checked consumer");
+                let consumer = instance
+                    .delivery_reaction
+                    .as_ref()
+                    .expect("checked delivery reaction");
                 consumer
                     .run(execute_guarded(
                         instance.clone(),
@@ -2430,7 +2449,7 @@ async fn execute_payload(
     let code = call.code;
     if acknowledged {
         if code == STOP {
-            if let Some(consumer) = &instance.consumer {
+            if let Some(consumer) = &instance.delivery_reaction {
                 consumer.clear()?;
             }
         }
@@ -2518,7 +2537,7 @@ async fn execute_payload(
             instance.administration.activate_independent()?;
         }
         START => {
-            if let Some(consumer) = &instance.consumer {
+            if let Some(consumer) = &instance.delivery_reaction {
                 consumer.check_ready()?;
             }
             instance.administration.activate_independent()?;
@@ -2625,7 +2644,7 @@ async fn execute_payload(
                 run_hook(&scope, component.base_mut().stop(&context)).await?;
                 instance.administration.state()?.stop_hook_complete = true;
             }
-            if let Some(consumer) = &instance.consumer {
+            if let Some(consumer) = &instance.delivery_reaction {
                 consumer.clear()?;
             }
             if let Some(coordinator) = &instance.coordinator {
@@ -2639,7 +2658,7 @@ async fn execute_payload(
             state.processing = Processing::Running;
         }
         DISPOSE => {
-            if let Some(consumer) = &instance.consumer {
+            if let Some(consumer) = &instance.delivery_reaction {
                 consumer.clear()?;
             }
             let scope = call.scope();
@@ -2958,7 +2977,9 @@ async fn execute_payload(
         }
         HANDLE | SNAPSHOT => {
             let Component::Reaction(reaction) = &mut *component else {
-                anyhow::bail!("consumer operations require their negotiated delivery service");
+                anyhow::bail!(
+                    "delivery-reaction operations require their negotiated delivery service"
+                );
             };
             let input = wire::decode::<wire::Envelope>(input)?
                 .into_input(&instance.codec)?

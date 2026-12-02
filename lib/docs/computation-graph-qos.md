@@ -751,8 +751,8 @@ The wrapper preserves input/control binding, readiness, inspection and batching.
 Batch handling advances checkpoints one input at a time; it does not delegate a
 whole batch past the checkpoint boundary. It rejects inner delivery-retirement
 proof that excludes the wrapper's progress store. Erasing disposal deletes the
-wrapper's progress records first (`ConsumerProgressStore::erase`, implemented by
-`IndexConsumerProgress` and `MemoryConsumerProgress`), so stale checkpoints
+wrapper's progress records first (`DeliveryProgressStore::erase`, implemented by
+`IndexDeliveryProgress` and `MemoryDeliveryProgress`), so stale checkpoints
 cannot suppress replay; a store without scoped deletion refuses it. A failed
 checkpoint write after handling fails the delivery, which is retried, unless
 `checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap)` is selected:

@@ -82,26 +82,29 @@ impl OutputSnapshotsConfig {
     }
 }
 
-pub(super) fn consumer_provider(
+pub(super) fn delivery_reaction_provider(
     instance: &str,
     graph: &str,
     provider: Arc<dyn drasi_core::graph::IndexProvider>,
 ) -> Arc<dyn drasi_core::graph::IndexProvider> {
-    Arc::new(ConsumerProvider {
+    Arc::new(DeliveryReactionProvider {
         provider,
         graph: graph.into(),
-        scope: format!("plugin-consumer/{}/{instance}/{graph}", instance.len()),
+        scope: format!(
+            "plugin-delivery-reaction/{}/{instance}/{graph}",
+            instance.len()
+        ),
     })
 }
 
-struct ConsumerProvider {
+struct DeliveryReactionProvider {
     provider: Arc<dyn drasi_core::graph::IndexProvider>,
     scope: String,
     graph: String,
 }
 
 #[async_trait]
-impl drasi_core::graph::IndexProvider for ConsumerProvider {
+impl drasi_core::graph::IndexProvider for DeliveryReactionProvider {
     async fn create_indexes(
         &self,
         graph: &str,

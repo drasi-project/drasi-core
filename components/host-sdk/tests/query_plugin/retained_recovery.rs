@@ -130,7 +130,7 @@ impl SnapshotConsumer for Destination {
     }
 }
 
-pub(super) fn reaction(progress: Arc<dyn ConsumerProgressStore>) -> Result<CheckpointedReaction> {
+pub(super) fn reaction(progress: Arc<dyn DeliveryProgressStore>) -> Result<CheckpointedReaction> {
     Ok(CheckpointedReaction::new(
         Box::new(Destination {
             descriptor: ComponentDescriptor::try_new(
@@ -151,7 +151,7 @@ pub(super) fn reaction(progress: Arc<dyn ConsumerProgressStore>) -> Result<Check
 
 pub(super) fn replay(
     reader: Arc<dyn QueryRecoveryReader>,
-    progress: Arc<dyn ConsumerProgressStore>,
+    progress: Arc<dyn DeliveryProgressStore>,
     policy: ConsumerRecoveryPolicy,
 ) -> Result<QueryReplayTransformer> {
     Ok(QueryReplayTransformer::with_reader(
@@ -236,7 +236,7 @@ async fn retained_consumers() -> Result<()> {
             .await?;
         query.delivery_completed(&first).await?;
         let head = reader.recovery_head().await?;
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let mut consumer = replay(
             reader.clone(),
             progress.clone(),
@@ -342,7 +342,7 @@ async fn retained_consumers() -> Result<()> {
             ConsumerRecoveryPolicy::AutoReset,
             ConsumerRecoveryPolicy::AutoSkipGap,
         ] {
-            let stale = Arc::new(MemoryConsumerProgress::default());
+            let stale = Arc::new(MemoryDeliveryProgress::default());
             stale
                 .commit_handled(
                     &component_id()?,

@@ -47,8 +47,8 @@ evaluator, query parsers or legacy plugin SDK.
    or construction. The Host forwards the answer unchanged (ABI
    `FactoryVTable::describe`) and the graph compares descriptions when it binds
    edges and resources. `DescribeRequest` helpers cover the common cases
-   (`source_description`, `volatile_transformer`, `unkeyed_reaction`, `consumer`).
-   A consumer must declare its keyed inputs; one that offers `atLeastOnce`
+   (`source_description`, `volatile_transformer`, `unkeyed_reaction`, `delivery_reaction`).
+   A delivery reaction must declare its keyed inputs; one that offers `atLeastOnce`
    reads its own `deliveryGuarantee` configuration.
 3. Register factories and executable schemas in `PluginDefinition::new`. It
    validates each factory's declaration when the plugin is defined: role rules
@@ -475,7 +475,7 @@ Host services its components are constructed with:
 | `source_admission` | Host-owned admission channel (single-output source) | `ServiceBindings::admission` | optional |
 | `output_snapshot_reads` | committed snapshots of graph outputs (reaction, transformer) | `ServiceBindings::output_snapshots` | optional |
 | `Capabilities::indexed_processing` | Host-owned indexed processing (transformer) | `ServiceBindings::processing` | required |
-| `consumer` | Host-owned deliveries (handled reaction) | the SDK's consumer wrapper | required |
+| `delivery_reaction` | Host-owned deliveries (handled reaction) | the SDK's delivery-reaction wrapper | required |
 | `reaction_batching` | Host-collected input batches (reaction) | `PluginReaction::batching` | — |
 | `bootstrap_coordination` | source/bootstrap coordinator (source) | `Factory::bootstrap_coordination` | — |
 | `activation_credentials` | identity-resource credentials pushed at START | `Factory::activation_credentials` | optional |
@@ -487,7 +487,7 @@ with a `ServiceBindingsV1` table); `Factory::create` receives them together.
 The SDK refuses an undeclared binding and a missing required one, and derives
 every ABI answer from the declaration: there are no per-service probes or
 create entries. Only contradictory declarations are refused, when the plugin
-is defined: admission with a progress owner, a consumer with Host-owned
+is defined: admission with a progress owner, a delivery reaction with Host-owned
 batching, and coordination without source progress. A
 source whose coordinator is bound is constructed by that coordinator
 (`PluginSourceBootstrapCoordinator::create_source`) from the same progress
@@ -1605,23 +1605,23 @@ overdue request before commit and check that it cannot wake the graph.
 This is not qualification of other storage providers, shared-storage application
 combinations or the mixed SQLite/query/non-query CW-82 application.
 
-## Optional host-owned consumer completion
+## Optional host-owned delivery-reaction completion
 
-Declare `HostServices::consumer` as `External` or `Transactional`, with a
-handled, non-snapshot reaction descriptor; the consumer extension carries only its
+Declare `HostServices::delivery_reaction` as `External` or `Transactional`, with a
+handled, non-snapshot reaction descriptor; the delivery-reaction extension carries only its
 operations.
-Return `Component::Consumer` for a `PluginComponent + DeliveryHandler`, or
-`Component::TransactionalConsumer` for a `PluginTransactionalConsumer`. Ordinary
+Return `Component::DeliveryReaction` for a `PluginComponent + DeliveryHandler`, or
+`Component::TransactionalDeliveryReaction` for a `PluginTransactionalDeliveryReaction`. Ordinary
 `Component::Reaction` factories retain their existing behavior and acquire no ledger.
-A consumer is always constructed with the Host's delivery service bound.
+A delivery reaction is always constructed with the Host's delivery service bound.
 
 The Host owns the existing `DeliveryRunner`, its bounded progress records,
 transaction and cleanup. The runner makes one attempt per delivery; the graph
-retries a failed delivery in place. `PluginComponentFactory::create_consumer` accepts the
+retries a failed delivery in place. `PluginComponentFactory::create_delivery_reaction` accepts the
 actual `IndexProvider`, `DeliveryOptions` and stable graph/component
 scope.
-Graph factory construction instead requires exactly one `consumer` dependency:
-an `IndexBackend` resource holding `PluginConsumerResource { provider, options }`.
+Graph factory construction instead requires exactly one `delivery` dependency:
+an `IndexBackend` resource holding `DeliveryReactionResource { provider, options }`.
 The resource is managed through the graph's existing dependency lifecycle; no
 provider handle crosses the ABI. Requested failure survival is checked against
 the constructed indexes, not a backend name. Server recipes are a separate layer.
@@ -1654,7 +1654,7 @@ cannot be changed while reusing the same progress.
 The Host retains the upstream envelope until all operations complete. Partial
 completion resumes at the first unfinished operation after cleanup/reconstruction.
 Cancelled/failed delivery requires stop before reuse; cancelled stop retains the
-storage owner for a subsequent stop. A panicked consumer remains damaged after
+storage owner for a subsequent stop. A panicked delivery reaction remains damaged after
 cleanup and must be reconstructed. Activation and restart recheck negotiated
 mode and actual storage guarantees. None of these services adds a graph executor.
 

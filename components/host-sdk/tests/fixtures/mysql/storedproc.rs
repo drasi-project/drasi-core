@@ -51,7 +51,7 @@ pub(crate) fn declare_delivery(
             resource("delivery"),
             ResourceHandle::new(
                 ResourceRole::IndexBackend,
-                Arc::new(drasi_lib::graph::ConsumerDeliveryResource {
+                Arc::new(drasi_lib::graph::DeliveryReactionResource {
                     provider: rocks(path)?,
                     options: delivery_options(),
                 }),
@@ -81,7 +81,7 @@ pub(crate) fn reaction_specification(
     );
     reaction
         .dependencies
-        .insert("consumer".into(), vec![resource("delivery")]);
+        .insert("delivery".into(), vec![resource("delivery")]);
     Ok(reaction)
 }
 
@@ -90,10 +90,10 @@ pub(crate) async fn consumer(
     component: &str,
     configuration: Value,
     path: &Path,
-) -> Result<plugins::PluginConsumerProxy> {
+) -> Result<plugins::PluginDeliveryReactionProxy> {
     let inputs = reaction_inputs::inputs_for(&configuration);
     let mut consumer = factory
-        .create_consumer(
+        .create_delivery_reaction(
             id(component),
             configuration,
             scope(),
@@ -510,7 +510,7 @@ async fn plugin_retry_without_restart(database: &Database) -> Result<()> {
         activation_credentials_bound: false,
         update_directive: None,
     };
-    let Component::Consumer(mut reaction) = factory
+    let Component::DeliveryReaction(mut reaction) = factory
         .create(
             &request,
             ControlSender::default(),
@@ -763,7 +763,7 @@ async fn graph_refuses_volatile_queries(
                 resource("delivery"),
                 ResourceHandle::new(
                     ResourceRole::IndexBackend,
-                    Arc::new(drasi_lib::graph::ConsumerDeliveryResource {
+                    Arc::new(drasi_lib::graph::DeliveryReactionResource {
                         provider: rocks(&directory.path().join("delivery"))?,
                         options: delivery_options(),
                     }),

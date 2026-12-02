@@ -12,8 +12,8 @@ async fn reset_baselines_require_one_actual_bootstrap_reset_and_cannot_acknowled
     for non_atomic in [false, true] {
         let directory = tempfile::tempdir()?;
         let mut binding = ProcessingBinding::new(
-            super::super::consumer_tests::provider(directory.path())?,
-            "plugin-consumer".into(),
+            super::super::delivery_reaction_tests::provider(directory.path())?,
+            "plugin-delivery-reaction".into(),
             ComponentId::try_new(super::PROCESSOR)?,
         )
         .with_publication(
@@ -153,8 +153,8 @@ async fn initialized(
     path: &std::path::Path,
 ) -> anyhow::Result<(ProcessingBinding, sdk::HostProcessing, SourceProgressView)> {
     let mut binding = ProcessingBinding::new(
-        super::super::consumer_tests::provider(path)?,
-        "plugin-consumer".into(),
+        super::super::delivery_reaction_tests::provider(path)?,
+        "plugin-delivery-reaction".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_publication(QueryPublicationMode::NonAtomic, true)?
@@ -323,8 +323,8 @@ async fn non_atomic_failed_or_unfinished_publication_keeps_input_invisible() -> 
 async fn non_atomic_deferred_work_requires_explicit_negotiation() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         ComponentId::try_new(super::PROCESSOR)?,
     )
     .with_committed_input_progress(Some(PortId::try_new("in")?))?;

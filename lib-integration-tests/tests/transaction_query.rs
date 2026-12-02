@@ -238,7 +238,7 @@ async fn reaction(
     };
     let mut reaction = CheckpointedReaction::new(
         Box::new(reaction),
-        Arc::new(IndexConsumerProgress::open(store, "transaction-query", id).await?),
+        Arc::new(IndexDeliveryProgress::open(store, "transaction-query", id).await?),
     )?;
     reaction.start(&lifecycle_contexts::start()).await?;
     Ok(reaction)

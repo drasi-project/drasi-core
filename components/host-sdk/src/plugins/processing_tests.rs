@@ -40,10 +40,10 @@ fn state_page() -> OutboxPageLimits {
 
 async fn transaction_case() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "plugin-consumer".into(),
+        "plugin-delivery-reaction".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -219,8 +219,8 @@ async fn indexed_processing_trims_large_output_after_projection_without_invalida
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -304,8 +304,8 @@ async fn indexed_processing_rejects_atomic_state_on_an_unqualified_bundle() -> a
 async fn indexed_processing_rejects_atomic_state_pages_over_budget() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let mut binding = ProcessingBinding::new(
-        super::consumer_tests::provider(directory.path())?,
-        "plugin-consumer".into(),
+        super::delivery_reaction_tests::provider(directory.path())?,
+        "plugin-delivery-reaction".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -368,10 +368,10 @@ async fn indexed_processing_commits_rolls_back_and_revokes_multi_thread() -> any
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_exposes_slots_joins_archive_and_future_queue() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "plugin-consumer".into(),
+        "plugin-delivery-reaction".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -458,10 +458,10 @@ async fn indexed_processing_exposes_slots_joins_archive_and_future_queue() -> an
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_failed_join_configuration_fences_owner() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "plugin-consumer".into(),
+        "plugin-delivery-reaction".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -485,7 +485,7 @@ async fn indexed_processing_failed_join_configuration_fences_owner() -> anyhow::
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_uses_and_fences_the_actual_shared_group() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     let indexes = provider
         .create_indexes(
             "graph",
@@ -548,10 +548,10 @@ async fn indexed_processing_uses_and_fences_the_actual_shared_group() -> anyhow:
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_cancelled_work_fences_its_owner() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "plugin-consumer".into(),
+        "plugin-delivery-reaction".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -646,10 +646,10 @@ async fn indexed_processing_closes_with_an_unpolled_foreign_operation() -> anyho
 #[tokio::test(flavor = "current_thread")]
 async fn indexed_processing_close_cancels_started_work() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     let mut binding = ProcessingBinding::new(
         provider,
-        "plugin-consumer".into(),
+        "plugin-delivery-reaction".into(),
         drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
             .expect("fixture UUID"),
     );
@@ -927,7 +927,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
         })
         .expect("processing fixture");
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     assert!(factory
         .create_component(
             ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")?,
@@ -938,7 +938,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
         let mut component = factory.create_component_with_processing(
             ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")?,
             json!({"fail":fail}),
-            super::consumer_tests::scope(),
+            super::delivery_reaction_tests::scope(),
             provider.clone(),
         )?;
         component
@@ -964,7 +964,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let owner = Transaction::try_new(
         provider
             .create_indexes(
-                "plugin-consumer",
+                "plugin-delivery-reaction",
                 &drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
                     .expect("fixture UUID"),
             )
@@ -990,7 +990,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let mut component = factory.create_component_with_processing(
         ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")?,
         json!({"fail":false}),
-        super::consumer_tests::scope(),
+        super::delivery_reaction_tests::scope(),
         provider.clone(),
     )?;
     component
@@ -1015,7 +1015,7 @@ async fn loaded_plugin_case(plugin: &PluginLibrary) -> anyhow::Result<()> {
     let owner = Transaction::try_new(
         provider
             .create_indexes(
-                "plugin-consumer",
+                "plugin-delivery-reaction",
                 &drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
                     .expect("fixture UUID"),
             )
@@ -1118,7 +1118,7 @@ async fn graph_case() -> anyhow::Result<()> {
         .expect("processing fixture")
         .clone();
     let directory = tempfile::tempdir()?;
-    let provider = super::consumer_tests::provider(directory.path())?;
+    let provider = super::delivery_reaction_tests::provider(directory.path())?;
     let processor = ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")?;
     let source = ComponentId::try_new("794abcc2-d807-5d24-9408-573e63650685")?;
     let reaction = ComponentId::try_new("54094b72-69c2-5fa5-8b44-b52294adf7b5")?;
@@ -1132,7 +1132,7 @@ async fn graph_case() -> anyhow::Result<()> {
         .insert("processing".into(), vec![resource.clone()]);
     factory.validate(&specification)?;
     let received = Arc::new(Notify::new());
-    let mut graph = Graph::builder("plugin-consumer")
+    let mut graph = Graph::builder("plugin-delivery-reaction")
         .declare_resource(ResourceSpecification {
             id: resource.clone(),
             role: ResourceRole::StateStore,
@@ -1202,7 +1202,7 @@ async fn graph_case() -> anyhow::Result<()> {
     let owner = Transaction::try_new(
         provider
             .create_indexes(
-                "plugin-consumer",
+                "plugin-delivery-reaction",
                 &drasi_core_types::ComponentId::try_new("284677c6-f7b2-5605-85ac-6843dce04152")
                     .expect("fixture UUID"),
             )

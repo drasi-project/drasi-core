@@ -36,7 +36,7 @@ pub type MySqlStoredProcFactory = StoredProcFactory<MySql>;
 /// The factory value, used like a unit struct.
 #[allow(non_upper_case_globals)]
 pub const MySqlStoredProcFactory: MySqlStoredProcFactory = StoredProcFactory::new();
-/// The MySQL stored-procedure consumer (`ConsumerMode::External`).
+/// The MySQL stored-procedure consumer (`DeliveryReactionMode::External`).
 pub type MySqlStoredProcReaction = StoredProcReaction<MySql>;
 
 pub fn plugin() -> Result<PluginDefinition> {

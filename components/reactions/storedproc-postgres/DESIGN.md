@@ -8,7 +8,7 @@ operate the reaction.
 
 | Factory | Role | Completion profile |
 |---|---|---|
-| `drasi.postgres/storedproc` | `Component::Consumer` (`ConsumerMode::External`) | `Consumer/External` plus a destination cursor |
+| `drasi.postgres/storedproc` | `Component::DeliveryReaction` (`DeliveryReactionMode::External`) | `DeliveryReaction/External` plus a destination cursor |
 
 It consumes the standard `GraphChangeCodec` schema on its `in` port from any
 producer: a source, a transformer or a query
@@ -69,7 +69,7 @@ and replays, for procedures that must deduplicate an external effect. Routing us
 `PATCH`, and `deleted` for `DELETE`. A scheduling control or recovery frame
 fails the input.
 
-## Delivery profile: `Consumer/External` with a destination cursor
+## Delivery profile: `DeliveryReaction/External` with a destination cursor
 
 The host `DeliveryRunner` records the input's identity and exact content in
 local storage before any destination work and advances only the completed
@@ -181,7 +181,7 @@ Cursor rejections are permanent and never skipped, even under
 `onPermanentFailure: skip`. A damaged row (wrong version, invalid sequence or
 digest) is rejected.
 
-The `owner` column lets many consumers share one table: each owner's stream
+The `owner` column lets many reactions share one table: each owner's stream
 limit counts only its own rows, and Erase deletes only its own rows. The
 retired legacy reaction used a separate format-1 table
 (`public.drasi_delivery_stream_v1`); the formats never share a table.
@@ -318,7 +318,7 @@ updates. Reconstruction accepts only `Recreate` with `Preserve`.
   (and its reconnects and the following Erase), in memory only. Certificate
   identity providers are not supported by the SDK; client certificates are
   static PEM configuration. (The host does not yet bind an identity resource to
-  consumer factories; see Known limitations.)
+  delivery-reaction factories; see Known limitations.)
 - **Transport.** `sslMode: require` (the default) verifies the certificate chain
   (system roots plus `tlsCaPem`) and the host name. `sslMode: disable` to a host
   other than `localhost` or a loopback address is refused at construction unless
@@ -332,13 +332,13 @@ updates. Reconstruction accepts only `Recreate` with `Preserve`.
 
 `application_name` is `drasi-native-storedproc-postgres`. Retries log a warning
 with the delivery ID and the error; Erase logs the number of rows deleted. Host
-delivery progress is available through the consumer proxy (`progress()`).
+delivery progress is available through the delivery-reaction proxy (`progress()`).
 No management read capability exposes it; the delivered position of this reaction
 is the host runner's progress plus its destination cursor rows. Metrics (X-11) are not implemented.
 
 ## Known limitations
 
-- The host-sdk refuses an `identity` resource for consumer factories, so
+- The host-sdk refuses an `identity` resource for delivery-reaction factories, so
   activation credentials declared by this factory are not yet delivered by the
   graph-factory path; until then use `password` (a secret reference).
 - A failed delivery is retried without Stop/Start, through the host as well.
@@ -353,7 +353,7 @@ is the host runner's progress plus its destination cursor rows. Metrics (X-11) a
   once and without resume across a restart; without opt-in the graph fails
   the edge when it binds it.
 - The SDK conformance kit (`ReactionConformance`) targets plain `PluginReaction`s; this
-  consumer's lifecycle is covered by its unit and live tests instead.
+  reaction's lifecycle is covered by its unit and live tests instead.
 
 ## Differences from the legacy reaction
 

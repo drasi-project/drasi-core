@@ -41,8 +41,9 @@ use drasi_plugin_sdk::{
     },
     update_planning::BoundaryPlanner,
     ActivationCredentialContext, ApplyUpdateRequest, Capabilities, Component, ConfigDefinition,
-    ConfigDetails, ConsumerMode, ControlSender, CreateRequest, CreatedComponent, Credentials,
-    Factory, FactoryMetadata, PluginComponent, PluginManagement, UpdateRequest,
+    ConfigDetails, ControlSender, CreateRequest, CreatedComponent, Credentials,
+    DeliveryReactionMode, Factory, FactoryMetadata, PluginComponent, PluginManagement,
+    UpdateRequest,
 };
 use drasi_reaction_common::OperationType;
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -292,7 +293,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
             request.request.activation_credentials_bound,
         )?;
         let settings = B::settings(&config);
-        Ok(request.consumer(settings.delivery_guarantee, settings.on_permanent_failure))
+        Ok(request.delivery_reaction(settings.delivery_guarantee, settings.on_permanent_failure))
     }
 
     fn metadata(&self) -> FactoryMetadata {
@@ -311,7 +312,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
             ],
             erases_owned_state: true,
             services: drasi_plugin_sdk::HostServices {
-                consumer: Some(ConsumerMode::External),
+                delivery_reaction: Some(DeliveryReactionMode::External),
                 activation_credentials: true,
                 ..Default::default()
             },
@@ -329,7 +330,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
         _control: ControlSender,
         _services: drasi_plugin_sdk::ServiceBindings,
     ) -> Result<CreatedComponent> {
-        Ok(Component::Consumer(Box::new(self.build(request)?)).into())
+        Ok(Component::DeliveryReaction(Box::new(self.build(request)?)).into())
     }
 
     fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
@@ -366,7 +367,7 @@ impl<B: StoredProcBackend> drasi_plugin_sdk::ActivationCredentialEndpoint for St
     }
 }
 
-/// The stored-procedure consumer (`ConsumerMode::External`): the host
+/// The stored-procedure consumer (`DeliveryReactionMode::External`): the host
 /// `DeliveryRunner` owns input progress and retention; the database commits
 /// each operation's procedure call together with its destination cursor row.
 pub struct StoredProcReaction<B: StoredProcBackend> {

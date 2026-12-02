@@ -42,17 +42,17 @@ const IDENTITY_ANNOTATION: &str = "drasi.query-recovery-identity.v1";
 fn memory_backed_progress_does_not_become_durable_through_an_index_provider() {
     use drasi_core::interface::{FailureMode, StorageDurability};
 
-    let memory = MemoryConsumerProgress::default();
+    let memory = MemoryDeliveryProgress::default();
     let indexed = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
-        .block_on(IndexConsumerProgress::open(
+        .block_on(IndexDeliveryProgress::open(
             &InMemoryIndexProvider,
             "graph",
             &fixture_support::component_id(0x1a7),
         ))
         .expect("progress");
-    for progress in [&memory as &dyn ConsumerProgressStore, &indexed] {
+    for progress in [&memory as &dyn DeliveryProgressStore, &indexed] {
         assert_eq!(progress.durability(), StorageDurability::VOLATILE);
         assert!(progress
             .durability()
@@ -255,7 +255,7 @@ fn checkpoint(output: &ChangeEnvelope, sequence: u64) -> ConsumerCheckpoint {
     }
 }
 
-fn reaction_without_skips(progress: Arc<dyn ConsumerProgressStore>) -> CheckpointedReaction {
+fn reaction_without_skips(progress: Arc<dyn DeliveryProgressStore>) -> CheckpointedReaction {
     reaction(progress, Arc::new(Handled::default()), false)
 }
 
@@ -378,7 +378,7 @@ impl SnapshotConsumer for Reaction {
 }
 
 fn reaction(
-    progress: Arc<dyn ConsumerProgressStore>,
+    progress: Arc<dyn DeliveryProgressStore>,
     state: Arc<Handled>,
     skips: bool,
 ) -> CheckpointedReaction {
@@ -396,7 +396,7 @@ async fn checkpointed_reaction_independently_rejects_unexplained_gaps_and_accept
     let outputs = emit(4, &["Alice", "Bob", "Charlie"]).await;
     let [first, second, third] = <[ChangeEnvelope; 3]>::try_from(outputs).unwrap();
     for skips in [false, true] {
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let handled = Arc::new(Handled::default());
         let mut reaction = reaction(progress.clone(), handled.clone(), skips);
         reaction.handle(input(first.clone())).await.unwrap();
@@ -419,18 +419,18 @@ async fn checkpointed_reaction_independently_rejects_unexplained_gaps_and_accept
     accepted.completion = ReactionCompletion::Accepted;
     assert!(CheckpointedReaction::new(
         Box::new(accepted),
-        Arc::new(MemoryConsumerProgress::default()),
+        Arc::new(MemoryDeliveryProgress::default()),
     )
     .is_err());
 }
 /// Consumer progress whose next `failures` handled commits fail.
 struct FailingWrites {
-    inner: MemoryConsumerProgress,
+    inner: MemoryDeliveryProgress,
     failures: AtomicUsize,
 }
 
 #[async_trait]
-impl ConsumerProgressStore for FailingWrites {
+impl DeliveryProgressStore for FailingWrites {
     async fn load(&self, query: &ComponentId) -> anyhow::Result<Option<ConsumerCheckpoint>> {
         self.inner.load(query).await
     }
@@ -469,7 +469,7 @@ async fn checkpoint_write_failures_stop_or_continue_under_the_reaction_policy() 
         ConsumerRecoveryPolicy::AutoSkipGap,
     ] {
         let progress = Arc::new(FailingWrites {
-            inner: MemoryConsumerProgress::default(),
+            inner: MemoryDeliveryProgress::default(),
             failures: AtomicUsize::new(0),
         });
         let handled = Arc::new(Handled::default());
@@ -511,7 +511,7 @@ async fn checkpoint_write_failures_stop_or_continue_under_the_reaction_policy() 
     }
     // AutoSkipGap: a restart before the next successful write redelivers.
     let progress = Arc::new(FailingWrites {
-        inner: MemoryConsumerProgress::default(),
+        inner: MemoryDeliveryProgress::default(),
         failures: AtomicUsize::new(0),
     });
     let handled = Arc::new(Handled::default());
@@ -531,7 +531,7 @@ async fn checkpoint_write_failures_stop_or_continue_under_the_reaction_policy() 
 }
 
 fn restarted_reaction(
-    progress: Arc<dyn ConsumerProgressStore>,
+    progress: Arc<dyn DeliveryProgressStore>,
     state: Arc<Handled>,
 ) -> CheckpointedReaction {
     reaction(progress, state, false).checkpoint_failure_policy(ConsumerRecoveryPolicy::AutoSkipGap)
@@ -589,7 +589,7 @@ async fn untrusted_missing_malformed_wrong_scope_and_stale_identity_are_not_inve
     .annotate(&mut wrong_config, &id("invalid"))
     .unwrap();
     for invalid in [without_identity(&valid), malformed, wrong_scope, wrong_config] {
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let mut reaction = reaction_without_skips(progress.clone());
         reaction.handle(input(valid.clone())).await.unwrap();
         assert!(reaction.handle(input(invalid)).await.is_err());
@@ -756,7 +756,7 @@ mod construction_scopes {
         assert_eq!(a.construction_scope(), "alpha");
         assert_eq!(b.construction_scope(), "beta");
         assert_ne!(a, b);
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let handled = Arc::new(Handled::default());
         let mut reaction = reaction(progress.clone(), handled.clone(), false);
         reaction.handle(input(alice)).await.unwrap();
@@ -785,10 +785,10 @@ async fn authorized_new_incarnations_can_reset_lower_but_stale_commits_and_decis
     let previous = checkpoint(&emit(2, &["Alice"]).await[0], 7);
     let target = checkpoint(&emit(2, &["Alice"]).await[0], 0);
     assert_ne!(previous.identity, target.identity, "a new incarnation");
-    let stores: Vec<Arc<dyn ConsumerProgressStore>> = vec![
-        Arc::new(MemoryConsumerProgress::default()),
+    let stores: Vec<Arc<dyn DeliveryProgressStore>> = vec![
+        Arc::new(MemoryDeliveryProgress::default()),
         Arc::new(
-            IndexConsumerProgress::open(
+            IndexDeliveryProgress::open(
                 &InMemoryIndexProvider,
                 "g",
                 &fixture_support::component_id(0x1a9),
@@ -859,7 +859,7 @@ async fn snapshot_support_is_absent_by_default_and_a_wrapped_unsupported_snapsho
     assert!(plain.snapshot_consumer(&port).is_none());
 
     let reaction =
-        CheckpointedReaction::new(Box::new(plain), Arc::new(MemoryConsumerProgress::default()))
+        CheckpointedReaction::new(Box::new(plain), Arc::new(MemoryDeliveryProgress::default()))
             .unwrap();
     let mut reaction = reaction;
     assert!(reaction.snapshot_consumer(&port).is_none());
@@ -888,8 +888,8 @@ mod index_progress {
         )
     }
 
-    async fn open(path: &Path) -> IndexConsumerProgress {
-        IndexConsumerProgress::open(&provider(path, false), "g", &consumer())
+    async fn open(path: &Path) -> IndexDeliveryProgress {
+        IndexDeliveryProgress::open(&provider(path, false), "g", &consumer())
             .await
             .unwrap()
     }
@@ -957,7 +957,7 @@ mod index_progress {
             (false, StorageDurability::LOCAL_PROCESS_RESTART),
             (true, StorageDurability::LOCAL_POWER_LOSS),
         ] {
-            let progress = IndexConsumerProgress::open(
+            let progress = IndexDeliveryProgress::open(
                 &provider(&directory.path().join(sync.to_string()), sync),
                 "g",
                 &consumer(),

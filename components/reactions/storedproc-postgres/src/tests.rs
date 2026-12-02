@@ -11,8 +11,8 @@ use drasi_contracts::{
 use drasi_contracts::{ComponentRole, ReactionCompletion};
 use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, ActivationCredentialContext, ConsumerMode, CreateRequest, Factory,
-    UpdateRequest,
+    lifecycle::Assessment, ActivationCredentialContext, CreateRequest, DeliveryReactionMode,
+    Factory, UpdateRequest,
 };
 use drasi_plugin_sdk::{
     lifecycle::{LifecycleErrorKind, UpdateBoundary},
@@ -115,7 +115,7 @@ fn boundary(current: &Value, proposed: Value) -> Option<UpdateBoundary> {
 }
 
 #[test]
-fn factory_metadata_declares_consumer_management_erase_and_secrets() -> Result<()> {
+fn factory_metadata_declares_delivery_reaction_management_erase_and_secrets() -> Result<()> {
     let exported = ExportedPlugin::new(plugin()?)?;
     let _ = exported.metadata();
     #[cfg(feature = "dynamic-plugin")]
@@ -125,8 +125,8 @@ fn factory_metadata_declares_consumer_management_erase_and_secrets() -> Result<(
     assert_eq!(metadata.role, ComponentRole::Reaction);
     assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     assert_eq!(
-        factory.metadata().capabilities.services.consumer,
-        Some(ConsumerMode::External)
+        factory.metadata().capabilities.services.delivery_reaction,
+        Some(DeliveryReactionMode::External)
     );
     assert!(metadata.capabilities.erases_owned_state);
     assert!(metadata.capabilities.management && factory.update_planner().is_some());

@@ -32,7 +32,7 @@ use super::{
 };
 
 #[async_trait]
-pub trait ConsumerProgressStore: Send + Sync {
+pub trait DeliveryProgressStore: Send + Sync {
     fn durability(&self) -> drasi_core::graph::StorageDurability {
         drasi_core::graph::StorageDurability::UNKNOWN
     }
@@ -155,13 +155,13 @@ fn validate_commit(
 }
 
 #[derive(Default)]
-pub struct MemoryConsumerProgress {
+pub struct MemoryDeliveryProgress {
     handled: Mutex<HashMap<super::ComponentId, ConsumerCheckpoint>>,
     sequences: Mutex<HashMap<StreamId, u64>>,
 }
 
 #[async_trait]
-impl ConsumerProgressStore for MemoryConsumerProgress {
+impl DeliveryProgressStore for MemoryDeliveryProgress {
     fn durability(&self) -> drasi_core::graph::StorageDurability {
         drasi_core::graph::StorageDurability::VOLATILE
     }
@@ -225,15 +225,15 @@ struct CheckpointRecord {
 /// cancellation-safe provider transaction: the conditional check and the write
 /// commit together or not at all. Durability is the provider's declaration.
 /// An interrupted or uncertain commit fences this view; reopen it to continue.
-/// [`ConsumerProgressStore::erase`] removes only this consumer's progress.
-pub struct IndexConsumerProgress {
+/// [`DeliveryProgressStore::erase`] removes only this consumer's progress.
+pub struct IndexDeliveryProgress {
     transaction: drasi_core::graph::Transaction,
     durability: drasi_core::graph::StorageDurability,
 }
 
 const PROGRESS_SOURCE: &str = "drasi.consumer-progress";
 
-impl IndexConsumerProgress {
+impl IndexDeliveryProgress {
     pub async fn open(
         provider: &dyn drasi_core::graph::IndexProvider,
         graph: &str,
@@ -352,7 +352,7 @@ impl IndexConsumerProgress {
 }
 
 #[async_trait]
-impl ConsumerProgressStore for IndexConsumerProgress {
+impl DeliveryProgressStore for IndexDeliveryProgress {
     fn durability(&self) -> drasi_core::graph::StorageDurability {
         self.durability
     }
@@ -426,7 +426,7 @@ impl ConsumerProgressStore for IndexConsumerProgress {
     }
 }
 
-pub struct ConsumerProgressResource(pub Arc<dyn ConsumerProgressStore>);
+pub struct DeliveryProgressResource(pub Arc<dyn DeliveryProgressStore>);
 pub struct QueryResultsResource(pub Arc<dyn QueryRecoveryReader>);
 
 impl QueryResultsResource {
@@ -554,7 +554,7 @@ pub struct QueryReplayTransformer {
     descriptor: ComponentDescriptor,
     query_id: crate::ComponentId,
     results: Arc<dyn QueryRecoveryReader>,
-    progress: Arc<dyn ConsumerProgressStore>,
+    progress: Arc<dyn DeliveryProgressStore>,
     policy: ConsumerRecoveryPolicy,
     stream: StreamId,
     pending: Arc<AtomicBool>,
@@ -567,7 +567,7 @@ impl QueryReplayTransformer {
         query_id: crate::ComponentId,
         stream: StreamId,
         results: QueryResults,
-        progress: Arc<dyn ConsumerProgressStore>,
+        progress: Arc<dyn DeliveryProgressStore>,
         policy: ConsumerRecoveryPolicy,
     ) -> Self {
         Self::with_reader(id, query_id, stream, Arc::new(results), progress, policy)
@@ -578,7 +578,7 @@ impl QueryReplayTransformer {
         query_id: crate::ComponentId,
         stream: StreamId,
         results: Arc<dyn QueryRecoveryReader>,
-        progress: Arc<dyn ConsumerProgressStore>,
+        progress: Arc<dyn DeliveryProgressStore>,
         policy: ConsumerRecoveryPolicy,
     ) -> Self {
         let descriptor = ComponentDescriptor::try_new(
@@ -983,7 +983,7 @@ impl Transformer for QueryReplayTransformer {
 /// Native handling checkpoint adapter. Acceptance-only reactions are rejected.
 pub struct CheckpointedReaction {
     inner: Box<dyn EnvelopeReaction>,
-    progress: Arc<dyn ConsumerProgressStore>,
+    progress: Arc<dyn DeliveryProgressStore>,
     accept_skipped_resets: bool,
     checkpoint_failure: ConsumerRecoveryPolicy,
     /// The latest handled checkpoint whose write failed under `AutoSkipGap`.
@@ -993,7 +993,7 @@ pub struct CheckpointedReaction {
 impl CheckpointedReaction {
     pub fn new(
         inner: Box<dyn EnvelopeReaction>,
-        progress: Arc<dyn ConsumerProgressStore>,
+        progress: Arc<dyn DeliveryProgressStore>,
     ) -> anyhow::Result<Self> {
         if inner.completion() != ReactionCompletion::Handled {
             anyhow::bail!("handled checkpoints cannot wrap an acceptance-only reaction");
@@ -1358,7 +1358,7 @@ impl Default for QueryReplayFactory {
                     ),
                     (
                         Arc::from("progress"),
-                        super::ResourceRequirement::exactly_one::<ConsumerProgressResource>(
+                        super::ResourceRequirement::exactly_one::<DeliveryProgressResource>(
                             super::ResourceRole::StateStore,
                         ),
                     ),
@@ -1425,7 +1425,7 @@ impl super::ComponentFactory for QueryReplayFactory {
                 super::ComponentCreationError::terminal(anyhow::anyhow!("missing query results"))
             })?;
         let progress = context
-            .resources::<ConsumerProgressResource>("progress")
+            .resources::<DeliveryProgressResource>("progress")
             .map_err(super::ComponentCreationError::terminal)?
             .pop()
             .ok_or_else(|| {
@@ -1559,7 +1559,7 @@ mod capability_tests {
             bound: false,
             control: None,
         };
-        let progress = Arc::new(MemoryConsumerProgress::default());
+        let progress = Arc::new(MemoryDeliveryProgress::default());
         let stream = StreamId::try_new("replay/out").unwrap();
         assert_eq!(progress.allocate_sequence(&stream).await.unwrap(), 1);
         let mut wrapped = CheckpointedReaction::new(Box::new(inner), progress.clone()).unwrap();

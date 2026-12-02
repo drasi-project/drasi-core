@@ -18,7 +18,7 @@ async fn public_binding(dynamic: bool) -> Result<()> {
         "actual MSSQL reaction did not export activation credentials"
     );
     ensure!(
-        factory.consumer_mode() == Some(drasi_plugin_sdk::ConsumerMode::External),
+        factory.delivery_reaction_mode() == Some(drasi_plugin_sdk::DeliveryReactionMode::External),
         "actual MSSQL reaction is not an external consumer"
     );
     let config = json!({

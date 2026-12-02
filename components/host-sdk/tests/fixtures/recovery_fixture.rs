@@ -5,7 +5,7 @@
 //! Includes a synthetic query-owned bootstrap provider, not production plugin registration.
 
 mod bootstrap_fixture;
-mod consumer_fixture;
+mod delivery_reaction_fixture;
 mod deprovision_fixture;
 mod durable_source_fixture;
 mod input_bindings_fixture;
@@ -20,8 +20,12 @@ sdk::export_plugin!(sdk::PluginDefinition::new(
     "fixture/plugin-recovery",
     env!("CARGO_PKG_VERSION"),
     vec![
-        Arc::new(consumer_fixture::Factory(sdk::ConsumerMode::External)) as Arc<dyn Factory>,
-        Arc::new(consumer_fixture::Factory(sdk::ConsumerMode::Transactional)),
+        Arc::new(delivery_reaction_fixture::Factory(
+            sdk::DeliveryReactionMode::External
+        )) as Arc<dyn Factory>,
+        Arc::new(delivery_reaction_fixture::Factory(
+            sdk::DeliveryReactionMode::Transactional
+        )),
         Arc::new(deprovision_fixture::Factory),
         Arc::new(durable_source_fixture::Factory),
         Arc::new(input_bindings_fixture::Factory),

@@ -6,7 +6,7 @@
 
 mod retirement;
 pub(crate) use retirement::DeliveryRetirement;
-pub use retirement::{ConsumerDeliveryResource, DeliveryRetirementState};
+pub use retirement::{DeliveryReactionResource, DeliveryRetirementState};
 
 use std::{collections::VecDeque, num::NonZeroUsize};
 

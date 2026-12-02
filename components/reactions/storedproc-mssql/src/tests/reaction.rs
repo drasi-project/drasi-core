@@ -9,8 +9,8 @@ use drasi_mssql_common::sql::MAX_BOUND_PARAMETERS;
 use drasi_plugin_sdk::{
     lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode},
     testing::{contexts, create_request},
-    Component, ConsumerMode, ControlSender, Credentials, ExportedPlugin, Factory, PluginComponent,
-    Scope,
+    Component, ControlSender, Credentials, DeliveryReactionMode, ExportedPlugin, Factory,
+    PluginComponent, Scope,
 };
 use drasi_storedproc_common::StoredProcBackend;
 
@@ -35,7 +35,7 @@ fn bound_reaction(configuration: Value) -> Result<MsSqlStoredProcReaction> {
 }
 
 #[test]
-fn factory_is_an_external_consumer_with_management_and_erase() -> Result<()> {
+fn factory_is_an_external_delivery_reaction_with_management_and_erase() -> Result<()> {
     let plugin = crate::plugin()?;
     ExportedPlugin::new(plugin)?;
     #[cfg(feature = "dynamic-plugin")]
@@ -45,10 +45,10 @@ fn factory_is_an_external_consumer_with_management_and_erase() -> Result<()> {
     assert_eq!(metadata.role, ComponentRole::Reaction);
     assert_eq!(metadata.completion, Some(ReactionCompletion::Handled));
     assert_eq!(
-        factory.metadata().capabilities.services.consumer,
-        Some(ConsumerMode::External)
+        factory.metadata().capabilities.services.delivery_reaction,
+        Some(DeliveryReactionMode::External)
     );
-    ConsumerMode::External.validate_factory(&metadata)?;
+    DeliveryReactionMode::External.validate_factory(&metadata)?;
     assert!(metadata.capabilities.binds_inputs);
     assert!(metadata.capabilities.management);
     assert!(metadata.capabilities.erases_owned_state);
@@ -74,7 +74,7 @@ fn creation_needs_a_graph_scope_and_does_no_io() -> Result<()> {
         ControlSender::default(),
         drasi_plugin_sdk::ServiceBindings::none(),
     )?;
-    let Component::Consumer(consumer) = created.component else {
+    let Component::DeliveryReaction(consumer) = created.component else {
         anyhow::bail!("the factory must create an external consumer");
     };
     assert_eq!(

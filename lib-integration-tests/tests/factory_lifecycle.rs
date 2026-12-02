@@ -337,8 +337,8 @@ impl ManagementResourceResolver for Resources {
             }
             "consumer" => ResourceHandle::new(
                 ResourceRole::Checkpoint,
-                Arc::new(ConsumerProgressResource(Arc::new(
-                    IndexConsumerProgress::open(
+                Arc::new(DeliveryProgressResource(Arc::new(
+                    IndexDeliveryProgress::open(
                         self.consumers.as_ref(),
                         instance,
                         &drasi_core::ComponentId::try_new("00000000-0000-0000-0000-0000000000ee")
@@ -444,7 +444,7 @@ impl ReactionFactory {
             },
             dependencies: BTreeMap::from([(
                 Arc::from("progress"),
-                ResourceRequirement::exactly_one::<ConsumerProgressResource>(
+                ResourceRequirement::exactly_one::<DeliveryProgressResource>(
                     ResourceRole::Checkpoint,
                 ),
             )]),
@@ -470,7 +470,7 @@ impl ComponentFactory for ReactionFactory {
         context: ConstructionContext,
     ) -> std::result::Result<ConstructedComponent, ComponentCreationError> {
         let progress = context
-            .resources::<ConsumerProgressResource>("progress")
+            .resources::<DeliveryProgressResource>("progress")
             .map_err(ComponentCreationError::terminal)?
             .pop()
             .context("consumer progress")

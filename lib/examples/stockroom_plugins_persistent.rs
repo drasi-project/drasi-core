@@ -289,7 +289,7 @@ async fn run(directory: &Path, stage: bool) -> anyhow::Result<()> {
                 .expect("fixture UUID"),
         )
         .await?;
-    let contract = ComponentRecovery::transactional_consumer(&indexes)?;
+    let contract = ComponentRecovery::transactional_delivery_reaction(&indexes)?;
     let runner = Arc::new(Mutex::new(DeliveryRunner::new_transactional(
         DeliveryScope::new(INSTANCE.into(), GRAPH.into(), component_id(759))?,
         indexes,

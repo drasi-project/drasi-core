@@ -12,11 +12,11 @@ rules and the atomic skip are shared, so the three reactions behave the same way
 ## The reaction
 
 `reaction::StoredProcFactory<B>` and `reaction::StoredProcReaction<B>` are the factory
-and the external consumer of every backend `B`:
+and the external delivery reaction of every backend `B`:
 
 | Part | Shared behaviour |
 |---|---|
-| Factory | One `in` port, `ConsumerMode::External`, management, erase and activation credentials; describe declares `deliveryGuarantee` and `onPermanentFailure`; construction needs the graph scope (the cursor owner) and checks routes against the incoming edges |
+| Factory | One `in` port, `DeliveryReactionMode::External`, management, erase and activation credentials; describe declares `deliveryGuarantee` and `onPermanentFailure`; construction needs the graph scope (the cursor owner) and checks routes against the incoming edges |
 | Update planning (`update::assess`, `reaction::plan`) | The component identity is kept; a changed graph identity, `host`, `port`, `database` or `progressTable` is unsupported; the edges, `outputs`, `deliveryGuarantee` and `onPermanentFailure` need a Replace; `maxStreams` and the timeouts apply in place; the backend classifies its login, transport and route fields. Each configuration is parsed with its own activation-credential binding |
 | Commands (`commands::Commands`) | Every nonempty template compiled once with the backend's placeholder; an empty or excluded command calls nothing; a render failure is a permanent `RenderError` |
 | Start | One attempt within cancellation and the deadline; cancelled is cancelled, an expired deadline or a transient failure retryable, anything else terminal; a pending session cleanup (MySQL) is finished first |

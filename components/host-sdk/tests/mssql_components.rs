@@ -212,7 +212,7 @@ async fn create_reaction(
     factory: &plugins::PluginComponentFactory,
     id: ComponentId,
     configuration: Value,
-) -> Result<(plugins::PluginConsumerProxy, tempfile::TempDir)> {
+) -> Result<(plugins::PluginDeliveryReactionProxy, tempfile::TempDir)> {
     let inputs = reaction_inputs::inputs_for(&configuration);
     let state = tempfile::Builder::new()
         .prefix("plugin-mssql-consumer-")
@@ -224,7 +224,7 @@ async fn create_reaction(
         ),
     );
     let consumer = factory
-        .create_consumer(
+        .create_delivery_reaction(
             id,
             configuration,
             drasi_plugin_sdk::Scope {

@@ -251,7 +251,7 @@ impl sdk::Factory for ConsumerFactory {
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
     ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(request.consumer(
+        Ok(request.delivery_reaction(
             drasi_plugin_sdk::DeliveryGuarantee::ExactlyOnce,
             drasi_contracts::PermanentFailurePolicy::Stall,
         ))
@@ -277,7 +277,7 @@ impl sdk::Factory for ConsumerFactory {
             capabilities: sdk::Capabilities {
                 input_binding_updates: true,
                 services: sdk::HostServices {
-                    consumer: Some(sdk::ConsumerMode::External),
+                    delivery_reaction: Some(sdk::DeliveryReactionMode::External),
                     ..Default::default()
                 },
                 ..Default::default()
@@ -296,7 +296,7 @@ impl sdk::Factory for ConsumerFactory {
             .get("observations")
             .and_then(serde_json::Value::as_str)
             .context("missing observations file")?;
-        Ok(sdk::Component::Consumer(Box::new(Consumer {
+        Ok(sdk::Component::DeliveryReaction(Box::new(Consumer {
             descriptor: self.metadata().descriptor(request.id.clone())?,
             configuration: request.configuration.clone(),
             observations: PathBuf::from(observations),

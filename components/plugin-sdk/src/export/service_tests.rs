@@ -333,7 +333,7 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
         ..described()
     };
     let error = refusal(reaction(crate::HostServices {
-        consumer: Some(crate::ConsumerMode::External),
+        delivery_reaction: Some(crate::DeliveryReactionMode::External),
         reaction_batching: true,
         ..Default::default()
     }));
@@ -343,7 +343,7 @@ fn only_contradictory_service_declarations_are_refused_when_defined() {
     );
     // Services that do not contradict each other are declared together.
     define(reaction(crate::HostServices {
-        consumer: Some(crate::ConsumerMode::External),
+        delivery_reaction: Some(crate::DeliveryReactionMode::External),
         output_snapshot_reads: true,
         ..Default::default()
     }))
