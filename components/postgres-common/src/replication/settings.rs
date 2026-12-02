@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::config::{default_tls_mode, TlsMode};
+use drasi_contracts::TableKey;
 use drasi_network_common::client_tls::ClientTls;
 
 /// Default PostgreSQL port.
@@ -82,16 +83,6 @@ pub enum SlotOwnership {
     /// An operator creates and removes `slotName`; the source never creates
     /// or drops it.
     External,
-}
-
-/// An explicit key for a table without a usable primary key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PostgresTableKey {
-    /// `schema.table`, or `table` in `public`.
-    pub table: String,
-    /// Key columns, in key order.
-    pub key_columns: Vec<String>,
 }
 
 /// The slot names a managed source owns, derived from its identity.
@@ -171,7 +162,7 @@ pub struct PostgresTransactionConfig {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tables: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub table_keys: Vec<PostgresTableKey>,
+    pub table_keys: Vec<TableKey>,
     #[serde(default)]
     pub slot_ownership: SlotOwnership,
     /// Required for `external` ownership; rejected for `managed`.

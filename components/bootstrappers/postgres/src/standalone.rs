@@ -9,7 +9,7 @@ use drasi_contracts::{
     lifecycle::CancellationToken,
     workers::{SnapshotRun, SnapshotWorker},
     BootstrapLabels, ChangeEnvelope, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
-    StreamId,
+    StreamId, TableKey,
 };
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -19,8 +19,7 @@ use drasi_plugin_sdk::{bootstrap::validate_query_scope, QueryScope, QuiescentBoo
 use drasi_postgres_common::{
     config::{default_tls_mode, TlsMode},
     replication::settings::{
-        validate_client_tls, PostgresTableKey, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES,
-        DEFAULT_PORT,
+        validate_client_tls, DEFAULT_IO_TIMEOUT_MS, DEFAULT_MAX_PROTOCOL_BYTES, DEFAULT_PORT,
     },
     replication::{connect_with_options, field, row_element, Connection, ConnectionOptions},
     snapshot::{CursorReader, RelationPolicy, SnapshotTable},
@@ -66,7 +65,7 @@ pub struct PostgresBootstrapConfig {
     pub tls_client_private_key_pem: Option<String>,
     pub tables: Vec<String>,
     #[serde(default)]
-    pub table_keys: Vec<PostgresTableKey>,
+    pub table_keys: Vec<TableKey>,
     #[serde(default = "default_max_tables")]
     pub max_tables: NonZeroUsize,
     #[serde(default = "default_max_protocol_bytes")]

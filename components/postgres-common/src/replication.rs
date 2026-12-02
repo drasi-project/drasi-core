@@ -40,8 +40,8 @@ pub mod transaction;
 use drasi_contracts::SourceFailure;
 pub use error::{is_transient, AddressUnresolved};
 pub use settings::{
-    quote_identifier, quote_literal, validate_slot_name, PostgresTableKey,
-    PostgresTransactionConfig, SlotIdentity, SlotOwnership,
+    quote_identifier, quote_literal, validate_slot_name, PostgresTransactionConfig, SlotIdentity,
+    SlotOwnership,
 };
 pub use transaction::{row_element, Changes, Decoded, Transactions};
 pub type TableKeys = BTreeMap<(String, String), Vec<String>>;

@@ -36,7 +36,7 @@ use std::sync::Arc;
 pub use component::PostgresTransactionSource;
 pub use drasi_postgres_common::{
     config::TlsMode,
-    replication::{PostgresTableKey, PostgresTransactionConfig, SlotIdentity, SlotOwnership},
+    replication::{PostgresTransactionConfig, SlotIdentity, SlotOwnership},
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
