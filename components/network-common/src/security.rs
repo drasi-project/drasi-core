@@ -117,7 +117,7 @@ pub use signature::{RequestSignature, SignatureAlgorithm, SignatureEncoding};
 #[cfg(feature = "request-signatures")]
 mod signature {
     use super::SecretString;
-    use anyhow::{anyhow, Result};
+    use anyhow::{anyhow, Context, Result};
     use hmac::{Hmac, Mac};
     use subtle::ConstantTimeEq;
 
