@@ -29,6 +29,7 @@ use drasi_index_rocksdb::{
     open_unified_db, RocksDbIndexProvider, RocksDbLiveResultsWriter, RocksDbMemoryBudget,
     RocksDbOutboxWriter, RocksDbSessionControl, RocksDbSessionState, RocksIndexOptions,
 };
+use shared_tests::index::output::{self, other_query, query};
 use tempfile::TempDir;
 
 /// Helper: open a RocksDB database at the given path with a test query ID.
@@ -426,166 +427,17 @@ async fn outbox_paging_rejects_malformed_keys_even_at_resume_boundaries() {
 #[tokio::test]
 async fn test_outbox_append_and_read() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = outbox_writer(db);
-
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            1,
-            b"hello",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            2,
-            b"world",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            5,
-            b"skip",
-        )
-        .await
-        .unwrap();
-
-    let entries = writer
-        .read_from(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            0,
-        )
-        .await
-        .unwrap();
-    assert_eq!(entries.len(), 3);
-    assert_eq!(entries[0], (1, b"hello".to_vec()));
-    assert_eq!(entries[1], (2, b"world".to_vec()));
-    assert_eq!(entries[2], (5, b"skip".to_vec()));
-
-    // Read from middle
-    let entries = writer
-        .read_from(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            2,
-        )
-        .await
-        .unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0], (5, b"skip".to_vec()));
-
-    // Read from end
-    let entries = writer
-        .read_from(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            5,
-        )
-        .await
-        .unwrap();
-    assert!(entries.is_empty());
+    output::outbox_append_and_read(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_outbox_read_latest_sequence() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = outbox_writer(db);
-
-    assert_eq!(
-        writer
-            .read_latest_sequence(&drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            ))
-            .await
-            .unwrap(),
-        None
-    );
-
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            10,
-            b"data",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            20,
-            b"data",
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        writer
-            .read_latest_sequence(&drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            ))
-            .await
-            .unwrap(),
-        Some(20)
-    );
-
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            15,
-            b"data",
-        )
-        .await
-        .unwrap();
-    // Latest should still be 20 (ordered by key)
-    assert_eq!(
-        writer
-            .read_latest_sequence(&drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            ))
-            .await
-            .unwrap(),
-        Some(20)
-    );
+    output::outbox_read_latest_sequence(&writer, &query()).await;
 }
 
 #[tokio::test]
@@ -901,218 +753,33 @@ async fn test_provider_atomic_output_and_clear_share_the_index_session() {
 #[tokio::test]
 async fn test_outbox_clear() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = outbox_writer(db);
-
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            1,
-            b"data1",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            2,
-            b"data2",
-        )
-        .await
-        .unwrap();
-    writer
-        .clear(&drasi_core_types::OutputPartition::Component(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-        ))
-        .await
-        .unwrap();
-
-    let entries = writer
-        .read_from(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            0,
-        )
-        .await
-        .unwrap();
-    assert!(entries.is_empty());
-    assert_eq!(
-        writer
-            .read_latest_sequence(&drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            ))
-            .await
-            .unwrap(),
-        None
-    );
+    output::outbox_clear(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_outbox_trim_to_capacity() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = outbox_writer(db);
-
-    for i in 1..=10 {
-        writer
-            .append(
-                &drasi_core_types::OutputPartition::Component(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                        .expect("fixture UUID"),
-                ),
-                i,
-                b"data",
-            )
-            .await
-            .unwrap();
-    }
-
-    let removed = writer
-        .trim_to_capacity(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            3,
-        )
-        .await
-        .unwrap();
-    assert_eq!(removed, 7);
-
-    let entries = writer
-        .read_from(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            0,
-        )
-        .await
-        .unwrap();
-    assert_eq!(entries.len(), 3);
-    // Should keep the latest 3: 8, 9, 10
-    assert_eq!(entries[0].0, 8);
-    assert_eq!(entries[1].0, 9);
-    assert_eq!(entries[2].0, 10);
+    output::outbox_trim_to_capacity(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_outbox_trim_no_op() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = outbox_writer(db);
-
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            1,
-            b"data",
-        )
-        .await
-        .unwrap();
-    let removed = writer
-        .trim_to_capacity(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            5,
-        )
-        .await
-        .unwrap();
-    assert_eq!(removed, 0);
+    output::outbox_trim_no_op(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_outbox_isolation_between_queries() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = outbox_writer(db);
-
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID"),
-            ),
-            1,
-            b"q1-data",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002c")
-                    .expect("fixture UUID"),
-            ),
-            1,
-            b"q2-data",
-        )
-        .await
-        .unwrap();
-
-    writer
-        .clear(&drasi_core_types::OutputPartition::Component(
-            drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-        ))
-        .await
-        .unwrap();
-    assert!(writer
-        .read_from(
-            &drasi_core_types::OutputPartition::Component(
-                drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            ),
-            0
-        )
-        .await
-        .unwrap()
-        .is_empty());
-    assert_eq!(
-        writer
-            .read_from(
-                &drasi_core_types::OutputPartition::Component(
-                    drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002c")
-                        .expect("fixture UUID")
-                ),
-                0
-            )
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
+    output::outbox_isolation_between_queries((&writer, &query()), (&writer, &other_query())).await;
 }
 
 #[tokio::test]
@@ -1191,259 +858,42 @@ async fn test_outbox_persistence_across_reopen() {
 #[tokio::test]
 async fn test_live_results_apply_upserts() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = live_writer(db);
-
-    let mutations = vec![
-        RowMutation {
-            row_signature: 1,
-            data: Some(b"row1"),
-        },
-        RowMutation {
-            row_signature: 2,
-            data: Some(b"row2"),
-        },
-    ];
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-            &mutations,
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(
-        writer
-            .row_count(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            )
-            .await
-            .unwrap(),
-        2
-    );
-    let snapshot = writer
-        .read_snapshot(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(snapshot.len(), 2);
+    output::live_results_apply_upserts(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_live_results_apply_delete() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = live_writer(db);
-
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"row1"),
-            }],
-        )
-        .await
-        .unwrap();
-
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-            &[RowMutation {
-                row_signature: 1,
-                data: None,
-            }],
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(
-        writer
-            .row_count(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            )
-            .await
-            .unwrap(),
-        0
-    );
+    output::live_results_apply_delete(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_live_results_upsert_overwrites() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = live_writer(db);
-
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"v1"),
-            }],
-        )
-        .await
-        .unwrap();
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"v2"),
-            }],
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(
-        writer
-            .row_count(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            )
-            .await
-            .unwrap(),
-        1
-    );
-    let snapshot = writer
-        .read_snapshot(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(snapshot[0].1, b"v2");
+    output::live_results_upsert_overwrites(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_live_results_clear() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = live_writer(db);
-
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"data"),
-            }],
-        )
-        .await
-        .unwrap();
-    writer
-        .clear(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        writer
-            .row_count(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            )
-            .await
-            .unwrap(),
-        0
-    );
-    assert!(writer
-        .read_snapshot(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID")
-        )
-        .await
-        .unwrap()
-        .is_empty());
+    output::live_results_clear(&writer, &query()).await;
 }
 
 #[tokio::test]
 async fn test_live_results_isolation_between_queries() {
     let tmp = TempDir::new().unwrap();
-    let db = open_db(
-        tmp.path().to_str().unwrap(),
-        &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-            .expect("fixture UUID"),
-    );
+    let db = open_db(tmp.path().to_str().unwrap(), &query());
     let writer = live_writer(db);
-
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"a"),
-            }],
-        )
-        .await
-        .unwrap();
-    writer
-        .apply_mutations(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002c")
-                .expect("fixture UUID"),
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"b"),
-            }],
-        )
-        .await
-        .unwrap();
-
-    writer
-        .clear(
-            &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                .expect("fixture UUID"),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        writer
-            .row_count(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002b")
-                    .expect("fixture UUID")
-            )
-            .await
-            .unwrap(),
-        0
-    );
-    assert_eq!(
-        writer
-            .row_count(
-                &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-00000000002c")
-                    .expect("fixture UUID")
-            )
-            .await
-            .unwrap(),
-        1
-    );
+    output::live_results_isolation_between_queries((&writer, &query()), (&writer, &other_query()))
+        .await;
 }
 
 #[tokio::test]

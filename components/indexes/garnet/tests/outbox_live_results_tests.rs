@@ -28,6 +28,7 @@ use drasi_index_garnet::{
     GarnetIndexProvider, GarnetLiveResultsWriter, GarnetOutboxWriter, GarnetSessionControl,
     GarnetSessionState,
 };
+use shared_tests::index::output;
 use shared_tests::redis_helpers::{setup_shared_redis, RedisGuard};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
@@ -69,64 +70,7 @@ async fn test_garnet_outbox_append_and_read() {
     let qid = unique_query_id();
     let writer =
         GarnetOutboxWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            1,
-            b"hello",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            2,
-            b"world",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            5,
-            b"skip",
-        )
-        .await
-        .unwrap();
-
-    let entries = writer
-        .read_from(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            0,
-        )
-        .await
-        .unwrap();
-    assert_eq!(entries.len(), 3);
-    assert_eq!(entries[0], (1, b"hello".to_vec()));
-    assert_eq!(entries[1], (2, b"world".to_vec()));
-    assert_eq!(entries[2], (5, b"skip".to_vec()));
-
-    // Read from middle
-    let entries = writer
-        .read_from(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            2,
-        )
-        .await
-        .unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0], (5, b"skip".to_vec()));
-
-    // Read from end
-    let entries = writer
-        .read_from(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            5,
-        )
-        .await
-        .unwrap();
-    assert!(entries.is_empty());
+    output::outbox_append_and_read(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -211,42 +155,7 @@ async fn test_garnet_outbox_read_latest_sequence() {
     let qid = unique_query_id();
     let writer =
         GarnetOutboxWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    assert_eq!(
-        writer
-            .read_latest_sequence(&drasi_core::interface::OutputPartition::Component(
-                qid.clone()
-            ))
-            .await
-            .unwrap(),
-        None
-    );
-
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            10,
-            b"data",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            20,
-            b"data",
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        writer
-            .read_latest_sequence(&drasi_core::interface::OutputPartition::Component(
-                qid.clone()
-            ))
-            .await
-            .unwrap(),
-        Some(20)
-    );
+    output::outbox_read_latest_sequence(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -256,47 +165,7 @@ async fn test_garnet_outbox_clear() {
     let qid = unique_query_id();
     let writer =
         GarnetOutboxWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            1,
-            b"data1",
-        )
-        .await
-        .unwrap();
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            2,
-            b"data2",
-        )
-        .await
-        .unwrap();
-    writer
-        .clear(&drasi_core::interface::OutputPartition::Component(
-            qid.clone(),
-        ))
-        .await
-        .unwrap();
-
-    let entries = writer
-        .read_from(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            0,
-        )
-        .await
-        .unwrap();
-    assert!(entries.is_empty());
-    assert_eq!(
-        writer
-            .read_latest_sequence(&drasi_core::interface::OutputPartition::Component(
-                qid.clone()
-            ))
-            .await
-            .unwrap(),
-        None
-    );
+    output::outbox_clear(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -306,39 +175,7 @@ async fn test_garnet_outbox_trim_to_capacity() {
     let qid = unique_query_id();
     let writer =
         GarnetOutboxWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    for i in 1..=10 {
-        writer
-            .append(
-                &drasi_core::interface::OutputPartition::Component(qid.clone()),
-                i,
-                b"data",
-            )
-            .await
-            .unwrap();
-    }
-
-    let removed = writer
-        .trim_to_capacity(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            3,
-        )
-        .await
-        .unwrap();
-    assert_eq!(removed, 7);
-
-    let entries = writer
-        .read_from(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            0,
-        )
-        .await
-        .unwrap();
-    assert_eq!(entries.len(), 3);
-    // Should keep the latest 3: 8, 9, 10
-    assert_eq!(entries[0].0, 8);
-    assert_eq!(entries[1].0, 9);
-    assert_eq!(entries[2].0, 10);
+    output::outbox_trim_to_capacity(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -581,23 +418,7 @@ async fn test_garnet_outbox_trim_no_op() {
     let qid = unique_query_id();
     let writer =
         GarnetOutboxWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    writer
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            1,
-            b"data",
-        )
-        .await
-        .unwrap();
-    let removed = writer
-        .trim_to_capacity(
-            &drasi_core::interface::OutputPartition::Component(qid.clone()),
-            5,
-        )
-        .await
-        .unwrap();
-    assert_eq!(removed, 0);
+    output::outbox_trim_no_op(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -613,49 +434,7 @@ async fn test_garnet_outbox_isolation_between_queries() {
     );
     let writer2 =
         GarnetOutboxWriter::new(&drasi_core::interface::StorageScope::default(), &qid2, con);
-
-    writer1
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid1.clone()),
-            1,
-            b"q1-data",
-        )
-        .await
-        .unwrap();
-    writer2
-        .append(
-            &drasi_core::interface::OutputPartition::Component(qid2.clone()),
-            1,
-            b"q2-data",
-        )
-        .await
-        .unwrap();
-
-    writer1
-        .clear(&drasi_core::interface::OutputPartition::Component(
-            qid1.clone(),
-        ))
-        .await
-        .unwrap();
-    assert!(writer1
-        .read_from(
-            &drasi_core::interface::OutputPartition::Component(qid1.clone()),
-            0
-        )
-        .await
-        .unwrap()
-        .is_empty());
-    assert_eq!(
-        writer2
-            .read_from(
-                &drasi_core::interface::OutputPartition::Component(qid2.clone()),
-                0
-            )
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
+    output::outbox_isolation_between_queries((&writer1, &qid1), (&writer2, &qid2)).await;
 }
 
 #[tokio::test]
@@ -1117,22 +896,7 @@ async fn test_garnet_live_results_apply_upserts() {
     let qid = unique_query_id();
     let writer =
         GarnetLiveResultsWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    let mutations = vec![
-        RowMutation {
-            row_signature: 1,
-            data: Some(b"row1"),
-        },
-        RowMutation {
-            row_signature: 2,
-            data: Some(b"row2"),
-        },
-    ];
-    writer.apply_mutations(&qid, &mutations).await.unwrap();
-
-    assert_eq!(writer.row_count(&qid).await.unwrap(), 2);
-    let snapshot = writer.read_snapshot(&qid).await.unwrap();
-    assert_eq!(snapshot.len(), 2);
+    output::live_results_apply_upserts(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -1142,30 +906,7 @@ async fn test_garnet_live_results_apply_delete() {
     let qid = unique_query_id();
     let writer =
         GarnetLiveResultsWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    writer
-        .apply_mutations(
-            &qid,
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"row1"),
-            }],
-        )
-        .await
-        .unwrap();
-
-    writer
-        .apply_mutations(
-            &qid,
-            &[RowMutation {
-                row_signature: 1,
-                data: None,
-            }],
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(writer.row_count(&qid).await.unwrap(), 0);
+    output::live_results_apply_delete(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -1175,31 +916,7 @@ async fn test_garnet_live_results_upsert_overwrites() {
     let qid = unique_query_id();
     let writer =
         GarnetLiveResultsWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    writer
-        .apply_mutations(
-            &qid,
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"v1"),
-            }],
-        )
-        .await
-        .unwrap();
-    writer
-        .apply_mutations(
-            &qid,
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"v2"),
-            }],
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(writer.row_count(&qid).await.unwrap(), 1);
-    let snapshot = writer.read_snapshot(&qid).await.unwrap();
-    assert_eq!(snapshot[0].1, b"v2");
+    output::live_results_upsert_overwrites(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -1209,20 +926,7 @@ async fn test_garnet_live_results_clear() {
     let qid = unique_query_id();
     let writer =
         GarnetLiveResultsWriter::new(&drasi_core::interface::StorageScope::default(), &qid, con);
-
-    writer
-        .apply_mutations(
-            &qid,
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"data"),
-            }],
-        )
-        .await
-        .unwrap();
-    writer.clear(&qid).await.unwrap();
-    assert_eq!(writer.row_count(&qid).await.unwrap(), 0);
-    assert!(writer.read_snapshot(&qid).await.unwrap().is_empty());
+    output::live_results_clear(&writer, &qid).await;
 }
 
 #[tokio::test]
@@ -1238,31 +942,7 @@ async fn test_garnet_live_results_isolation_between_queries() {
     );
     let writer2 =
         GarnetLiveResultsWriter::new(&drasi_core::interface::StorageScope::default(), &qid2, con);
-
-    writer1
-        .apply_mutations(
-            &qid1,
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"a"),
-            }],
-        )
-        .await
-        .unwrap();
-    writer2
-        .apply_mutations(
-            &qid2,
-            &[RowMutation {
-                row_signature: 1,
-                data: Some(b"b"),
-            }],
-        )
-        .await
-        .unwrap();
-
-    writer1.clear(&qid1).await.unwrap();
-    assert_eq!(writer1.row_count(&qid1).await.unwrap(), 0);
-    assert_eq!(writer2.row_count(&qid2).await.unwrap(), 1);
+    output::live_results_isolation_between_queries((&writer1, &qid1), (&writer2, &qid2)).await;
 }
 
 #[tokio::test]
