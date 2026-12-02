@@ -92,9 +92,9 @@ pub struct SseReactionConfig {
 }
 
 impl SseReactionConfig {
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
-        ConfigDefinition::try_new([
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+        Schema::new([
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in routes and snapshot URLs.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
             Field::new("port", Integer, false, "TCP port; zero requests an available local port.").default(port()).minimum(0).maximum(u16::MAX as u64),
             Field::new("ssePath", String, false, "Absolute event-stream path without query, fragment or control characters; /snapshot and its descendants are reserved.").default(path()),
@@ -116,7 +116,6 @@ impl SseReactionConfig {
             rate_limit: "Per-client-address rate limit on new subscriptions, snapshot reads and preflights. Unset disables rate limiting.",
             header_read_timeout: "Deadline in milliseconds for a client to send complete request headers (and finish a TLS handshake).",
         })))
-        .unwrap_or_else(|error| unreachable!("constant SSE reaction configuration: {error}"))
     }
 
     /// Parses and validates a configuration, including the exposure rule.

@@ -3,8 +3,9 @@
 
 use drasi_contracts::ConfigurationConstraint;
 use drasi_plugin_sdk::{
-    configuration::{configuration_json_schema, ConfigDefinition, ConfigOption},
-    ConfigSchema, ConfigType,
+    config::PublishedSchema,
+    config::ValueType,
+    config::{json_schema, Field, Schema},
 };
 use serde_json::json;
 
@@ -12,16 +13,15 @@ const COMPONENT: &str = "00112233-4455-4677-8899-aabbccddeeff";
 
 #[test]
 fn nested_discovery_and_admission_use_the_same_constraint() {
-    let mut schema = ConfigSchema::from_fields([
-        ("owner", ConfigType::ComponentId, true),
-        ("name", ConfigType::ComponentName, true),
-        ("outputs", ConfigType::Object, true),
+    let mut schema = PublishedSchema::from_fields([
+        ("owner", ValueType::ComponentId, true),
+        ("name", ValueType::ComponentName, true),
+        ("outputs", ValueType::Object, true),
     ]);
     schema
         .constrain("outputs", ConfigurationConstraint::output_aliases())
         .unwrap();
-    let discovered =
-        ConfigurationConstraint::try_new(configuration_json_schema(&schema, None)).unwrap();
+    let discovered = ConfigurationConstraint::try_new(json_schema(&schema, None)).unwrap();
     for (owner, name, outputs, accepted) in [
         (
             COMPONENT,
@@ -54,14 +54,14 @@ fn nested_discovery_and_admission_use_the_same_constraint() {
 #[test]
 fn configuration_defaults_must_satisfy_nested_identity_constraints() {
     for (component, accepted) in [(COMPONENT, true), ("source-name", false)] {
-        let definition = ConfigDefinition::try_new([ConfigOption::new(
+        let definition = Schema::new([Field::new(
             "outputs",
-            ConfigType::Object,
+            ValueType::Object,
             false,
             "Named incoming outputs.",
         )
         .constraint(ConfigurationConstraint::output_aliases())
         .default(json!({"alias": {"component": component}}))]);
-        assert_eq!(definition.is_ok(), accepted);
+        assert_eq!(definition.validate().is_ok(), accepted);
     }
 }

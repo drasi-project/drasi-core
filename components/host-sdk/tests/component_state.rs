@@ -32,8 +32,11 @@ fn observed() -> &'static Mutex<Vec<u64>> {
 
 struct Factory;
 impl sdk::Factory for Factory {
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails::default()
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            sdk::config::PublishedDetails::default(),
+        )
     }
     fn describe(&self, _request: &sdk::wire::DescribeRequest) -> Result<sdk::ComponentDescription> {
         Ok(sdk::ComponentDescription::undeclared())
@@ -44,7 +47,7 @@ impl sdk::Factory for Factory {
                 .expect("test implementation"),
             role: ComponentRole::Reaction,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema::default(),
+            configuration: sdk::config::PublishedSchema::default(),
             ports: vec![PortDescriptor::new(
                 PortId::try_new("in").expect("test port"),
                 PortDirection::Input,

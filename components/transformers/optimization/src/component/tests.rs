@@ -486,7 +486,7 @@ fn metadata_is_valid() -> Result<()> {
         capabilities.update_modes,
         [ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate]
     );
-    let details = OptimizationTransformerFactory.configuration_details();
+    let details = OptimizationTransformerFactory.configuration().details();
     details.validate_schema(&metadata.configuration)?;
     metadata.configuration.validate(&knapsack(10.0))?;
     Ok(())

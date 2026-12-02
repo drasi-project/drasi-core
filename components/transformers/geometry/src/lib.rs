@@ -62,8 +62,8 @@ impl Factory for GeometryTransformerFactory {
         transformer::describe(request)
     }
 
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        config::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        config::definition()
     }
 
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
@@ -71,11 +71,12 @@ impl Factory for GeometryTransformerFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_GEOMETRY, config::definition().schema())
-            .with_capabilities(Capabilities {
+        FactoryMetadata::transformer(STANDARD_GEOMETRY, &config::definition()).with_capabilities(
+            Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..transformer::capabilities(true)
-            })
+            },
+        )
     }
 
     fn create(

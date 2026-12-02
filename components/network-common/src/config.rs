@@ -356,8 +356,8 @@ impl ListenerSettings {
     }
 
     /// Published field descriptions and defaults of these settings.
-    pub fn options(descriptions: ListenerDescriptions<'_>) -> Vec<drasi_plugin_sdk::ConfigOption> {
-        use drasi_plugin_sdk::{ConfigOption as Field, ConfigType::*};
+    pub fn options(descriptions: ListenerDescriptions<'_>) -> Vec<drasi_plugin_sdk::config::Field> {
+        use drasi_plugin_sdk::{config::Field, config::ValueType::*};
         vec![
             Field::new("host", String, false, "Literal IP address to listen on. A non-loopback address requires authToken, or allowUnauthenticated: true.").default(host()),
             Field::new("maxConnections", Integer, false, "Maximum simultaneously open client connections; further connections are closed immediately.").default(max_connections()).minimum(1).maximum(MAX_CONNECTIONS as u64),
@@ -431,8 +431,8 @@ pub fn ingress_options(
     default_message_bytes: usize,
     message_bytes_description: &str,
     header_read_timeout_description: &str,
-) -> Vec<drasi_plugin_sdk::ConfigOption> {
-    use drasi_plugin_sdk::{ConfigOption as Field, ConfigType::*};
+) -> Vec<drasi_plugin_sdk::config::Field> {
+    use drasi_plugin_sdk::{config::Field, config::ValueType::*};
     let mut fields = vec![
         Field::new("stream", String, true, "Nonempty output stream identifier.")
             .default_description("Required; no default."),

@@ -11,7 +11,7 @@
 use anyhow::{Context, Result};
 use drasi_contracts::ComponentId;
 use drasi_mysql_common::replication::{definition, MySqlConfig, MySqlOutput, MySqlSourceSettings};
-use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::{json, Value};
 
 /// A parsed standalone snapshot configuration.
@@ -52,13 +52,13 @@ impl BootstrapConfig {
 
 /// The published standalone configuration: `labels` beside the native
 /// source's own settings options (`drasi_mysql_common::replication::definition`).
-pub fn definition() -> ConfigDefinition {
+pub fn definition() -> Schema {
     let mut options = definition::options();
     options.push(
-        ConfigOption::new("labels", ConfigType::Array, false, "Upper bound on the tables loaded, within the allowlist; empty loads the whole allowlist. Each query's labels narrow it further.")
+        Field::new("labels", ValueType::Array, false, "Upper bound on the tables loaded, within the allowlist; empty loads the whole allowlist. Each query's labels narrow it further.")
             .default(json!([])),
     );
-    ConfigDefinition::try_new(options).expect("constant MySQL bootstrap configuration")
+    Schema::new(options)
 }
 
 #[cfg(test)]
@@ -75,12 +75,12 @@ mod tests {
 
     #[test]
     fn options_are_the_source_settings_options_plus_labels() {
-        let source = ConfigDefinition::try_new(definition::options()).unwrap();
-        let published = definition().schema();
+        let source = Schema::new(definition::options());
+        let published = definition().published();
         let mut names: Vec<_> = published.fields.keys().cloned().collect();
         names.retain(|name| name != "labels");
-        assert!(names.iter().eq(source.schema().fields.keys()));
-        drasi_plugin_sdk::testing::ensure_camel_case_configuration(&published).unwrap();
+        assert!(names.iter().eq(source.published().fields.keys()));
+        drasi_plugin_sdk::config::ensure_camel_case(&published).unwrap();
         let mut nested = base();
         // The shared TableKey accepts only `keyColumns`.
         nested["tableKeys"] = json!([{"table": "items", "key_columns": ["id"]}]);
@@ -106,7 +106,7 @@ mod tests {
                 "{field} comes from the graph relation or the paired source"
             );
         }
-        let schema = definition().schema();
+        let schema = definition().published();
         let secret: Vec<_> = schema
             .fields
             .iter()

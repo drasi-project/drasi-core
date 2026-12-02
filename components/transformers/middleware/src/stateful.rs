@@ -14,9 +14,10 @@ use drasi_contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId};
 use drasi_core_types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
+    config::Schema,
     transformer::{self, Observations, Phase, StatefulTransformer, TransformerLogic},
-    Component, ConfigDefinition, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, HostProcessingContext, ServiceBindings,
+    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
+    HostProcessingContext, ServiceBindings,
 };
 use serde::Deserialize;
 
@@ -37,8 +38,8 @@ impl Configuration {
             .as_object()
             .context("middleware configuration must be an object")?
             .clone();
-        for (name, _, _) in transformer::configuration_fields() {
-            fields.remove(name);
+        for field in transformer::configuration_fields() {
+            fields.remove(field.name());
         }
         Ok(serde_json::from_value(serde_json::Value::Object(fields))?)
     }
@@ -111,14 +112,13 @@ impl TransformerLogic for MiddlewareLogic {
     }
 }
 
-fn configuration_definition() -> ConfigDefinition {
-    ConfigDefinition::try_new(
+fn configuration_definition() -> Schema {
+    Schema::new(
         Mode::Events
             .options()
             .into_iter()
-            .chain(transformer::configuration_options()),
+            .chain(transformer::configuration_fields()),
     )
-    .expect("constant stateful middleware configuration")
 }
 
 /// Middleware that maintains the transformed current state of its input.
@@ -132,16 +132,13 @@ impl Factory for StatefulMiddlewareTransformerFactory {
         transformer::describe(request)
     }
 
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        configuration_definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(
-            STANDARD_STATEFUL_MIDDLEWARE,
-            configuration_definition().schema(),
-        )
-        .with_capabilities(transformer::capabilities(false))
+        FactoryMetadata::transformer(STANDARD_STATEFUL_MIDDLEWARE, &configuration_definition())
+            .with_capabilities(transformer::capabilities(false))
     }
 
     fn create(

@@ -6,7 +6,7 @@
 
 use anyhow::{bail, ensure, Context, Result};
 use drasi_contracts::{ConfigurationConstraint, StreamId};
-use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -604,24 +604,24 @@ impl OptimizationConfig {
         Ok(())
     }
 
-    pub(crate) fn definition() -> ConfigDefinition {
-        use ConfigType::{Array, Integer, Json, String};
+    pub(crate) fn definition() -> Schema {
+        use ValueType::{Array, Integer, Json, String};
         let array = || constraint(json!({"type": "array", "items": {"type": "object"}}));
-        ConfigDefinition::try_new([
-            ConfigOption::new(
+        Schema::new([
+            Field::new(
                 "stream",
                 String,
                 true,
                 "Nonempty stream identifier for this transformer's own volatile output.",
             ),
-            ConfigOption::new(
+            Field::new(
                 "namespace",
                 String,
                 false,
                 "Namespace of emitted solution, status and scenario elements.",
             )
             .default_description("the component id"),
-            ConfigOption::new(
+            Field::new(
                 "debounceMs",
                 Integer,
                 false,
@@ -629,7 +629,7 @@ impl OptimizationConfig {
             )
             .minimum(0)
             .default(default_debounce_ms()),
-            ConfigOption::new(
+            Field::new(
                 "maxDelayMs",
                 Integer,
                 false,
@@ -637,7 +637,7 @@ impl OptimizationConfig {
             )
             .minimum(0)
             .default(default_max_delay_ms()),
-            ConfigOption::new(
+            Field::new(
                 "timeLimitMs",
                 Integer,
                 false,
@@ -645,7 +645,7 @@ impl OptimizationConfig {
             )
             .minimum(1)
             .default(default_time_limit_ms()),
-            ConfigOption::new(
+            Field::new(
                 "scenarioTimeLimitMs",
                 Integer,
                 false,
@@ -653,7 +653,7 @@ impl OptimizationConfig {
             )
             .minimum(1)
             .default_description("timeLimitMs"),
-            ConfigOption::new(
+            Field::new(
                 "maxRecords",
                 Integer,
                 false,
@@ -661,7 +661,7 @@ impl OptimizationConfig {
             )
             .minimum(1)
             .default(default_max_records()),
-            ConfigOption::new(
+            Field::new(
                 "maxVariables",
                 Integer,
                 false,
@@ -669,7 +669,7 @@ impl OptimizationConfig {
             )
             .minimum(1)
             .default(default_max_variables()),
-            ConfigOption::new(
+            Field::new(
                 "maxConstraints",
                 Integer,
                 false,
@@ -677,7 +677,7 @@ impl OptimizationConfig {
             )
             .minimum(1)
             .default(default_max_constraints()),
-            ConfigOption::new(
+            Field::new(
                 "maxScenarios",
                 Integer,
                 false,
@@ -685,7 +685,7 @@ impl OptimizationConfig {
             )
             .minimum(0)
             .default(default_max_scenarios()),
-            ConfigOption::new(
+            Field::new(
                 "tolerance",
                 Json,
                 false,
@@ -693,7 +693,7 @@ impl OptimizationConfig {
             )
             .constraint(constraint(json!({"type": "number", "minimum": 0})))
             .default(default_tolerance()),
-            ConfigOption::new(
+            Field::new(
                 "statusLabel",
                 String,
                 false,
@@ -701,7 +701,7 @@ impl OptimizationConfig {
             )
             .constraint(constraint(json!({"type": "string", "minLength": 1})))
             .default(DEFAULT_STATUS_LABEL),
-            ConfigOption::new(
+            Field::new(
                 "scenarioLabel",
                 String,
                 false,
@@ -709,21 +709,21 @@ impl OptimizationConfig {
             )
             .constraint(constraint(json!({"type": "string", "minLength": 1})))
             .default(DEFAULT_SCENARIO_LABEL),
-            ConfigOption::new(
+            Field::new(
                 "sets",
                 Array,
                 true,
                 "Ordered index sets: {name, label?, namespace?, where?, key?} selects input records; {name, from, expand: {count, index}, where?} expands an earlier set.",
             )
             .constraint(array()),
-            ConfigOption::new(
+            Field::new(
                 "variables",
                 Array,
                 true,
                 "Variable families {name, type: binary|integer|continuous, over?, where?, lower?, upper?, output?}. Without over, a single scalar variable.",
             )
             .constraint(array()),
-            ConfigOption::new(
+            Field::new(
                 "constraints",
                 Array,
                 false,
@@ -731,7 +731,7 @@ impl OptimizationConfig {
             )
             .constraint(array())
             .default(json!([])),
-            ConfigOption::new(
+            Field::new(
                 "objectives",
                 Array,
                 false,
@@ -739,7 +739,7 @@ impl OptimizationConfig {
             )
             .constraint(array())
             .default(json!([])),
-            ConfigOption::new(
+            Field::new(
                 "scenarios",
                 Array,
                 false,
@@ -747,7 +747,7 @@ impl OptimizationConfig {
             )
             .constraint(array())
             .default(json!([])),
-            ConfigOption::new(
+            Field::new(
                 "provenance",
                 Json,
                 false,
@@ -755,7 +755,6 @@ impl OptimizationConfig {
             )
             .constraint(constraint(json!({"type": "object"}))),
         ])
-        .unwrap_or_else(|error| unreachable!("constant optimization configuration: {error}"))
     }
 }
 

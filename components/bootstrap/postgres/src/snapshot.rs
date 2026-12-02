@@ -99,8 +99,8 @@ fn default_max_duration_ms() -> NonZeroU64 {
 /// The published configuration: the source's own connection and key options
 /// (from the shared `drasi_postgres_common::replication::definition`) plus
 /// the snapshot's explicit table list and bounds, with the serde defaults.
-pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
+pub fn definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
     const SHARED: [&str; 11] = [
         "host",
         "port",
@@ -114,17 +114,17 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         "tableKeys",
         "maxProtocolBytes",
     ];
-    let mut options: Vec<ConfigOption> = drasi_postgres_common::replication::definition::options()
+    let mut options: Vec<Field> = drasi_postgres_common::replication::definition::options()
         .into_iter()
         .filter(|option| SHARED.contains(&option.name()))
         .collect();
     options.extend([
-        ConfigOption::new("tables", ConfigType::Array, true, "Tables to read, as schema.table (public may be omitted); at least one and at most maxTables."),
-        ConfigOption::new("maxTables", ConfigType::Integer, false, "Most tables in the selection.").default(DEFAULT_MAX_TABLES as u64).minimum(1),
-        ConfigOption::new("ioTimeoutMs", ConfigType::Integer, false, "Deadline for connecting and each catalog or row read.").default(DEFAULT_IO_TIMEOUT_MS).minimum(1),
-        ConfigOption::new("maxDurationMs", ConfigType::Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1),
+        Field::new("tables", ValueType::Array, true, "Tables to read, as schema.table (public may be omitted); at least one and at most maxTables."),
+        Field::new("maxTables", ValueType::Integer, false, "Most tables in the selection.").default(DEFAULT_MAX_TABLES as u64).minimum(1),
+        Field::new("ioTimeoutMs", ValueType::Integer, false, "Deadline for connecting and each catalog or row read.").default(DEFAULT_IO_TIMEOUT_MS).minimum(1),
+        Field::new("maxDurationMs", ValueType::Integer, false, "Deadline for the whole snapshot.").default(DEFAULT_MAX_DURATION_MS).minimum(1),
     ]);
-    ConfigDefinition::try_new(options).expect("constant PostgreSQL snapshot configuration")
+    Schema::new(options)
 }
 
 impl PostgresBootstrapConfig {

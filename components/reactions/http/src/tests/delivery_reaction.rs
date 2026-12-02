@@ -237,7 +237,7 @@ async fn lifecycle_and_erase() -> Result<()> {
 fn configuration_round_trips_and_validates() -> Result<()> {
     let factory = HttpDeliveryReactionFactory;
     let metadata = factory.metadata();
-    let details = factory.configuration_details();
+    let details = factory.configuration().details();
     details.validate_schema(&metadata.configuration)?;
     for configuration in [
         json!({"url": "http://127.0.0.1:9/drasi/delivery/v1"}),

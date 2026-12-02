@@ -6,8 +6,8 @@ use crate::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeReason, StateIntent, StopMode, UpdateBoundary,
 };
 use crate::{
-    ApplyUpdateRequest, ComponentUpdateData, ComponentUpdateMode, ConfigDefinition, ConfigOption,
-    ConfigType, PluginManagement, UpdateRequest,
+    config::Field, config::Schema, config::ValueType, ApplyUpdateRequest, ComponentUpdateData,
+    ComponentUpdateMode, PluginManagement, UpdateRequest,
 };
 use abi::operation::*;
 use async_trait::async_trait;
@@ -17,24 +17,37 @@ use drasi_contracts::{
 };
 use serde_json::{json, Value};
 
-fn definition() -> ConfigDefinition {
-    ConfigDefinition::try_new([
-        ConfigOption::new("stream", ConfigType::String, true, "Output stream."),
-        ConfigOption::new("count", ConfigType::Integer, true, "Number of values."),
-        ConfigOption::new("paused", ConfigType::Boolean, true, "Pause publication."),
-        ConfigOption::new(
+/// The fixture's schema, publishing its defaults when `publish_defaults` is
+/// set and accepting additional keys when `allow_additional` is set.
+fn configuration(publish_defaults: bool, allow_additional: bool) -> Schema {
+    let mut start = Field::new("start", ValueType::Integer, false, "Initial value.");
+    let mut step = Field::new("step", ValueType::Integer, false, "Increment.");
+    let mut label = Field::new("label", ValueType::String, false, "Optional label.");
+    if publish_defaults {
+        start = start.default(0);
+        step = step.default(1);
+        label = label.default_description("Chosen by the component.");
+    }
+    let schema = Schema::new([
+        Field::new("stream", ValueType::String, true, "Output stream."),
+        Field::new("count", ValueType::Integer, true, "Number of values."),
+        Field::new("paused", ValueType::Boolean, true, "Pause publication."),
+        Field::new(
             "interval_ms",
-            ConfigType::Integer,
+            ValueType::Integer,
             true,
             "Publication interval.",
         )
         .minimum(1),
-        ConfigOption::new("start", ConfigType::Integer, false, "Initial value.").default(0),
-        ConfigOption::new("step", ConfigType::Integer, false, "Increment.").default(1),
-        ConfigOption::new("label", ConfigType::String, false, "Optional label.")
-            .default_description("Chosen by the component."),
-    ])
-    .unwrap()
+        start,
+        step,
+        label,
+    ]);
+    if allow_additional {
+        schema.allow_additional()
+    } else {
+        schema
+    }
 }
 
 fn parsed(configuration: &Value) -> Value {
@@ -67,8 +80,7 @@ impl Factory for TestFactory {
         Ok(crate::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
-        let mut configuration = definition().schema();
-        configuration.allow_additional = self.allow_additional;
+        let configuration = self.configuration().published();
         FactoryMetadata {
             implementation: ImplementationIdentity::try_new("fixture/parsed-counter", "1").unwrap(),
             role: ComponentRole::Source,
@@ -88,15 +100,8 @@ impl Factory for TestFactory {
             },
         }
     }
-    fn configuration_details(&self) -> crate::ConfigDetails {
-        let mut details = definition().details();
-        if !self.publish_defaults {
-            for field in details.fields.values_mut() {
-                field.default = None;
-                field.default_description = None;
-            }
-        }
-        details
+    fn configuration(&self) -> Schema {
+        configuration(self.publish_defaults, self.allow_additional)
     }
 
     fn create(

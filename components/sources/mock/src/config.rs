@@ -5,7 +5,7 @@
 //! update assessment.
 
 use drasi_contracts::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, StreamId};
-use drasi_plugin_sdk::{lifecycle::Assessment, ConfigDefinition, UpdateRequest};
+use drasi_plugin_sdk::{config::Schema, lifecycle::Assessment, UpdateRequest};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -107,9 +107,9 @@ impl MockSourceConfig {
 }
 
 /// The one declaration behind the factory's schema and field details.
-pub(crate) fn definition() -> ConfigDefinition {
-    use drasi_plugin_sdk::{ConfigOption as Field, ConfigType::*};
-    ConfigDefinition::try_new([
+pub(crate) fn definition() -> Schema {
+    use drasi_plugin_sdk::{config::Field, config::ValueType::*};
+    Schema::new([
         Field::new(
             "stream",
             String,
@@ -136,7 +136,6 @@ pub(crate) fn definition() -> ConfigDefinition {
         .minimum(1)
         .maximum(MAX_INTERVAL_MS),
     ])
-    .expect("constant mock configuration")
 }
 
 /// Pure assessment: `intervalMs` applies in place with the generated data

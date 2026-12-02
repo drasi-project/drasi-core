@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_core_types::models::{ElementMetadata, ElementPropertyMap, ElementReference};
-use drasi_plugin_sdk::ConfigDefinition;
+use drasi_plugin_sdk::config::Schema;
 
 fn declarations(value: Value) -> Vec<SourceMiddlewareConfig> {
     serde_json::from_value(value).expect("declaration shape")
@@ -57,8 +57,8 @@ fn minimal(kind: &str) -> Value {
     json!({"name": "step", "kind": kind, "config": config})
 }
 
-fn definition(mode: Mode) -> ConfigDefinition {
-    ConfigDefinition::try_new(mode.options()).expect("valid shared options")
+fn definition(mode: Mode) -> Schema {
+    Schema::new(mode.options())
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn every_declared_kind_is_compiled_and_constructs_in_both_modes() -> Result<()> 
 #[test]
 fn the_published_schema_rejects_undeclared_kinds_and_malformed_declarations() {
     for mode in [Mode::Events, Mode::Images] {
-        let schema = definition(mode).schema();
+        let schema = definition(mode).published();
         let accepts = |middleware: Value| {
             schema
                 .validate(&json!({"stream": "out", "middleware": middleware, "pipeline": []}))
@@ -142,8 +142,8 @@ fn images_mode_declares_and_enforces_insert_only_map_rules() {
         "config": {"Input": {"insert": [{"op": "Update"}]}}}]);
     let replace_output = json!([{"name": "m", "kind": "map",
         "config": {"Input": {"insert": [{"op": "Replace", "label": "P"}]}}}]);
-    let images = definition(Mode::Images).schema();
-    let events = definition(Mode::Events).schema();
+    let images = definition(Mode::Images).published();
+    let events = definition(Mode::Events).published();
     for middleware in [&update_rules, &delete_output, &update_output] {
         let configuration = json!({"stream": "out", "middleware": middleware, "pipeline": ["m"]});
         assert!(images.validate(&configuration).is_err(), "{middleware}");

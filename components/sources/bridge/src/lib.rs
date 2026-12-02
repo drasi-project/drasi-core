@@ -15,9 +15,9 @@ mod component;
 use drasi_bridge_common::{config, definition};
 use drasi_contracts::{ComponentRole, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    wire::DescribeRequest, Capabilities, Component, ComponentDescription, ConfigDetails,
-    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices,
-    PluginDefinition, ServiceBindings,
+    wire::DescribeRequest, Capabilities, Component, ComponentDescription, ControlSender,
+    CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
+    ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -58,8 +58,8 @@ impl Factory for BridgeSourceFactory {
         ))
     }
 
-    fn configuration_details(&self) -> ConfigDetails {
-        definition::definition(ComponentRole::Source).details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        definition::definition(ComponentRole::Source)
     }
 
     fn metadata(&self) -> FactoryMetadata {

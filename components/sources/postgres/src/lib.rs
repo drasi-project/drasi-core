@@ -26,10 +26,10 @@ use config::{Mode, SourceConfig};
 use drasi_contracts::{ComponentUpdateMode, StreamId};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
-    ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ConfigDetails,
-    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices,
-    PluginDefinition, PluginSourceBootstrapCoordinator, ServiceBindings,
-    SourceBootstrapCoordination, SourceBootstrapProgress, UpdatePlanner, UpdateRequest,
+    ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ControlSender,
+    CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
+    SourceBootstrapProgress, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -69,7 +69,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
         ),
         Mode::Rows => (POSTGRES_CHANGES, PostgresTransactionSource::row_ports()),
     };
-    FactoryMetadata::source(implementation, config::definition(mode).schema())
+    FactoryMetadata::source(implementation, &config::definition(mode))
         .with_ports(ports)
         .with_capabilities(Capabilities {
             management: true,
@@ -175,8 +175,8 @@ macro_rules! postgres_factory {
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)
             }
-            fn configuration_details(&self) -> ConfigDetails {
-                config::definition($mode).details()
+            fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+                config::definition($mode)
             }
             fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
                 Some(self)

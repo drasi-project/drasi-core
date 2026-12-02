@@ -9,13 +9,11 @@ use anyhow::Context;
 use drasi_contracts::{BootstrapLabels, ComponentId, OutputEnvelope, StreamId};
 use drasi_core_types::models::{Element, ElementValue, SourceChange};
 use drasi_core_types::schema::PropertyType;
+use drasi_plugin_sdk::config::ensure_camel_case;
 use drasi_plugin_sdk::lifecycle::{
     ApplyError, DisposeReason, LifecycleErrorKind, StateIntent, StopMode, UpdateBoundary,
 };
-use drasi_plugin_sdk::testing::{
-    contexts, ensure_camel_case_configuration, update_request, Offer, SourceConformance,
-    SourceProbe,
-};
+use drasi_plugin_sdk::testing::{contexts, update_request, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::{
     ApplyUpdateRequest, BootstrapFactory, BootstrapSession, ControlMessage, ControlNotification,
     PluginBootstrapProvider, PluginComponent, PluginControlHandler, PluginSource, ServedSource,
@@ -123,7 +121,7 @@ fn injected_node(name: &str) -> SourceChange {
 #[test]
 fn configuration_is_camel_case_with_serde_defaults() -> anyhow::Result<()> {
     let definition = config::definition();
-    ensure_camel_case_configuration(&definition.schema())?;
+    ensure_camel_case(&definition.published())?;
     let details = definition.details();
     let parsed = MockSourceConfig::parse(json!({"stream": "mock"}))?;
     assert_eq!(parsed.data_type, DataType::Generic {});
@@ -702,7 +700,7 @@ fn bootstrap_description_agrees_with_metadata() -> anyhow::Result<()> {
     let factory = MockBootstrapFactory;
     let description = factory.describe(&json!({}))?;
     factory.metadata().validate_description(&description)?;
-    ensure_camel_case_configuration(&factory.metadata().configuration)?;
+    ensure_camel_case(&factory.metadata().configuration)?;
     assert!(factory.describe(&json!({"count": 10})).is_err());
     Ok(())
 }

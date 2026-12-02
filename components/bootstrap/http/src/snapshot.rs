@@ -55,10 +55,10 @@ fn shutdown_ms() -> u64 {
 /// the typed `drasi_http_common` bootstrap settings object (camelCase at
 /// every level; an unknown key at any level is refused when parsed); its
 /// endpoints' authentication secrets are secret positions.
-pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+pub fn definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     use serde_json::json;
-    let auth = ConfigDefinition::try_new([
+    let auth = Schema::new([
         Field::new(
             "type",
             String,
@@ -114,9 +114,8 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
             false,
             "Scopes requested (oauth2ClientCredentials).",
         ),
-    ])
-    .expect("constant HTTP bootstrap authentication");
-    let endpoint = ConfigDefinition::try_new([
+    ]);
+    let endpoint = Schema::new([
         Field::new("url", String, true, "The http:// or https:// URL to read, without credentials or a fragment."),
         Field::new("method", String, false, "GET, POST or PUT.").allowed([json!("GET"), json!("POST"), json!("PUT")]),
         Field::map("headers", false, "Request headers.", Field::item(String, "One header value.")),
@@ -124,17 +123,15 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         Field::object("auth", false, "Authentication of the endpoint's requests.", auth),
         Field::new("pagination", Object, false, "Pagination: {type: offsetLimit|pageNumber|cursor|linkHeader|nextUrl, ...} (see the README)."),
         Field::new("response", Object, true, "Response parsing and element mapping: {itemsPath, contentType, mappings} (see the README)."),
-    ])
-    .expect("constant HTTP bootstrap endpoint");
-    let settings = ConfigDefinition::try_new([
+    ]);
+    let settings = Schema::new([
         Field::array("endpoints", true, "HTTP endpoints to read, in order.", Field::item(Object, "One endpoint.").members(endpoint)),
         Field::new("timeoutMs", Integer, false, "Deadline of one request, in milliseconds.").default(30_000).minimum(1),
         Field::new("maxRetries", Integer, false, "Retries of a failed request.").default(3).minimum(0).maximum(100),
         Field::new("retryDelayMs", Integer, false, "First retry delay ceiling; it doubles per retry, with jitter, up to 60 s, and a 429 or 503 response's Retry-After raises it.").default(1000).minimum(0),
         Field::new("maxPages", Integer, false, "Pages read from one endpoint at most.").default(10_000).minimum(1),
-    ])
-    .expect("constant HTTP bootstrap settings");
-    ConfigDefinition::try_new(
+    ]);
+    Schema::new(
         [
             Field::object("settings", true, "HTTP endpoints to read. Every key is camelCase at every level; unknown keys are refused.", settings),
             Field::new("nodeLabels", Array, false, "Upper bound on the node labels read; empty reads every label. Each query's labels narrow it further.").default(json!([])),
@@ -149,7 +146,6 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         .into_iter()
         .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)),
     )
-    .expect("constant HTTP bootstrap configuration")
 }
 
 /// The provider's configuration. The served source and stream are not

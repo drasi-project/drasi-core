@@ -569,13 +569,13 @@ unsafe fn read_configuration(
 ) -> anyhow::Result<
     std::collections::BTreeMap<
         drasi_lib::graph::ImplementationIdentity,
-        drasi_plugin_sdk::ConfigDetails,
+        drasi_plugin_sdk::config::PublishedDetails,
     >,
 > {
     let Some(table) = table else {
         return Ok(Default::default());
     };
-    let details: drasi_plugin_sdk::configuration::ConfigurationMetadata =
+    let details: drasi_plugin_sdk::config::DetailsManifest =
         serde_json::from_slice(unsafe { borrowed_bytes(table.manifest, abi::MAX_METADATA_BYTES)? })
             .context("invalid configuration descriptions")?;
     details.validate(manifest)?;

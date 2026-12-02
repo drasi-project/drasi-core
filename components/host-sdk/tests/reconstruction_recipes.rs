@@ -58,7 +58,7 @@ impl drasi_plugin_sdk::SecretStoreFactory for MemorySecretsFactory {
             ImplementationIdentity::try_new("test/memory-secrets", "1").expect("identity"),
             drasi_plugin_sdk::ProviderCategory::SecretStore,
             1,
-            &drasi_plugin_sdk::ConfigDefinition::try_new([]).expect("configuration"),
+            &drasi_plugin_sdk::config::Schema::new([]),
         )
     }
     fn create(

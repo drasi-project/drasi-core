@@ -1,16 +1,331 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! Human-readable defaults, supported values, nested member descriptions and
-//! form hints, independently negotiated without changing the base
-//! configuration wire format.
+//! The one configuration-schema API.
+//!
+//! A plugin declares a component's configuration once, as a [`Schema`] of
+//! [`Field`]s: each field's key, [`ValueType`], requirement, secrecy, nested
+//! members, description, default, supported values and form hints. The SDK
+//! publishes two projections of it: [`PublishedSchema`], the field/type
+//! contract in the factory's metadata that hosts enforce, and
+//! [`PublishedDetails`], the human-readable descriptions, defaults and form
+//! hints. [`json_schema`] renders both as one JSON Schema.
+//!
+//! A [`Schema`] is checked when the plugin definition is built
+//! ([`Schema::validate`]), so constructing one never fails.
 
-use crate::{abi, ConfigCondition, ConfigField, ConfigSchema, ConfigType, PluginMetadata};
+use crate::{abi, PluginMetadata};
 use anyhow::{ensure, Result};
-use drasi_contracts::ImplementationIdentity;
+use drasi_contracts::{ComponentId, ComponentName, ImplementationIdentity};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ValueType {
+    Boolean,
+    Integer,
+    String,
+    ComponentId,
+    ComponentName,
+    Object,
+    Array,
+    Json,
+}
+
+impl ValueType {
+    pub(crate) fn accepts(self, value: &Value) -> bool {
+        match self {
+            Self::Boolean => value.is_boolean(),
+            Self::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
+            Self::String => value.is_string(),
+            Self::ComponentId => value
+                .as_str()
+                .is_some_and(|text| ComponentId::try_new(text).is_ok()),
+            Self::ComponentName => value
+                .as_str()
+                .is_some_and(|text| ComponentName::try_new(text).is_ok()),
+            Self::Object => value.is_object(),
+            Self::Array => value.is_array(),
+            Self::Json => true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedField {
+    pub value_type: ValueType,
+    pub required: bool,
+    /// Host construction requires an unresolved secret reference, never a literal.
+    pub secret: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraint: Option<drasi_contracts::ConfigurationConstraint>,
+    /// The members of an object field. Secret members, at any depth, also
+    /// require secret references.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<Box<PublishedSchema>>,
+    /// The schema of every item of an array field, or of every member of an
+    /// object field that declares no `properties` (a map with arbitrary keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Box<PublishedField>>,
+}
+
+impl PublishedField {
+    /// A non-secret field without constraints or nested members.
+    pub fn new(value_type: ValueType, required: bool) -> Self {
+        Self {
+            value_type,
+            required,
+            secret: false,
+            constraint: None,
+            properties: None,
+            items: None,
+        }
+    }
+
+    pub(crate) fn accepts(&self, value: &Value) -> bool {
+        self.check("", value).is_ok()
+    }
+
+    /// Check a literal value against the type, constraint and nested schemas.
+    fn check(&self, path: &str, value: &Value) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.value_type.accepts(value)
+                && self
+                    .constraint
+                    .as_ref()
+                    .is_none_or(|constraint| constraint.accepts(value)),
+            "configuration field {path} has an incompatible type"
+        );
+        if let (Some(properties), Some(object)) = (&self.properties, value.as_object()) {
+            properties.check_object(path, object)?;
+        }
+        if let Some(items) = &self.items {
+            if let Some(array) = value.as_array() {
+                for (index, item) in array.iter().enumerate() {
+                    items.check(&format!("{path}[{index}]"), item)?;
+                }
+            }
+            if let Some(object) = value.as_object() {
+                for (name, member) in object {
+                    items.check(&format!("{path}.{name}"), member)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether this field or any nested member is secret.
+    pub fn contains_secret(&self) -> bool {
+        self.secret
+            || self
+                .properties
+                .as_ref()
+                .is_some_and(|properties| properties.contains_secret())
+            || self
+                .items
+                .as_ref()
+                .is_some_and(|items| items.contains_secret())
+    }
+
+    fn validate_definition(&self, path: &str) -> anyhow::Result<()> {
+        if let Some(properties) = &self.properties {
+            anyhow::ensure!(
+                self.value_type == ValueType::Object,
+                "configuration field {path} declares members but is not an object"
+            );
+            properties.validate_definition_at(path)?;
+        }
+        if let Some(items) = &self.items {
+            anyhow::ensure!(
+                self.value_type == ValueType::Array
+                    || (self.value_type == ValueType::Object && self.properties.is_none()),
+                "configuration field {path} declares items but is neither an array nor a map"
+            );
+            items.validate_definition(&format!("{path}[]"))?;
+        }
+        if self.properties.is_some() || self.items.is_some() {
+            drasi_contracts::ConfigurationConstraint::try_new(self.structure_schema()).map_err(
+                |error| {
+                    anyhow::anyhow!("configuration field {path} has an invalid structure: {error}")
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The JSON Schema of this field's structure, without descriptions:
+    /// types, nested members, items, conditions and constraints. Secret
+    /// positions are `writeOnly`.
+    pub fn structure_schema(&self) -> Value {
+        crate::config::field_json_schema(self, None)
+    }
+}
+
+/// A conditional requirement: while `field` is present (and, when `values`
+/// is not empty, equal to one of them), every field in `require` must be
+/// present too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Condition {
+    pub field: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<Value>,
+    pub require: Vec<String>,
+}
+
+impl Condition {
+    fn holds(&self, object: &serde_json::Map<String, Value>) -> bool {
+        object
+            .get(&self.field)
+            .is_some_and(|value| self.values.is_empty() || self.values.contains(value))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedSchema {
+    pub fields: BTreeMap<String, PublishedField>,
+    pub allow_additional: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<Condition>,
+}
+
+impl PublishedSchema {
+    /// Builds a closed schema with non-secret fields.
+    pub fn from_fields(fields: impl IntoIterator<Item = (&'static str, ValueType, bool)>) -> Self {
+        Self {
+            fields: fields
+                .into_iter()
+                .map(|(name, value_type, required)| {
+                    (name.to_owned(), PublishedField::new(value_type, required))
+                })
+                .collect(),
+            allow_additional: false,
+            conditions: Vec::new(),
+        }
+    }
+
+    pub fn constrain(
+        &mut self,
+        field: &str,
+        constraint: drasi_contracts::ConfigurationConstraint,
+    ) -> anyhow::Result<()> {
+        self.fields
+            .get_mut(field)
+            .ok_or_else(|| anyhow::anyhow!("constraint names unknown configuration field {field}"))?
+            .constraint = Some(constraint);
+        Ok(())
+    }
+
+    /// Whether any field, at any depth, is secret.
+    pub fn contains_secret(&self) -> bool {
+        self.fields.values().any(PublishedField::contains_secret)
+    }
+
+    /// Check the declaration itself: nested members only on objects, items
+    /// only on arrays, and conditions naming declared fields.
+    pub fn validate_definition(&self) -> anyhow::Result<()> {
+        self.validate_definition_at("")
+    }
+
+    fn validate_definition_at(&self, path: &str) -> anyhow::Result<()> {
+        let member = |name: &str| {
+            if path.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{path}.{name}")
+            }
+        };
+        for (name, field) in &self.fields {
+            drasi_contracts::validate_identifier("configuration field", name)?;
+            field.validate_definition(&member(name))?;
+        }
+        for condition in &self.conditions {
+            for name in std::iter::once(&condition.field).chain(&condition.require) {
+                anyhow::ensure!(
+                    self.fields.contains_key(name),
+                    "configuration condition names unknown field {}",
+                    member(name)
+                );
+            }
+            anyhow::ensure!(
+                !condition.require.is_empty(),
+                "configuration condition on {} requires nothing",
+                member(&condition.field)
+            );
+            let field = &self.fields[&condition.field];
+            for value in &condition.values {
+                anyhow::ensure!(
+                    field.accepts(value),
+                    "configuration condition value has the wrong type for {}",
+                    member(&condition.field)
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self, configuration: &Value) -> anyhow::Result<()> {
+        let object = configuration
+            .as_object()
+            .ok_or_else(|| anyhow::anyhow!("component configuration must be an object"))?;
+        for name in object.keys() {
+            drasi_contracts::validate_identifier("configuration field", name)?;
+        }
+        self.check_object("", object)
+    }
+
+    fn check_object(
+        &self,
+        path: &str,
+        object: &serde_json::Map<String, Value>,
+    ) -> anyhow::Result<()> {
+        let member = |name: &str| {
+            if path.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{path}.{name}")
+            }
+        };
+        for (name, field) in &self.fields {
+            anyhow::ensure!(
+                !field.required || object.contains_key(name),
+                "missing configuration field {}",
+                member(name)
+            );
+        }
+        for condition in &self.conditions {
+            if condition.holds(object) {
+                for name in &condition.require {
+                    anyhow::ensure!(
+                        object.contains_key(name),
+                        "configuration field {} is required when {} is set{}",
+                        member(name),
+                        member(&condition.field),
+                        if condition.values.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" to {}", object[&condition.field])
+                        }
+                    );
+                }
+            }
+        }
+        for (name, value) in object {
+            match self.fields.get(name) {
+                Some(field) => field.check(&member(name), value)?,
+                None => anyhow::ensure!(
+                    self.allow_additional,
+                    "unknown configuration field {}",
+                    member(name)
+                ),
+            }
+        }
+        Ok(())
+    }
+}
 
 /// The longest form-hint text (group, widget, placeholder or help).
 pub const MAX_UI_TEXT: usize = 1024;
@@ -20,7 +335,7 @@ pub const MAX_UI_TEXT: usize = 1024;
 /// what a configuration means or which values are accepted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ConfigUi {
+pub struct Ui {
     /// The form section the field belongs to (`x-ui:group`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
@@ -42,14 +357,14 @@ pub struct ConfigUi {
     /// Show the field only while a sibling field has a value
     /// (`x-ui:condition`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub visible_when: Option<ConfigUiCondition>,
+    pub visible_when: Option<UiCondition>,
 }
 
 /// A sibling field that must equal `value`, or have any non-empty value
 /// when `value` is absent, for a field to be shown.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ConfigUiCondition {
+pub struct UiCondition {
     pub field: String,
     #[serde(
         default,
@@ -59,7 +374,7 @@ pub struct ConfigUiCondition {
     pub value: Option<Value>,
 }
 
-impl ConfigUi {
+impl Ui {
     pub fn is_empty(&self) -> bool {
         self == &Self::default()
     }
@@ -118,7 +433,7 @@ impl ConfigUi {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ConfigFieldDetails {
+pub struct PublishedFieldDetails {
     pub description: String,
     #[serde(
         default,
@@ -138,12 +453,12 @@ pub struct ConfigFieldDetails {
     pub deprecated: bool,
     /// Details of an object field's declared members.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub fields: BTreeMap<String, ConfigFieldDetails>,
+    pub fields: BTreeMap<String, PublishedFieldDetails>,
     /// Details of an array field's items or a map field's member values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub items: Option<Box<ConfigFieldDetails>>,
-    #[serde(default, skip_serializing_if = "ConfigUi::is_empty")]
-    pub ui: ConfigUi,
+    pub items: Option<Box<PublishedFieldDetails>>,
+    #[serde(default, skip_serializing_if = "Ui::is_empty")]
+    pub ui: Ui,
 }
 
 fn present_default<'de, D>(deserializer: D) -> std::result::Result<Option<Value>, D::Error>
@@ -153,7 +468,7 @@ where
     Value::deserialize(deserializer).map(Some)
 }
 
-impl ConfigFieldDetails {
+impl PublishedFieldDetails {
     fn validate_value(&self, name: &str, value: &Value) -> Result<()> {
         ensure!(
             self.allowed_values.is_empty() || self.allowed_values.contains(value),
@@ -197,14 +512,14 @@ impl ConfigFieldDetails {
         Ok(())
     }
 
-    fn validate_field(&self, name: &str, field: &ConfigField) -> Result<()> {
+    fn validate_field(&self, name: &str, field: &PublishedField) -> Result<()> {
         ensure!(
             !self.description.trim().is_empty(),
             "configuration field {name} has no description"
         );
         ensure!(
             (self.minimum.is_none() && self.maximum.is_none())
-                || field.value_type == ConfigType::Integer,
+                || field.value_type == ValueType::Integer,
             "numeric limits require an integer field: {name}"
         );
         if let (Some(minimum), Some(maximum)) = (self.minimum, self.maximum) {
@@ -252,7 +567,7 @@ impl ConfigFieldDetails {
         Ok(())
     }
 
-    fn undescribed(&self, name: &str, field: &ConfigField) -> Option<String> {
+    fn undescribed(&self, name: &str, field: &PublishedField) -> Option<String> {
         if let Some(properties) = &field.properties {
             for (member, nested) in &properties.fields {
                 let path = format!("{name}.{member}");
@@ -279,12 +594,12 @@ impl ConfigFieldDetails {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ConfigDetails {
-    pub fields: BTreeMap<String, ConfigFieldDetails>,
+pub struct PublishedDetails {
+    pub fields: BTreeMap<String, PublishedFieldDetails>,
 }
 
-impl ConfigDetails {
-    pub fn validate_schema(&self, schema: &ConfigSchema) -> Result<()> {
+impl PublishedDetails {
+    pub fn validate_schema(&self, schema: &PublishedSchema) -> Result<()> {
         for (name, details) in &self.fields {
             let field = schema.fields.get(name).ok_or_else(|| {
                 anyhow::anyhow!("configuration details name unknown field {name}")
@@ -295,7 +610,7 @@ impl ConfigDetails {
     }
 
     /// The first declared field, at any depth, these details do not describe.
-    pub fn undescribed_field(&self, schema: &ConfigSchema) -> Option<String> {
+    pub fn undescribed_field(&self, schema: &PublishedSchema) -> Option<String> {
         for (name, field) in &schema.fields {
             match self.fields.get(name) {
                 Some(details) => {
@@ -331,7 +646,7 @@ impl ConfigDetails {
     /// does not normalize accepted definitions, update requests or receipts.
     pub fn equivalent_with_defaults(
         &self,
-        schema: &ConfigSchema,
+        schema: &PublishedSchema,
         left: &Value,
         right: &Value,
     ) -> Result<bool> {
@@ -355,10 +670,10 @@ impl ConfigDetails {
 
 /// Every published configuration key, at every nesting level, is
 /// lowerCamelCase (`intervalMs`, `host`), the one key convention of plugins.
-pub fn ensure_camel_case_configuration(schema: &ConfigSchema) -> Result<()> {
-    fn nested(field: &ConfigField) -> Result<()> {
+pub fn ensure_camel_case(schema: &PublishedSchema) -> Result<()> {
+    fn nested(field: &PublishedField) -> Result<()> {
         if let Some(properties) = &field.properties {
-            ensure_camel_case_configuration(properties)?;
+            ensure_camel_case(properties)?;
         }
         if let Some(items) = &field.items {
             nested(items)?;
@@ -377,46 +692,45 @@ pub fn ensure_camel_case_configuration(schema: &ConfigSchema) -> Result<()> {
     Ok(())
 }
 
-/// One declaration supplies both the field/type schema and its details.
-pub struct ConfigOption {
+/// One configuration field: its published type contract and its details.
+pub struct Field {
     name: String,
-    field: ConfigField,
-    details: ConfigFieldDetails,
+    field: PublishedField,
+    details: PublishedFieldDetails,
+    /// Why nested members or items are invalid, reported by
+    /// [`Schema::validate`].
+    invalid: Option<String>,
 }
 
-impl ConfigOption {
-    pub fn new(name: &str, value_type: ConfigType, required: bool, description: &str) -> Self {
+impl Field {
+    pub fn new(name: &str, value_type: ValueType, required: bool, description: &str) -> Self {
         Self {
             name: name.into(),
-            field: ConfigField::new(value_type, required),
-            details: ConfigFieldDetails {
+            field: PublishedField::new(value_type, required),
+            details: PublishedFieldDetails {
                 description: description.into(),
                 ..Default::default()
             },
+            invalid: None,
         }
     }
     /// An array item declaration for [`Self::items`]; it has no name and is
     /// never required.
-    pub fn item(value_type: ConfigType, description: &str) -> Self {
+    pub fn item(value_type: ValueType, description: &str) -> Self {
         Self::new("", value_type, false, description)
     }
     /// An object field whose members are `members`.
-    pub fn object(
-        name: &str,
-        required: bool,
-        description: &str,
-        members: ConfigDefinition,
-    ) -> Self {
-        Self::new(name, ConfigType::Object, required, description).members(members)
+    pub fn object(name: &str, required: bool, description: &str, members: Schema) -> Self {
+        Self::new(name, ValueType::Object, required, description).members(members)
     }
     /// An array field whose every item is `item`.
-    pub fn array(name: &str, required: bool, description: &str, item: ConfigOption) -> Self {
-        Self::new(name, ConfigType::Array, required, description).items(item)
+    pub fn array(name: &str, required: bool, description: &str, item: Field) -> Self {
+        Self::new(name, ValueType::Array, required, description).items(item)
     }
     /// An object field with arbitrary keys whose every value is `value`,
     /// such as a header map whose values are secret.
-    pub fn map(name: &str, required: bool, description: &str, value: ConfigOption) -> Self {
-        Self::new(name, ConfigType::Object, required, description).items(value)
+    pub fn map(name: &str, required: bool, description: &str, value: Field) -> Self {
+        Self::new(name, ValueType::Object, required, description).items(value)
     }
     /// The configuration key this option describes.
     pub fn name(&self) -> &str {
@@ -424,22 +738,44 @@ impl ConfigOption {
     }
     /// Declare an object field's members. Secret members require secret
     /// references wherever they appear.
-    pub fn members(mut self, members: ConfigDefinition) -> Self {
+    pub fn members(mut self, members: Schema) -> Self {
+        if let Err(error) = members.validate() {
+            self = self.invalidate(format!("{error:#}"));
+        }
         self.details.fields = members.details().fields;
-        self.field.properties = Some(Box::new(members.schema()));
+        self.field.properties = Some(Box::new(members.published()));
         self
     }
     /// Declare an array field's items, or a map field's member values.
-    pub fn items(mut self, item: ConfigOption) -> Self {
-        self.field.items = Some(Box::new(ConfigField {
+    pub fn items(mut self, item: Field) -> Self {
+        self.field.items = Some(Box::new(PublishedField {
             required: false,
             ..item.field
         }));
         self.details.items = Some(Box::new(item.details));
+        if let Some(error) = item.invalid {
+            self = self.invalidate(error);
+        }
         self
     }
     pub fn constraint(mut self, constraint: drasi_contracts::ConfigurationConstraint) -> Self {
         self.field.constraint = Some(constraint);
+        self
+    }
+    /// Constrain the field with a constraint built at run time, such as one
+    /// listing registered kinds. A constraint that failed to build makes the
+    /// schema invalid ([`Schema::validate`]).
+    pub fn try_constraint(
+        self,
+        constraint: anyhow::Result<drasi_contracts::ConfigurationConstraint>,
+    ) -> Self {
+        match constraint {
+            Ok(constraint) => self.constraint(constraint),
+            Err(error) => self.invalidate(format!("{error:#}")),
+        }
+    }
+    fn invalidate(mut self, error: String) -> Self {
+        self.invalid.get_or_insert(error);
         self
     }
     pub fn default(mut self, value: impl Into<Value>) -> Self {
@@ -473,7 +809,7 @@ impl ConfigOption {
         self
     }
     /// All form hints at once.
-    pub fn ui(mut self, ui: ConfigUi) -> Self {
+    pub fn ui(mut self, ui: Ui) -> Self {
         self.details.ui = ui;
         self
     }
@@ -507,7 +843,7 @@ impl ConfigOption {
     pub fn on_permanent_failure() -> Self {
         Self::new(
             ON_PERMANENT_FAILURE,
-            ConfigType::String,
+            ValueType::String,
             false,
             "What the graph does with an input the destination can never accept: stall records \
              a terminal failure on the reaction and delivers nothing more until an operator acts; \
@@ -526,58 +862,104 @@ impl ConfigOption {
 /// The configuration key of every reaction's permanent-failure policy.
 pub const ON_PERMANENT_FAILURE: &str = "onPermanentFailure";
 
-pub struct ConfigDefinition {
-    options: Vec<ConfigOption>,
-    conditions: Vec<ConfigCondition>,
+/// A component's configuration: its fields and conditional requirements.
+/// Field keys are lowerCamelCase identifiers and unique; every field has a
+/// description. [`Self::validate`] checks this, and the plugin definition
+/// refuses an invalid schema.
+pub struct Schema {
+    fields: Vec<Field>,
+    conditions: Vec<Condition>,
+    allow_additional: bool,
 }
 
-impl ConfigDefinition {
-    pub fn try_new(options: impl IntoIterator<Item = ConfigOption>) -> Result<Self> {
-        Self::try_with_conditions(options, [])
+impl Schema {
+    pub fn new(fields: impl IntoIterator<Item = Field>) -> Self {
+        Self::with_conditions(fields, [])
     }
 
-    /// A definition with conditional requirements: while a condition's
-    /// field is set (to one of its values, when it lists any), its required
-    /// fields must be set too.
-    pub fn try_with_conditions(
-        options: impl IntoIterator<Item = ConfigOption>,
-        conditions: impl IntoIterator<Item = ConfigCondition>,
-    ) -> Result<Self> {
-        let definition = Self {
-            options: options.into_iter().collect(),
+    /// A schema with conditional requirements: while a condition's field is
+    /// set (to one of its values, when it lists any), its required fields
+    /// must be set too.
+    pub fn with_conditions(
+        fields: impl IntoIterator<Item = Field>,
+        conditions: impl IntoIterator<Item = Condition>,
+    ) -> Self {
+        Self {
+            fields: fields.into_iter().collect(),
             conditions: conditions.into_iter().collect(),
-        };
+            allow_additional: false,
+        }
+    }
+
+    /// Rebuild a schema from its two published projections, as a Host or a
+    /// hand-written producer holds them. A field `details` does not describe
+    /// has an empty description, which [`Self::validate`] refuses.
+    pub fn from_published(schema: PublishedSchema, mut details: PublishedDetails) -> Self {
+        Self {
+            fields: schema
+                .fields
+                .into_iter()
+                .map(|(name, field)| Field {
+                    details: details.fields.remove(&name).unwrap_or_default(),
+                    name,
+                    field,
+                    invalid: None,
+                })
+                .collect(),
+            conditions: schema.conditions,
+            allow_additional: schema.allow_additional,
+        }
+    }
+
+    /// Accept keys beyond the declared fields, unchecked.
+    pub fn allow_additional(mut self) -> Self {
+        self.allow_additional = true;
+        self
+    }
+
+    /// Check the declaration: unique identifier keys, nested members only on
+    /// objects, items only on arrays or maps, conditions naming declared
+    /// fields, a description for every field, and defaults and supported
+    /// values of the declared types.
+    pub fn validate(&self) -> Result<()> {
         let mut names = std::collections::BTreeSet::new();
-        for option in &definition.options {
-            drasi_contracts::validate_identifier("configuration field", &option.name)?;
+        for field in &self.fields {
+            drasi_contracts::validate_identifier("configuration field", &field.name)?;
+            if let Some(error) = &field.invalid {
+                anyhow::bail!("configuration field {}: {error}", field.name);
+            }
             ensure!(
-                names.insert(&option.name),
+                names.insert(&field.name),
                 "duplicate configuration field {}",
-                option.name
+                field.name
             );
         }
-        let schema = definition.schema();
-        schema.validate_definition()?;
-        definition.details().validate_schema(&schema)?;
-        Ok(definition)
+        let published = self.published();
+        published.validate_definition()?;
+        self.details().validate_schema(&published)
     }
-    pub fn schema(&self) -> ConfigSchema {
-        ConfigSchema {
+
+    /// The field/type contract factory metadata publishes. A later field with
+    /// the key of an earlier one replaces it; [`Self::validate`] refuses that.
+    pub fn published(&self) -> PublishedSchema {
+        PublishedSchema {
             fields: self
-                .options
+                .fields
                 .iter()
-                .map(|option| (option.name.clone(), option.field.clone()))
+                .map(|field| (field.name.clone(), field.field.clone()))
                 .collect(),
-            allow_additional: false,
+            allow_additional: self.allow_additional,
             conditions: self.conditions.clone(),
         }
     }
-    pub fn details(&self) -> ConfigDetails {
-        ConfigDetails {
+    /// The descriptions, defaults, supported values and form hints the
+    /// SDK publishes beside the metadata.
+    pub fn details(&self) -> PublishedDetails {
+        PublishedDetails {
             fields: self
-                .options
+                .fields
                 .iter()
-                .map(|option| (option.name.clone(), option.details.clone()))
+                .map(|field| (field.name.clone(), field.details.clone()))
                 .collect(),
         }
     }
@@ -585,19 +967,19 @@ impl ConfigDefinition {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FactoryConfiguration {
+pub struct FactoryDetails {
     pub implementation: ImplementationIdentity,
-    pub details: ConfigDetails,
+    pub details: PublishedDetails,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ConfigurationMetadata {
+pub struct DetailsManifest {
     pub version: u32,
-    pub factories: Vec<FactoryConfiguration>,
+    pub factories: Vec<FactoryDetails>,
 }
 
-impl ConfigurationMetadata {
+impl DetailsManifest {
     pub fn validate(&self, plugin: &PluginMetadata) -> Result<()> {
         ensure!(
             self.version == abi::configuration::VERSION,
@@ -629,14 +1011,17 @@ impl ConfigurationMetadata {
 /// members and items are rendered as nested `properties` and `items`,
 /// conditional requirements as `if`/`then` entries in `allOf`, and form
 /// hints as `x-ui:*` extensions.
-pub fn configuration_json_schema(schema: &ConfigSchema, details: Option<&ConfigDetails>) -> Value {
-    object_json_schema(schema, details.map(|details| &details.fields))
+pub fn json_schema(schema: &PublishedSchema, details: Option<&PublishedDetails>) -> Value {
+    Value::Object(object_json_schema(
+        schema,
+        details.map(|details| &details.fields),
+    ))
 }
 
 fn object_json_schema(
-    schema: &ConfigSchema,
-    details: Option<&BTreeMap<String, ConfigFieldDetails>>,
-) -> Value {
+    schema: &PublishedSchema,
+    details: Option<&BTreeMap<String, PublishedFieldDetails>>,
+) -> serde_json::Map<String, Value> {
     let mut properties = serde_json::Map::new();
     let mut required = Vec::new();
     for (name, field) in &schema.fields {
@@ -648,9 +1033,18 @@ fn object_json_schema(
             required.push(name.clone());
         }
     }
-    let mut object = json!({"type":"object", "properties":properties, "required":required, "additionalProperties":schema.allow_additional});
+    let mut object = serde_json::Map::new();
+    object.insert("type".into(), json!("object"));
+    object.insert("properties".into(), Value::Object(properties));
+    object.insert("required".into(), json!(required));
+    object.insert(
+        "additionalProperties".into(),
+        json!(schema.allow_additional),
+    );
     if !schema.conditions.is_empty() {
-        object["allOf"] = Value::Array(
+        object.insert(
+            "allOf".into(),
+            Value::Array(
             schema
                 .conditions
                 .iter()
@@ -666,31 +1060,32 @@ fn object_json_schema(
                     })
                 })
                 .collect(),
+            ),
         );
     }
     object
 }
 
 pub(crate) fn field_json_schema(
-    field: &ConfigField,
-    details: Option<&ConfigFieldDetails>,
+    field: &PublishedField,
+    details: Option<&PublishedFieldDetails>,
 ) -> Value {
     let mut property = serde_json::Map::new();
     let kind = match field.value_type {
-        ConfigType::Boolean => Some("boolean"),
-        ConfigType::Integer => Some("integer"),
-        ConfigType::String | ConfigType::ComponentId | ConfigType::ComponentName => Some("string"),
-        ConfigType::Object => Some("object"),
-        ConfigType::Array => Some("array"),
-        ConfigType::Json => None,
+        ValueType::Boolean => Some("boolean"),
+        ValueType::Integer => Some("integer"),
+        ValueType::String | ValueType::ComponentId | ValueType::ComponentName => Some("string"),
+        ValueType::Object => Some("object"),
+        ValueType::Array => Some("array"),
+        ValueType::Json => None,
     };
     if let Some(kind) = kind {
         property.insert("type".into(), json!(kind));
         match field.value_type {
-            ConfigType::ComponentId => {
+            ValueType::ComponentId => {
                 property.insert("format".into(), json!("uuid"));
             }
-            ConfigType::ComponentName => {
+            ValueType::ComponentName => {
                 property.insert("minLength".into(), json!(1));
                 property.insert(
                     "pattern".into(),
@@ -701,11 +1096,7 @@ pub(crate) fn field_json_schema(
         }
     }
     if let Some(members) = &field.properties {
-        let Value::Object(object) =
-            object_json_schema(members, details.map(|details| &details.fields))
-        else {
-            unreachable!("an object schema")
-        };
+        let object = object_json_schema(members, details.map(|details| &details.fields));
         for (key, value) in object {
             if key != "type" {
                 property.insert(key, value);
@@ -714,7 +1105,7 @@ pub(crate) fn field_json_schema(
     }
     if let Some(items) = &field.items {
         let items = field_json_schema(items, details.and_then(|details| details.items.as_deref()));
-        if field.value_type == ConfigType::Object {
+        if field.value_type == ValueType::Object {
             property.insert("additionalProperties".into(), items);
         } else {
             property.insert("items".into(), items);
@@ -762,42 +1153,40 @@ pub(crate) fn field_json_schema(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ConfigCondition;
+    use crate::config::Condition;
 
-    fn definition() -> ConfigDefinition {
-        ConfigDefinition::try_new([
-            ConfigOption::new(
+    fn definition() -> Schema {
+        Schema::new([
+            Field::new(
                 "enabled",
-                ConfigType::Boolean,
+                ValueType::Boolean,
                 false,
                 "Must remain disabled.",
             )
             .default(false)
             .allowed([json!(false)]),
-            ConfigOption::new("count", ConfigType::Integer, false, "Number of items.")
+            Field::new("count", ValueType::Integer, false, "Number of items.")
                 .default(2)
                 .minimum(1)
                 .maximum(4),
         ])
-        .expect("valid definition")
     }
 
     #[test]
     fn rich_description_does_not_change_base_metadata_shape() {
         assert_eq!(
-            definition().schema(),
-            ConfigSchema::from_fields([
-                ("enabled", ConfigType::Boolean, false),
-                ("count", ConfigType::Integer, false),
+            definition().published(),
+            PublishedSchema::from_fields([
+                ("enabled", ValueType::Boolean, false),
+                ("count", ValueType::Integer, false),
             ])
         );
-        let schema =
-            configuration_json_schema(&definition().schema(), Some(&definition().details()));
+        let schema = json_schema(&definition().published(), Some(&definition().details()));
         assert_eq!(schema["properties"]["enabled"]["enum"], json!([false]));
         assert_eq!(schema["properties"]["count"]["default"], 2);
         assert_eq!(schema["properties"]["count"]["minimum"], 1);
         assert_eq!(schema["properties"]["count"]["maximum"], 4);
-        let old = configuration_json_schema(&definition().schema(), None);
+        let old = json_schema(&definition().published(), None);
         assert!(old["properties"]["count"].get("default").is_none());
     }
 
@@ -825,51 +1214,49 @@ mod tests {
 
     #[test]
     fn definitions_reject_duplicates_invalid_defaults_and_incompatible_limits() {
-        assert!(ConfigDefinition::try_new([
-            ConfigOption::new("field", ConfigType::String, false, "One."),
-            ConfigOption::new("field", ConfigType::String, false, "Two."),
+        assert!(Schema::new([
+            Field::new("field", ValueType::String, false, "One."),
+            Field::new("field", ValueType::String, false, "Two."),
         ])
+        .validate()
         .is_err());
         for option in [
-            ConfigOption::new("field", ConfigType::Integer, false, "Wrong default.")
-                .default("text"),
-            ConfigOption::new("field", ConfigType::Integer, false, "Out of range.")
+            Field::new("field", ValueType::Integer, false, "Wrong default.").default("text"),
+            Field::new("field", ValueType::Integer, false, "Out of range.")
                 .minimum(1)
                 .default(0),
-            ConfigOption::new("field", ConfigType::String, false, "Wrong constraint.").minimum(1),
-            ConfigOption::new("field", ConfigType::Boolean, false, "Wrong choice.")
+            Field::new("field", ValueType::String, false, "Wrong constraint.").minimum(1),
+            Field::new("field", ValueType::Boolean, false, "Wrong choice.")
                 .allowed([json!("false")]),
-            ConfigOption::new("field", ConfigType::Integer, false, "Reversed bounds.")
+            Field::new("field", ValueType::Integer, false, "Reversed bounds.")
                 .minimum(5)
                 .maximum(4),
         ] {
-            assert!(ConfigDefinition::try_new([option]).is_err());
+            assert!(Schema::new([option]).validate().is_err());
         }
     }
 
     #[test]
     fn details_cannot_invent_fields_or_publish_secret_defaults() {
-        let mut schema = definition().schema();
+        let mut schema = definition().published();
         schema.fields.remove("count");
         assert!(definition().details().validate_schema(&schema).is_err());
-        let mut schema = definition().schema();
+        let mut schema = definition().published();
         schema.fields.get_mut("count").expect("field").secret = true;
         assert!(definition().details().validate_schema(&schema).is_err());
     }
 
     #[test]
     fn explicit_null_default_survives_metadata_round_trip() -> Result<()> {
-        let definition = ConfigDefinition::try_new([ConfigOption::new(
-            "value",
-            ConfigType::Json,
-            false,
-            "Optional JSON value.",
-        )
-        .default(Value::Null)])?;
-        let details: ConfigDetails =
+        let definition =
+            Schema::new([
+                Field::new("value", ValueType::Json, false, "Optional JSON value.")
+                    .default(Value::Null),
+            ]);
+        let details: PublishedDetails =
             serde_json::from_slice(&serde_json::to_vec(&definition.details())?)?;
         assert_eq!(details.fields["value"].default, Some(Value::Null));
-        let schema = configuration_json_schema(&definition.schema(), Some(&details));
+        let schema = json_schema(&definition.published(), Some(&details));
         assert_eq!(
             schema["properties"]["value"].get("default"),
             Some(&Value::Null)
@@ -879,14 +1266,14 @@ mod tests {
 
     #[test]
     fn default_equivalence_is_symmetric_without_mutating_or_discarding_fields() -> Result<()> {
-        let definition = ConfigDefinition::try_new([
-            ConfigOption::new("start", ConfigType::Integer, false, "Initial value.").default(0),
-            ConfigOption::new("step", ConfigType::Integer, false, "Increment.").default(1),
-            ConfigOption::new("label", ConfigType::String, false, "Optional label.")
+        let definition = Schema::new([
+            Field::new("start", ValueType::Integer, false, "Initial value.").default(0),
+            Field::new("step", ValueType::Integer, false, "Increment.").default(1),
+            Field::new("label", ValueType::String, false, "Optional label.")
                 .default_description("Chosen by the component."),
-        ])?;
+        ]);
         let details = definition.details();
-        let mut schema = definition.schema();
+        let mut schema = definition.published();
         let omitted = json!({});
         let expanded = json!({"start": 0, "step": 1});
         assert!(details.equivalent_with_defaults(&schema, &omitted, &expanded)?);
@@ -909,30 +1296,31 @@ mod tests {
             &json!({"extra": 1}),
             &json!({"extra": 1, "start": 0, "step": 1}),
         )?);
-        assert!(!ConfigDetails::default().equivalent_with_defaults(&schema, &omitted, &expanded)?);
+        assert!(
+            !PublishedDetails::default().equivalent_with_defaults(&schema, &omitted, &expanded)?
+        );
         Ok(())
     }
 
     #[test]
     fn default_equivalence_validates_values_and_never_merges_explicit_objects() -> Result<()> {
-        let definition = ConfigDefinition::try_new([
-            ConfigOption::new("required", ConfigType::String, true, "Required value.")
-                .default("value"),
-            ConfigOption::new("step", ConfigType::Integer, false, "Bounded increment.")
+        let definition = Schema::new([
+            Field::new("required", ValueType::String, true, "Required value.").default("value"),
+            Field::new("step", ValueType::Integer, false, "Bounded increment.")
                 .default(1)
                 .minimum(1)
                 .maximum(2),
-            ConfigOption::new(
+            Field::new(
                 "settings",
-                ConfigType::Object,
+                ValueType::Object,
                 false,
                 "Whole object default.",
             )
             .default(json!({"nested": 1})),
-            ConfigOption::new("nullable", ConfigType::Json, false, "Literal null default.")
+            Field::new("nullable", ValueType::Json, false, "Literal null default.")
                 .default(Value::Null),
-        ])?;
-        let schema = definition.schema();
+        ]);
+        let schema = definition.published();
         let details = definition.details();
         let base = json!({"required": "value"});
         assert!(details.equivalent_with_defaults(
@@ -963,44 +1351,42 @@ mod tests {
         Ok(())
     }
 
-    fn nested_definition() -> ConfigDefinition {
-        let auth = ConfigDefinition::try_with_conditions(
+    fn nested_definition() -> Schema {
+        let auth = Schema::with_conditions(
             [
-                ConfigOption::new("mode", ConfigType::String, true, "Authentication mode.")
+                Field::new("mode", ValueType::String, true, "Authentication mode.")
                     .allowed([json!("none"), json!("bearer")])
                     .group("Authentication")
                     .order(1),
-                ConfigOption::new("token", ConfigType::String, false, "Bearer token.")
+                Field::new("token", ValueType::String, false, "Bearer token.")
                     .secret()
                     .widget("password")
                     .group("Authentication")
                     .order(2),
             ],
-            [ConfigCondition {
+            [Condition {
                 field: "mode".into(),
                 values: vec![json!("bearer")],
                 require: vec!["token".into()],
             }],
-        )
-        .expect("valid members");
-        ConfigDefinition::try_new([
-            ConfigOption::object("auth", false, "Webhook authentication.", auth),
-            ConfigOption::array(
+        );
+        Schema::new([
+            Field::object("auth", false, "Webhook authentication.", auth),
+            Field::array(
                 "ports",
                 false,
                 "Listening ports.",
-                ConfigOption::item(ConfigType::Integer, "One port.")
+                Field::item(ValueType::Integer, "One port.")
                     .minimum(1)
                     .maximum(65535),
             ),
         ])
-        .expect("valid nested definition")
     }
 
     #[test]
     fn nested_members_items_conditions_and_hints_reach_the_json_schema() {
         let definition = nested_definition();
-        let schema = configuration_json_schema(&definition.schema(), Some(&definition.details()));
+        let schema = json_schema(&definition.published(), Some(&definition.details()));
         let auth = &schema["properties"]["auth"];
         assert_eq!(auth["type"], "object");
         assert_eq!(auth["required"], json!(["mode"]));
@@ -1024,15 +1410,14 @@ mod tests {
         assert_eq!(ports["items"]["type"], "integer");
         assert_eq!(ports["items"]["maximum"], 65535);
         assert_eq!(ports["items"]["description"], "One port.");
-        let map = configuration_json_schema(
-            &ConfigDefinition::try_new([ConfigOption::map(
+        let map = json_schema(
+            &Schema::new([Field::map(
                 "secretHeaders",
                 false,
                 "Header name to value.",
-                ConfigOption::item(ConfigType::String, "Header value.").secret(),
+                Field::item(ValueType::String, "Header value.").secret(),
             )])
-            .expect("map")
-            .schema(),
+            .published(),
             None,
         );
         assert_eq!(
@@ -1041,7 +1426,7 @@ mod tests {
         );
         // The structure alone, as hosts enforce it, is a valid JSON Schema
         // that keeps the secret position and drops presentation.
-        let structure = definition.schema().fields["auth"].structure_schema();
+        let structure = definition.published().fields["auth"].structure_schema();
         assert_eq!(structure["properties"]["token"]["writeOnly"], true);
         assert!(structure["properties"]["token"]
             .get("x-ui:widget")
@@ -1052,7 +1437,7 @@ mod tests {
     #[test]
     fn nested_values_are_validated_by_schema_and_details() -> Result<()> {
         let definition = nested_definition();
-        let schema = definition.schema();
+        let schema = definition.published();
         let details = definition.details();
         for value in [
             json!({}),
@@ -1084,63 +1469,37 @@ mod tests {
 
     #[test]
     fn nested_declarations_must_be_consistent_and_described() {
-        let members = || {
-            ConfigDefinition::try_new([ConfigOption::new(
-                "token",
-                ConfigType::String,
-                false,
-                "Token.",
-            )
-            .secret()])
-            .expect("members")
-        };
-        assert!(ConfigDefinition::try_new([ConfigOption::new(
-            "settings",
-            ConfigType::String,
-            false,
-            "Not an object.",
-        )
-        .members(members())])
+        let members =
+            || Schema::new([Field::new("token", ValueType::String, false, "Token.").secret()]);
+        assert!(Schema::new([
+            Field::new("settings", ValueType::String, false, "Not an object.",).members(members())
+        ])
+        .validate()
         .is_err());
-        assert!(ConfigDefinition::try_new([ConfigOption::object(
-            "settings",
-            false,
-            "Secret default.",
-            members(),
-        )
-        .default(json!({"token": "literal"}))])
+        assert!(Schema::new([
+            Field::object("settings", false, "Secret default.", members(),)
+                .default(json!({"token": "literal"}))
+        ])
+        .validate()
         .is_err());
-        assert!(ConfigDefinition::try_with_conditions(
-            [ConfigOption::new(
-                "mode",
-                ConfigType::String,
-                false,
-                "Mode."
-            )],
-            [ConfigCondition {
+        assert!(Schema::with_conditions(
+            [Field::new("mode", ValueType::String, false, "Mode.")],
+            [Condition {
                 field: "mode".into(),
                 values: Vec::new(),
                 require: vec!["missing".into()],
             }],
         )
+        .validate()
         .is_err());
-        assert!(ConfigDefinition::try_new([ConfigOption::new(
-            "mode",
-            ConfigType::String,
-            false,
-            "Mode."
-        )
-        .group("")])
-        .is_err());
-        let definition = ConfigDefinition::try_new([ConfigOption::object(
-            "settings",
-            false,
-            "Settings.",
-            members(),
-        )])
-        .expect("described");
+        assert!(
+            Schema::new([Field::new("mode", ValueType::String, false, "Mode.").group("")])
+                .validate()
+                .is_err()
+        );
+        let definition = Schema::new([Field::object("settings", false, "Settings.", members())]);
         let mut details = definition.details();
-        assert_eq!(details.undescribed_field(&definition.schema()), None);
+        assert_eq!(details.undescribed_field(&definition.published()), None);
         details
             .fields
             .get_mut("settings")
@@ -1148,10 +1507,10 @@ mod tests {
             .fields
             .clear();
         assert_eq!(
-            details.undescribed_field(&definition.schema()),
+            details.undescribed_field(&definition.published()),
             Some("settings.token".into())
         );
-        let mut schema = definition.schema();
+        let mut schema = definition.published();
         schema
             .fields
             .get_mut("settings")
@@ -1162,8 +1521,8 @@ mod tests {
             .fields
             .insert(
                 "snake_case".into(),
-                ConfigField::new(ConfigType::String, false),
+                PublishedField::new(ValueType::String, false),
             );
-        assert!(ensure_camel_case_configuration(&schema).is_err());
+        assert!(ensure_camel_case(&schema).is_err());
     }
 }

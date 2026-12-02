@@ -18,7 +18,7 @@
 
 use crate::cursor::{DEFAULT_MAX_STREAMS, MAX_STREAMS_LIMIT};
 use anyhow::{ensure, Result};
-use drasi_plugin_sdk::{ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::ValueType};
 use serde_json::json;
 use std::time::Duration;
 
@@ -74,10 +74,10 @@ pub const PREFER_REFUSED: &str = "sslMode prefer is refused by the stored-proced
 /// The published `sslMode` option of the reactions: `require` (the default) or
 /// `disable`, the values of the shared `TlsMode` (`drasi-network-common`)
 /// without `prefer` ([`PREFER_REFUSED`]).
-pub fn ssl_mode_option() -> ConfigOption {
-    ConfigOption::new(
+pub fn ssl_mode_option() -> Field {
+    Field::new(
         "sslMode",
-        ConfigType::String,
+        ValueType::String,
         false,
         "require: verified TLS (trusted chain and matching host name, verify-full). disable: \
          plaintext, refused for a non-loopback host unless allowRemotePlaintext is true. prefer \

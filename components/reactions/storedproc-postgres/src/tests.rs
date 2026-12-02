@@ -133,7 +133,7 @@ fn factory_metadata_declares_delivery_reaction_management_erase_and_secrets() ->
     assert!(factory.activation_credentials().is_some());
     assert_eq!(metadata.ports.len(), 1);
     assert_eq!(metadata.ports[0].id().as_str(), "in");
-    let details = factory.configuration_details();
+    let details = factory.configuration().details();
     details.validate_schema(&metadata.configuration)?;
     let fields = &metadata.configuration.fields;
     for secret in ["password", "tlsClientPrivateKeyPem"] {
@@ -173,7 +173,7 @@ fn factory_metadata_declares_delivery_reaction_management_erase_and_secrets() ->
 #[test]
 fn configuration_round_trips_with_published_defaults() -> Result<()> {
     let metadata = PostgresStoredProcFactory.metadata();
-    let details = PostgresStoredProcFactory.configuration_details();
+    let details = PostgresStoredProcFactory.configuration().details();
     for configuration in [config(), full_config()] {
         let exposed = reaction(configuration.clone())?.configuration()?;
         assert!(

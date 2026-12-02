@@ -18,7 +18,7 @@
 //!
 //! A factory opts into the reserved `ports` field by declaring alternatives or
 //! by declaring `ports` as an optional object configuration field
-//! ([`ConfigSchema::with_port_formats`]). Once opted in, an invalid selection is
+//! ([`Field::port_formats`]). Once opted in, an invalid selection is
 //! always an error; with no alternatives only each port's own format is
 //! accepted. A factory that does neither keeps `ports` as an plain
 //! plugin-defined field.
@@ -29,24 +29,21 @@ use drasi_contracts::{
 };
 use serde_json::Value;
 
-use crate::metadata::{ConfigField, ConfigSchema, ConfigType, FactoryMetadata};
+use crate::{
+    config::{Field, ValueType},
+    metadata::FactoryMetadata,
+};
 
-impl ConfigSchema {
-    /// Declare the optional `ports` object that opts a factory into format
-    /// selection (required when it declares alternatives).
-    pub fn with_port_formats(mut self) -> Self {
-        self.fields.insert(
-            PORT_FORMATS_KEY.to_owned(),
-            ConfigField {
-                constraint: None,
-                properties: None,
-                items: None,
-                value_type: ConfigType::Object,
-                required: false,
-                secret: false,
-            },
-        );
-        self
+impl Field {
+    /// The optional `ports` object that opts a factory into format selection
+    /// (required when it declares alternatives).
+    pub fn port_formats() -> Self {
+        Self::new(
+            PORT_FORMATS_KEY,
+            ValueType::Object,
+            false,
+            "Per-port format selection: {\"<port>\": {\"format\": \"<schema id>-v<version>\"}}.",
+        )
     }
 }
 
@@ -60,7 +57,7 @@ impl FactoryMetadata {
                 .fields
                 .get(PORT_FORMATS_KEY)
                 .is_some_and(|field| {
-                    field.value_type == ConfigType::Object && !field.required && !field.secret
+                    field.value_type == ValueType::Object && !field.required && !field.secret
                 })
     }
 
@@ -139,7 +136,7 @@ impl FactoryMetadata {
             self.configuration
                 .fields
                 .get(PORT_FORMATS_KEY)
-                .is_some_and(|field| field.value_type == ConfigType::Object
+                .is_some_and(|field| field.value_type == ValueType::Object
                     && !field.required
                     && !field.secret),
             "factory with port format alternatives must declare an optional object `ports` configuration field"
@@ -156,6 +153,7 @@ mod tests {
         PortFormatAlternative, PortId, SchemaId, SchemaVersion,
     };
     use serde_json::json;
+    use crate::config::{PublishedField, PublishedSchema};
 
     use super::*;
     use crate::metadata::Capabilities;
@@ -179,7 +177,7 @@ mod tests {
             implementation: ImplementationIdentity::try_new("test/ports", "1").unwrap(),
             role: ComponentRole::Transformer,
             configuration_version: 1,
-            configuration: ConfigSchema::default().with_port_formats(),
+            configuration: crate::config::Schema::new([Field::port_formats()]).published(),
             ports: vec![
                 PortDescriptor::new(
                     port("in"),
@@ -280,24 +278,24 @@ mod tests {
         let mut metadata = metadata(Vec::new());
         for field in [
             None,
-            Some(ConfigField {
+            Some(PublishedField {
                 constraint: None,
                 properties: None,
                 items: None,
-                value_type: ConfigType::Array,
+                value_type: ValueType::Array,
                 required: false,
                 secret: false,
             }),
-            Some(ConfigField {
+            Some(PublishedField {
                 constraint: None,
                 properties: None,
                 items: None,
-                value_type: ConfigType::Object,
+                value_type: ValueType::Object,
                 required: true,
                 secret: false,
             }),
         ] {
-            metadata.configuration = ConfigSchema::default();
+            metadata.configuration = PublishedSchema::default();
             if let Some(field) = field {
                 metadata
                     .configuration
@@ -318,7 +316,7 @@ mod tests {
         let declared = [schema("graph"), schema("vendor.batch")];
         metadata.validate_port_formats(&declared).unwrap();
         assert!(metadata.validate_port_formats(&declared[..1]).is_err());
-        metadata.configuration = ConfigSchema::default();
+        metadata.configuration = PublishedSchema::default();
         assert!(metadata.validate_port_formats(&declared).is_err());
     }
 

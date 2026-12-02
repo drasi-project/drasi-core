@@ -37,7 +37,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 
 impl BootstrapFactory for HttpBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(NETWORK_HTTP_BOOTSTRAP, snapshot::definition().schema())
+        BootstrapFactoryMetadata::new(NETWORK_HTTP_BOOTSTRAP, &snapshot::definition())
     }
 
     /// A quiescent, unpaired provider in the namespace of the source it is

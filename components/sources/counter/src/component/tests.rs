@@ -202,9 +202,7 @@ async fn stale_or_forged_update_does_not_change_the_counter() -> anyhow::Result<
 
 #[test]
 fn configuration_keys_are_camel_case() -> anyhow::Result<()> {
-    drasi_plugin_sdk::testing::ensure_camel_case_configuration(
-        &configuration_definition().schema(),
-    )?;
+    drasi_plugin_sdk::config::ensure_camel_case(&configuration_definition().published())?;
     let parsed = Configuration::parse(json!({"stream": "counter/out", "intervalMs": 7}))?;
     assert_eq!(parsed.interval_ms, 7);
     assert!(Configuration::parse(json!({"stream": "counter/out", "interval_ms": 7})).is_err());

@@ -149,11 +149,11 @@ pub struct Destination {
 }
 
 impl GrpcReactionConfig {
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
         let retries_max = MAX_RETRIES as u64;
-        ConfigDefinition::try_new([
+        Schema::new([
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
             Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()),
             Field::new("tlsDomainName", String, false, "Server name verified against the receiver certificate instead of the endpoint host. Requires a TLS endpoint."),
@@ -182,7 +182,6 @@ impl GrpcReactionConfig {
              endpoint.",
             true,
         )))
-        .unwrap_or_else(|error| unreachable!("constant gRPC reaction configuration: {error}"))
     }
 
     /// The exposed configuration. With an `adaptive` object the fixed

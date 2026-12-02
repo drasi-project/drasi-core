@@ -17,7 +17,7 @@ use drasi_mysql_common::{
         session::Endpoint,
     },
 };
-use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ConfigDefinition, Credentials};
+use drasi_plugin_sdk::{config::Schema, update_planning::BoundaryPlanner, Credentials};
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::{Settings, StoredProcBackend};
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -76,7 +76,7 @@ impl StoredProcBackend for MySql {
     const IMPLEMENTATION: &'static str = MYSQL_STOREDPROC;
     const PLACEHOLDER: Placeholder = Placeholder::Question;
 
-    fn definition() -> ConfigDefinition {
+    fn definition() -> Schema {
         crate::config::definition()
     }
 

@@ -29,7 +29,7 @@
 use crate::config::SecretString;
 use crate::config::MAX_PEM_BYTES;
 use anyhow::{ensure, Context, Result};
-use drasi_plugin_sdk::{ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::ValueType};
 use rustls::{
     client::{
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -80,7 +80,7 @@ impl TlsMode {
 
     /// The published `sslMode` option with `default`; `detail` (may be
     /// empty) is appended to the shared description.
-    pub fn option(default: Self, detail: &str) -> ConfigOption {
+    pub fn option(default: Self, detail: &str) -> Field {
         let description = "disable: plaintext. prefer: TLS when the server offers it, \
              plaintext otherwise. require: TLS, refused when the server does not offer it. A \
              TLS connection verifies the certificate chain and the host name.";
@@ -89,7 +89,7 @@ impl TlsMode {
         } else {
             format!("{description} {detail}")
         };
-        ConfigOption::new(Self::KEY, ConfigType::String, false, &description)
+        Field::new(Self::KEY, ValueType::String, false, &description)
             .default(default.to_string())
             .allowed(
                 [Self::Disable, Self::Prefer, Self::Require]
@@ -134,10 +134,10 @@ impl ServerVerification {
     pub const KEY: &'static str = "tlsVerify";
 
     /// The published `tlsVerify` option (default `full`).
-    pub fn option() -> ConfigOption {
-        ConfigOption::new(
+    pub fn option() -> Field {
+        Field::new(
             Self::KEY,
-            ConfigType::String,
+            ValueType::String,
             false,
             "How a TLS connection checks the server certificate. full: the chain and the host \
              name. chain: the chain only. none: no check (encryption without authentication).",
@@ -262,7 +262,7 @@ impl ClientTls {
     /// The published declarations of the three fields. `condition` (empty,
     /// or a sentence such as "Requires sslMode require.") is appended to each
     /// description. Without `mutual`, only [`CA_PEM`] is declared.
-    pub fn fields(condition: &str, mutual: bool) -> Vec<ConfigOption> {
+    pub fn fields(condition: &str, mutual: bool) -> Vec<Field> {
         let describe = |text: &str| {
             if condition.is_empty() {
                 text.to_owned()
@@ -270,9 +270,9 @@ impl ClientTls {
                 format!("{text} {condition}")
             }
         };
-        let mut fields = vec![ConfigOption::new(
+        let mut fields = vec![Field::new(
             CA_PEM,
-            ConfigType::String,
+            ValueType::String,
             false,
             &describe(
                 "PEM CA certificates trusted in addition to the default roots when verifying \
@@ -280,9 +280,9 @@ impl ClientTls {
             ),
         )];
         if mutual {
-            fields.push(ConfigOption::new(
+            fields.push(Field::new(
                 CLIENT_CERTIFICATE_PEM,
-                ConfigType::String,
+                ValueType::String,
                 false,
                 &describe(&format!(
                     "PEM client certificate chain presented for mutual TLS (at most 256 KiB). \
@@ -290,9 +290,9 @@ impl ClientTls {
                 )),
             ));
             fields.push(
-                ConfigOption::new(
+                Field::new(
                     CLIENT_PRIVATE_KEY_PEM,
-                    ConfigType::String,
+                    ValueType::String,
                     false,
                     &describe(&format!(
                         "PEM private key (PKCS#8, PKCS#1 or SEC1) of {CLIENT_CERTIFICATE_PEM}."
@@ -637,7 +637,7 @@ mod tests {
 
     #[test]
     fn fields_and_changes_use_one_set_of_names() {
-        let names = |fields: Vec<ConfigOption>| {
+        let names = |fields: Vec<Field>| {
             fields
                 .iter()
                 .map(|field| field.name().to_owned())

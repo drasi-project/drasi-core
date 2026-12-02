@@ -14,10 +14,10 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::{
-    BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, ConfigDefinition, CreateRequest,
-    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, QuiescentBootstrapProvider,
-    ServedSource, SubscriberScope,
+    config::Schema, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
+    BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
+    HostSourceProgress, PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource,
+    SubscriberScope,
 };
 use std::sync::Arc;
 
@@ -30,8 +30,8 @@ pub const BOOTSTRAP_LABEL: &str = "Bootstrap";
 
 /// The provider takes no configuration: the served source and stream come
 /// from the graph relation.
-pub(crate) fn definition() -> ConfigDefinition {
-    ConfigDefinition::try_new([]).expect("constant mock bootstrap configuration")
+pub(crate) fn definition() -> Schema {
+    Schema::new([])
 }
 
 /// Creates [`STANDARD_MOCK_BOOTSTRAP`] providers.
@@ -39,7 +39,7 @@ pub struct MockBootstrapFactory;
 
 impl BootstrapFactory for MockBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(STANDARD_MOCK_BOOTSTRAP, definition().schema())
+        BootstrapFactoryMetadata::new(STANDARD_MOCK_BOOTSTRAP, &definition())
     }
 
     /// A quiescent, unpaired provider in the namespace of the source it is

@@ -44,21 +44,26 @@ pub struct Factory;
 
 impl sdk::Factory for Factory {
     /// Every field described (fixture).
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: sdk::Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = sdk::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                sdk::config::PublishedDetails {
+                    fields: sdk::Factory::metadata(self)
+                        .configuration
+                        .fields
+                        .into_keys()
+                        .map(|name| {
+                            let details = sdk::config::PublishedFieldDetails {
+                                description: format!("Fixture field {name}."),
+                                ..Default::default()
+                            };
+                            (name, details)
+                        })
+                        .collect(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -72,9 +77,9 @@ impl sdk::Factory for Factory {
                 .expect("fixture identity"),
             role: ComponentRole::Reaction,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema::from_fields([
-                ("path", sdk::ConfigType::String, true),
-                ("panic_at", sdk::ConfigType::Integer, true),
+            configuration: sdk::config::PublishedSchema::from_fields([
+                ("path", sdk::config::ValueType::String, true),
+                ("panic_at", sdk::config::ValueType::Integer, true),
             ]),
             ports: vec![PortDescriptor::new(
                 PortId::try_new("in").expect("fixture port"),

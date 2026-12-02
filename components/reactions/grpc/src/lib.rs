@@ -56,14 +56,14 @@ impl Factory for GrpcReactionFactory {
         let config = GrpcReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        GrpcReactionConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        GrpcReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             NETWORK_GRPC_REACTION,
-            GrpcReactionConfig::definition().schema(),
+            &GrpcReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {

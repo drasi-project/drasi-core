@@ -248,8 +248,8 @@ pub struct Projection {
 
 impl OtelSourceConfig {
     /// The published configuration description.
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // The shared listener fields, with the single `port` replaced by one
         // port per protocol.
         let mut fields: Vec<Field> = shared::ingress_options(
@@ -285,8 +285,7 @@ impl OtelSourceConfig {
             Field::new("maxLogEvents", Integer, false, "Maximum live LogEvent nodes.").default(max_log_events()).minimum(1).maximum(MAX_CARDINALITY as u64),
             Field::new("rejectDerived", Boolean, false, "Drop records whose resource or attributes carry drasi.source.origin=derived, so exported Drasi output cannot loop back.").default(reject_derived()),
         ]);
-        ConfigDefinition::try_new(fields)
-            .unwrap_or_else(|error| unreachable!("constant OTel source configuration: {error}"))
+        Schema::new(fields)
     }
 
     /// Deserializes and validates a configuration.

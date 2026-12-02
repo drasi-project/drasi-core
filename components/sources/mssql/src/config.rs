@@ -7,7 +7,7 @@
 
 use anyhow::{Context, Result};
 use drasi_mssql_common::cdc::{definition, settings::*};
-use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::Value;
 
 const STREAM: &str = "stream";
@@ -56,15 +56,15 @@ impl SourceConfig {
 
 /// The published configuration: `stream` beside the shared settings
 /// options of `drasi_mssql_common::cdc::definition`.
-pub fn definition() -> ConfigDefinition {
-    let mut options = vec![ConfigOption::new(
+pub fn definition() -> Schema {
+    let mut options = vec![Field::new(
         STREAM,
-        ConfigType::String,
+        ValueType::String,
         true,
         "Output stream identifier carried by every emitted change.",
     )];
     options.extend(definition::options());
-    ConfigDefinition::try_new(options).expect("constant SQL Server source configuration")
+    Schema::new(options)
 }
 
 #[cfg(test)]
@@ -80,7 +80,7 @@ mod tests {
     fn round_trips_with_defaults_and_published_defaults_agree() {
         let config = SourceConfig::from_value(&base()).unwrap();
         let value = config.to_value().unwrap();
-        let schema = definition().schema();
+        let schema = definition().published();
         schema.validate(&value).unwrap();
         assert_eq!(SourceConfig::from_value(&value).unwrap(), config);
         let details = definition().details();
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn password_is_the_only_top_level_secret() {
-        let schema = definition().schema();
+        let schema = definition().published();
         let secrets: Vec<_> = schema
             .fields
             .iter()

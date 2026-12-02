@@ -26,9 +26,9 @@ mod snapshot;
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
-    CreateRequest, ElementNamespace, HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
+    config::Field, config::Schema, config::ValueType, BootstrapCompletionKind, BootstrapFactory,
+    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, CreateRequest,
+    ElementNamespace, HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
     SubscriberScope,
 };
 use serde::Deserialize;
@@ -112,30 +112,30 @@ impl Configuration {
 }
 
 /// The published file-bootstrap configuration.
-pub fn file_definition() -> ConfigDefinition {
+pub fn file_definition() -> Schema {
     let integer = |name: &str, description: &str, default: u64| {
-        ConfigOption::new(name, ConfigType::Integer, false, description)
+        Field::new(name, ValueType::Integer, false, description)
             .default(default)
             .minimum(1)
     };
-    ConfigDefinition::try_new([
-        ConfigOption::new(
+    Schema::new([
+        Field::new(
             "path",
-            ConfigType::String,
+            ValueType::String,
             true,
             "Database file, opened read-only. It must exist.",
         ),
-        ConfigOption::new(
+        Field::new(
             "tables",
-            ConfigType::Array,
+            ValueType::Array,
             false,
             "Tables to read; empty reads every regular table. Must equal the served source's \
              selection (checked when the provider's edge binds); a query's labels narrow it.",
         )
         .default(json!([])),
-        ConfigOption::new(
+        Field::new(
             "tableKeys",
-            ConfigType::Array,
+            ValueType::Array,
             false,
             "Explicit keys, as {\"table\": \"name\", \"keyColumns\": [..]}. Must equal the served \
              source's keys (checked when the provider's edge binds).",
@@ -169,7 +169,6 @@ pub fn file_definition() -> ConfigDefinition {
             DEFAULT_SHUTDOWN_TIMEOUT_MS,
         ),
     ])
-    .expect("constant SQLite file bootstrap configuration")
 }
 
 pub fn plugin() -> Result<PluginDefinition> {
@@ -192,7 +191,7 @@ impl BootstrapFactory for SqliteSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(SQLITE_SNAPSHOT, file_definition().schema())
+            ..BootstrapFactoryMetadata::new(SQLITE_SNAPSHOT, &file_definition())
         }
     }
 

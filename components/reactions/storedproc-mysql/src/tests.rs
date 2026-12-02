@@ -104,7 +104,7 @@ fn factory_is_an_external_delivery_reaction_with_flat_published_configuration() 
         assert!(!fields[field].secret, "{field}");
     }
     assert!(!fields.contains_key("settings"));
-    let details = factory.configuration_details();
+    let details = factory.configuration().details();
     details.validate_schema(&metadata.configuration)?;
     Ok(())
 }
@@ -113,7 +113,7 @@ fn factory_is_an_external_delivery_reaction_with_flat_published_configuration() 
 fn configuration_round_trips_with_published_defaults() -> Result<()> {
     let factory = MySqlStoredProcFactory;
     let metadata = factory.metadata();
-    let details = factory.configuration_details();
+    let details = factory.configuration().details();
     let mut full = settings();
     full["sslMode"] = json!("require");
     full["onPermanentFailure"] = json!("skip");
@@ -360,8 +360,8 @@ impl Factory for MyFactory {
     fn metadata(&self) -> FactoryMetadata {
         MySqlStoredProcFactory.metadata()
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        MySqlStoredProcFactory.configuration_details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        MySqlStoredProcFactory.configuration()
     }
     fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
         Some(self)

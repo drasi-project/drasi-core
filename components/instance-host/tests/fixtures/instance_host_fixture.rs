@@ -15,21 +15,26 @@ struct Factory;
 
 impl sdk::Factory for Factory {
     /// Every field described (fixture).
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: sdk::Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = sdk::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                sdk::config::PublishedDetails {
+                    fields: sdk::Factory::metadata(self)
+                        .configuration
+                        .fields
+                        .into_keys()
+                        .map(|name| {
+                            let details = sdk::config::PublishedFieldDetails {
+                                description: format!("Fixture field {name}."),
+                                ..Default::default()
+                            };
+                            (name, details)
+                        })
+                        .collect(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -42,12 +47,18 @@ impl sdk::Factory for Factory {
             implementation: ImplementationIdentity::try_new("fixture/instance-host", "1").unwrap(),
             role: ComponentRole::Service,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema {
+            configuration: sdk::config::PublishedSchema {
                 fields: BTreeMap::from([
-                    ("mode".into(), field(sdk::ConfigType::String)),
-                    ("marker".into(), field(sdk::ConfigType::String)),
-                    ("start_delay_ms".into(), field(sdk::ConfigType::Integer)),
-                    ("stop_delay_ms".into(), field(sdk::ConfigType::Integer)),
+                    ("mode".into(), field(sdk::config::ValueType::String)),
+                    ("marker".into(), field(sdk::config::ValueType::String)),
+                    (
+                        "start_delay_ms".into(),
+                        field(sdk::config::ValueType::Integer),
+                    ),
+                    (
+                        "stop_delay_ms".into(),
+                        field(sdk::config::ValueType::Integer),
+                    ),
                 ]),
                 allow_additional: false,
                 conditions: Vec::new(),
@@ -81,8 +92,8 @@ impl sdk::Factory for Factory {
     }
 }
 
-fn field(value_type: sdk::ConfigType) -> sdk::ConfigField {
-    sdk::ConfigField {
+fn field(value_type: sdk::config::ValueType) -> sdk::config::PublishedField {
+    sdk::config::PublishedField {
         constraint: None,
         properties: None,
         items: None,

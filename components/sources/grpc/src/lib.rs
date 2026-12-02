@@ -67,11 +67,11 @@ impl Factory for GrpcSourceFactory {
             drasi_plugin_sdk::ProgressPersistence::Volatile,
         ))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        GrpcSourceConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        GrpcSourceConfig::definition()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(NETWORK_GRPC_SOURCE, GrpcSourceConfig::definition().schema())
+        FactoryMetadata::source(NETWORK_GRPC_SOURCE, &GrpcSourceConfig::definition())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![

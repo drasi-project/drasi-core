@@ -177,17 +177,13 @@ impl QueryViewProvider for QueryReader {
 struct QueryFactory(Mutation);
 
 impl Factory for QueryFactory {
-    fn configuration_details(&self) -> crate::ConfigDetails {
-        crate::ConfigDetails {
-            fields: [(
-                "outbox_capacity".to_string(),
-                crate::configuration::ConfigFieldDetails {
-                    description: "Retained output capacity.".into(),
-                    ..Default::default()
-                },
-            )]
-            .into(),
-        }
+    fn configuration(&self) -> crate::config::Schema {
+        crate::config::Schema::new([crate::config::Field::new(
+            "outbox_capacity",
+            crate::config::ValueType::Integer,
+            true,
+            "Retained output capacity.",
+        )])
     }
     fn describe(
         &self,
@@ -201,11 +197,7 @@ impl Factory for QueryFactory {
                 .unwrap(),
             role: ComponentRole::Transformer,
             configuration_version: 1,
-            configuration: crate::ConfigSchema::from_fields([(
-                "outbox_capacity",
-                crate::ConfigType::Integer,
-                true,
-            )]),
+            configuration: self.configuration().published(),
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
                 .into_iter()
                 .map(|(name, direction)| {

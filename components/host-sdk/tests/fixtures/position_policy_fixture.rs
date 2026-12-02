@@ -26,8 +26,11 @@ pub fn factories() -> Vec<Arc<dyn sdk::Factory>> {
 pub struct Factory(pub ComponentRole);
 
 impl sdk::Factory for Factory {
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        mode_details()
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            mode_details(),
+        )
     }
     fn describe(
         &self,
@@ -50,14 +53,14 @@ impl sdk::Factory for Factory {
             .expect("fixed position-policy fixture identity"),
             role: self.0,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema {
+            configuration: sdk::config::PublishedSchema {
                 fields: [(
                     "mode".into(),
-                    sdk::ConfigField {
+                    sdk::config::PublishedField {
                         constraint: None,
                         properties: None,
                         items: None,
-                        value_type: sdk::ConfigType::String,
+                        value_type: sdk::config::ValueType::String,
                         required: true,
                         secret: false,
                     },
@@ -281,21 +284,26 @@ pub struct ReactionFactory(pub ReactionCompletion);
 
 impl sdk::Factory for ReactionFactory {
     /// Every field described (fixture).
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: sdk::Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = sdk::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                sdk::config::PublishedDetails {
+                    fields: sdk::Factory::metadata(self)
+                        .configuration
+                        .fields
+                        .into_keys()
+                        .map(|name| {
+                            let details = sdk::config::PublishedFieldDetails {
+                                description: format!("Fixture field {name}."),
+                                ..Default::default()
+                            };
+                            (name, details)
+                        })
+                        .collect(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -464,11 +472,11 @@ impl sdk::PluginReaction for HandledReaction {
 }
 
 /// The fixture's one configuration field, described.
-pub fn mode_details() -> sdk::ConfigDetails {
-    sdk::ConfigDetails {
+pub fn mode_details() -> sdk::config::PublishedDetails {
+    sdk::config::PublishedDetails {
         fields: [(
             "mode".to_string(),
-            sdk::configuration::ConfigFieldDetails {
+            sdk::config::PublishedFieldDetails {
                 description: "Fixture behavior.".into(),
                 ..Default::default()
             },

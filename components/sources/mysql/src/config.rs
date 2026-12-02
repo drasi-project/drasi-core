@@ -13,7 +13,7 @@ use drasi_contracts::ComponentId;
 use drasi_mysql_common::replication::{
     definition, settings::*, MySqlConfig, MySqlOutput, MySqlRetention, MySqlSourceSettings,
 };
-use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use serde_json::{json, Value};
 
 /// Which of the four factories a configuration belongs to.
@@ -191,13 +191,13 @@ pub fn retention_from(value: &Value) -> Result<MySqlRetention> {
     }
 }
 
-fn string(name: &str, required: bool, description: &str) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::String, required, description)
+fn string(name: &str, required: bool, description: &str) -> Field {
+    Field::new(name, ValueType::String, required, description)
 }
 
 /// The published configuration for `mode`: `stream`, every shared settings
 /// option (`drasi_mysql_common::replication::definition`) and the mode fields.
-pub fn definition(mode: Mode) -> ConfigDefinition {
+pub fn definition(mode: Mode) -> Schema {
     let mut options = vec![string(
         STREAM,
         true,
@@ -211,7 +211,7 @@ pub fn definition(mode: Mode) -> ConfigDefinition {
                 .allowed([json!("server"), json!("untilProcessed")]),
         );
     }
-    ConfigDefinition::try_new(options).expect("constant MySQL source configuration")
+    Schema::new(options)
 }
 
 #[cfg(test)]
@@ -237,7 +237,7 @@ mod tests {
         for mode in MODES {
             let config = SourceConfig::from_value(mode, &base(mode)).unwrap();
             let value = config.to_value().unwrap();
-            definition(mode).schema().validate(&value).unwrap();
+            definition(mode).published().validate(&value).unwrap();
             definition(mode).details().validate(&value).unwrap();
             assert_eq!(SourceConfig::from_value(mode, &value).unwrap(), config);
             for (field, foreign) in [
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn only_the_password_and_client_key_are_secret() {
         for mode in MODES {
-            let schema = definition(mode).schema();
+            let schema = definition(mode).published();
             let secret: Vec<_> = schema
                 .fields
                 .iter()

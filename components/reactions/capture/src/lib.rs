@@ -37,14 +37,14 @@ impl Factory for CaptureReactionFactory {
         let configuration = component::Configuration::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        component::configuration_definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        component::configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             STANDARD_CAPTURE,
-            component::configuration_definition().schema(),
+            &component::configuration_definition(),
             ReactionCompletion::Handled,
         )
     }

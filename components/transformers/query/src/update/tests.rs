@@ -170,7 +170,7 @@ fn configuration_keys_are_camel_case_and_nested_unknown_keys_are_refused() -> an
     let factory = IndexedQueryFactory::default();
     let middleware = default_middleware_registry();
     let metadata = factory.metadata();
-    drasi_plugin_sdk::testing::ensure_camel_case_configuration(&metadata.configuration)?;
+    drasi_plugin_sdk::config::ensure_camel_case(&metadata.configuration)?;
     let accepted = request(
         &factory,
         json!({

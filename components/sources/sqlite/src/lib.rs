@@ -31,10 +31,10 @@ use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ConfigDetails, ControlSender, CreateRequest,
-    CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
-    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
-    SourceBootstrapProgress, UpdatePlanner, UpdateRequest,
+    lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
+    Factory, FactoryMetadata, HostServices, PluginDefinition, PluginSourceBootstrapCoordinator,
+    ServiceBindings, SourceBootstrapCoordination, SourceBootstrapProgress, UpdatePlanner,
+    UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -79,7 +79,7 @@ fn implementation(mode: Mode) -> &'static str {
 /// Factory metadata. The constants it uses are proven valid by
 /// `factory_metadata_constructs_without_database_io`.
 fn metadata(mode: Mode) -> FactoryMetadata {
-    FactoryMetadata::source(implementation(mode), config::definition(mode).schema())
+    FactoryMetadata::source(implementation(mode), &config::definition(mode))
         .with_ports(SqliteSource::ports(mode.output()))
         .with_capabilities(Capabilities {
             management: true,
@@ -214,8 +214,8 @@ impl Factory for SqliteSourceFactory {
     fn metadata(&self) -> FactoryMetadata {
         metadata(self.0)
     }
-    fn configuration_details(&self) -> ConfigDetails {
-        config::definition(self.0).details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        config::definition(self.0)
     }
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
         Some(self)

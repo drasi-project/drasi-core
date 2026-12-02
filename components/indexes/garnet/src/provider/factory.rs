@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;
 use drasi_core::{graph::IndexProvider, interface::StorageDurability};
 use drasi_plugin_sdk::{
-    ConfigDefinition, ConfigOption, ConfigType, IndexProviderFactory, IndexProviderRequest,
+    config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
     PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
 };
 use serde_json::Value;
@@ -40,25 +40,25 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
     )
 }
 
-fn configuration() -> anyhow::Result<ConfigDefinition> {
-    ConfigDefinition::try_new([
-        ConfigOption::new(
+fn configuration() -> Schema {
+    Schema::new([
+        Field::new(
             "connectionString",
-            ConfigType::String,
+            ValueType::String,
             true,
             "Redis or Garnet connection URL, such as redis://host:6379. It may contain a \
              password, so supply it through a reference.",
         ),
-        ConfigOption::new(
+        Field::new(
             "enableArchive",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Keep the archive index for point-in-time queries.",
         )
         .default(Value::from(false)),
-        ConfigOption::new(
+        Field::new(
             "durability",
-            ConfigType::String,
+            ValueType::String,
             false,
             "The failures committed data survives, as the server's persistence and eviction \
              configuration guarantees: processRestart (a Drasi restart; the server keeps the \
@@ -104,7 +104,7 @@ impl IndexProviderFactory for GarnetIndexesFactory {
                 .expect("valid Garnet index provider identity"),
             ProviderCategory::Index,
             CONFIGURATION_VERSION,
-            &configuration().expect("valid Garnet index configuration"),
+            &configuration(),
         )
     }
 

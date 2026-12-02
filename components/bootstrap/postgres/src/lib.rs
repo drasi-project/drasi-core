@@ -79,7 +79,7 @@ impl BootstrapFactory for PostgresSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, snapshot::definition().schema())
+            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, &snapshot::definition())
         }
     }
 
@@ -221,8 +221,8 @@ mod tests {
     #[test]
     fn standalone_configuration_is_flat_camel_case_with_published_defaults() -> Result<()> {
         let definition = definition();
-        let schema = definition.schema();
-        drasi_plugin_sdk::testing::ensure_camel_case_configuration(&schema)?;
+        let schema = definition.published();
+        drasi_plugin_sdk::config::ensure_camel_case(&schema)?;
         let minimal = serde_json::json!({"database": "db", "user": "reader", "tables": ["items"]});
         let parsed = serde_json::to_value(PostgresBootstrapConfig::from_value(&minimal)?)?;
         for (name, field) in definition.details().fields {
@@ -230,10 +230,10 @@ mod tests {
                 assert_eq!(parsed.get(&name), Some(&default), "{name}");
             }
         }
-        let shared = drasi_plugin_sdk::ConfigDefinition::try_new(
+        let shared = drasi_plugin_sdk::config::Schema::new(
             drasi_postgres_common::replication::definition::options(),
-        )?
-        .schema();
+        )
+        .published();
         for name in [
             "host",
             "port",

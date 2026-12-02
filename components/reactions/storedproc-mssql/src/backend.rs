@@ -15,7 +15,7 @@ use crate::{
 use anyhow::{ensure, Result};
 use drasi_contracts::ReactionOutputs;
 use drasi_mssql_common::sql::RenderedCommand;
-use drasi_plugin_sdk::{update_planning::BoundaryPlanner, ConfigDefinition, Credentials};
+use drasi_plugin_sdk::{config::Schema, update_planning::BoundaryPlanner, Credentials};
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::{Settings, StoredProcBackend};
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -34,7 +34,7 @@ impl StoredProcBackend for MsSql {
     const IMPLEMENTATION: &'static str = MSSQL_STOREDPROC;
     const PLACEHOLDER: Placeholder = Placeholder::AtP;
 
-    fn definition() -> ConfigDefinition {
+    fn definition() -> Schema {
         MsSqlStoredProcConfig::definition()
     }
 

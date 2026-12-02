@@ -172,17 +172,13 @@ struct ProbeFactory {
     options: Options,
 }
 
-fn value_details() -> crate::ConfigDetails {
-    crate::ConfigDetails {
-        fields: [(
-            "value".to_string(),
-            crate::configuration::ConfigFieldDetails {
-                description: "Test value.".into(),
-                ..Default::default()
-            },
-        )]
-        .into(),
-    }
+fn value_configuration() -> crate::config::Schema {
+    crate::config::Schema::new([crate::config::Field::new(
+        "value",
+        crate::config::ValueType::Integer,
+        true,
+        "Test value.",
+    )])
 }
 
 impl crate::UpdatePlanner for ProbeFactory {
@@ -235,11 +231,7 @@ impl Factory for ProbeFactory {
             implementation: ImplementationIdentity::try_new("fixture/lifecycle", "1").unwrap(),
             role: self.options.role,
             configuration_version: 1,
-            configuration: crate::ConfigSchema::from_fields([(
-                "value",
-                crate::ConfigType::Integer,
-                true,
-            )]),
+            configuration: value_configuration().published(),
             ports: directions
                 .into_iter()
                 .map(|(name, direction)| {
@@ -282,8 +274,8 @@ impl Factory for ProbeFactory {
         }
     }
 
-    fn configuration_details(&self) -> crate::ConfigDetails {
-        value_details()
+    fn configuration(&self) -> crate::config::Schema {
+        value_configuration()
     }
 
     fn update_planner(&self) -> Option<&dyn crate::UpdatePlanner> {

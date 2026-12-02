@@ -7,24 +7,24 @@
 
 use super::settings::*;
 use drasi_network_common::client_tls::ClientTls;
-use drasi_plugin_sdk::{ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::ValueType};
 use serde_json::json;
 
-fn string(name: &str, required: bool, description: &str) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::String, required, description)
+fn string(name: &str, required: bool, description: &str) -> Field {
+    Field::new(name, ValueType::String, required, description)
 }
 
-fn integer(name: &str, description: &str, default: u64, minimum: i64) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::Integer, false, description)
+fn integer(name: &str, description: &str, default: u64, minimum: i64) -> Field {
+    Field::new(name, ValueType::Integer, false, description)
         .default(default)
         .minimum(minimum)
 }
 
 /// Every [`PostgresTransactionConfig`] option.
-pub fn options() -> Vec<ConfigOption> {
+pub fn options() -> Vec<Field> {
     vec![
         string("host", false, "PostgreSQL host name or address.").default("localhost"),
-        ConfigOption::new("port", ConfigType::Integer, false, "PostgreSQL port.")
+        Field::new("port", ValueType::Integer, false, "PostgreSQL port.")
             .default(DEFAULT_PORT)
             .minimum(1)
             .maximum(65_535),
@@ -33,9 +33,9 @@ pub fn options() -> Vec<ConfigOption> {
         string("password", false, "Login password. A secret reference; omit when the host supplies activation credentials.").secret(),
         crate::config::TlsMode::option(crate::config::default_tls_mode(), ""),
         string("publication", true, "Publication to stream. It must publish insert, update and delete, and must not publish truncate; a TRUNCATE of a selected table published later fails the source."),
-        ConfigOption::new("tables", ConfigType::Array, false, "Tables to emit as schema.table (public may be omitted). Empty emits every publication table; a table added to the publication later then stops the source with a schema-change error.")
+        Field::new("tables", ValueType::Array, false, "Tables to emit as schema.table (public may be omitted). Empty emits every publication table; a table added to the publication later then stops the source with a schema-change error.")
             .default(json!([])),
-        ConfigOption::new("tableKeys", ConfigType::Array, false, "Explicit keys, as {\"table\": \"schema.table\", \"keyColumns\": [..]}, for tables without a usable primary key. The replica identity must carry the key columns.")
+        Field::new("tableKeys", ValueType::Array, false, "Explicit keys, as {\"table\": \"schema.table\", \"keyColumns\": [..]}, for tables without a usable primary key. The replica identity must carry the key columns.")
             .default(json!([])),
         string("slotOwnership", false, "managed: the source creates its replication slot on first start and drops it on erasing removal; the name is derived from the graph and source identifiers. external: an operator owns slotName and the source never creates or drops it.")
             .default("managed")
@@ -48,11 +48,11 @@ pub fn options() -> Vec<ConfigOption> {
         integer("maxProtocolBytes", "Largest PostgreSQL protocol message or catalog result accepted, in bytes.", DEFAULT_MAX_PROTOCOL_BYTES as u64, 64),
         integer("ioTimeoutMs", "Deadline for connecting, catalog queries, feedback writes and each start.", DEFAULT_IO_TIMEOUT_MS, 1),
         integer("feedbackIntervalMs", "Interval between standby status messages. Keep it below the server's wal_sender_timeout (60 s by default); paused sources rely on it to stay connected.", DEFAULT_FEEDBACK_INTERVAL_MS, 1),
-        ConfigOption::new("reconnectBudgetMs", ConfigType::Integer, false, "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.")
+        Field::new("reconnectBudgetMs", ValueType::Integer, false, "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.")
             .default(DEFAULT_RECONNECT_BUDGET_MS)
             .minimum(0)
             .maximum(MAX_RECONNECT_BUDGET_MS),
-        ConfigOption::new("stoppedHistoryLimitBytes", ConfigType::Integer, false, "While every subscriber is stopped, the WAL the slot keeps behind the server's WAL end, in bytes. Beyond it the source releases the oldest WAL, and a subscriber that returns behind the release takes a new snapshot (AutoReset) or fails (Strict). While any subscriber runs, its position bounds the slot instead.")
+        Field::new("stoppedHistoryLimitBytes", ValueType::Integer, false, "While every subscriber is stopped, the WAL the slot keeps behind the server's WAL end, in bytes. Beyond it the source releases the oldest WAL, and a subscriber that returns behind the release takes a new snapshot (AutoReset) or fails (Strict). While any subscriber runs, its position bounds the slot instead.")
             .default(DEFAULT_STOPPED_HISTORY_LIMIT_BYTES)
             .minimum(0),
     ]
@@ -63,7 +63,7 @@ pub fn options() -> Vec<ConfigOption> {
 
 /// The client TLS options ([`ClientTls`]), shared with the standalone
 /// snapshot.
-pub fn tls_options() -> Vec<ConfigOption> {
+pub fn tls_options() -> Vec<Field> {
     ClientTls::fields(
         "The default roots are the system roots. A client certificate requires an sslMode \
          other than disable.",
@@ -74,15 +74,15 @@ pub fn tls_options() -> Vec<ConfigOption> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_plugin_sdk::ConfigDefinition;
+    use drasi_plugin_sdk::config::Schema;
 
     #[test]
     fn options_describe_exactly_the_settings_and_their_defaults() {
-        let definition = ConfigDefinition::try_new(options()).unwrap();
+        let definition = Schema::new(options());
         let minimal = json!({"database": "app", "user": "u", "publication": "p"});
         let parsed: PostgresTransactionConfig = serde_json::from_value(minimal.clone()).unwrap();
         let exposed = serde_json::to_value(&parsed).unwrap();
-        let schema = definition.schema();
+        let schema = definition.published();
         for name in exposed.as_object().unwrap().keys() {
             assert!(schema.fields.contains_key(name), "{name} is published");
         }

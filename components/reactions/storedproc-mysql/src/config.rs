@@ -323,12 +323,12 @@ fn default_ssl_mode() -> TlsMode {
 }
 
 /// Field descriptions, defaults and ranges published to hosts.
-pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+pub fn definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     use serde_json::json;
     let template = "An object with optional added, updated and deleted entries, each {\"template\": \"CALL proc({{param after.id}})\"}. Every value must use {{param <path>}}, which binds a positional ? parameter; plain {{x}}, raw {{{x}}}, {{json x}}, partials and decorators are rejected. if, unless, each and with may select or exclude a command.";
     // Constant declarations; `metadata_is_valid` proves they are accepted.
-    ConfigDefinition::try_new([
+    Schema::new([
         Field::new("host", String, false, "MySQL server host name or address. TLS verifies the certificate against this name.").default("localhost"),
         Field::new("port", Integer, false, "MySQL server port.").default(DEFAULT_PORT).minimum(1).maximum(65_535),
         Field::new("database", String, true, "Database that holds the procedures and the delivery progress table (letters, digits and underscores).").default_description("Required; no default."),
@@ -353,7 +353,6 @@ pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
         "The default roots are the system roots. Requires sslMode require.",
         true,
     )))
-    .expect("constant MySQL stored-procedure configuration")
 }
 
 #[cfg(test)]

@@ -7,25 +7,25 @@
 
 use super::settings::*;
 use drasi_network_common::client_tls::{ClientTls, ServerVerification, TlsMode};
-use drasi_plugin_sdk::{ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::ValueType};
 use serde_json::json;
 
-fn string(name: &str, required: bool, description: &str) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::String, required, description)
+fn string(name: &str, required: bool, description: &str) -> Field {
+    Field::new(name, ValueType::String, required, description)
 }
 
-fn integer(name: &str, description: &str, default: u64, minimum: i64) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::Integer, false, description)
+fn integer(name: &str, description: &str, default: u64, minimum: i64) -> Field {
+    Field::new(name, ValueType::Integer, false, description)
         .default(default)
         .minimum(minimum)
 }
 
 /// Every [`MySqlSourceSettings`] option, used by the source factories and
 /// the bootstrap providers.
-pub fn options() -> Vec<ConfigOption> {
+pub fn options() -> Vec<Field> {
     vec![
         string("host", false, "MySQL host name or address.").default("localhost"),
-        ConfigOption::new("port", ConfigType::Integer, false, "MySQL port.")
+        Field::new("port", ValueType::Integer, false, "MySQL port.")
             .default(DEFAULT_PORT)
             .minimum(1)
             .maximum(65_535),
@@ -34,21 +34,21 @@ pub fn options() -> Vec<ConfigOption> {
         string("password", false, "Login password. A secret reference; omit when the host supplies activation credentials.").secret(),
         TlsMode::option(default_tls_mode(), "tlsVerify weakens the check explicitly."),
         ServerVerification::option(),
-        ConfigOption::new("serverId", ConfigType::Integer, false, "Replica server ID used for the binlog dump. Must be unique among the server's replicas.")
+        Field::new("serverId", ValueType::Integer, false, "Replica server ID used for the binlog dump. Must be unique among the server's replicas.")
             .minimum(1)
             .maximum(u64::from(u32::MAX))
             .default_description("derived from the component ID"),
         integer("heartbeatIntervalMs", "Heartbeat period requested from the server. No event or heartbeat for three periods (at least ioTimeoutMs) is a dead connection.", DEFAULT_HEARTBEAT_INTERVAL_MS, 1),
-        ConfigOption::new("tables", ConfigType::Array, false, "Tables to capture. Empty captures every supported base table and skips (with a warning) tables it cannot capture.")
+        Field::new("tables", ValueType::Array, false, "Tables to capture. Empty captures every supported base table and skips (with a warning) tables it cannot capture.")
             .default(json!([])),
-        ConfigOption::new("tableKeys", ConfigType::Array, false, "Explicit keys, as {\"table\": \"name\", \"keyColumns\": [..]}, for tables without a usable primary key. Positional factories use @N column offsets.")
+        Field::new("tableKeys", ValueType::Array, false, "Explicit keys, as {\"table\": \"name\", \"keyColumns\": [..]}, for tables without a usable primary key. Positional factories use @N column offsets.")
             .default(json!([])),
         string("startFrom", false, "Where streaming starts before the first checkpoint: end, beginning, gtid (startGtidSet), position (startBinlogFile and startBinlogPosition) or snapshot (a coordinated bootstrap).")
             .default("end")
             .allowed([json!("end"), json!("beginning"), json!("gtid"), json!("position"), json!("snapshot")]),
         string("startGtidSet", false, "GTID set for startFrom gtid."),
         string("startBinlogFile", false, "Binary log file for startFrom position."),
-        ConfigOption::new("startBinlogPosition", ConfigType::Integer, false, "Offset in startBinlogFile for startFrom position (at least 4).")
+        Field::new("startBinlogPosition", ValueType::Integer, false, "Offset in startBinlogFile for startFrom position (at least 4).")
             .minimum(4)
             .maximum(u64::from(u32::MAX)),
         integer("snapshotLockTimeoutMs", "Longest wait for FLUSH TABLES WITH READ LOCK while a coordinated snapshot establishes its view.", DEFAULT_SNAPSHOT_LOCK_TIMEOUT_MS, 1),
@@ -57,7 +57,7 @@ pub fn options() -> Vec<ConfigOption> {
         integer("maxTransactionDurationMs", "Deadline for assembling and publishing one source transaction.", DEFAULT_MAX_TRANSACTION_DURATION_MS, 1),
         integer("maxProtocolBytes", "Largest MySQL packet, binlog event or catalog result accepted, in bytes. Also bounds the pause buffer.", DEFAULT_MAX_PROTOCOL_BYTES as u64, 256),
         integer("ioTimeoutMs", "Deadline for connecting, catalog queries and each packet exchange; also bounds connection setup during start.", DEFAULT_IO_TIMEOUT_MS, 1),
-        ConfigOption::new("reconnectBudgetMs", ConfigType::Integer, false, "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.")
+        Field::new("reconnectBudgetMs", ValueType::Integer, false, "Total time to keep reconnecting, with jittered exponential backoff, after a transport failure. 0 disables reconnection.")
             .default(DEFAULT_RECONNECT_BUDGET_MS)
             .minimum(0)
             .maximum(MAX_RECONNECT_BUDGET_MS),
@@ -75,7 +75,7 @@ pub fn options() -> Vec<ConfigOption> {
 mod tests {
     use super::*;
     use crate::replication::MySqlSourceSettings;
-    use drasi_plugin_sdk::ConfigDefinition;
+    use drasi_plugin_sdk::config::Schema;
 
     #[test]
     fn options_describe_exactly_the_settings_and_their_defaults() {
@@ -88,9 +88,9 @@ mod tests {
         settings.start_binlog_file = Some("x".into());
         settings.start_binlog_position = Some(4);
         let serialized = serde_json::to_value(&settings).unwrap();
-        let definition = ConfigDefinition::try_new(options()).unwrap();
+        let definition = Schema::new(options());
         assert!(definition
-            .schema()
+            .published()
             .fields
             .keys()
             .eq(serialized.as_object().unwrap().keys()));

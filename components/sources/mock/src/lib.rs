@@ -39,9 +39,9 @@ pub use generator::{
 
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ComponentDescription, ConfigDetails,
-    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, OutputDescription,
-    PluginDefinition, ProgressPersistence, ServiceBindings, UpdatePlanner, UpdateRequest,
+    lifecycle::Assessment, Capabilities, Component, ComponentDescription, ControlSender,
+    CreateRequest, CreatedComponent, Factory, FactoryMetadata, OutputDescription, PluginDefinition,
+    ProgressPersistence, ServiceBindings, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -83,12 +83,12 @@ impl Factory for MockSourceFactory {
         ))
     }
 
-    fn configuration_details(&self) -> ConfigDetails {
-        config::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        config::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(STANDARD_MOCK, config::definition().schema()).with_capabilities(
+        FactoryMetadata::source(STANDARD_MOCK, &config::definition()).with_capabilities(
             Capabilities {
                 // Only injection uses the control channel.
                 control: cfg!(test),

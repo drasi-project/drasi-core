@@ -83,14 +83,14 @@ impl Factory for HttpReactionFactory {
         let config = HttpReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        HttpReactionConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        HttpReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             NETWORK_HTTP_REACTION,
-            HttpReactionConfig::definition().schema(),
+            &HttpReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
@@ -142,14 +142,14 @@ impl Factory for HttpDeliveryReactionFactory {
             config.on_permanent_failure,
         ))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        HttpDeliveryConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        HttpDeliveryConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             NETWORK_HTTP_DELIVERY,
-            HttpDeliveryConfig::definition().schema(),
+            &HttpDeliveryConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {

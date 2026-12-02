@@ -63,8 +63,8 @@ pub struct GrpcSourceConfig {
 }
 
 impl GrpcSourceConfig {
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         let mut fields = shared::ingress_options(
             port(),
             message_bytes(),
@@ -75,8 +75,7 @@ impl GrpcSourceConfig {
             Field::new("maxConcurrentStreams", Integer, false, "Maximum simultaneously open streaming RPCs (StreamEvents), separate from unary request slots.").default(max_concurrent_streams()).minimum(1).maximum(MAX_CONCURRENT_STREAMS as u64),
             Field::new("streamIdleTimeoutMs", Integer, false, "A streaming RPC that sends no message for this many milliseconds is closed.").default(stream_idle_timeout_ms()).minimum(1),
         ]);
-        ConfigDefinition::try_new(fields)
-            .unwrap_or_else(|error| unreachable!("constant gRPC source configuration: {error}"))
+        Schema::new(fields)
     }
 
     pub fn from_value(value: Value) -> Result<Self> {

@@ -193,9 +193,9 @@ impl LogReactionConfig {
     }
 
     /// The published field definitions, defaults and nested schemas.
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
-        ConfigDefinition::try_new([
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+        Schema::new([
             Field::new(
                 "outputs",
                 Object,
@@ -273,7 +273,6 @@ impl LogReactionConfig {
             .default("fallback"),
             Field::on_permanent_failure(),
         ])
-        .unwrap_or_else(|error| unreachable!("constant log reaction configuration: {error}"))
     }
 }
 

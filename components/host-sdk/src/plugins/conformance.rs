@@ -29,9 +29,10 @@ use drasi_lib::graph::{
     ResumeContext, StartContext, StopContext,
 };
 use drasi_plugin_sdk::{
+    config::PublishedDetails,
     lifecycle::UpdateBoundary,
     testing::{ConformanceTarget, LifecycleSubject, ReactionSubject, SourceSubject},
-    ConfigDetails, FactoryMetadata, UpdateRequest,
+    FactoryMetadata, UpdateRequest,
 };
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
@@ -77,7 +78,7 @@ impl ConformanceTarget for LoadedTarget {
     fn metadata(&self) -> FactoryMetadata {
         self.factory.metadata().clone()
     }
-    fn configuration_details(&self) -> Option<ConfigDetails> {
+    fn configuration_details(&self) -> Option<PublishedDetails> {
         self.factory.configuration_details().cloned()
     }
     fn supports_update_planning(&self) -> bool {

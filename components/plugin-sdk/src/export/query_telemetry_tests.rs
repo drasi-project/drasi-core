@@ -11,21 +11,8 @@ use drasi_contracts::{
 struct QueryFactory(bool);
 
 impl Factory for QueryFactory {
-    fn configuration_details(&self) -> crate::ConfigDetails {
-        crate::ConfigDetails {
-            fields: Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = crate::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> crate::config::Schema {
+        crate::config::Schema::new([])
     }
     fn describe(
         &self,

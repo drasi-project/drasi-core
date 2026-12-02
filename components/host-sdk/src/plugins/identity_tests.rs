@@ -146,7 +146,7 @@ impl sdk::IdentityProviderFactory for ControlledFactory {
             ImplementationIdentity::try_new("test/controlled-identity", "1").unwrap(),
             sdk::ProviderCategory::Identity,
             1,
-            &sdk::ConfigDefinition::try_new([]).unwrap(),
+            &sdk::config::Schema::new([]),
         )
     }
     fn create(

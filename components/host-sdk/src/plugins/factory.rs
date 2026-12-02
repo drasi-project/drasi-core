@@ -20,9 +20,9 @@ use std::{collections::BTreeMap, sync::Arc};
 /// nested values and refuses literals at nested secret (`writeOnly`)
 /// positions.
 pub fn runtime_configuration_schema(
-    schema: &drasi_plugin_sdk::ConfigSchema,
+    schema: &drasi_plugin_sdk::config::PublishedSchema,
 ) -> ConfigurationSchema {
-    use drasi_plugin_sdk::ConfigType;
+    use drasi_plugin_sdk::config::ValueType;
     ConfigurationSchema {
         fields: schema
             .fields
@@ -40,14 +40,14 @@ pub fn runtime_configuration_schema(
                     Arc::from(name.as_str()),
                     ConfigurationField {
                         value_type: match field.value_type {
-                            ConfigType::Boolean => ConfigurationType::Boolean,
-                            ConfigType::Integer => ConfigurationType::Integer,
-                            ConfigType::String => ConfigurationType::String,
-                            ConfigType::ComponentId => ConfigurationType::ComponentId,
-                            ConfigType::ComponentName => ConfigurationType::ComponentName,
-                            ConfigType::Object => ConfigurationType::Object,
-                            ConfigType::Array => ConfigurationType::Array,
-                            ConfigType::Json => ConfigurationType::Json,
+                            ValueType::Boolean => ConfigurationType::Boolean,
+                            ValueType::Integer => ConfigurationType::Integer,
+                            ValueType::String => ConfigurationType::String,
+                            ValueType::ComponentId => ConfigurationType::ComponentId,
+                            ValueType::ComponentName => ConfigurationType::ComponentName,
+                            ValueType::Object => ConfigurationType::Object,
+                            ValueType::Array => ConfigurationType::Array,
+                            ValueType::Json => ConfigurationType::Json,
                         },
                         required: field.required,
                         secret: field.secret,
@@ -81,7 +81,7 @@ pub struct PluginComponentFactory {
     telemetry_v4: Option<abi::telemetry::PluginTelemetryV4>,
     pub(super) query_authoring: std::sync::Mutex<Option<std::sync::Weak<dyn ComponentFactory>>>,
     metadata: FactoryMetadata,
-    configuration_details: Option<drasi_plugin_sdk::ConfigDetails>,
+    configuration_details: Option<drasi_plugin_sdk::config::PublishedDetails>,
     descriptor: FactoryDescriptor,
     port_formats: Option<PortFormatCatalogue>,
     raw: abi::FactoryHandle,
@@ -477,16 +477,16 @@ impl PluginComponentFactory {
     }
     pub(super) fn with_configuration_details(
         mut self,
-        details: Option<drasi_plugin_sdk::ConfigDetails>,
+        details: Option<drasi_plugin_sdk::config::PublishedDetails>,
     ) -> Self {
         self.configuration_details = details;
         self
     }
-    pub fn configuration_details(&self) -> Option<&drasi_plugin_sdk::ConfigDetails> {
+    pub fn configuration_details(&self) -> Option<&drasi_plugin_sdk::config::PublishedDetails> {
         self.configuration_details.as_ref()
     }
     pub fn configuration_schema(&self) -> serde_json::Value {
-        drasi_plugin_sdk::configuration::configuration_json_schema(
+        drasi_plugin_sdk::config::json_schema(
             &self.metadata.configuration,
             self.configuration_details(),
         )

@@ -67,16 +67,15 @@ impl StoredProcBackend for Memory {
     const IMPLEMENTATION: &'static str = "drasi.memory/storedproc";
     const PLACEHOLDER: Placeholder = Placeholder::Question;
 
-    fn definition() -> ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigOption as Field, ConfigType::*};
-        ConfigDefinition::try_new([
+    fn definition() -> Schema {
+        use drasi_plugin_sdk::{config::Field, config::ValueType::*};
+        Schema::new([
             Field::new("database", String, true, "Database."),
             Field::new("user", String, false, "User."),
             Field::new("outputs", Object, false, "Output aliases."),
             Field::new("template", String, true, "Command template."),
             Field::new("commandTimeoutMs", Integer, false, "Statement bound."),
         ])
-        .expect("constant definition")
     }
 
     fn parse(value: &Value, credentials_bound: bool) -> Result<Config> {

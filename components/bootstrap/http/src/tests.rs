@@ -244,14 +244,14 @@ fn camel_case_authentication_and_pagination_shapes_are_accepted() -> Result<()> 
 #[test]
 fn published_defaults_are_the_parsed_defaults() -> Result<()> {
     let definition = definition();
-    let schema = definition.schema();
+    let schema = definition.published();
     assert!(HttpBootstrapFactory
         .metadata()
         .configuration
         .fields
         .keys()
         .eq(schema.fields.keys()));
-    drasi_plugin_sdk::testing::ensure_camel_case_configuration(&schema)?;
+    drasi_plugin_sdk::config::ensure_camel_case(&schema)?;
     let parsed = serde_json::to_value(HttpBootstrapConfig::from_value(&configuration())?)?;
     for (name, details) in &definition.details().fields {
         if details.default.is_some() {

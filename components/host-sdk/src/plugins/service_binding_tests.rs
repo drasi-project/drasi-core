@@ -37,7 +37,7 @@ impl sdk::Factory for Factory {
                 .unwrap(),
             role: ComponentRole::Transformer,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema::default(),
+            configuration: sdk::config::PublishedSchema::default(),
             ports: vec![port(PortDirection::Input), port(PortDirection::Output)],
             completion: None,
             capabilities: sdk::Capabilities {
@@ -50,8 +50,11 @@ impl sdk::Factory for Factory {
             },
         }
     }
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails::default()
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            sdk::config::PublishedDetails::default(),
+        )
     }
     fn describe(
         &self,

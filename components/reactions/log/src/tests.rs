@@ -242,7 +242,7 @@ fn metadata_is_valid() -> Result<()> {
 
 #[test]
 fn published_defaults_match_the_parsed_defaults() -> Result<()> {
-    let details = LogReactionFactory.configuration_details();
+    let details = LogReactionFactory.configuration().details();
     details.validate_schema(&LogReactionFactory.metadata().configuration)?;
     let defaults = serde_json::to_value(LogReactionConfig::default())?;
     for (name, field) in &details.fields {

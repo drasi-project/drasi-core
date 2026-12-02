@@ -34,16 +34,16 @@ use drasi_contracts::{
     PortDirection, PortId, ReactionCompletion, ReactionOutputs,
 };
 use drasi_plugin_sdk::{
+    config::Schema,
     lifecycle::{
         nothing_to_do, ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext,
         LifecycleError, LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext,
         StopMode, UpdateBoundary,
     },
     update_planning::BoundaryPlanner,
-    ActivationCredentialContext, ApplyUpdateRequest, Capabilities, Component, ConfigDefinition,
-    ConfigDetails, ControlSender, CreateRequest, CreatedComponent, Credentials,
-    DeliveryReactionMode, Factory, FactoryMetadata, PluginComponent, PluginManagement,
-    UpdateRequest,
+    ActivationCredentialContext, ApplyUpdateRequest, Capabilities, Component, ControlSender,
+    CreateRequest, CreatedComponent, Credentials, DeliveryReactionMode, Factory, FactoryMetadata,
+    PluginComponent, PluginManagement, UpdateRequest,
 };
 use drasi_reaction_common::OperationType;
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -97,7 +97,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
     const PLACEHOLDER: Placeholder;
 
     /// The published configuration fields.
-    fn definition() -> ConfigDefinition;
+    fn definition() -> Schema;
     /// Deserializes and validates everything that does not depend on the
     /// incoming edges. `credentials_bound` tells whether the host binds
     /// activation credentials.
@@ -299,7 +299,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             B::IMPLEMENTATION,
-            B::definition().schema(),
+            &B::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {
@@ -320,8 +320,8 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
         })
     }
 
-    fn configuration_details(&self) -> ConfigDetails {
-        B::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        B::definition()
     }
 
     fn create(

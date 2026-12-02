@@ -65,11 +65,11 @@ pub struct HttpSourceConfig {
 /// The published `webhooks` object. Route authentication secrets are secret
 /// positions, so the Host resolves secret references there; mappings and
 /// CORS stay opaque objects (CONFIGURATION.md describes them).
-fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
-    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+fn webhooks_option() -> drasi_plugin_sdk::config::Field {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
     use serde_json::json;
     let behavior = || ["acceptAndLog", "acceptAndSkip", "reject"].map(|behavior| json!(behavior));
-    let signature = ConfigDefinition::try_new([
+    let signature = Schema::new([
         Field::new("type", String, true, "hmacSha1 or hmacSha256.")
             .allowed([json!("hmacSha1"), json!("hmacSha256")]),
         Field::new("secret", String, true, "The HMAC key.").secret(),
@@ -88,17 +88,15 @@ fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
         Field::new("encoding", String, false, "hex or base64.")
             .default(json!("hex"))
             .allowed([json!("hex"), json!("base64")]),
-    ])
-    .expect("constant webhook signature configuration");
-    let bearer = ConfigDefinition::try_new([Field::new(
+    ]);
+    let bearer = Schema::new([Field::new(
         "token",
         String,
         true,
         "The expected bearer token (the scheme is case-insensitive).",
     )
-    .secret()])
-    .expect("constant webhook bearer configuration");
-    let auth = ConfigDefinition::try_new([
+    .secret()]);
+    let auth = Schema::new([
         Field::object(
             "signature",
             false,
@@ -111,9 +109,8 @@ fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
             "A bearer token in the Authorization header.",
             bearer,
         ),
-    ])
-    .expect("constant webhook authentication configuration");
-    let route = ConfigDefinition::try_new([
+    ]);
+    let route = Schema::new([
         Field::new(
             "path",
             String,
@@ -146,9 +143,8 @@ fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
             true,
             "Payload-to-graph mappings (see CONFIGURATION.md).",
         ),
-    ])
-    .expect("constant webhook route configuration");
-    let webhooks = ConfigDefinition::try_new([
+    ]);
+    let webhooks = Schema::new([
         Field::new(
             "errorBehavior",
             String,
@@ -169,8 +165,7 @@ fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
             "Webhook routes.",
             Field::item(Object, "One route.").members(route),
         ),
-    ])
-    .expect("constant webhooks configuration");
+    ]);
     Field::object(
         "webhooks",
         false,
@@ -180,8 +175,8 @@ fn webhooks_option() -> drasi_plugin_sdk::ConfigOption {
 }
 
 impl HttpSourceConfig {
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         let mut fields = shared::ingress_options(
             port(),
             message_bytes(),
@@ -193,8 +188,7 @@ impl HttpSourceConfig {
             Field::new("adaptive", Object, false, &AdaptiveBatchSettings::field_description("Bounded prefetch in volatile mode using throughput tiers; each event remains a separate graph envelope. Not allowed with durable admission.", "ingressCapacity")),
             webhooks_option(),
         ]);
-        ConfigDefinition::try_new(fields)
-            .unwrap_or_else(|error| unreachable!("constant HTTP source configuration: {error}"))
+        Schema::new(fields)
     }
 
     pub fn from_value(value: Value) -> Result<Self> {

@@ -525,7 +525,7 @@ fn synthetic_join_validation_rejects_invalid_settings_at_construction() -> Resul
     let indexed = plugin_factory("drasi.query/indexed")?;
     assert_eq!(
         indexed.metadata().configuration.fields["joins"].value_type,
-        drasi_plugin_sdk::ConfigType::Array
+        drasi_plugin_sdk::config::ValueType::Array
     );
     let mut invalid = vec![json!(null), json!({}), json!([{}])];
     let mut duplicate = join_settings();

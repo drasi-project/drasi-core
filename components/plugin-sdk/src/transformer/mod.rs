@@ -66,9 +66,11 @@ pub use state::{MemoryState, MemoryTransaction};
 pub use update::{update_plan, validate_reconstruction};
 
 use crate::{
+    config::Field,
+    config::ValueType,
     wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
-    Capabilities, ComponentDescription, ConfigOption, ConfigType, HostProcessingContext,
-    OutputDescription, ProgressPersistence, ResourceDurability,
+    Capabilities, ComponentDescription, HostProcessingContext, OutputDescription,
+    ProgressPersistence, ResourceDurability,
 };
 
 /// The input port every stateful transformer reads.
@@ -327,53 +329,41 @@ impl Options {
 }
 
 /// The runtime's optional configuration fields, for a factory's schema.
-pub fn configuration_fields() -> [(&'static str, ConfigType, bool); 6] {
+pub fn configuration_fields() -> [Field; 6] {
     [
-        ("bootstrap", ConfigType::Boolean, false),
-        ("volatile", ConfigType::Boolean, false),
-        ("publication", ConfigType::String, false),
-        ("recovery", ConfigType::String, false),
-        ("resetConfiguration", ConfigType::Boolean, false),
-        ("outboxCapacity", ConfigType::Integer, false),
-    ]
-}
-
-/// The runtime's optional configuration fields with their documentation.
-pub fn configuration_options() -> [ConfigOption; 6] {
-    [
-        ConfigOption::new(
+        Field::new(
             "bootstrap",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Initialize state from the bound bootstrap provider or the connected input's current state.",
         ),
-        ConfigOption::new(
+        Field::new(
             "volatile",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Keep state in memory only; every initialization publishes a new output epoch.",
         ),
-        ConfigOption::new(
+        Field::new(
             "publication",
-            ConfigType::String,
+            ValueType::String,
             false,
             "Publication of state, output and input progress: atomic (default) or nonAtomic.",
         ),
-        ConfigOption::new(
+        Field::new(
             "recovery",
-            ConfigType::String,
+            ValueType::String,
             false,
             "Recovery policy for retained state that cannot be reused: strict (default) or autoReset.",
         ),
-        ConfigOption::new(
+        Field::new(
             "resetConfiguration",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Reset retained state when the configuration changed.",
         ),
-        ConfigOption::new(
+        Field::new(
             "outboxCapacity",
-            ConfigType::Integer,
+            ValueType::Integer,
             false,
             "Committed outputs retained for replay and restart delivery (default 1).",
         ),

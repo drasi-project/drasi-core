@@ -24,9 +24,9 @@ fn one() -> i64 {
     1
 }
 
-pub(super) fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
-    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
-    ConfigDefinition::try_new([
+pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+    Schema::new([
         Field::new("stream", String, true, "Nonempty output stream identifier."),
         Field::new(
             "field",
@@ -61,7 +61,6 @@ pub(super) fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
         )
         .default(counter_field()),
     ])
-    .expect("constant arithmetic configuration")
 }
 
 #[derive(Serialize, Deserialize)]
@@ -370,9 +369,7 @@ mod tests {
 
     #[test]
     fn configuration_keys_are_camel_case() -> anyhow::Result<()> {
-        drasi_plugin_sdk::testing::ensure_camel_case_configuration(
-            &configuration_definition().schema(),
-        )?;
+        drasi_plugin_sdk::config::ensure_camel_case(&configuration_definition().published())?;
         let parsed: Configuration = serde_json::from_value(
             serde_json::json!({"stream": "out/arithmetic", "counterProperty": "n"}),
         )?;

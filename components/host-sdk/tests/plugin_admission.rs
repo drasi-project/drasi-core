@@ -23,21 +23,26 @@ fn captured() -> &'static Mutex<Option<sdk::HostAdmission>> {
 struct Factory(bool);
 impl sdk::Factory for Factory {
     /// Every field described (fixture).
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: sdk::Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = sdk::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                sdk::config::PublishedDetails {
+                    fields: sdk::Factory::metadata(self)
+                        .configuration
+                        .fields
+                        .into_keys()
+                        .map(|name| {
+                            let details = sdk::config::PublishedFieldDetails {
+                                description: format!("Fixture field {name}."),
+                                ..Default::default()
+                            };
+                            (name, details)
+                        })
+                        .collect(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -51,7 +56,7 @@ impl sdk::Factory for Factory {
                 .expect("test implementation"),
             role: ComponentRole::Source,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema::default(),
+            configuration: sdk::config::PublishedSchema::default(),
             ports: vec![PortDescriptor::new(
                 PortId::try_new("out").expect("test port"),
                 PortDirection::Output,

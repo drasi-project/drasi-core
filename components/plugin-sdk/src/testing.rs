@@ -25,13 +25,14 @@
 //! the linked factory.
 
 use crate::{
+    config::PublishedDetails,
     lifecycle::{
         ApplyContext, Assessment, CancellationToken, DisposeContext, DisposeReason,
         InitializeContext, LifecycleErrorKind, LifecycleResult, OperationScope, PauseContext,
         ResumeContext, StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
     },
-    ApplyUpdateRequest, Component, ConfigDetails, ControlSender, CreateRequest, Factory,
-    FactoryMetadata, PluginComponent, PluginReaction, PluginSource, ServiceBindings, UpdateRequest,
+    ApplyUpdateRequest, Component, ControlSender, CreateRequest, Factory, FactoryMetadata,
+    PluginComponent, PluginReaction, PluginSource, ServiceBindings, UpdateRequest,
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
@@ -39,7 +40,7 @@ use drasi_contracts::{ComponentId, InputBinding, InputEnvelope};
 use serde_json::Value;
 use std::time::Duration;
 
-pub use crate::configuration::ensure_camel_case_configuration;
+use crate::config::ensure_camel_case;
 #[path = "testing_providers.rs"]
 mod providers;
 pub use providers::{identity_conformance, secret_store_conformance, ProviderUnderTest};
@@ -91,7 +92,7 @@ pub trait ReactionSubject: LifecycleSubject {
 /// Where conformance subjects come from: a linked factory or a loaded library.
 pub trait ConformanceTarget: Send + Sync {
     fn metadata(&self) -> FactoryMetadata;
-    fn configuration_details(&self) -> Option<ConfigDetails>;
+    fn configuration_details(&self) -> Option<PublishedDetails>;
     /// Whether the factory plans updates without an instance.
     fn supports_update_planning(&self) -> bool;
     /// The factory's boundary for `request`, or `None` when the change is
@@ -152,8 +153,8 @@ impl ConformanceTarget for LinkedTarget<'_> {
     fn metadata(&self) -> FactoryMetadata {
         self.0.metadata()
     }
-    fn configuration_details(&self) -> Option<ConfigDetails> {
-        Some(self.0.configuration_details())
+    fn configuration_details(&self) -> Option<PublishedDetails> {
+        Some(self.0.configuration().details())
     }
     fn supports_update_planning(&self) -> bool {
         self.0.update_planner().is_some()
@@ -653,7 +654,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
             .configuration_details()
             .context("production sources publish configuration details")?;
         details.validate_schema(&metadata.configuration)?;
-        ensure_camel_case_configuration(&metadata.configuration)?;
+        ensure_camel_case(&metadata.configuration)?;
         for configuration in configurations {
             let exposed = self.create(configuration.clone())?.configuration()?;
             ensure!(
@@ -736,7 +737,7 @@ impl<'a, T: ConformanceTarget> SourceConformance<'a, T> {
             UpdateBoundary::Replace => anyhow::bail!("Replace is not a retained-object update"),
         }
         let metadata = factory.metadata();
-        let details = factory.configuration_details();
+        let details = factory.configuration().details();
         let exposed = source.configuration()?;
         ensure!(
             details.equivalent_with_defaults(&metadata.configuration, &proposed, &exposed)?,
@@ -1087,7 +1088,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
             .configuration_details()
             .context("production reactions publish configuration details")?;
         details.validate_schema(&metadata.configuration)?;
-        ensure_camel_case_configuration(&metadata.configuration)?;
+        ensure_camel_case(&metadata.configuration)?;
         for configuration in configurations {
             let exposed = self.create(configuration.clone())?.configuration()?;
             ensure!(
@@ -1175,7 +1176,7 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
             UpdateBoundary::Replace => anyhow::bail!("Replace is not a retained-object update"),
         }
         let metadata = factory.metadata();
-        let details = factory.configuration_details();
+        let details = factory.configuration().details();
         let exposed = reaction.configuration()?;
         ensure!(
             details.equivalent_with_defaults(&metadata.configuration, &proposed, &exposed)?,
@@ -1191,20 +1192,20 @@ impl<'a, T: ConformanceTarget> ReactionConformance<'a, T> {
 
 #[cfg(test)]
 mod camel_case_tests {
-    use super::ensure_camel_case_configuration;
-    use crate::{ConfigSchema, ConfigType};
+    use crate::config::ensure_camel_case;
+    use crate::{config::PublishedSchema, config::ValueType};
 
     #[test]
     fn only_lower_camel_case_keys_pass() {
-        let good = ConfigSchema::from_fields([
-            ("host", ConfigType::String, true),
-            ("intervalMs", ConfigType::Integer, false),
-            ("tlsCaPem", ConfigType::String, false),
+        let good = PublishedSchema::from_fields([
+            ("host", ValueType::String, true),
+            ("intervalMs", ValueType::Integer, false),
+            ("tlsCaPem", ValueType::String, false),
         ]);
-        assert!(ensure_camel_case_configuration(&good).is_ok());
+        assert!(ensure_camel_case(&good).is_ok());
         for bad in ["interval_ms", "IntervalMs", "on-failure", "2fa"] {
-            let schema = ConfigSchema::from_fields([(bad, ConfigType::String, false)]);
-            assert!(ensure_camel_case_configuration(&schema).is_err(), "{bad}");
+            let schema = PublishedSchema::from_fields([(bad, ValueType::String, false)]);
+            assert!(ensure_camel_case(&schema).is_err(), "{bad}");
         }
     }
 }

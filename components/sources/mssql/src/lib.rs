@@ -30,8 +30,8 @@ use config::SourceConfig;
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities,
-    Component, ConfigDetails, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, HostServices, HostSourceProgress, PluginDefinition, ServiceBindings,
+    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
+    HostServices, HostSourceProgress, PluginDefinition, ServiceBindings,
     SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
@@ -130,7 +130,7 @@ impl Factory for MsSqlChangesFactory {
         )
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(MSSQL_CHANGES, config::definition().schema())
+        FactoryMetadata::source(MSSQL_CHANGES, &config::definition())
             .with_ports(MsSqlSource::ports())
             .with_capabilities(Capabilities {
                 management: true,
@@ -147,8 +147,8 @@ impl Factory for MsSqlChangesFactory {
                 ..Capabilities::default()
             })
     }
-    fn configuration_details(&self) -> ConfigDetails {
-        config::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        config::definition()
     }
 
     fn create(
@@ -245,7 +245,7 @@ mod tests {
         assert!(metadata.capabilities.services.source_progress);
         assert!(metadata.capabilities.services.activation_credentials);
         assert!(MsSqlChangesFactory.activation_credentials().is_some());
-        let details = MsSqlChangesFactory.configuration_details();
+        let details = MsSqlChangesFactory.configuration().details();
         details.validate_schema(&metadata.configuration)?;
         Ok(())
     }

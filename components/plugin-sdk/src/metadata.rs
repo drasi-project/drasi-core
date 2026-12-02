@@ -6,324 +6,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use drasi_contracts::{
-    BootstrapAcceptance, ComponentDescriptor, ComponentId, ComponentName, ComponentRole,
-    ComponentSemanticKind, ComponentUpdateMode, ImplementationIdentity, OutputProgress,
-    PluginIdentity, PortDescriptor, PortDirection, PortFormatAlternative, PortId, PortKind,
-    PortPrimaries, ReactionCompletion, SchemaDescriptor, BOOTSTRAP_INPUT_PORT,
-    BOOTSTRAP_OUTPUT_PORT,
+    BootstrapAcceptance, ComponentDescriptor, ComponentId, ComponentRole, ComponentSemanticKind,
+    ComponentUpdateMode, ImplementationIdentity, OutputProgress, PluginIdentity, PortDescriptor,
+    PortDirection, PortFormatAlternative, PortId, PortKind, PortPrimaries, ReactionCompletion,
+    SchemaDescriptor, BOOTSTRAP_INPUT_PORT, BOOTSTRAP_OUTPUT_PORT,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-use crate::abi;
+use crate::{abi, config::PublishedSchema};
 
 pub const TARGET: &str = env!("DRASI_COMPUTATION_TARGET");
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ConfigType {
-    Boolean,
-    Integer,
-    String,
-    ComponentId,
-    ComponentName,
-    Object,
-    Array,
-    Json,
-}
-
-impl ConfigType {
-    pub(crate) fn accepts(self, value: &Value) -> bool {
-        match self {
-            Self::Boolean => value.is_boolean(),
-            Self::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
-            Self::String => value.is_string(),
-            Self::ComponentId => value
-                .as_str()
-                .is_some_and(|text| ComponentId::try_new(text).is_ok()),
-            Self::ComponentName => value
-                .as_str()
-                .is_some_and(|text| ComponentName::try_new(text).is_ok()),
-            Self::Object => value.is_object(),
-            Self::Array => value.is_array(),
-            Self::Json => true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfigField {
-    pub value_type: ConfigType,
-    pub required: bool,
-    /// Host construction requires an unresolved secret reference, never a literal.
-    pub secret: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub constraint: Option<drasi_contracts::ConfigurationConstraint>,
-    /// The members of an object field. Secret members, at any depth, also
-    /// require secret references.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub properties: Option<Box<ConfigSchema>>,
-    /// The schema of every item of an array field, or of every member of an
-    /// object field that declares no `properties` (a map with arbitrary keys).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub items: Option<Box<ConfigField>>,
-}
-
-impl ConfigField {
-    /// A non-secret field without constraints or nested members.
-    pub fn new(value_type: ConfigType, required: bool) -> Self {
-        Self {
-            value_type,
-            required,
-            secret: false,
-            constraint: None,
-            properties: None,
-            items: None,
-        }
-    }
-
-    pub(crate) fn accepts(&self, value: &Value) -> bool {
-        self.check("", value).is_ok()
-    }
-
-    /// Check a literal value against the type, constraint and nested schemas.
-    fn check(&self, path: &str, value: &Value) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.value_type.accepts(value)
-                && self
-                    .constraint
-                    .as_ref()
-                    .is_none_or(|constraint| constraint.accepts(value)),
-            "configuration field {path} has an incompatible type"
-        );
-        if let (Some(properties), Some(object)) = (&self.properties, value.as_object()) {
-            properties.check_object(path, object)?;
-        }
-        if let Some(items) = &self.items {
-            if let Some(array) = value.as_array() {
-                for (index, item) in array.iter().enumerate() {
-                    items.check(&format!("{path}[{index}]"), item)?;
-                }
-            }
-            if let Some(object) = value.as_object() {
-                for (name, member) in object {
-                    items.check(&format!("{path}.{name}"), member)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Whether this field or any nested member is secret.
-    pub fn contains_secret(&self) -> bool {
-        self.secret
-            || self
-                .properties
-                .as_ref()
-                .is_some_and(|properties| properties.contains_secret())
-            || self
-                .items
-                .as_ref()
-                .is_some_and(|items| items.contains_secret())
-    }
-
-    fn validate_definition(&self, path: &str) -> anyhow::Result<()> {
-        if let Some(properties) = &self.properties {
-            anyhow::ensure!(
-                self.value_type == ConfigType::Object,
-                "configuration field {path} declares members but is not an object"
-            );
-            properties.validate_definition_at(path)?;
-        }
-        if let Some(items) = &self.items {
-            anyhow::ensure!(
-                self.value_type == ConfigType::Array
-                    || (self.value_type == ConfigType::Object && self.properties.is_none()),
-                "configuration field {path} declares items but is neither an array nor a map"
-            );
-            items.validate_definition(&format!("{path}[]"))?;
-        }
-        if self.properties.is_some() || self.items.is_some() {
-            drasi_contracts::ConfigurationConstraint::try_new(self.structure_schema()).map_err(
-                |error| {
-                    anyhow::anyhow!("configuration field {path} has an invalid structure: {error}")
-                },
-            )?;
-        }
-        Ok(())
-    }
-
-    /// The JSON Schema of this field's structure, without descriptions:
-    /// types, nested members, items, conditions and constraints. Secret
-    /// positions are `writeOnly`.
-    pub fn structure_schema(&self) -> Value {
-        crate::configuration::field_json_schema(self, None)
-    }
-}
-
-/// A conditional requirement: while `field` is present (and, when `values`
-/// is not empty, equal to one of them), every field in `require` must be
-/// present too.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfigCondition {
-    pub field: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub values: Vec<Value>,
-    pub require: Vec<String>,
-}
-
-impl ConfigCondition {
-    fn holds(&self, object: &serde_json::Map<String, Value>) -> bool {
-        object
-            .get(&self.field)
-            .is_some_and(|value| self.values.is_empty() || self.values.contains(value))
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfigSchema {
-    pub fields: BTreeMap<String, ConfigField>,
-    pub allow_additional: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub conditions: Vec<ConfigCondition>,
-}
-
-impl ConfigSchema {
-    /// Builds a closed schema with non-secret fields.
-    pub fn from_fields(fields: impl IntoIterator<Item = (&'static str, ConfigType, bool)>) -> Self {
-        Self {
-            fields: fields
-                .into_iter()
-                .map(|(name, value_type, required)| {
-                    (name.to_owned(), ConfigField::new(value_type, required))
-                })
-                .collect(),
-            allow_additional: false,
-            conditions: Vec::new(),
-        }
-    }
-
-    pub fn constrain(
-        &mut self,
-        field: &str,
-        constraint: drasi_contracts::ConfigurationConstraint,
-    ) -> anyhow::Result<()> {
-        self.fields
-            .get_mut(field)
-            .ok_or_else(|| anyhow::anyhow!("constraint names unknown configuration field {field}"))?
-            .constraint = Some(constraint);
-        Ok(())
-    }
-
-    /// Whether any field, at any depth, is secret.
-    pub fn contains_secret(&self) -> bool {
-        self.fields.values().any(ConfigField::contains_secret)
-    }
-
-    /// Check the declaration itself: nested members only on objects, items
-    /// only on arrays, and conditions naming declared fields.
-    pub fn validate_definition(&self) -> anyhow::Result<()> {
-        self.validate_definition_at("")
-    }
-
-    fn validate_definition_at(&self, path: &str) -> anyhow::Result<()> {
-        let member = |name: &str| {
-            if path.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{path}.{name}")
-            }
-        };
-        for (name, field) in &self.fields {
-            drasi_contracts::validate_identifier("configuration field", name)?;
-            field.validate_definition(&member(name))?;
-        }
-        for condition in &self.conditions {
-            for name in std::iter::once(&condition.field).chain(&condition.require) {
-                anyhow::ensure!(
-                    self.fields.contains_key(name),
-                    "configuration condition names unknown field {}",
-                    member(name)
-                );
-            }
-            anyhow::ensure!(
-                !condition.require.is_empty(),
-                "configuration condition on {} requires nothing",
-                member(&condition.field)
-            );
-            let field = &self.fields[&condition.field];
-            for value in &condition.values {
-                anyhow::ensure!(
-                    field.accepts(value),
-                    "configuration condition value has the wrong type for {}",
-                    member(&condition.field)
-                );
-            }
-        }
-        Ok(())
-    }
-
-    pub fn validate(&self, configuration: &Value) -> anyhow::Result<()> {
-        let object = configuration
-            .as_object()
-            .ok_or_else(|| anyhow::anyhow!("component configuration must be an object"))?;
-        for name in object.keys() {
-            drasi_contracts::validate_identifier("configuration field", name)?;
-        }
-        self.check_object("", object)
-    }
-
-    fn check_object(
-        &self,
-        path: &str,
-        object: &serde_json::Map<String, Value>,
-    ) -> anyhow::Result<()> {
-        let member = |name: &str| {
-            if path.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{path}.{name}")
-            }
-        };
-        for (name, field) in &self.fields {
-            anyhow::ensure!(
-                !field.required || object.contains_key(name),
-                "missing configuration field {}",
-                member(name)
-            );
-        }
-        for condition in &self.conditions {
-            if condition.holds(object) {
-                for name in &condition.require {
-                    anyhow::ensure!(
-                        object.contains_key(name),
-                        "configuration field {} is required when {} is set{}",
-                        member(name),
-                        member(&condition.field),
-                        if condition.values.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" to {}", object[&condition.field])
-                        }
-                    );
-                }
-            }
-        }
-        for (name, value) in object {
-            match self.fields.get(name) {
-                Some(field) => field.check(&member(name), value)?,
-                None => anyhow::ensure!(
-                    self.allow_additional,
-                    "unknown configuration field {}",
-                    member(name)
-                ),
-            }
-        }
-        Ok(())
-    }
-}
 
 /// Only implemented capabilities have fields. Unknown fields are rejected, not
 /// ignored. Optional query read semantics use the output-read extension; they
@@ -670,9 +362,9 @@ pub struct ProviderFactoryMetadata {
     /// The category protocol the factory implements.
     pub protocol_version: u32,
     pub configuration_version: u32,
-    pub configuration: ConfigSchema,
+    pub configuration: PublishedSchema,
     /// Every configuration field is described.
-    pub details: crate::ConfigDetails,
+    pub details: crate::config::PublishedDetails,
     /// Concurrent requests per provider, 1..=64.
     #[serde(default = "default_provider_concurrency")]
     pub max_concurrency: u32,
@@ -688,14 +380,14 @@ impl ProviderFactoryMetadata {
         implementation: ImplementationIdentity,
         category: ProviderCategory,
         configuration_version: u32,
-        configuration: &crate::ConfigDefinition,
+        configuration: &crate::config::Schema,
     ) -> Self {
         Self {
             implementation,
             category,
             protocol_version: category.protocol_version(),
             configuration_version,
-            configuration: configuration.schema(),
+            configuration: configuration.published(),
             details: configuration.details(),
             max_concurrency: default_provider_concurrency(),
             volatile: false,
@@ -729,7 +421,7 @@ impl ProviderFactoryMetadata {
             "only index providers declare volatile storage"
         );
         self.configuration.validate_definition()?;
-        crate::configuration::ensure_camel_case_configuration(&self.configuration)?;
+        crate::config::ensure_camel_case(&self.configuration)?;
         self.details.validate_schema(&self.configuration)?;
         if let Some(field) = self.details.undescribed_field(&self.configuration) {
             anyhow::bail!(
@@ -747,7 +439,7 @@ pub struct FactoryMetadata {
     pub implementation: ImplementationIdentity,
     pub role: ComponentRole,
     pub configuration_version: u32,
-    pub configuration: ConfigSchema,
+    pub configuration: PublishedSchema,
     pub ports: Vec<PortDescriptor>,
     pub completion: Option<ReactionCompletion>,
     pub capabilities: Capabilities,
@@ -776,15 +468,17 @@ fn graph_change_port(id: PortId, direction: PortDirection) -> PortDescriptor {
 }
 
 /// Metadata declarations. Each constructor declares version `1` of the
-/// implementation and of its configuration schema, the conventional
-/// graph-change ports and no capabilities; [`Self::with_capabilities`] and
-/// [`Self::with_ports`] replace those. The identity and ports are validated
-/// when the plugin definition is built.
+/// implementation and of its configuration schema, publishes the field/type
+/// contract of `configuration` (the factory's `Factory::configuration`), the
+/// conventional graph-change ports and no capabilities;
+/// [`Self::with_capabilities`] and [`Self::with_ports`] replace those. The
+/// identity, configuration and ports are validated when the plugin
+/// definition is built.
 impl FactoryMetadata {
     /// A source with one output port, `out`.
     pub fn source(
         implementation: impl Into<std::sync::Arc<str>>,
-        configuration: ConfigSchema,
+        configuration: &crate::config::Schema,
     ) -> Self {
         Self::declare(
             implementation,
@@ -799,7 +493,7 @@ impl FactoryMetadata {
     /// `completion` declares.
     pub fn reaction(
         implementation: impl Into<std::sync::Arc<str>>,
-        configuration: ConfigSchema,
+        configuration: &crate::config::Schema,
         completion: ReactionCompletion,
     ) -> Self {
         Self::declare(
@@ -814,7 +508,7 @@ impl FactoryMetadata {
     /// A transformer with one input port, `in`, and one output port, `out`.
     pub fn transformer(
         implementation: impl Into<std::sync::Arc<str>>,
-        configuration: ConfigSchema,
+        configuration: &crate::config::Schema,
     ) -> Self {
         Self::declare(
             implementation,
@@ -831,7 +525,7 @@ impl FactoryMetadata {
     fn declare(
         implementation: impl Into<std::sync::Arc<str>>,
         role: ComponentRole,
-        configuration: ConfigSchema,
+        configuration: &crate::config::Schema,
         ports: Vec<PortDescriptor>,
         completion: Option<ReactionCompletion>,
     ) -> Self {
@@ -839,7 +533,7 @@ impl FactoryMetadata {
             implementation: self::implementation(implementation),
             role,
             configuration_version: 1,
-            configuration,
+            configuration: configuration.published(),
             ports,
             completion,
             capabilities: Capabilities::default(),
@@ -1304,6 +998,7 @@ impl PluginMetadata {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ValueType;
     use serde_json::json;
 
     #[test]
@@ -1317,7 +1012,7 @@ mod tests {
             implementation: ImplementationIdentity::try_new("test/recovered", "1")?,
             role: ComponentRole::Transformer,
             configuration_version: 1,
-            configuration: ConfigSchema::from_fields([]),
+            configuration: PublishedSchema::from_fields([]),
             ports: vec![
                 PortDescriptor::new(
                     PortId::try_new("in")?,
@@ -1385,12 +1080,12 @@ mod tests {
 
     #[test]
     fn field_schema_preserves_types_requiredness_and_closed_input() -> anyhow::Result<()> {
-        let schema = ConfigSchema::from_fields([
-            ("stream", ConfigType::String, true),
-            ("count", ConfigType::Integer, false),
+        let schema = PublishedSchema::from_fields([
+            ("stream", ValueType::String, true),
+            ("count", ValueType::Integer, false),
         ]);
         assert!(!schema.allow_additional);
-        assert_eq!(schema.fields["stream"].value_type, ConfigType::String);
+        assert_eq!(schema.fields["stream"].value_type, ValueType::String);
         assert!(schema.fields["stream"].required);
         assert!(!schema.fields["count"].required);
         assert!(schema.fields.values().all(|field| !field.secret));

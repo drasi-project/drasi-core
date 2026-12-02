@@ -29,9 +29,9 @@ use drasi_mysql_common::replication::{
 };
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
-    ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ConfigDetails,
-    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices,
-    PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
+    ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ControlSender,
+    CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
+    ServiceBindings, SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
 };
 use std::sync::Arc;
 
@@ -70,7 +70,7 @@ pub fn plugin() -> Result<PluginDefinition> {
 drasi_plugin_sdk::export_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
-    FactoryMetadata::source(mode.implementation(), config::definition(mode).schema())
+    FactoryMetadata::source(mode.implementation(), &config::definition(mode))
         .with_ports(MySqlSource::ports(mode.output()))
         .with_capabilities(Capabilities {
             management: true,
@@ -210,8 +210,8 @@ macro_rules! mysql_factory {
             fn metadata(&self) -> FactoryMetadata {
                 metadata($mode)
             }
-            fn configuration_details(&self) -> ConfigDetails {
-                config::definition($mode).details()
+            fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+                config::definition($mode)
             }
             fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
                 Some(self)

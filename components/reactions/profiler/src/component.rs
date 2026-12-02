@@ -25,9 +25,9 @@ fn report_interval_secs() -> u64 {
     60
 }
 
-pub(super) fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
-    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
-    ConfigDefinition::try_new([
+pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+    Schema::new([
         Field::new(
             "windowSize",
             Integer,
@@ -46,7 +46,6 @@ pub(super) fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
         .minimum(1),
         Field::on_permanent_failure(),
     ])
-    .expect("constant profiler reaction configuration")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

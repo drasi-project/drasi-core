@@ -44,13 +44,10 @@ pub use delivery_reaction::PluginDeliveryReactionProxy;
 /// Plugin ABI version this host loads.
 pub use drasi_plugin_abi::ABI_VERSION;
 pub use drasi_plugin_sdk::bootstrap::BootstrapFactoryMetadata;
-pub use drasi_plugin_sdk::configuration::{
-    configuration_json_schema, ConfigDetails, ConfigFieldDetails,
-};
+pub use drasi_plugin_sdk::config;
 pub use drasi_plugin_sdk::info::{BuildInfo, FactoryPresentation, PluginInfo, Presentation};
 pub use drasi_plugin_sdk::metadata::{
-    Capabilities, ConfigField, ConfigSchema, ConfigType, FactoryMetadata, PluginMetadata,
-    ProviderCategory, ProviderFactoryMetadata,
+    Capabilities, FactoryMetadata, PluginMetadata, ProviderCategory, ProviderFactoryMetadata,
 };
 pub use drasi_plugin_sdk::providers::{IndexProviderRequest, ProviderCreateRequest, ProviderScope};
 pub use factory::runtime_configuration_schema;

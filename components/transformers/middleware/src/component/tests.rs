@@ -81,7 +81,9 @@ fn the_factory_declares_its_kinds_so_binding_rejects_undeclared_ones() {
     for kind in ["jq", "unwind", "custom"] {
         assert!(schema.validate(&configuration(kind)).is_err(), "{kind}");
     }
-    let details = crate::MiddlewareTransformerFactory.configuration_details();
+    let details = crate::MiddlewareTransformerFactory
+        .configuration()
+        .details();
     assert!(details.fields["middleware"]
         .description
         .contains("decoder, map, parse_json, promote, relabel"));

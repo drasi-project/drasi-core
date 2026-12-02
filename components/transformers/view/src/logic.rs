@@ -33,8 +33,8 @@ impl Configuration {
             .as_object()
             .context("view configuration must be an object")?
             .clone();
-        for (name, _, _) in transformer::configuration_fields() {
-            fields.remove(name);
+        for field in transformer::configuration_fields() {
+            fields.remove(field.name());
         }
         Ok(serde_json::from_value(serde_json::Value::Object(fields))?)
     }

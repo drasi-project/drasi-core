@@ -193,7 +193,7 @@ impl PluginRegistry {
     ) -> anyhow::Result<serde_json::Value> {
         let registry = self.provider_registry()?;
         let metadata = registry.get(category, kind, version)?.metadata();
-        Ok(crate::plugins::configuration_json_schema(
+        Ok(crate::plugins::config::json_schema(
             &metadata.configuration,
             Some(&metadata.details),
         ))

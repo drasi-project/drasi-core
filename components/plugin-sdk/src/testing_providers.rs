@@ -185,7 +185,7 @@ pub async fn secret_store_conformance(
         provider.metadata().category == ProviderCategory::SecretStore,
         "{kind} is not a secret store"
     );
-    crate::configuration::ensure_camel_case_configuration(&provider.metadata().configuration)?;
+    crate::config::ensure_camel_case(&provider.metadata().configuration)?;
     provider.open().await?;
     ensure!(
         provider.open().await.is_err(),
@@ -284,7 +284,7 @@ pub async fn identity_conformance(
         provider.metadata().category == ProviderCategory::Identity,
         "{kind} is not an identity provider"
     );
-    crate::configuration::ensure_camel_case_configuration(&provider.metadata().configuration)?;
+    crate::config::ensure_camel_case(&provider.metadata().configuration)?;
     provider.open().await?;
     let credentials = provider.credentials(&request).await?;
     credentials.validate()?;

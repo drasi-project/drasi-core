@@ -18,9 +18,10 @@ use drasi_contracts::{
 };
 use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, transformer, Capabilities, Component, ConfigDetails, ConfigSchema,
-    ConfigType, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    HostProcessing, PluginDefinition, ServiceBindings, UpdateRequest,
+    config::{Field, Schema, ValueType},
+    lifecycle::Assessment,
+    transformer, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
+    FactoryMetadata, HostProcessing, PluginDefinition, ServiceBindings, UpdateRequest,
 };
 use drasi_query_common::{query_builder, ContinuousQueryDefinition, QueryExecutionSettingsExt};
 
@@ -52,27 +53,96 @@ pub fn plugin_with_middleware_registry(
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-/// The `middleware` field declares the registry's kinds, so the graph rejects a
-/// definition naming an unregistered kind when it binds the query.
-fn query_configuration_schema(
-    fields: impl IntoIterator<Item = (&'static str, ConfigType, bool)>,
-    middleware: &MiddlewareTypeRegistry,
-) -> ConfigSchema {
-    let mut schema = ConfigSchema::from_fields(fields);
-    schema
-        .constrain(
+/// The indexed query's configuration. The `middleware` field declares the
+/// registry's kinds, so the graph rejects a definition naming an
+/// unregistered kind when it binds the query.
+fn query_configuration_schema(middleware: &MiddlewareTypeRegistry) -> Schema {
+    use ValueType::*;
+    Schema::new([
+        Field::new("query", String, true, "The continuous query text."),
+        Field::new(
+            "language",
+            String,
+            false,
+            "Query language: cypher (default) or gql.",
+        ),
+        Field::new(
+            "joins",
+            Array,
+            false,
+            "Synthetic joins between input labels.",
+        ),
+        Field::new(
             "inputs",
-            drasi_contracts::ConfigurationConstraint::query_inputs(),
+            Array,
+            false,
+            "The query's declared inputs and their labels.",
         )
-        .expect("query schema declares inputs");
-    schema
-        .constrain(
+        .constraint(drasi_contracts::ConfigurationConstraint::query_inputs()),
+        Field::new(
             "middleware",
-            drasi_contracts::ConfigurationConstraint::middleware_declarations(&middleware.kinds())
-                .expect("middleware kinds are valid schema values"),
+            Array,
+            false,
+            "Input-local middleware applied before evaluation.",
         )
-        .expect("query schema declares middleware");
-    schema
+        .try_constraint(
+            drasi_contracts::ConfigurationConstraint::middleware_declarations(&middleware.kinds()),
+        ),
+        Field::new(
+            "result",
+            Object,
+            false,
+            "Result dataset settings, such as its label.",
+        ),
+        Field::new(
+            "sourceTransactions",
+            Object,
+            false,
+            "Limits for complete source transactions (maxChanges, maxBytes, maxDurationMs).",
+        ),
+        Field::new(
+            "stream",
+            String,
+            false,
+            "Output stream; defaults to <component>/out.",
+        ),
+        Field::new(
+            "bootstrap",
+            Boolean,
+            false,
+            "Initialize from the provider bound on the bootstrap input.",
+        ),
+        Field::new(
+            "volatile",
+            Boolean,
+            false,
+            "Use the explicitly volatile processing profile (in-memory providers).",
+        ),
+        Field::new(
+            "publication",
+            String,
+            false,
+            "Output publication: atomic (default) or explicit non-atomic.",
+        ),
+        Field::new(
+            "recovery",
+            String,
+            false,
+            "Recovery policy: strict (default) or auto_reset.",
+        ),
+        Field::new(
+            "resetConfiguration",
+            Boolean,
+            false,
+            "Request a reset of retained state for a changed configuration.",
+        ),
+        Field::new(
+            "outboxCapacity",
+            Integer,
+            false,
+            "Retained output capacity; a positive count, one by default.",
+        ),
+    ])
 }
 
 /// `sourceTransactions`: the camelCase form of the shared
@@ -111,60 +181,13 @@ impl Default for IndexedQueryFactory {
     }
 }
 
-/// Descriptions of every indexed-query configuration field.
-fn query_configuration_details() -> ConfigDetails {
-    let describe = |description: &str| drasi_plugin_sdk::configuration::ConfigFieldDetails {
-        description: description.into(),
-        ..Default::default()
-    };
-    ConfigDetails {
-        fields: [
-            ("query", describe("The continuous query text.")),
-            (
-                "volatile",
-                describe("Use the explicitly volatile processing profile (in-memory providers)."),
-            ),
-            (
-                "publication",
-                describe("Output publication: atomic (default) or explicit non-atomic."),
-            ),
-            ("language", describe("Query language: cypher (default) or gql.")),
-            ("joins", describe("Synthetic joins between input labels.")),
-            ("inputs", describe("The query's declared inputs and their labels.")),
-            ("middleware", describe("Input-local middleware applied before evaluation.")),
-            ("result", describe("Result dataset settings, such as its label.")),
-            ("stream", describe("Output stream; defaults to <component>/out.")),
-            (
-                "outboxCapacity",
-                describe("Retained output capacity; a positive count, one by default."),
-            ),
-            (
-                "bootstrap",
-                describe("Initialize from the provider bound on the bootstrap input."),
-            ),
-            (
-                "sourceTransactions",
-                describe("Limits for complete source transactions (maxChanges, maxBytes, maxDurationMs)."),
-            ),
-            ("recovery", describe("Recovery policy: strict (default) or auto_reset.")),
-            (
-                "resetConfiguration",
-                describe("Request a reset of retained state for a changed configuration."),
-            ),
-        ]
-        .into_iter()
-        .map(|(name, details)| (name.to_string(), details))
-        .collect(),
-    }
-}
-
 impl Factory for IndexedQueryFactory {
     fn supports_query_instrumentation(&self) -> bool {
         true
     }
 
-    fn configuration_details(&self) -> ConfigDetails {
-        query_configuration_details()
+    fn configuration(&self) -> Schema {
+        query_configuration_schema(&self.middleware)
     }
     fn describe(
         &self,
@@ -173,33 +196,16 @@ impl Factory for IndexedQueryFactory {
         transformer::describe(request)
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(
-            QUERY_INDEXED,
-            query_configuration_schema(
-                [
-                    ("query", ConfigType::String, true),
-                    ("language", ConfigType::String, false),
-                    ("joins", ConfigType::Array, false),
-                    ("inputs", ConfigType::Array, false),
-                    ("middleware", ConfigType::Array, false),
-                    ("result", ConfigType::Object, false),
-                    ("sourceTransactions", ConfigType::Object, false),
-                    ("stream", ConfigType::String, false),
-                ]
-                .into_iter()
-                .chain(transformer::configuration_fields()),
-                &self.middleware,
-            ),
-        )
-        // A query is a stateful transformer; it adds its query reads.
-        .with_capabilities(Capabilities {
-            semantic_kind: Some(ComponentSemanticKind::Query),
-            output_queries: vec![PortId::output()],
-            query_observations: true,
-            query_recovery_views: true,
-            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
-            ..transformer::capabilities(true)
-        })
+        FactoryMetadata::transformer(QUERY_INDEXED, &self.configuration())
+            // A query is a stateful transformer; it adds its query reads.
+            .with_capabilities(Capabilities {
+                semantic_kind: Some(ComponentSemanticKind::Query),
+                output_queries: vec![PortId::output()],
+                query_observations: true,
+                query_recovery_views: true,
+                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+                ..transformer::capabilities(true)
+            })
     }
 
     fn create(

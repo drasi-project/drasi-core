@@ -15,17 +15,20 @@ use drasi_plugin_sdk as sdk;
 pub struct Factory;
 
 impl sdk::Factory for Factory {
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: [(
-                "stream".to_string(),
-                sdk::configuration::ConfigFieldDetails {
-                    description: "Output stream.".into(),
-                    ..Default::default()
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            sdk::config::PublishedDetails {
+                    fields: [(
+                        "stream".to_string(),
+                        sdk::config::PublishedFieldDetails {
+                            description: "Output stream.".into(),
+                            ..Default::default()
+                        },
+                    )]
+                    .into(),
                 },
-            )]
-            .into(),
-        }
+        )
     }
     fn describe(
         &self,
@@ -42,14 +45,14 @@ impl sdk::Factory for Factory {
                 .expect("fixture identity"),
             role: ComponentRole::Source,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema {
+            configuration: sdk::config::PublishedSchema {
                 fields: [(
                     "stream".into(),
-                    sdk::ConfigField {
+                    sdk::config::PublishedField {
                         constraint: None,
                         properties: None,
                         items: None,
-                        value_type: sdk::ConfigType::String,
+                        value_type: sdk::config::ValueType::String,
                         required: true,
                         secret: false,
                     },

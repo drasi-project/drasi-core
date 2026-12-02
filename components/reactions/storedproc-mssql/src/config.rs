@@ -112,11 +112,11 @@ pub struct MsSqlStoredProcConfig {
 
 impl MsSqlStoredProcConfig {
     /// Field descriptions, defaults and ranges published to hosts.
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
         // Constant declarations; `metadata_is_valid` proves they are accepted.
-        ConfigDefinition::try_new([
+        Schema::new([
             Field::new("host", String, true, "SQL Server host name or IP address. Also the endpoint passed to an activation identity provider.").default_description("Required; no default."),
             Field::new("port", Integer, false, "SQL Server TCP port.").default(DEFAULT_PORT).minimum(1).maximum(u16::MAX as u64),
             Field::new("database", String, true, "Database that holds the procedures and the progress table.").default_description("Required; no default."),
@@ -142,7 +142,6 @@ impl MsSqlStoredProcConfig {
              with trustServerCertificate. SQL Server takes no client certificate.",
             false,
         )))
-        .expect("constant SQL Server stored-procedure configuration")
     }
 
     /// Deserializes and validates everything that does not depend on the

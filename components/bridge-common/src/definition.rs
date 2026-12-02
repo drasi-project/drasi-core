@@ -6,7 +6,7 @@
 
 use drasi_contracts::{ComponentRole, PortDescriptor, PortDirection, PortId, ReactionCompletion};
 use drasi_plugin_sdk::{
-    Capabilities, ConfigDefinition, ConfigOption, ConfigType, CreateRequest, FactoryMetadata,
+    config::Field, config::Schema, config::ValueType, Capabilities, CreateRequest, FactoryMetadata,
 };
 use serde_json::Value;
 
@@ -14,41 +14,41 @@ use crate::{BridgeConfig, Limits, PortableDelivery, BRIDGE_REACTION, BRIDGE_SOUR
 
 /// The published options of one endpoint role. The reaction alone has
 /// `onPermanentFailure` and `mappingDirectory`.
-pub fn definition(role: ComponentRole) -> ConfigDefinition {
-    use ConfigType::{ComponentId, Object, String};
+pub fn definition(role: ComponentRole) -> Schema {
+    use ValueType::{ComponentId, Object, String};
     let source = role == ComponentRole::Source;
     let mut options = vec![
-        ConfigOption::new("linkId", String, true, "Identifier of the link, shared by both endpoints."),
-        ConfigOption::new("senderInstance", String, true, "Instance ID of the sending DrasiLib instance."),
-        ConfigOption::new("receiverInstance", String, true, "Instance ID of the receiving DrasiLib instance."),
-        ConfigOption::new("senderEndpoint", ComponentId, true, "Component UUID of the bridge reaction."),
-        ConfigOption::new("receiverEndpoint", ComponentId, true, "Component UUID of the bridge source."),
-        ConfigOption::new("stream", String, true, "This endpoint's local stream binding."),
-        ConfigOption::new("peerStream", String, true, "The other endpoint's stream binding."),
-        ConfigOption::new("delivery", String, true, "events, or completeTransactions to require a current complete-transaction marker on every frame.")
+        Field::new("linkId", String, true, "Identifier of the link, shared by both endpoints."),
+        Field::new("senderInstance", String, true, "Instance ID of the sending DrasiLib instance."),
+        Field::new("receiverInstance", String, true, "Instance ID of the receiving DrasiLib instance."),
+        Field::new("senderEndpoint", ComponentId, true, "Component UUID of the bridge reaction."),
+        Field::new("receiverEndpoint", ComponentId, true, "Component UUID of the bridge source."),
+        Field::new("stream", String, true, "This endpoint's local stream binding."),
+        Field::new("peerStream", String, true, "The other endpoint's stream binding."),
+        Field::new("delivery", String, true, "events, or completeTransactions to require a current complete-transaction marker on every frame.")
             .allowed(["events", "completeTransactions"].map(Value::from)),
-        ConfigOption::new("profile", String, true, "volatile (bounded receiver queue) or durable (receiver admission journal and sender mapping file).")
+        Field::new("profile", String, true, "volatile (bounded receiver queue) or durable (receiver admission journal and sender mapping file).")
             .allowed(["volatile", "durable"].map(Value::from)),
-        ConfigOption::new("failureScope", String, false, "The failure a durable link's commits survive.")
+        Field::new("failureScope", String, false, "The failure a durable link's commits survive.")
             .default(Value::from("processRestart"))
             .allowed(["processRestart", "powerLoss", "storageLoss"].map(Value::from)),
-        ConfigOption::new("namespace", Object, true, "Namespace authority: {version: 1, sourcePrefixes: [...]} over element namespaces."),
-        ConfigOption::new("transport", Object, true, "unix {dataPath, controlPath}, namedPipe {dataPipe, controlPipe} or tls {dataAddress, controlAddress, serverName}."),
-        ConfigOption::new("limits", Object, false, "Frame, value, queue, timeout and retry limits.")
+        Field::new("namespace", Object, true, "Namespace authority: {version: 1, sourcePrefixes: [...]} over element namespaces."),
+        Field::new("transport", Object, true, "unix {dataPath, controlPath}, namedPipe {dataPipe, controlPipe} or tls {dataAddress, controlAddress, serverName}."),
+        Field::new("limits", Object, false, "Frame, value, queue, timeout and retry limits.")
             .default(serde_json::to_value(Limits::default()).unwrap_or(Value::Null)),
-        ConfigOption::new("tls", Object, false, "Mutual-TLS identity (bridgeTls recipe: role, trustRoots, certificateChain, privateKey, peerCertificateSha256); required exactly for the tls transport. Relative paths resolve against the working directory."),
+        Field::new("tls", Object, false, "Mutual-TLS identity (bridgeTls recipe: role, trustRoots, certificateChain, privateKey, peerCertificateSha256); required exactly for the tls transport. Relative paths resolve against the working directory."),
     ];
     if !source {
-        options.push(ConfigOption::new(
+        options.push(Field::new(
             "mappingDirectory",
             String,
             false,
             "Directory of the durable sender's mapping file; required exactly for the durable profile. Relative paths resolve against the working directory.",
         ));
-        options.push(ConfigOption::on_permanent_failure());
+        options.push(Field::on_permanent_failure());
     }
     // Constant declarations; the crates' metadata tests prove they validate.
-    ConfigDefinition::try_new(options).expect("constant bridge configuration")
+    Schema::new(options)
 }
 
 /// Factory metadata shared by both endpoints. The bridge source declares
@@ -64,12 +64,12 @@ pub fn metadata(role: ComponentRole, capabilities: Capabilities) -> FactoryMetad
         )
     };
     let metadata = if role == ComponentRole::Source {
-        FactoryMetadata::source(BRIDGE_SOURCE, definition(role).schema())
+        FactoryMetadata::source(BRIDGE_SOURCE, &definition(role))
             .with_ports(vec![port(PortId::output(), PortDirection::Output)])
     } else {
         FactoryMetadata::reaction(
             BRIDGE_REACTION,
-            definition(role).schema(),
+            &definition(role),
             ReactionCompletion::Handled,
         )
         .with_ports(vec![port(PortId::input(), PortDirection::Input)])

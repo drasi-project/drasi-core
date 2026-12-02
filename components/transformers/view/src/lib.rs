@@ -20,9 +20,10 @@ use anyhow::Context;
 use drasi_contracts::GraphChangeCodec;
 use drasi_middleware_common::Mode;
 use drasi_plugin_sdk::{
+    config::Schema,
     transformer::{self, StatefulTransformer},
-    Component, ConfigDefinition, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, PluginDefinition, ServiceBindings,
+    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
+    PluginDefinition, ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -34,14 +35,13 @@ pub const STANDARD_VIEW: &str = "drasi.standard/view";
 /// Constructs stateful view transformers.
 pub struct ViewTransformerFactory;
 
-fn configuration_definition() -> ConfigDefinition {
-    ConfigDefinition::try_new(
+fn configuration_definition() -> Schema {
+    Schema::new(
         Mode::Images
             .options()
             .into_iter()
-            .chain(transformer::configuration_options()),
+            .chain(transformer::configuration_fields()),
     )
-    .expect("constant view configuration")
 }
 
 /// The plugin definition, suitable for static registration or native export.
@@ -68,12 +68,12 @@ impl Factory for ViewTransformerFactory {
         transformer::describe(request)
     }
 
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        configuration_definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_VIEW, configuration_definition().schema())
+        FactoryMetadata::transformer(STANDARD_VIEW, &configuration_definition())
             .with_capabilities(transformer::capabilities(false))
     }
 

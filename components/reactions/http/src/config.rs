@@ -140,11 +140,11 @@ pub struct HttpReactionConfig {
 
 impl HttpReactionConfig {
     /// Field descriptions, defaults and ranges published to hosts.
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
         // Constant declarations; `metadata_is_valid` proves they are accepted.
-        ConfigDefinition::try_new([
+        Schema::new([
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; an unaliased output is named after its producing component. The alias names the output in default URLs, template routes and the template context.").constraint(drasi_contracts::ConfigurationConstraint::output_aliases()),
             Field::new("url", String, false, "Fixed default destination (absolute http/https URL). Supply url, baseUrl or both.").default_description("None; url or baseUrl is required."),
             Field::new("baseUrl", String, false, "Base URL for the default /changes/{alias} destination, template URLs and batchEndpoint. Defaults to the origin of url.").default_description("The origin of url."),
@@ -168,7 +168,6 @@ impl HttpReactionConfig {
         ]
         .into_iter()
         .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
-        .expect("constant HTTP reaction configuration")
     }
 
     /// Deserializes and validates everything that does not depend on the

@@ -6,9 +6,11 @@
 use anyhow::{ensure, Context, Result};
 use drasi_contracts::StreamId;
 use drasi_plugin_sdk::{
+    config::Field,
+    config::Schema,
+    config::ValueType,
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::BoundaryPlanner,
-    ConfigDefinition, ConfigOption, ConfigType,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -158,41 +160,41 @@ pub(crate) struct Templates {
 
 impl PolicyConfig {
     /// The published field definition.
-    pub(crate) fn definition() -> ConfigDefinition {
-        use ConfigType::*;
+    pub(crate) fn definition() -> Schema {
+        use ValueType::*;
         let bytes = |name: &str, default: u64, maximum: u64, description: &str| {
-            ConfigOption::new(name, Integer, false, description)
+            Field::new(name, Integer, false, description)
                 .default(default)
                 .minimum(1)
                 .maximum(maximum)
         };
-        ConfigDefinition::try_new([
-            ConfigOption::new(
+        Schema::new([
+            Field::new(
                 "stream",
                 String,
                 true,
                 "Nonempty stream identifier for this transformer's own volatile decision output.",
             ),
-            ConfigOption::new(
+            Field::new(
                 "modules",
                 Array,
                 true,
                 "Nonempty list of Rego modules, each {name, source}. Names are unique; modules are compiled at construction.",
             ),
-            ConfigOption::new(
+            Field::new(
                 "data",
                 Object,
                 false,
                 "Static JSON object loaded as the Rego base `data` document.",
             )
             .default(json!({})),
-            ConfigOption::new(
+            Field::new(
                 "query",
                 String,
                 true,
                 "Rule path evaluated for every input, e.g. data.example.decision. Must name a rule in the modules.",
             ),
-            ConfigOption::new(
+            Field::new(
                 "regoVersion",
                 String,
                 false,
@@ -200,49 +202,49 @@ impl PolicyConfig {
             )
             .default("v1")
             .allowed([json!("v1"), json!("v0")]),
-            ConfigOption::new(
+            Field::new(
                 "labels",
                 Array,
                 false,
                 "Element labels to evaluate; elements with none of them are ignored. Empty evaluates every element.",
             )
             .default(json!([])),
-            ConfigOption::new(
+            Field::new(
                 "input",
                 Json,
                 false,
                 "JSON template building the Rego input. `$` selects the element document (id, namespace, kind, labels, properties, in_node, out_node); `$$` escapes a literal `$`.",
             )
             .default(default_input()),
-            ConfigOption::new(
+            Field::new(
                 "outputLabel",
                 String,
                 false,
                 "Label of every decision element.",
             )
             .default(default_output_label()),
-            ConfigOption::new(
+            Field::new(
                 "outputProperties",
                 Object,
                 false,
                 "Output property name to template over decision, input, element, status and error. Unresolved selectors omit the property.",
             )
             .default(Value::Object(default_output_properties())),
-            ConfigOption::new(
+            Field::new(
                 "copyInputProperties",
                 Boolean,
                 false,
                 "Copy every input element property onto its decision before outputProperties are applied.",
             )
             .default(false),
-            ConfigOption::new(
+            Field::new(
                 "provenance",
                 Boolean,
                 false,
                 "Add policy_hash and policy_input_fingerprint to every decision.",
             )
             .default(true),
-            ConfigOption::new(
+            Field::new(
                 "onError",
                 String,
                 false,
@@ -250,14 +252,14 @@ impl PolicyConfig {
             )
             .default("emit")
             .allowed([json!("emit"), json!("fail")]),
-            ConfigOption::new(
+            Field::new(
                 "strictBuiltinErrors",
                 Boolean,
                 false,
                 "Builtin errors fail evaluation instead of making the expression undefined.",
             )
             .default(false),
-            ConfigOption::new(
+            Field::new(
                 "timeoutMs",
                 Integer,
                 false,
@@ -266,7 +268,7 @@ impl PolicyConfig {
             .default(default_timeout_ms())
             .minimum(1)
             .maximum(60_000),
-            ConfigOption::new(
+            Field::new(
                 "timeoutCheckInstructions",
                 Integer,
                 false,
@@ -306,7 +308,6 @@ impl PolicyConfig {
                 "Largest canonical JSON data document, in bytes.",
             ),
         ])
-        .expect("constant policy configuration")
     }
 
     /// Parses and validates everything except Rego compilation.

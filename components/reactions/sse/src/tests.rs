@@ -299,8 +299,8 @@ impl Factory for Observed {
     fn metadata(&self) -> FactoryMetadata {
         SseReactionFactory.metadata()
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        SseReactionFactory.configuration_details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        SseReactionFactory.configuration()
     }
     fn update_planner(&self) -> Option<&dyn drasi_plugin_sdk::UpdatePlanner> {
         Some(self)
@@ -395,7 +395,7 @@ fn metadata_is_valid() -> Result<()> {
     let capabilities = SseReactionFactory.metadata().capabilities;
     assert!(capabilities.management && capabilities.erases_owned_state);
     assert!(SseReactionFactory.update_planner().is_some());
-    let details = SseReactionFactory.configuration_details();
+    let details = SseReactionFactory.configuration().details();
     details.validate_schema(&SseReactionFactory.metadata().configuration)?;
     let schema = &SseReactionFactory.metadata().configuration;
     for secret in ["authToken", "authTokenSecondary", "tlsPrivateKeyPem"] {

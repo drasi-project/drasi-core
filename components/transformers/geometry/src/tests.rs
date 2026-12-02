@@ -969,7 +969,7 @@ fn normalized(configuration: &Value) -> Result<Value> {
 #[test]
 fn configuration_round_trips_through_create() -> Result<()> {
     let metadata = GeometryTransformerFactory.metadata();
-    let details = GeometryTransformerFactory.configuration_details();
+    let details = GeometryTransformerFactory.configuration().details();
     details.validate_schema(&metadata.configuration)?;
     // The runtime's shared options are accepted and are not geometry settings.
     let shared = with(

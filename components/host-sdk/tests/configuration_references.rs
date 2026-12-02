@@ -13,36 +13,34 @@ use drasi_lib::graph::{
     ResourceId, ResourceRole,
 };
 use drasi_plugin_sdk::{
-    configuration::{ConfigDefinition, ConfigOption},
-    ConfigType,
+    config::ValueType,
+    config::{Field, Schema},
 };
 use serde_json::json;
 
 fn schema() -> ConfigurationSchema {
-    let auth = ConfigDefinition::try_new([
-        ConfigOption::new("user", ConfigType::String, false, "User."),
-        ConfigOption::new("token", ConfigType::String, false, "Token.").secret(),
-    ])
-    .expect("members");
-    let definition = ConfigDefinition::try_new([
-        ConfigOption::new("url", ConfigType::String, true, "Endpoint."),
-        ConfigOption::new("port", ConfigType::Integer, false, "Port."),
-        ConfigOption::object("auth", false, "Authentication.", auth),
-        ConfigOption::array(
+    let auth = Schema::new([
+        Field::new("user", ValueType::String, false, "User."),
+        Field::new("token", ValueType::String, false, "Token.").secret(),
+    ]);
+    let definition = Schema::new([
+        Field::new("url", ValueType::String, true, "Endpoint."),
+        Field::new("port", ValueType::Integer, false, "Port."),
+        Field::object("auth", false, "Authentication.", auth),
+        Field::array(
             "headers",
             false,
             "Secret headers.",
-            ConfigOption::item(ConfigType::String, "One header.").secret(),
+            Field::item(ValueType::String, "One header.").secret(),
         ),
-        ConfigOption::map(
+        Field::map(
             "secretHeaders",
             false,
             "Header name to secret value.",
-            ConfigOption::item(ConfigType::String, "Header value.").secret(),
+            Field::item(ValueType::String, "Header value.").secret(),
         ),
-    ])
-    .expect("definition");
-    drasi_host_sdk::plugins::runtime_configuration_schema(&definition.schema())
+    ]);
+    drasi_host_sdk::plugins::runtime_configuration_schema(&definition.published())
 }
 
 fn resources() -> (ResourceId, BTreeMap<ResourceId, ResourceHandle>) {
@@ -179,10 +177,10 @@ async fn http_webhook_and_bootstrap_secrets_resolve_from_secret_references() -> 
         }]}})
     };
     let source = drasi_host_sdk::plugins::runtime_configuration_schema(
-        &drasi_source_http::HttpSourceConfig::definition().schema(),
+        &drasi_source_http::HttpSourceConfig::definition().published(),
     );
     let provider = drasi_host_sdk::plugins::runtime_configuration_schema(
-        &drasi_bootstrap_http::definition().schema(),
+        &drasi_bootstrap_http::definition().published(),
     );
     let secret = json!({"kind": "Secret", "name": "token"});
     for (schema, configuration, path) in [

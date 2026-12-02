@@ -40,14 +40,14 @@ impl Factory for CounterSourceFactory {
         ))
     }
 
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        component::configuration_definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        component::configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::source(
             STANDARD_VOLATILE_COUNTER,
-            component::configuration_definition().schema(),
+            &component::configuration_definition(),
         )
         .with_capabilities(Capabilities {
             control: true,

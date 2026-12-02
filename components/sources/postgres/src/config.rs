@@ -9,7 +9,7 @@
 //! `persistent`) at the same level.
 
 use anyhow::{Context, Result};
-use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use drasi_postgres_common::replication::{
     definition, settings::PostgresTransactionConfig, settings::SlotOwnership,
 };
@@ -123,14 +123,14 @@ impl SourceConfig {
     }
 }
 
-fn string(name: &str, required: bool, description: &str) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::String, required, description)
+fn string(name: &str, required: bool, description: &str) -> Field {
+    Field::new(name, ValueType::String, required, description)
 }
 
 /// The published configuration for `mode`: `stream`, every shared settings
 /// option (`drasi_postgres_common::replication::definition`) and the mode
 /// fields.
-pub fn definition(mode: Mode) -> ConfigDefinition {
+pub fn definition(mode: Mode) -> Schema {
     let mut options = vec![string(
         STREAM,
         true,
@@ -138,21 +138,21 @@ pub fn definition(mode: Mode) -> ConfigDefinition {
     )];
     options.extend(definition::options());
     options.push(
-        ConfigOption::new(COORDINATED, ConfigType::Boolean, false, "Start from a coordinated snapshot taken by the paired bootstrap provider, which creates and hands over a managed slot.")
+        Field::new(COORDINATED, ValueType::Boolean, false, "Start from a coordinated snapshot taken by the paired bootstrap provider, which creates and hands over a managed slot.")
             .default(false),
     );
     if mode.has_persistent() {
         options.push(
-            ConfigOption::new(
+            Field::new(
                 PERSISTENT,
-                ConfigType::Boolean,
+                ValueType::Boolean,
                 false,
                 "Committed rows survive a process restart: the progress binding must be durable, which the graph checks when wiring.",
             )
             .default(false),
         );
     }
-    ConfigDefinition::try_new(options).expect("constant PostgreSQL source configuration")
+    Schema::new(options)
 }
 
 #[cfg(test)]
@@ -174,7 +174,7 @@ mod tests {
         for mode in [Mode::Transactions, Mode::Rows] {
             let config = SourceConfig::from_value(mode, &base()).unwrap();
             let value = config.to_value().unwrap();
-            definition(mode).schema().validate(&value).unwrap();
+            definition(mode).published().validate(&value).unwrap();
             assert_eq!(SourceConfig::from_value(mode, &value).unwrap(), config);
             let mut unknown = base();
             unknown["autoCreateSlot"] = json!(true);
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn password_and_client_key_are_top_level_secrets() {
-        let schema = definition(Mode::Transactions).schema();
+        let schema = definition(Mode::Transactions).published();
         assert!(schema.fields["password"].secret);
         assert!(schema.fields["tlsClientPrivateKeyPem"].secret);
         assert!(schema.fields.values().filter(|field| field.secret).count() == 2);

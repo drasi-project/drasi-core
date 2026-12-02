@@ -41,21 +41,26 @@ pub struct Factory;
 
 impl sdk::Factory for Factory {
     /// Every field described (fixture).
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: sdk::Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = sdk::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                sdk::config::PublishedDetails {
+                    fields: sdk::Factory::metadata(self)
+                        .configuration
+                        .fields
+                        .into_keys()
+                        .map(|name| {
+                            let details = sdk::config::PublishedFieldDetails {
+                                description: format!("Fixture field {name}."),
+                                ..Default::default()
+                            };
+                            (name, details)
+                        })
+                        .collect(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -69,10 +74,10 @@ impl sdk::Factory for Factory {
                 .expect("fixture identity"),
             role: ComponentRole::Transformer,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema::from_fields([
-                ("delay_ms", sdk::ConfigType::Integer, true),
-                ("fail_input", sdk::ConfigType::Boolean, false),
-                ("fail_due", sdk::ConfigType::Boolean, false),
+            configuration: sdk::config::PublishedSchema::from_fields([
+                ("delay_ms", sdk::config::ValueType::Integer, true),
+                ("fail_input", sdk::config::ValueType::Boolean, false),
+                ("fail_due", sdk::config::ValueType::Boolean, false),
             ]),
             ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
                 .into_iter()

@@ -68,10 +68,10 @@ pub struct HttpDeliveryConfig {
 
 impl HttpDeliveryConfig {
     /// Field descriptions, defaults and ranges published to hosts.
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // Constant declarations; `metadata_is_valid` proves they are accepted.
-        ConfigDefinition::try_new([
+        Schema::new([
             Field::new("url", String, true, "Absolute http/https URL of the confirming delivery endpoint, for example https://receiver.example/drasi/delivery/v1.").default_description("Required; no default."),
             Field::new("token", String, false, "Bearer token sent as Authorization: Bearer <token>.").secret(),
             Field::new("timeoutMs", Integer, false, "Deadline for one delivery attempt, including reading the confirmation.").default(timeout_ms()).minimum(1).maximum(MAX_TIMEOUT.as_millis() as u64),
@@ -81,7 +81,6 @@ impl HttpDeliveryConfig {
         ]
         .into_iter()
         .chain(ClientTls::fields("The default roots are the bundled Mozilla roots.", true)))
-        .expect("constant HTTP delivery configuration")
     }
 
     pub fn parse(value: Value) -> Result<Self> {

@@ -67,11 +67,12 @@ use crate::{
 /// [`Factory::bootstrap_coordination`]) must be present exactly when declared;
 /// [`PluginDefinition::new`] refuses a library where they differ.
 pub trait Factory: Send + Sync + 'static {
+    /// The factory's declarations. Its `configuration` is the published
+    /// contract of [`Factory::configuration`].
     fn metadata(&self) -> FactoryMetadata;
-    /// Pure metadata describing every configuration field: its meaning,
-    /// defaults and supported values. Every field of the metadata schema must
-    /// have a description.
-    fn configuration_details(&self) -> crate::ConfigDetails;
+    /// The component's configuration: every field with its type, meaning,
+    /// default and supported values. Pure and constant.
+    fn configuration(&self) -> crate::config::Schema;
     /// The declared capabilities and requirements of the component this
     /// factory would construct from `request`: a plain function of its
     /// configuration, descriptor and the declared capabilities of its bound
@@ -298,7 +299,7 @@ pub struct PluginDefinition {
     bootstrap_metadata: Vec<crate::BootstrapFactoryMetadata>,
     providers: Vec<crate::providers::ProviderFactory>,
     provider_metadata: Vec<crate::metadata::ProviderFactoryMetadata>,
-    configurations: crate::configuration::ConfigurationMetadata,
+    configurations: crate::config::DetailsManifest,
     io_workers: Option<std::num::NonZeroUsize>,
     info: crate::info::PluginInfo,
 }
@@ -386,20 +387,32 @@ impl PluginDefinition {
                 )
             })?;
         }
-        let configurations = crate::configuration::ConfigurationMetadata {
+        let configurations = crate::config::DetailsManifest {
             version: abi::configuration::VERSION,
             factories: factories
                 .iter()
                 .zip(&metadata.factories)
                 .map(|(factory, metadata)| -> anyhow::Result<_> {
-                    let details = factory.configuration_details();
+                    let configuration = factory.configuration();
+                    configuration.validate().with_context(|| {
+                        format!(
+                            "factory {} declares an invalid configuration",
+                            metadata.implementation.name
+                        )
+                    })?;
+                    anyhow::ensure!(
+                        configuration.published() == metadata.configuration,
+                        "factory {} publishes a configuration in its metadata that differs from its declared configuration",
+                        metadata.implementation.name
+                    );
+                    let details = configuration.details();
                     if let Some(field) = details.undescribed_field(&metadata.configuration) {
                         anyhow::bail!(
                             "factory {} does not describe configuration field {field}",
                             metadata.implementation.name
                         );
                     }
-                    Ok(crate::configuration::FactoryConfiguration {
+                    Ok(crate::config::FactoryDetails {
                         implementation: metadata.implementation.clone(),
                         details,
                     })
@@ -1297,7 +1310,7 @@ struct FactoryState {
     index: usize,
 }
 
-fn factory_configuration_details(state: &FactoryState) -> Option<&crate::ConfigDetails> {
+fn factory_configuration_details(state: &FactoryState) -> Option<&crate::config::PublishedDetails> {
     let metadata = &state.plugin.definition.metadata.factories[state.index];
     state
         .plugin
@@ -3073,7 +3086,7 @@ mod definition_tests {
                 implementation: ImplementationIdentity::try_new("test/snapshot", "1")
                     .expect("constant identity"),
                 configuration_version: 1,
-                configuration: crate::ConfigSchema::default(),
+                configuration: crate::config::PublishedSchema::default(),
                 source_progress: false,
                 independent_state: false,
                 pairing: None,

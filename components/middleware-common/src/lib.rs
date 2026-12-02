@@ -20,7 +20,7 @@ use anyhow::{Context, Result};
 use drasi_contracts::{data::validate_identifier, ComponentName, ConfigurationConstraint};
 use drasi_core_types::models::{Element, SourceChange, SourceMiddlewareConfig};
 use drasi_middleware::stateless::{stateless_middleware_factories, StatelessMiddleware};
-use drasi_plugin_sdk::{ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::ValueType};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -82,7 +82,7 @@ impl Mode {
     }
 
     /// The `stream`, `middleware` and `pipeline` options, in that order.
-    pub fn options(self) -> [ConfigOption; 3] {
+    pub fn options(self) -> [Field; 3] {
         let (stream, images) = match self {
             Self::Events => ("Nonempty output stream identifier.", ""),
             Self::Images => (
@@ -91,10 +91,10 @@ impl Mode {
             ),
         };
         [
-            ConfigOption::new("stream", ConfigType::String, true, stream),
-            ConfigOption::new(
+            Field::new("stream", ValueType::String, true, stream),
+            Field::new(
                 "middleware",
-                ConfigType::Array,
+                ValueType::Array,
                 true,
                 &format!(
                     "Named middleware declarations, each {{name, kind, config}}. kind is one of {}.{images}",
@@ -102,9 +102,9 @@ impl Mode {
                 ),
             )
             .constraint(self.constraint()),
-            ConfigOption::new(
+            Field::new(
                 "pipeline",
-                ConfigType::Array,
+                ValueType::Array,
                 true,
                 "Ordered middleware names to apply; every name must refer to a declaration. \
                  An empty pipeline passes its input through unchanged.",

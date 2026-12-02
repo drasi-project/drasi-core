@@ -5,6 +5,7 @@
 //! Separately built cdylib conformance is exercised by the plugin fixture.
 
 use super::*;
+use crate::plugins::config::{PublishedField, PublishedSchema, ValueType};
 use async_trait::async_trait;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
@@ -122,21 +123,26 @@ struct TestFactory {
 }
 impl sdk::Factory for TestFactory {
     /// Every field described (fixture).
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: sdk::Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = sdk::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                sdk::config::PublishedDetails {
+                    fields: sdk::Factory::metadata(self)
+                        .configuration
+                        .fields
+                        .into_keys()
+                        .map(|name| {
+                            let details = sdk::config::PublishedFieldDetails {
+                                description: format!("Fixture field {name}."),
+                                ..Default::default()
+                            };
+                            (name, details)
+                        })
+                        .collect(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -157,14 +163,14 @@ impl sdk::Factory for TestFactory {
             implementation: ImplementationIdentity::try_new(self.name, "1").unwrap(),
             role: self.role,
             configuration_version: 1,
-            configuration: ConfigSchema {
+            configuration: PublishedSchema {
                 fields: BTreeMap::from([(
                     "count".into(),
-                    ConfigField {
+                    PublishedField {
                         constraint: None,
                         properties: None,
                         items: None,
-                        value_type: ConfigType::Integer,
+                        value_type: ValueType::Integer,
                         required: false,
                         secret: false,
                     },
@@ -352,16 +358,19 @@ impl sdk::TransactionalComponent for TestComponent {
 /// `retained_after` on. Its data stays pending.
 struct RereadingFactory;
 impl sdk::Factory for RereadingFactory {
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: BTreeMap::from([(
-                "retained_after".into(),
-                sdk::configuration::ConfigFieldDetails {
-                    description: "Fixture field retained_after.".into(),
-                    ..Default::default()
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            sdk::config::PublishedDetails {
+                    fields: BTreeMap::from([(
+                        "retained_after".into(),
+                        sdk::config::PublishedFieldDetails {
+                            description: "Fixture field retained_after.".into(),
+                            ..Default::default()
+                        },
+                    )]),
                 },
-            )]),
-        }
+        )
     }
     fn describe(
         &self,
@@ -374,14 +383,14 @@ impl sdk::Factory for RereadingFactory {
             implementation: ImplementationIdentity::try_new("test/rereading", "1").unwrap(),
             role: ComponentRole::Source,
             configuration_version: 1,
-            configuration: ConfigSchema {
+            configuration: PublishedSchema {
                 fields: BTreeMap::from([(
                     "retained_after".into(),
-                    ConfigField {
+                    PublishedField {
                         constraint: None,
                         properties: None,
                         items: None,
-                        value_type: ConfigType::Integer,
+                        value_type: ValueType::Integer,
                         required: true,
                         secret: false,
                     },

@@ -13,7 +13,7 @@
 use anyhow::{Context, Result};
 use drasi_contracts::{SourceTransactionLimits, StreamId};
 use drasi_network_common::config::{SecretString, SecuritySettings};
-use drasi_plugin_sdk::{ConfigDefinition, ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType};
 use drasi_sqlite_common::{
     execution::{SqliteConfig, SqliteConnectionOptions, SqliteOutput, SqliteReplayConfig},
     TableKey,
@@ -527,29 +527,29 @@ impl SourceConfig {
     }
 }
 
-fn integer(name: &str, description: &str, default: u64, minimum: i64) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::Integer, false, description)
+fn integer(name: &str, description: &str, default: u64, minimum: i64) -> Field {
+    Field::new(name, ValueType::Integer, false, description)
         .default(default)
         .minimum(minimum)
 }
 
-fn string(name: &str, description: &str) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::String, false, description)
+fn string(name: &str, description: &str) -> Field {
+    Field::new(name, ValueType::String, false, description)
 }
 
-fn boolean(name: &str, description: &str) -> ConfigOption {
-    ConfigOption::new(name, ConfigType::Boolean, false, description).default(false)
+fn boolean(name: &str, description: &str) -> Field {
+    Field::new(name, ValueType::Boolean, false, description).default(false)
 }
 
 /// The published configuration options for `mode`.
-pub fn options(mode: Mode) -> Vec<ConfigOption> {
+pub fn options(mode: Mode) -> Vec<Field> {
     let mut options = vec![
-        ConfigOption::new(STREAM, ConfigType::String, true, "Output stream identifier carried by every emitted change."),
+        Field::new(STREAM, ValueType::String, true, "Output stream identifier carried by every emitted change."),
         string("path", "SQLite database file. The source opens it read-write and creates it if missing. Omit for a private in-memory database, which then needs initSql or sqlApi. Required by the journal factories.")
             .default_description("in-memory database (requires initSql or sqlApi)"),
-        ConfigOption::new("tables", ConfigType::Array, false, "Tables to capture and expose through REST. Empty captures every regular table except sqlite_* and __drasi_* tables.")
+        Field::new("tables", ValueType::Array, false, "Tables to capture and expose through REST. Empty captures every regular table except sqlite_* and __drasi_* tables.")
             .default(json!([])),
-        ConfigOption::new("tableKeys", ConfigType::Array, false, "Explicit element keys, as {\"table\": \"name\", \"keyColumns\": [..]}, for tables whose primary key or rowid should not identify rows.")
+        Field::new("tableKeys", ValueType::Array, false, "Explicit element keys, as {\"table\": \"name\", \"keyColumns\": [..]}, for tables whose primary key or rowid should not identify rows.")
             .default(json!([])),
         integer("maxTransactionChanges", "Largest number of row changes in one transaction, and the largest number of rows one read returns. A larger write fails and rolls back.", DEFAULT_MAX_TRANSACTION_CHANGES as u64, 1),
         integer("maxTransactionBytes", "Largest encoded size of one transaction and of one read result, in bytes. Also bounds SQLite's maximum value length.", DEFAULT_MAX_TRANSACTION_BYTES as u64, 1)
@@ -568,7 +568,7 @@ pub fn options(mode: Mode) -> Vec<ConfigOption> {
         boolean("restApi", "Serve the REST API (table CRUD, batch and, with sqlApi, /api/sql)."),
         string("restHost", "Literal IP address the REST listener binds. A non-loopback address requires authToken, or allowUnauthenticated: true.")
             .default(DEFAULT_REST_HOST),
-        ConfigOption::new("restPort", ConfigType::Integer, false, "REST listener port; 0 picks a free port.")
+        Field::new("restPort", ValueType::Integer, false, "REST listener port; 0 picks a free port.")
             .default(DEFAULT_REST_PORT)
             .minimum(0)
             .maximum(u16::MAX as u64),
@@ -596,7 +596,7 @@ pub fn options(mode: Mode) -> Vec<ConfigOption> {
             1,
         ));
         options.push(
-            ConfigOption::new(STOPPED_HISTORY, ConfigType::Integer, false, "While every subscriber is stopped, the journal keeps at most this many bytes of transactions and retires the oldest beyond it; a subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). Absent keeps up to maxJournalBytes. While any subscriber runs, its position bounds the journal instead.")
+            Field::new(STOPPED_HISTORY, ValueType::Integer, false, "While every subscriber is stopped, the journal keeps at most this many bytes of transactions and retires the oldest beyond it; a subscriber that returns behind them takes a new snapshot (AutoReset) or fails (Strict). Absent keeps up to maxJournalBytes. While any subscriber runs, its position bounds the journal instead.")
                 .minimum(0),
         );
     }
@@ -604,8 +604,8 @@ pub fn options(mode: Mode) -> Vec<ConfigOption> {
 }
 
 /// The published configuration for `mode`.
-pub fn definition(mode: Mode) -> ConfigDefinition {
-    ConfigDefinition::try_new(options(mode)).expect("constant SQLite source configuration")
+pub fn definition(mode: Mode) -> Schema {
+    Schema::new(options(mode))
 }
 
 #[cfg(test)]
@@ -624,7 +624,7 @@ mod tests {
             let definition = definition(mode);
             let config = SourceConfig::from_value(mode, &minimal()).unwrap();
             let value = config.to_value().unwrap();
-            let schema = definition.schema();
+            let schema = definition.published();
             schema.validate(&value).unwrap();
             for key in value.as_object().unwrap().keys() {
                 assert!(
@@ -657,7 +657,7 @@ mod tests {
                 }
             }
             assert!(details
-                .equivalent_with_defaults(&definition(mode).schema(), &minimal(), &value)
+                .equivalent_with_defaults(&definition(mode).published(), &minimal(), &value)
                 .unwrap());
         }
     }
@@ -755,7 +755,7 @@ mod tests {
 
     #[test]
     fn secrets_are_top_level_and_redacted() {
-        let schema = definition(Mode::Replay).schema();
+        let schema = definition(Mode::Replay).published();
         let secrets: Vec<_> = schema
             .fields
             .iter()

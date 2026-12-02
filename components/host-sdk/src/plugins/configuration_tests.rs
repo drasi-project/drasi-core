@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use crate::plugins::config::{ValueType};
 
 struct ConfigurationFactory(TestFactory);
 
@@ -15,18 +16,20 @@ impl sdk::Factory for ConfigurationFactory {
     fn metadata(&self) -> FactoryMetadata {
         sdk::Factory::metadata(&self.0)
     }
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDefinition::try_new([sdk::ConfigOption::new(
-            "count",
-            ConfigType::Integer,
-            false,
-            "Number of events.",
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            sdk::config::Schema::new([sdk::config::Field::new(
+                    "count",
+                    ValueType::Integer,
+                    false,
+                    "Number of events.",
+                )
+                .default(2)
+                .minimum(0)
+                .maximum(4)])
+                .details(),
         )
-        .default(2)
-        .minimum(0)
-        .maximum(4)])
-        .expect("fixed declaration")
-        .details()
     }
     fn create(
         &self,

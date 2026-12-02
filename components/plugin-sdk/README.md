@@ -17,7 +17,7 @@ evaluator, query parsers or legacy plugin SDK.
 1. Implement `PluginComponent` and the appropriate processing trait, including
    the real `PluginComponent::configuration()` persistence hook.
 2. Implement this SDK's `Factory`. Its `metadata()` declares implementation and
-   configuration versions, a `ConfigSchema`, fixed port/schema descriptors, reaction
+   configuration versions, the published contract of its configuration, fixed port/schema descriptors, reaction
    completion and explicit `Capabilities`, including `Capabilities::services`:
    the Host services its components are constructed with (see "Host services"
    below). `FactoryMetadata::source`, `::reaction` and `::transformer` declare
@@ -28,14 +28,15 @@ evaluator, query parsers or legacy plugin SDK.
 
    ```rust,ignore
    fn metadata(&self) -> FactoryMetadata {
-       FactoryMetadata::source(MY_SOURCE, MyConfig::definition().schema())
+       FactoryMetadata::source(MY_SOURCE, &self.configuration())
            .with_capabilities(Capabilities { management: true, ..Capabilities::default() })
    }
    ```
 
-   The identity and ports are validated by `PluginDefinition::new`, so the
-   declaration needs no `expect`. Its required `configuration_details()`
-   describes every schema field.
+   The identity, configuration and ports are validated by
+   `PluginDefinition::new`, so the declaration needs no `expect`. Its required
+   `configuration()` returns the component's `config::Schema`, which
+   describes every field; `metadata()` publishes the same schema.
    Its synchronous `create()` receives a `CreateRequest`, a `ControlSender` and
    every bound Host service together (`ServiceBindings`), returning a
    `CreatedComponent`. Its
@@ -345,7 +346,7 @@ Component::Service(Box::new(service)).into()
 `CreatedComponent` can additionally carry an `Arc<dyn PluginControlHandler>`.
 Ports, role, capabilities, reaction completion, configuration and transaction schemas
 are checked against metadata at construction. The SDK supplies plugin provenance;
-conflicting author-supplied provenance is an error. `ConfigSchema` is the graph's
+conflicting author-supplied provenance is an error. `config::PublishedSchema` is the graph's
 typed object-field contract, not arbitrary JSON Schema: it checks required keys,
 allowed additional fields and field types. The constructor validates any further
 domain-specific constraints. Secret fields require host-side unresolved references.
@@ -808,11 +809,16 @@ wire version 1. A matching-wire plugin may omit the extension; the host does not
 invent missing descriptions. A present but malformed extension is an error,
 including during metadata-only discovery.
 
-Use one `ConfigDefinition` to supply both `metadata().configuration` through
-`definition.schema()` and the required `Factory::configuration_details()` through
-`definition.details()`; `PluginDefinition::new` refuses a factory that leaves a
-schema field undescribed. Build it with `ConfigDefinition::try_new` and
-`ConfigOption`; duplicate fields, incompatible limits and invalid defaults reject.
+Declare a component's configuration once, as a `config::Schema` of
+`config::Field`s, returned by `Factory::configuration()` and passed to the
+`FactoryMetadata` constructor. The SDK publishes its two projections: the
+field/type contract in the metadata (`config::PublishedSchema`, what hosts
+enforce) and the descriptions (`config::PublishedDetails`). Building a schema
+never fails; `PluginDefinition::new` checks it (`Schema::validate`) and refuses
+duplicate or non-identifier keys, undescribed fields, incompatible limits,
+invalid defaults and a metadata configuration that differs from
+`configuration()`. A constraint built at run time uses `Field::try_constraint`,
+whose failure is reported the same way.
 Reuse the typed configuration's default functions and limit constants instead of
 maintaining another set of values. Descriptions must never publish literal secret
 defaults.
@@ -825,22 +831,22 @@ that arbitrary JSON Schema validation is implemented.
 ### Nested settings, conditional requirements and form hints
 
 Object and array fields may declare their structure, at any depth:
-`ConfigOption::object(name, required, description, ConfigDefinition)` (or
-`.members(definition)`) declares an object's members, and
-`ConfigOption::array(name, required, description, ConfigOption::item(type, description))`
+`Field::object(name, required, description, Schema)` (or
+`.members(schema)`) declares an object's members, and
+`Field::array(name, required, description, Field::item(type, description))`
 (or `.items(item)`) its items. The structure is part of the base metadata
-(`ConfigField::properties` and `ConfigField::items`), so the host checks nested
+(`PublishedField::properties` and `PublishedField::items`), so the host checks nested
 types, required members and unknown members even without the description
 extension; nested descriptions, defaults, limits and allowed values are in
-`ConfigFieldDetails::fields` and `items`. Every nested member must be described,
+`PublishedFieldDetails::fields` and `items`. Every nested member must be described,
 and every key at every level is lowerCamelCase.
 
-`ConfigDefinition::try_with_conditions(options, conditions)` adds conditional
-requirements (`ConfigCondition`): while a field is set (to one of `values`, when
+`Schema::with_conditions(fields, conditions)` adds conditional
+requirements (`config::Condition`): while a field is set (to one of `values`, when
 listed), the fields in `require` must be set too. They are checked by the SDK and
 the host and published as `if`/`then` entries in the JSON Schema `allOf`.
 
-Form hints (`ConfigUi`: `group`, `order`, `widget`, `placeholder`, `help`,
+Form hints (`config::Ui`: `group`, `order`, `widget`, `placeholder`, `help`,
 `collapsed`, `visible_when`, set with `.group(..)`, `.order(..)`, `.widget(..)`
 and so on) are published as the `x-ui:*` extensions Drasi configuration forms
 read. They never change which values are accepted.
@@ -1256,7 +1262,7 @@ genuinely implements more schemas on a port lists them in
 `Capabilities::port_formats` (`PortFormatAlternative { port, schema }`); every
 alternative must also be in `PluginDefinition::new`'s schemas with its executable
 validator, and the factory must declare the optional object field
-`ConfigSchema::with_port_formats()` (`ports`). Empty lists are omitted from the
+`Field::port_formats()` (`ports`). Empty lists are omitted from the
 manifest. Configuration then selects at most one format per existing port:
 
 ```json
@@ -1270,7 +1276,7 @@ ports keep their descriptors. Use `FactoryMetadata::for_configuration` (or
 `descriptor_for`) in `create` so the component's descriptor matches the
 selection; the SDK rejects a component whose descriptor differs from the
 resolved one. A factory opts in by declaring alternatives or by declaring `ports`
-as an optional object field (`ConfigSchema::with_port_formats()`); once opted in,
+as an optional object field (`Field::port_formats()`); once opted in,
 any invalid selection is an error, and with no alternatives only each port's own
 format is accepted. A factory that does neither keeps `ports` as an ordinary
 plugin field. Changing a persisted port's format is a stopped reconfiguration;
@@ -1897,7 +1903,7 @@ component and bootstrap factories:
 `PluginDefinition::new_with_providers(id, version, providers)` or
 `definition.with_providers(providers)`. Each factory returns a
 `ProviderFactoryMetadata` (`ProviderFactoryMetadata::new(identity, category,
-configuration_version, &ConfigDefinition)`): its kind and implementation
+configuration_version, &config::Schema)`): its kind and implementation
 version, category, category protocol version, configuration version, schema
 and details (every field described, lowerCamelCase keys), `max_concurrency`
 (1..=64, default 16) and, for index providers only, `volatile`. Kinds follow

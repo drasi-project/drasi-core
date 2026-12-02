@@ -23,7 +23,7 @@ use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;
 use drasi_core::graph::IndexProvider;
 use drasi_plugin_sdk::{
-    ConfigDefinition, ConfigOption, ConfigType, IndexProviderFactory, IndexProviderRequest,
+    config::Field, config::Schema, config::ValueType, IndexProviderFactory, IndexProviderRequest,
     PluginDefinition, ProviderCategory, ProviderFactory, ProviderFactoryMetadata,
 };
 use serde_json::Value;
@@ -55,42 +55,42 @@ fn plugin_definition(factory: RocksDbIndexesFactory) -> anyhow::Result<PluginDef
     )
 }
 
-fn configuration() -> anyhow::Result<ConfigDefinition> {
-    ConfigDefinition::try_new([
-        ConfigOption::new(
+fn configuration() -> Schema {
+    Schema::new([
+        Field::new(
             "path",
-            ConfigType::String,
+            ValueType::String,
             false,
             "Directory of the RocksDB databases, relative to the host's storage directory for \
              this provider. Parent-directory components are refused.",
         )
         .default(Value::from(".")),
-        ConfigOption::new(
+        Field::new(
             "enableArchive",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Keep the archive index for point-in-time queries.",
         )
         .default(Value::from(false)),
-        ConfigOption::new(
+        Field::new(
             "directIo",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Use direct I/O for reads and flushes (recommended for SSDs).",
         )
         .default(Value::from(false)),
-        ConfigOption::new(
+        Field::new(
             "memoryBudgetBytes",
-            ConfigType::Integer,
+            ValueType::Integer,
             false,
             "Combined capacity for cached blocks and memtable reservations of this provider, in \
              bytes; half becomes the memtable budget.",
         )
         .default_description("the host's shared RocksDB memory budget")
         .minimum(1024 * 1024),
-        ConfigOption::new(
+        Field::new(
             "syncWrites",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Sync the write-ahead log before each commit returns, so acknowledged data survives \
              an operating-system crash or power loss. The provider then declares power-loss \
@@ -166,7 +166,7 @@ impl IndexProviderFactory for RocksDbIndexesFactory {
                 .expect("valid RocksDB index provider identity"),
             ProviderCategory::Index,
             CONFIGURATION_VERSION,
-            &configuration().expect("valid RocksDB index configuration"),
+            &configuration(),
         )
     }
 

@@ -24,10 +24,10 @@ use drasi_mssql_common::cdc::{
     CdcSettings,
 };
 use drasi_plugin_sdk::{
-    BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
-    CreateRequest, ElementNamespace, HostSourceProgress, PairedBootstrapFactory,
-    PluginBootstrapProvider, PluginDefinition, QuiescentBootstrapProvider, SubscriberScope,
+    config::Field, config::Schema, config::ValueType, BootstrapCompletionKind, BootstrapFactory,
+    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, CreateRequest,
+    ElementNamespace, HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider,
+    PluginDefinition, QuiescentBootstrapProvider, SubscriberScope,
 };
 use std::sync::Arc;
 
@@ -81,11 +81,11 @@ impl Configuration {
 /// `stopTimeoutMs` beside the source's own settings options (from the shared
 /// `drasi_mssql_common::cdc::definition`), without the source-only
 /// `barrierTable`.
-pub fn definition() -> ConfigDefinition {
+pub fn definition() -> Schema {
     let mut options = vec![
-        ConfigOption::new("labels", ConfigType::Array, false, "Upper bound on the tables read; each query's labels narrow it further. Empty reads every configured table.")
+        Field::new("labels", ValueType::Array, false, "Upper bound on the tables read; each query's labels narrow it further. Empty reads every configured table.")
             .default(serde_json::json!([])),
-        ConfigOption::new("stopTimeoutMs", ConfigType::Integer, false, "How long stop waits for snapshot cleanup.")
+        Field::new("stopTimeoutMs", ValueType::Integer, false, "How long stop waits for snapshot cleanup.")
             .default(DEFAULT_STOP_TIMEOUT_MS)
             .minimum(1)
             .maximum(MAX_STOP_TIMEOUT_MS),
@@ -95,11 +95,11 @@ pub fn definition() -> ConfigDefinition {
             .into_iter()
             .filter(|option| option.name() != "barrierTable"),
     );
-    ConfigDefinition::try_new(options).expect("constant SQL Server snapshot configuration")
+    Schema::new(options)
 }
 
 fn snapshot_metadata() -> BootstrapFactoryMetadata {
-    BootstrapFactoryMetadata::new(MSSQL_SNAPSHOT, definition().schema())
+    BootstrapFactoryMetadata::new(MSSQL_SNAPSHOT, &definition())
 }
 
 /// Paired with a `drasi.mssql/changes` source that owns a `barrierTable`.
@@ -295,8 +295,8 @@ mod tests {
             .map(|(name, _)| name.as_str())
             .collect();
         assert_eq!(secrets, ["password"], "password is the only secret");
-        let source = ConfigDefinition::try_new(definition::options())?;
-        for (name, field) in &source.schema().fields {
+        let source = Schema::new(definition::options());
+        for (name, field) in &source.published().fields {
             if name == "barrierTable" {
                 assert!(!metadata.configuration.fields.contains_key(name));
                 continue;
@@ -316,7 +316,7 @@ mod tests {
                 "{name} has the source's default"
             );
         }
-        drasi_plugin_sdk::testing::ensure_camel_case_configuration(&metadata.configuration)?;
+        drasi_plugin_sdk::config::ensure_camel_case(&metadata.configuration)?;
         let mut nested = value();
         nested["tableKeys"] = serde_json::json!([{"table": "dbo.Items", "key_columns": ["id"]}]);
         assert!(

@@ -7,9 +7,10 @@
 
 use async_trait::async_trait;
 use drasi_plugin_sdk::{
-    ConfigDefinition, ConfigOption, ConfigType, CredentialRequest, Credentials, IdentityProvider,
-    IdentityProviderFactory, PluginDefinition, ProviderCategory, ProviderCreateRequest,
-    ProviderError, ProviderErrorReason, ProviderFactory, ProviderFactoryMetadata,
+    config::Field, config::Schema, config::ValueType, CredentialRequest, Credentials,
+    IdentityProvider, IdentityProviderFactory, PluginDefinition, ProviderCategory,
+    ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderFactory,
+    ProviderFactoryMetadata,
 };
 use serde_json::Value;
 use std::sync::{
@@ -56,34 +57,34 @@ drasi_plugin_sdk::export_plugin!(plugin());
 const KINDS: [&str; 3] = ["usernamePassword", "token", "certificate"];
 const REASONS: [&str; 4] = ["notFound", "denied", "invalid", "unavailable"];
 
-fn configuration() -> anyhow::Result<ConfigDefinition> {
-    ConfigDefinition::try_new([
-        ConfigOption::new(
+fn configuration() -> Schema {
+    Schema::new([
+        Field::new(
             "credentials",
-            ConfigType::String,
+            ValueType::String,
             false,
             "The kind of credentials returned: usernamePassword (password test-pass), token \
              (token test-token) or certificate (a fixed test certificate and key).",
         )
         .default(Value::from("usernamePassword"))
         .allowed(KINDS.map(Value::from)),
-        ConfigOption::new(
+        Field::new(
             "username",
-            ConfigType::String,
+            ValueType::String,
             false,
             "The username of the returned credentials.",
         )
         .default(Value::from(TEST_USERNAME)),
-        ConfigOption::new(
+        Field::new(
             "failWith",
-            ConfigType::String,
+            ValueType::String,
             false,
             "Fail every request with this provider failure reason instead.",
         )
         .allowed(REASONS.map(Value::from)),
-        ConfigOption::new(
+        Field::new(
             "echoProperties",
-            ConfigType::Boolean,
+            ValueType::Boolean,
             false,
             "Return the request properties and the provider's call number as JSON in the \
              password or token, so tests can observe the context and refreshes.",
@@ -100,7 +101,7 @@ impl IdentityProviderFactory for TestIdentityFactory {
             drasi_plugin_sdk::metadata::implementation(TEST_IDENTITY),
             ProviderCategory::Identity,
             CONFIGURATION_VERSION,
-            &configuration().expect("valid test identity configuration"),
+            &configuration(),
         )
     }
 

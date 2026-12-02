@@ -13,8 +13,8 @@ use std::sync::atomic::AtomicUsize;
 struct TestFactory(Arc<AtomicUsize>);
 
 impl Factory for TestFactory {
-    fn configuration_details(&self) -> crate::ConfigDetails {
-        Default::default()
+    fn configuration(&self) -> crate::config::Schema {
+        crate::config::Schema::new([])
     }
     fn describe(
         &self,

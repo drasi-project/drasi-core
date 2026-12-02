@@ -5,7 +5,7 @@
 
 use anyhow::{bail, ensure, Context, Result};
 use drasi_contracts::StreamId;
-use drasi_plugin_sdk::{transformer, ConfigDefinition, ConfigOption, ConfigType};
+use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType, transformer};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -227,8 +227,8 @@ impl GeometryConfig {
             .as_object()
             .context("invalid geometry configuration: expected an object")?
             .clone();
-        for (name, _, _) in transformer::configuration_fields() {
-            fields.remove(name);
+        for field in transformer::configuration_fields() {
+            fields.remove(field.name());
         }
         let config: Self = serde_json::from_value(serde_json::Value::Object(fields))
             .context("invalid geometry configuration")?;
@@ -443,59 +443,59 @@ pub(crate) fn identity(config: &GeometryConfig) -> Result<serde_json::Value> {
     Ok(serde_json::to_value(semantic(config))?)
 }
 
-pub(crate) fn definition() -> ConfigDefinition {
-    ConfigDefinition::try_new([
-        ConfigOption::new(
+pub(crate) fn definition() -> Schema {
+    Schema::new([
+        Field::new(
             "stream",
-            ConfigType::String,
+            ValueType::String,
             true,
             "Nonempty stream identifier for this transformer's output.",
         ),
-        ConfigOption::new(
+        Field::new(
             "sets",
-            ConfigType::Array,
+            ValueType::Array,
             true,
             "Named roles: {name, label, where?, key?, geometry: {type: point|lineString|polygon|geoJson, property | x+y}}.",
         ),
-        ConfigOption::new(
+        Field::new(
             "relations",
-            ConfigType::Array,
+            ValueType::Array,
             true,
             "Spatial relations between two sets: {name, left, right, predicate: withinDistance|intersects|contains|within, threshold?, label, properties?, copyLeft?, copyRight?}.",
         ),
-        ConfigOption::new(
+        Field::new(
             "epsilon",
-            ConfigType::Json,
+            ValueType::Json,
             false,
             "Non-negative tolerance for distance comparisons, zero-length edges and ring closure.",
         )
         .default(DEFAULT_EPSILON),
-        ConfigOption::new(
+        Field::new(
             "ringClosure",
-            ConfigType::String,
+            ValueType::String,
             false,
             "Whether polygon rings must repeat their first coordinate.",
         )
         .allowed(["auto".into(), "required".into()])
         .default("auto"),
-        ConfigOption::new(
+        Field::new(
             "invalidGeometry",
-            ConfigType::String,
+            ValueType::String,
             false,
             "Per-record behaviour for invalid geometry, keys or threshold properties.",
         )
         .allowed(["fail".into(), "skip".into(), "report".into()])
         .default("fail"),
-        ConfigOption::new(
+        Field::new(
             "errorLabel",
-            ConfigType::String,
+            ValueType::String,
             false,
             "Label of the error records emitted under invalidGeometry: report.",
         )
         .default(DEFAULT_ERROR_LABEL),
-        ConfigOption::new(
+        Field::new(
             "limits",
-            ConfigType::Object,
+            ValueType::Object,
             false,
             "Resource bounds: {maxElements, maxVertices, maxOutputs}.",
         )
@@ -506,6 +506,5 @@ pub(crate) fn definition() -> ConfigDefinition {
         })),
     ]
     .into_iter()
-    .chain(transformer::configuration_options()))
-    .expect("constant geometry configuration")
+    .chain(transformer::configuration_fields()))
 }

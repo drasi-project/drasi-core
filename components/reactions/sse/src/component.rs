@@ -71,14 +71,14 @@ impl Factory for SseReactionFactory {
         let config = SseReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        SseReactionConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        SseReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             crate::NETWORK_SSE_REACTION,
-            SseReactionConfig::definition().schema(),
+            &SseReactionConfig::definition(),
             ReactionCompletion::Accepted,
         )
         .with_capabilities(Capabilities {

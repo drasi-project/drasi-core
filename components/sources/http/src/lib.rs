@@ -64,11 +64,11 @@ impl Factory for HttpSourceFactory {
             drasi_plugin_sdk::ProgressPersistence::Volatile,
         ))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        HttpSourceConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        HttpSourceConfig::definition()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(NETWORK_HTTP_SOURCE, HttpSourceConfig::definition().schema())
+        FactoryMetadata::source(NETWORK_HTTP_SOURCE, &HttpSourceConfig::definition())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![

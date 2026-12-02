@@ -169,11 +169,11 @@ fn command_schema() -> Value {
 
 impl PostgresStoredProcConfig {
     /// Field descriptions, defaults and ranges published to hosts.
-    pub fn definition() -> drasi_plugin_sdk::ConfigDefinition {
+    pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_contracts::ConfigurationConstraint as Constraint;
-        use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
+        use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         // Constant declarations; the factory tests prove they are accepted.
-        ConfigDefinition::try_new([
+        Schema::new([
             Field::new("host", String, false, "PostgreSQL host name or address. TLS verifies the certificate against this name.").default(DEFAULT_HOST),
             Field::new("port", Integer, false, "PostgreSQL port.").default(DEFAULT_PORT).minimum(1).maximum(u16::MAX as u64),
             Field::new("database", String, true, "Database that holds the procedures and the progress table.").default_description("Required; no default."),
@@ -197,7 +197,6 @@ impl PostgresStoredProcConfig {
             "The default roots are the system roots. Requires sslMode require.",
             true,
         )))
-        .expect("constant PostgreSQL stored-procedure configuration")
     }
 
     /// Deserializes and validates everything that does not depend on the

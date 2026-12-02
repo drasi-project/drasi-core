@@ -35,6 +35,8 @@ struct Shape {
     credentials: bool,
     coordination: bool,
     described: bool,
+    /// The metadata publishes no configuration instead of `configuration()`'s.
+    unpublished: bool,
     durable_handler: bool,
 }
 
@@ -83,11 +85,11 @@ impl Factory for ShapedFactory {
             implementation: ImplementationIdentity::try_new("fixture/services", "1").unwrap(),
             role,
             configuration_version: 1,
-            configuration: crate::ConfigSchema::from_fields([(
-                "value",
-                crate::ConfigType::Integer,
-                false,
-            )]),
+            configuration: if self.shape.unpublished {
+                crate::config::Schema::new([]).published()
+            } else {
+                self.configuration().published()
+            },
             ports: match role {
                 ComponentRole::Source => vec![port("out", PortDirection::Output)],
                 ComponentRole::Reaction => vec![port("in", PortDirection::Input)],
@@ -104,18 +106,18 @@ impl Factory for ShapedFactory {
             },
         }
     }
-    fn configuration_details(&self) -> crate::ConfigDetails {
-        let mut details = crate::ConfigDetails::default();
-        if self.shape.described {
-            details.fields.insert(
-                "value".into(),
-                crate::configuration::ConfigFieldDetails {
-                    description: "A test value.".into(),
-                    ..Default::default()
-                },
-            );
-        }
-        details
+    fn configuration(&self) -> crate::config::Schema {
+        let description = if self.shape.described {
+            "A test value."
+        } else {
+            ""
+        };
+        crate::config::Schema::new([crate::config::Field::new(
+            "value",
+            crate::config::ValueType::Integer,
+            false,
+            description,
+        )])
     }
     fn describe(
         &self,
@@ -292,10 +294,18 @@ fn a_claimed_factory_implementation_that_is_missing_is_refused_when_defined() {
 }
 
 #[test]
-fn configuration_details_must_describe_every_field() {
+fn configuration_must_describe_every_field_and_match_the_metadata() {
     let error = refusal(Shape::default());
     assert!(
-        error.contains("does not describe configuration field value"),
+        error.contains("configuration field value has no description"),
+        "{error}"
+    );
+    let error = refusal(Shape {
+        unpublished: true,
+        ..described()
+    });
+    assert!(
+        error.contains("differs from its declared configuration"),
         "{error}"
     );
 }

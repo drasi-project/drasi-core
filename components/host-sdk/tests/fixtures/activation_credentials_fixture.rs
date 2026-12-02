@@ -59,21 +59,26 @@ fn increment(counter: u32) {
 
 pub struct Factory;
 impl sdk::Factory for Factory {
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        let described = |description: &str| sdk::configuration::ConfigFieldDetails {
-            description: description.into(),
-            ..Default::default()
-        };
-        sdk::ConfigDetails {
-            fields: [
-                ("hostname".to_string(), described("Fixture field hostname.")),
-                ("port".to_string(), described("Fixture field port.")),
-                ("user".to_string(), described("Fixture field user.")),
-                ("password".to_string(), described("Fixture field password.")),
-                ("mode".to_string(), described("Fixture field mode.")),
-            ]
-            .into(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                let described = |description: &str| sdk::config::PublishedFieldDetails {
+                    description: description.into(),
+                    ..Default::default()
+                };
+                sdk::config::PublishedDetails {
+                    fields: [
+                        ("hostname".to_string(), described("Fixture field hostname.")),
+                        ("port".to_string(), described("Fixture field port.")),
+                        ("user".to_string(), described("Fixture field user.")),
+                        ("password".to_string(), described("Fixture field password.")),
+                        ("mode".to_string(), described("Fixture field mode.")),
+                    ]
+                    .into(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -87,19 +92,19 @@ impl sdk::Factory for Factory {
                 .expect("valid activation fixture implementation"),
             role: ComponentRole::Reaction,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema {
+            configuration: sdk::config::PublishedSchema {
                 fields: [
-                    ("hostname", sdk::ConfigType::String, true, false),
-                    ("port", sdk::ConfigType::Integer, true, false),
-                    ("user", sdk::ConfigType::String, false, false),
-                    ("password", sdk::ConfigType::String, false, true),
-                    ("mode", sdk::ConfigType::String, false, false),
+                    ("hostname", sdk::config::ValueType::String, true, false),
+                    ("port", sdk::config::ValueType::Integer, true, false),
+                    ("user", sdk::config::ValueType::String, false, false),
+                    ("password", sdk::config::ValueType::String, false, true),
+                    ("mode", sdk::config::ValueType::String, false, false),
                 ]
                 .into_iter()
                 .map(|(name, value_type, required, secret)| {
                     (
                         name.into(),
-                        sdk::ConfigField {
+                        sdk::config::PublishedField {
                             constraint: None,
                             properties: None,
                             items: None,

@@ -74,12 +74,12 @@ impl Factory for OtelSourceFactory {
             drasi_plugin_sdk::ProgressPersistence::Volatile,
         ))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        OtelSourceConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        OtelSourceConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(NETWORK_OTEL_SOURCE, OtelSourceConfig::definition().schema())
+        FactoryMetadata::source(NETWORK_OTEL_SOURCE, &OtelSourceConfig::definition())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![

@@ -23,7 +23,7 @@
 
 use crate::{
     abi::{self, bootstrap::*},
-    metadata::ConfigSchema,
+    config::PublishedSchema,
     transaction::RetainedTransaction,
     transport::{self, Failure},
     wire::{self, CreateRequest},
@@ -61,7 +61,7 @@ pub type StateBytes = serde_bytes::ByteBuf;
 pub struct BootstrapFactoryMetadata {
     pub implementation: ImplementationIdentity,
     pub configuration_version: u32,
-    pub configuration: ConfigSchema,
+    pub configuration: PublishedSchema,
     pub source_progress: bool,
     /// Opening a fresh provider is an independent, read-only point-in-time
     /// operation. It does not initialize the source or a subscriber.
@@ -77,11 +77,14 @@ impl BootstrapFactoryMetadata {
     /// Version `1` of the implementation `name` and of its configuration
     /// schema: an unpaired provider without source progress or independent
     /// state. The identity is validated when the plugin definition is built.
-    pub fn new(name: impl Into<std::sync::Arc<str>>, configuration: ConfigSchema) -> Self {
+    pub fn new(
+        name: impl Into<std::sync::Arc<str>>,
+        configuration: &crate::config::Schema,
+    ) -> Self {
         Self {
             implementation: crate::metadata::implementation(name),
             configuration_version: 1,
-            configuration,
+            configuration: configuration.published(),
             source_progress: false,
             independent_state: false,
             pairing: None,
@@ -500,7 +503,7 @@ impl BootstrapFactory for PairedBootstrapFactory {
         BootstrapFactoryMetadata {
             implementation: self.implementation.clone(),
             configuration_version: 1,
-            configuration: ConfigSchema::from_fields(std::iter::empty()),
+            configuration: PublishedSchema::from_fields(std::iter::empty()),
             source_progress: true,
             independent_state: false,
             pairing: Some(self.protocol.clone()),

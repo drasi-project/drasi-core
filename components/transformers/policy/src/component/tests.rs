@@ -233,7 +233,7 @@ fn plugin_exports_and_constructs_through_the_factory() -> Result<()> {
     ExportedPlugin::new(crate::plugin()?)?;
     let metadata = PolicyTransformerFactory.metadata();
     assert_eq!(&*metadata.implementation.name, "drasi.standard/policy");
-    drasi_plugin_sdk::configuration::ensure_camel_case_configuration(&metadata.configuration)?;
+    drasi_plugin_sdk::config::ensure_camel_case(&metadata.configuration)?;
     assert!(metadata.capabilities.management && metadata.capabilities.continuations);
     assert!(PolicyTransformerFactory.update_planner().is_some());
     let request = drasi_plugin_sdk::testing::create_request(

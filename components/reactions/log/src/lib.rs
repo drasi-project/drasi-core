@@ -57,14 +57,14 @@ impl Factory for LogReactionFactory {
         let config = LogReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        LogReactionConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        LogReactionConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::reaction(
             STANDARD_LOG,
-            LogReactionConfig::definition().schema(),
+            &LogReactionConfig::definition(),
             ReactionCompletion::Handled,
         )
         .with_capabilities(Capabilities {

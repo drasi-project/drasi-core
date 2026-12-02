@@ -77,14 +77,14 @@ fn metadata() -> sdk::FactoryMetadata {
     sdk::FactoryMetadata {
         implementation: ImplementationIdentity::try_new("test/coordinated", "1").unwrap(),
         configuration_version: 1,
-        configuration: sdk::ConfigSchema {
+        configuration: sdk::config::PublishedSchema {
             fields: BTreeMap::from([(
                 "token".into(),
-                sdk::ConfigField {
+                sdk::config::PublishedField {
                     constraint: None,
                     properties: None,
                     items: None,
-                    value_type: sdk::ConfigType::String,
+                    value_type: sdk::config::ValueType::String,
                     required: false,
                     secret: true,
                 },
@@ -108,21 +108,26 @@ fn metadata() -> sdk::FactoryMetadata {
 
 impl sdk::Factory for SourceFactory {
     /// Every field described (fixture).
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        sdk::ConfigDetails {
-            fields: sdk::Factory::metadata(self)
-                .configuration
-                .fields
-                .into_keys()
-                .map(|name| {
-                    let details = sdk::configuration::ConfigFieldDetails {
-                        description: format!("Fixture field {name}."),
-                        ..Default::default()
-                    };
-                    (name, details)
-                })
-                .collect(),
-        }
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            {
+                sdk::config::PublishedDetails {
+                    fields: sdk::Factory::metadata(self)
+                        .configuration
+                        .fields
+                        .into_keys()
+                        .map(|name| {
+                            let details = sdk::config::PublishedFieldDetails {
+                                description: format!("Fixture field {name}."),
+                                ..Default::default()
+                            };
+                            (name, details)
+                        })
+                        .collect(),
+                }
+            },
+        )
     }
     fn describe(
         &self,
@@ -360,7 +365,7 @@ impl sdk::BootstrapFactory for PairedFactory {
         sdk::BootstrapFactoryMetadata {
             implementation: ImplementationIdentity::try_new("test/paired", "1").unwrap(),
             configuration_version: 1,
-            configuration: sdk::ConfigSchema::default(),
+            configuration: sdk::config::PublishedSchema::default(),
             source_progress: true,
             independent_state: false,
             pairing: Some(protocol()),

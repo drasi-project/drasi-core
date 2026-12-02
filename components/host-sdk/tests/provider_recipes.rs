@@ -469,7 +469,7 @@ impl sdk::SecretStoreFactory for ScriptedStore {
             ImplementationIdentity::try_new("test/scripted-secrets", "1").expect("valid fixture"),
             sdk::ProviderCategory::SecretStore,
             1,
-            &sdk::ConfigDefinition::try_new([]).expect("valid fixture"),
+            &sdk::config::Schema::new([]),
         )
     }
     fn create(&self, _: &sdk::ProviderCreateRequest) -> Result<Arc<dyn sdk::SecretStore>> {
@@ -547,7 +547,7 @@ async fn ambiguous_provider_versions_require_a_version() -> Result<()> {
                     .expect("valid fixture"),
                 sdk::ProviderCategory::SecretStore,
                 1,
-                &sdk::ConfigDefinition::try_new([]).expect("valid fixture"),
+                &sdk::config::Schema::new([]),
             )
         }
         fn create(&self, _: &sdk::ProviderCreateRequest) -> Result<Arc<dyn sdk::SecretStore>> {

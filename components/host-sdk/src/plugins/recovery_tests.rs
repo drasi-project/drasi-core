@@ -522,8 +522,11 @@ fn captured() -> &'static Mutex<Option<sdk::HostSourceProgress>> {
 /// A source that declares source progress when its flag is set.
 pub(crate) struct ProbeFactory(pub(crate) bool);
 impl Factory for ProbeFactory {
-    fn configuration_details(&self) -> sdk::ConfigDetails {
-        super::super::tests::position_policy_fixture::mode_details()
+    fn configuration(&self) -> sdk::config::Schema {
+        sdk::config::Schema::from_published(
+            <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
+            super::super::tests::position_policy_fixture::mode_details(),
+        )
     }
     fn describe(
         &self,
@@ -536,14 +539,14 @@ impl Factory for ProbeFactory {
             implementation: ImplementationIdentity::try_new("fixture/progress", "1").unwrap(),
             role: ComponentRole::Source,
             configuration_version: 1,
-            configuration: sdk::ConfigSchema {
+            configuration: sdk::config::PublishedSchema {
                 fields: [(
                     "mode".into(),
-                    sdk::ConfigField {
+                    sdk::config::PublishedField {
                         constraint: None,
                         properties: None,
                         items: None,
-                        value_type: sdk::ConfigType::String,
+                        value_type: sdk::config::ValueType::String,
                         required: true,
                         secret: false,
                     },

@@ -58,12 +58,12 @@ impl Factory for PolicyTransformerFactory {
         Ok(request.volatile_transformer())
     }
 
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        PolicyConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        PolicyConfig::definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_POLICY, PolicyConfig::definition().schema())
+        FactoryMetadata::transformer(STANDARD_POLICY, &PolicyConfig::definition())
             .with_capabilities(Capabilities {
                 continuations: true,
                 output_snapshots: vec![PortId::output()],

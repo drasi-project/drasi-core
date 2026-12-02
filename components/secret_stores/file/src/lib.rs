@@ -7,7 +7,7 @@
 
 use async_trait::async_trait;
 use drasi_plugin_sdk::{
-    ConfigDefinition, ConfigOption, ConfigType, PluginDefinition, ProviderCategory,
+    config::Field, config::Schema, config::ValueType, PluginDefinition, ProviderCategory,
     ProviderCreateRequest, ProviderError, ProviderFactory, ProviderFactoryMetadata, SecretStore,
     SecretStoreFactory, SecretValue,
 };
@@ -31,10 +31,10 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_plugin!(plugin());
 
-fn configuration() -> anyhow::Result<ConfigDefinition> {
-    ConfigDefinition::try_new([ConfigOption::new(
+fn configuration() -> Schema {
+    Schema::new([Field::new(
         "path",
-        ConfigType::String,
+        ValueType::String,
         true,
         "Path of a JSON file whose top-level object maps secret names to string values. \
          The file is read once, when the store opens.",
@@ -49,7 +49,7 @@ impl SecretStoreFactory for FileSecretStoreFactory {
             drasi_plugin_sdk::metadata::implementation(FILE_SECRET_STORE),
             ProviderCategory::SecretStore,
             CONFIGURATION_VERSION,
-            &configuration().expect("valid file secret store configuration"),
+            &configuration(),
         )
     }
 

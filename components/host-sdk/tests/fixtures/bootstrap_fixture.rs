@@ -42,59 +42,59 @@ impl sdk::BootstrapFactory for Factory {
             )
             .expect("constant bootstrap fixture identity"),
             configuration_version: 1,
-            configuration: sdk::ConfigSchema {
+            configuration: sdk::config::PublishedSchema {
                 fields: BTreeMap::from([
                     (
                         "testSecret".into(),
-                        sdk::ConfigField {
+                        sdk::config::PublishedField {
                             constraint: None,
                             properties: None,
                             items: None,
-                            value_type: sdk::ConfigType::String,
+                            value_type: sdk::config::ValueType::String,
                             required: false,
                             secret: true,
                         },
                     ),
                     (
                         "durability".into(),
-                        sdk::ConfigField {
+                        sdk::config::PublishedField {
                             constraint: None,
                             properties: None,
                             items: None,
-                            value_type: sdk::ConfigType::Object,
+                            value_type: sdk::config::ValueType::Object,
                             required: false,
                             secret: false,
                         },
                     ),
                     (
                         "mode".into(),
-                        sdk::ConfigField {
+                        sdk::config::PublishedField {
                             constraint: None,
                             properties: None,
                             items: None,
-                            value_type: sdk::ConfigType::String,
+                            value_type: sdk::config::ValueType::String,
                             required: false,
                             secret: false,
                         },
                     ),
                     (
                         "count".into(),
-                        sdk::ConfigField {
+                        sdk::config::PublishedField {
                             constraint: None,
                             properties: None,
                             items: None,
-                            value_type: sdk::ConfigType::Integer,
+                            value_type: sdk::config::ValueType::Integer,
                             required: false,
                             secret: false,
                         },
                     ),
                     (
                         "cleanupDelayMs".into(),
-                        sdk::ConfigField {
+                        sdk::config::PublishedField {
                             constraint: None,
                             properties: None,
                             items: None,
-                            value_type: sdk::ConfigType::Integer,
+                            value_type: sdk::config::ValueType::Integer,
                             required: false,
                             secret: false,
                         },

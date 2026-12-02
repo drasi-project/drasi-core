@@ -179,7 +179,7 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
         assert_eq!(factory.bootstrap_coordination().is_some(), tracked);
         assert!(factory.update_planner().is_some());
         assert!(factory.activation_credentials().is_some());
-        let details = factory.configuration_details();
+        let details = factory.configuration().details();
         details.validate_schema(&metadata.configuration)?;
         let id = ComponentId::generate();
         let descriptor = MySqlSource::describe(id.clone(), output)?;

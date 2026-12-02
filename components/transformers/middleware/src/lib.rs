@@ -21,9 +21,8 @@ pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
 /// transformed on read; [`StatefulMiddlewareTransformerFactory`] maintains that state.
 pub struct MiddlewareTransformerFactory;
 
-fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
-    drasi_plugin_sdk::ConfigDefinition::try_new(drasi_middleware_common::Mode::Events.options())
-        .expect("constant middleware configuration")
+fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+    drasi_plugin_sdk::config::Schema::new(drasi_middleware_common::Mode::Events.options())
 }
 
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
@@ -50,12 +49,12 @@ impl Factory for MiddlewareTransformerFactory {
         serde_json::from_value::<component::Configuration>(request.request.configuration.clone())?;
         Ok(request.volatile_transformer())
     }
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        configuration_definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        configuration_definition()
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STANDARD_MIDDLEWARE, configuration_definition().schema())
+        FactoryMetadata::transformer(STANDARD_MIDDLEWARE, &configuration_definition())
             .with_capabilities(Capabilities {
                 output_snapshots: vec![PortId::output()],
                 output_projections: [(PortId::output(), PortId::input())].into(),

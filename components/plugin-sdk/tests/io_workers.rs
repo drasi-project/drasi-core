@@ -7,10 +7,11 @@
 
 use drasi_contracts::ImplementationIdentity;
 use drasi_plugin_sdk::{
+    config::Schema,
     io_runtime::{io_workers_variable, IO_WORKERS_VARIABLE},
     metadata::ProviderFactoryMetadata,
-    ConfigDefinition, ExportedPlugin, PluginDefinition, ProviderCategory, ProviderCreateRequest,
-    ProviderFactory, SecretStore, SecretStoreFactory,
+    ExportedPlugin, PluginDefinition, ProviderCategory, ProviderCreateRequest, ProviderFactory,
+    SecretStore, SecretStoreFactory,
 };
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -21,7 +22,7 @@ impl SecretStoreFactory for Factory {
             ImplementationIdentity::try_new("test/io-workers", "1").expect("identity"),
             ProviderCategory::SecretStore,
             1,
-            &ConfigDefinition::try_new([]).expect("configuration"),
+            &Schema::new([]),
         )
     }
     fn create(&self, _: &ProviderCreateRequest) -> anyhow::Result<Arc<dyn SecretStore>> {

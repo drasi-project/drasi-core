@@ -57,8 +57,8 @@ impl Factory for OptimizationTransformerFactory {
         Ok(request.volatile_transformer())
     }
 
-    fn configuration_details(&self) -> drasi_plugin_sdk::ConfigDetails {
-        OptimizationConfig::definition().details()
+    fn configuration(&self) -> drasi_plugin_sdk::config::Schema {
+        OptimizationConfig::definition()
     }
 
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {
@@ -66,19 +66,16 @@ impl Factory for OptimizationTransformerFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(
-            STANDARD_OPTIMIZATION,
-            OptimizationConfig::definition().schema(),
-        )
-        .with_capabilities(Capabilities {
-            wakeups: true,
-            output_snapshots: vec![PortId::output()],
-            output_progress: Some(OutputProgress::Origin),
-            erases_owned_state: true,
-            management: true,
-            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
-            ..Capabilities::default()
-        })
+        FactoryMetadata::transformer(STANDARD_OPTIMIZATION, &OptimizationConfig::definition())
+            .with_capabilities(Capabilities {
+                wakeups: true,
+                output_snapshots: vec![PortId::output()],
+                output_progress: Some(OutputProgress::Origin),
+                erases_owned_state: true,
+                management: true,
+                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+                ..Capabilities::default()
+            })
     }
 
     fn create(

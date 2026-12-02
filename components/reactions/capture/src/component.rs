@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use std::{io::SeekFrom, num::NonZeroUsize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-pub(super) fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
-    use drasi_plugin_sdk::{ConfigDefinition, ConfigOption as Field, ConfigType::*};
-    ConfigDefinition::try_new([
+pub(super) fn configuration_definition() -> drasi_plugin_sdk::config::Schema {
+    use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
+    Schema::new([
         Field::new(
             "path",
             String,
@@ -31,7 +31,6 @@ pub(super) fn configuration_definition() -> drasi_plugin_sdk::ConfigDefinition {
         .default(false),
         Field::on_permanent_failure(),
     ])
-    .expect("constant capture configuration")
 }
 
 #[derive(Serialize, Deserialize)]

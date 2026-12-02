@@ -28,7 +28,7 @@ pub mod bootstrap_coordination;
 mod bounded_bootstrap;
 mod component;
 pub mod component_state;
-pub mod configuration;
+pub mod config;
 mod control;
 pub mod delivery_reaction;
 pub mod diagnostics;
@@ -83,7 +83,6 @@ pub use component::{
     PluginSource, PluginTransformer, SourceRereadCheck,
 };
 pub use component_state::{ComponentStateService, StateFailure, StateFailureKind, StateMutation};
-pub use configuration::{ConfigDefinition, ConfigDetails, ConfigOption};
 pub use control::{
     ControlDirection, ControlMessage, ControlNotification, ControlSender, ControlTarget,
     PluginControlHandler, SendControl,
@@ -101,8 +100,8 @@ pub use identity::{
 };
 pub use info::{BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation};
 pub use metadata::{
-    Capabilities, ConfigCondition, ConfigField, ConfigSchema, ConfigType, FactoryMetadata,
-    HostServices, PluginMetadata, ProviderCategory, ProviderFactoryMetadata,
+    Capabilities, FactoryMetadata, HostServices, PluginMetadata, ProviderCategory,
+    ProviderFactoryMetadata,
 };
 pub use output_snapshots::{
     HostOutputSnapshot, HostOutputSnapshots, OutputSnapshotHeader, SnapshotOpen,

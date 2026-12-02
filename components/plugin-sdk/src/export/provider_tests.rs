@@ -6,23 +6,24 @@
 
 use super::*;
 use crate::{
+    config::Field,
+    config::Schema,
+    config::ValueType,
     identity::{CredentialRequest, Credentials, IdentityProvider, IdentityProviderFactory},
     metadata::{ProviderCategory, ProviderFactoryMetadata},
     providers::{ProviderCreateRequest, ProviderError, ProviderFactory},
     secret_store::{SecretStore, SecretStoreFactory, SecretValue},
-    ConfigDefinition, ConfigOption, ConfigType,
 };
 use async_trait::async_trait;
 use drasi_contracts::ImplementationIdentity;
 
-fn configuration() -> ConfigDefinition {
-    ConfigDefinition::try_new([ConfigOption::new(
+fn configuration() -> Schema {
+    Schema::new([Field::new(
         "prefix",
-        ConfigType::String,
+        ValueType::String,
         false,
         "Prefix of every resolved value.",
     )])
-    .unwrap()
 }
 
 fn metadata(kind: &str, category: ProviderCategory) -> ProviderFactoryMetadata {

@@ -72,7 +72,7 @@ impl DurableBootstrapProvider for Provider {
 
 impl BootstrapFactory for MySqlSnapshotFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT, config::definition().schema())
+        BootstrapFactoryMetadata::new(MYSQL_SNAPSHOT, &config::definition())
     }
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;
