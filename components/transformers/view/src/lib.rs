@@ -17,10 +17,7 @@ mod state;
 mod tests;
 
 use anyhow::Context;
-use drasi_contracts::{
-    ComponentRole, GraphChangeCodec, ImplementationIdentity, PipeRequirements, PortDescriptor,
-    PortDirection, PortId,
-};
+use drasi_contracts::GraphChangeCodec;
 use drasi_middleware_common::Mode;
 use drasi_plugin_sdk::{
     transformer::{self, StatefulTransformer},
@@ -76,28 +73,8 @@ impl Factory for ViewFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(VIEW, "1").expect("constant identity"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: configuration_definition().schema(),
-            ports: [
-                (transformer::INPUT_PORT, PortDirection::Input),
-                (transformer::OUTPUT_PORT, PortDirection::Output),
-            ]
-            .into_iter()
-            .map(|(id, direction)| {
-                PortDescriptor::new(
-                    PortId::try_new(id).expect("constant port"),
-                    direction,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )
-            })
-            .collect(),
-            completion: None,
-            capabilities: transformer::capabilities(false),
-        }
+        FactoryMetadata::transformer(VIEW, configuration_definition().schema())
+            .with_capabilities(transformer::capabilities(false))
     }
 
     fn create(

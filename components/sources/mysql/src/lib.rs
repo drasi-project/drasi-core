@@ -22,9 +22,7 @@ mod tests;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, StreamId,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_mysql_common::replication::{
     source::{SourceStatus, StatusSink},
     MySqlSource,
@@ -72,15 +70,9 @@ pub fn plugin() -> Result<PluginDefinition> {
 drasi_plugin_sdk::export_computation_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
-    FactoryMetadata {
-        implementation: ImplementationIdentity::try_new(mode.implementation(), "1")
-            .expect("constant implementation"),
-        role: ComponentRole::Source,
-        configuration_version: 1,
-        configuration: config::definition(mode).schema(),
-        ports: MySqlSource::ports(mode.output()).expect("constant port descriptor"),
-        completion: None,
-        capabilities: Capabilities {
+    FactoryMetadata::source(mode.implementation(), config::definition(mode).schema())
+        .with_ports(MySqlSource::ports(mode.output()))
+        .with_capabilities(Capabilities {
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
             erases_owned_state: true,
@@ -93,8 +85,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
                 ..HostServices::default()
             },
             ..Capabilities::default()
-        },
-    }
+        })
 }
 
 /// Parses and validates a factory request for `mode`.

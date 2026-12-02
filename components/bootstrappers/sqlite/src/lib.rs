@@ -24,7 +24,7 @@ mod coordinated;
 mod snapshot;
 
 use anyhow::Result;
-use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
+use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, ConfigDefinition, ConfigOption, ConfigType,
@@ -191,13 +191,8 @@ drasi_plugin_sdk::export_computation_plugin!(plugin());
 impl BootstrapFactory for FileBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new(FILE_BOOTSTRAP, "1")
-                .expect("constant implementation"),
-            configuration_version: 1,
-            configuration: file_definition().schema(),
-            source_progress: false,
             independent_state: true,
-            pairing: None,
+            ..BootstrapFactoryMetadata::new(FILE_BOOTSTRAP, file_definition().schema())
         }
     }
 

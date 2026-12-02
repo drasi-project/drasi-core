@@ -6,6 +6,7 @@ use drasi_contracts::{
     lifecycle::{CancellationToken, LifecycleErrorKind, OperationScope, StopMode},
     ComponentId, PortDirection, StreamId,
 };
+use drasi_contracts::{ComponentRole, ImplementationIdentity};
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::{
     lifecycle::{
@@ -137,7 +138,7 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
             ImplementationIdentity::try_new(implementation(mode), "1")?
         );
         assert_eq!(metadata.role, ComponentRole::Source);
-        assert_eq!(metadata.ports, SqliteSource::ports(mode.output())?);
+        assert_eq!(metadata.ports, SqliteSource::ports(mode.output()));
         assert_eq!(metadata.ports[0].id().as_str(), "out");
         assert_eq!(metadata.ports[0].direction(), PortDirection::Output);
         assert!(metadata.capabilities.management);

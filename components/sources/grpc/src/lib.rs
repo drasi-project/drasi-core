@@ -21,10 +21,7 @@ mod component;
 pub mod config;
 mod durable_grpc;
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_network_common::{durable, ingress, wire};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
@@ -74,21 +71,8 @@ impl Factory for GrpcSourceFactory {
         GrpcSourceConfig::definition().details()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by `metadata_is_valid`.
-            implementation: ImplementationIdentity::try_new(GRPC_SOURCE, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Source,
-            configuration_version: 1,
-            configuration: GrpcSourceConfig::definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new("out").expect("constant port"),
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::source(GRPC_SOURCE, GrpcSourceConfig::definition().schema())
+            .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![
                     ComponentUpdateMode::InPlace,
@@ -103,8 +87,7 @@ impl Factory for GrpcSourceFactory {
                     ..Default::default()
                 },
                 ..Capabilities::default()
-            },
-        }
+            })
     }
 
     fn create(

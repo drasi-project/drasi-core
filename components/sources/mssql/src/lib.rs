@@ -27,9 +27,7 @@ mod worker;
 
 use anyhow::{Context, Result};
 use config::SourceConfig;
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities,
     Component, ConfigDetails, ControlSender, CreateRequest, CreatedComponent, Factory,
@@ -132,16 +130,9 @@ impl Factory for MsSqlSourceFactory {
         )
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by `ExportedPlugin::new`.
-            implementation: ImplementationIdentity::try_new(MSSQL_SOURCE, "1")
-                .expect("constant implementation"),
-            role: ComponentRole::Source,
-            configuration_version: 1,
-            configuration: config::definition().schema(),
-            ports: MsSqlSource::ports().expect("constant port descriptor"),
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::source(MSSQL_SOURCE, config::definition().schema())
+            .with_ports(MsSqlSource::ports())
+            .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
                 erases_owned_state: true,
@@ -154,8 +145,7 @@ impl Factory for MsSqlSourceFactory {
                     ..HostServices::default()
                 },
                 ..Capabilities::default()
-            },
-        }
+            })
     }
     fn configuration_details(&self) -> ConfigDetails {
         config::definition().details()
@@ -232,6 +222,7 @@ drasi_plugin_sdk::export_computation_plugin!(plugin());
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::ComponentRole;
 
     #[test]
     fn factory_metadata_constructs_without_database_io() -> Result<()> {
@@ -241,7 +232,7 @@ mod tests {
         let metadata = MsSqlSourceFactory.metadata();
         assert_eq!(metadata.role, ComponentRole::Source);
         assert_eq!(metadata.completion, None);
-        assert_eq!(metadata.ports, MsSqlSource::ports()?);
+        assert_eq!(metadata.ports, MsSqlSource::ports());
         assert_eq!(metadata.ports.len(), 1);
         assert_eq!(metadata.ports[0].id().as_str(), "out");
         assert_eq!(
@@ -274,7 +265,7 @@ mod tests {
             &id,
             serde_json::json!({"stream": "s/out", "database": "d", "user": "u", "password": "p"}),
         );
-        let descriptor = ComponentDescriptor::try_new(id, MsSqlSource::ports()?)?;
+        let descriptor = ComponentDescriptor::try_new(id, MsSqlSource::ports())?;
         for (bound, expected) in [
             (
                 Some(ResourceDurability::Durable),

@@ -6,7 +6,6 @@
 #![warn(unreachable_pub)]
 
 use async_trait::async_trait;
-use drasi_contracts::ImplementationIdentity;
 use drasi_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, PluginDefinition, ProviderCategory,
     ProviderCreateRequest, ProviderError, ProviderFactory, ProviderFactoryMetadata, SecretStore,
@@ -47,8 +46,7 @@ pub struct FileSecretStoreFactory;
 impl SecretStoreFactory for FileSecretStoreFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            ImplementationIdentity::try_new(FILE_SECRET_STORE, "1")
-                .expect("valid file secret store identity"),
+            drasi_plugin_sdk::metadata::implementation(FILE_SECRET_STORE),
             ProviderCategory::SecretStore,
             CONFIGURATION_VERSION,
             &configuration().expect("valid file secret store configuration"),

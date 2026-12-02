@@ -4,10 +4,7 @@
 
 mod component;
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
     Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
@@ -48,27 +45,15 @@ impl Factory for CounterFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(COUNTER, "1").expect("constant"),
-            role: ComponentRole::Source,
-            configuration_version: 1,
-            configuration: component::configuration_definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new("out").expect("constant"),
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::source(COUNTER, component::configuration_definition().schema())
+            .with_capabilities(Capabilities {
                 control: true,
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace],
                 // Outputs carry source replay progress, not a producer identity of their
                 // own (Host admission, when bound, publishes under its durable identity).
                 ..Capabilities::default()
-            },
-        }
+            })
     }
 
     fn create(

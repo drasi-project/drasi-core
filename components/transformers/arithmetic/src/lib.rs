@@ -4,10 +4,7 @@
 
 mod component;
 
-use drasi_contracts::{
-    ComponentRole, GraphChangeCodec, ImplementationIdentity, PipeRequirements, PortDescriptor,
-    PortDirection, PortId,
-};
+use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
     FactoryMetadata, PluginDefinition,
@@ -44,29 +41,12 @@ impl Factory for ArithmeticFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(ARITHMETIC, "1").expect("constant"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: component::configuration_definition().schema(),
-            ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
-                .into_iter()
-                .map(|(id, direction)| {
-                    PortDescriptor::new(
-                        PortId::try_new(id).expect("constant"),
-                        direction,
-                        GraphChangeCodec::schema().descriptor().clone(),
-                        PipeRequirements::default(),
-                    )
-                })
-                .collect(),
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::transformer(ARITHMETIC, component::configuration_definition().schema())
+            .with_capabilities(Capabilities {
                 transactional: true,
                 // Outputs carry a producer identity that is new on every construction.
                 ..Capabilities::default()
-            },
-        }
+            })
     }
 
     fn create(

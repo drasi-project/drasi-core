@@ -9,6 +9,7 @@ use crate::render::format_plain;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{ComponentId, InputBinding, InputEnvelope, OutputEndpoint, StreamId};
+use drasi_contracts::{ComponentRole, PortId};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };

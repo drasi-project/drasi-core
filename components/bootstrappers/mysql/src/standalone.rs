@@ -70,15 +70,7 @@ impl DurableBootstrapProvider for Provider {
 
 impl BootstrapFactory for MySqlStandaloneBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new(MYSQL_STANDALONE_BOOTSTRAP, "1")
-                .expect("implementation"),
-            configuration_version: 1,
-            configuration: config::definition().schema(),
-            source_progress: false,
-            independent_state: false,
-            pairing: None,
-        }
+        BootstrapFactoryMetadata::new(MYSQL_STANDALONE_BOOTSTRAP, config::definition().schema())
     }
     fn describe(&self, configuration: &serde_json::Value) -> Result<BootstrapOutputDescription> {
         self.metadata().configuration.validate(configuration)?;

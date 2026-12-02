@@ -151,21 +151,21 @@ impl SqliteSource {
         self
     }
 
-    pub(crate) fn ports(output: SqliteOutput) -> Result<Vec<PortDescriptor>> {
+    pub(crate) fn ports(output: SqliteOutput) -> Vec<PortDescriptor> {
         let schema = match output {
             SqliteOutput::Changes => GraphChangeCodec::schema(),
             SqliteOutput::Transactions => SourceTransactionCodec::schema(),
         };
-        Ok(vec![PortDescriptor::new(
-            PortId::try_new("out")?,
+        vec![PortDescriptor::new(
+            PortId::output(),
             PortDirection::Output,
             schema.descriptor().clone(),
             PipeRequirements::default(),
-        )])
+        )]
     }
 
     pub fn describe(id: ComponentId, output: SqliteOutput) -> Result<ComponentDescriptor> {
-        Ok(ComponentDescriptor::try_new(id, Self::ports(output)?)?)
+        Ok(ComponentDescriptor::try_new(id, Self::ports(output))?)
     }
 
     /// Rust-only SQL access for a host that links this crate. Writes go

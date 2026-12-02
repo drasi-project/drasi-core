@@ -37,10 +37,7 @@ pub use generator::{
     schema, CONNECTED_TO, COUNTER_LABEL, GENERIC_LABEL, GENERIC_MESSAGE, SENSOR_LABEL,
 };
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ComponentDescription, ConfigDetails,
     ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, OutputDescription,
@@ -91,19 +88,8 @@ impl Factory for MockSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(MOCK, "1").expect("constant"),
-            role: ComponentRole::Source,
-            configuration_version: 1,
-            configuration: config::definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new(OUT_PORT).expect("constant"),
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::source(MOCK, config::definition().schema()).with_capabilities(
+            Capabilities {
                 // Only injection uses the control channel.
                 control: cfg!(test),
                 management: true,
@@ -112,7 +98,7 @@ impl Factory for MockSourceFactory {
                 erases_owned_state: true,
                 ..Capabilities::default()
             },
-        }
+        )
     }
 
     fn create(

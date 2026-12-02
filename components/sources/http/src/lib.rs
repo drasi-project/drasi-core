@@ -24,10 +24,7 @@ mod durable_http;
 mod schema;
 mod webhook;
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_network_common::{durable, ingress, server, wire};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
@@ -71,21 +68,8 @@ impl Factory for HttpSourceFactory {
         HttpSourceConfig::definition().details()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by `metadata_is_valid`.
-            implementation: ImplementationIdentity::try_new(HTTP_SOURCE, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Source,
-            configuration_version: 1,
-            configuration: HttpSourceConfig::definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new("out").expect("constant port"),
-                PortDirection::Output,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::source(HTTP_SOURCE, HttpSourceConfig::definition().schema())
+            .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![
                     ComponentUpdateMode::InPlace,
@@ -100,8 +84,7 @@ impl Factory for HttpSourceFactory {
                     ..Default::default()
                 },
                 ..Capabilities::default()
-            },
-        }
+            })
     }
 
     fn create(

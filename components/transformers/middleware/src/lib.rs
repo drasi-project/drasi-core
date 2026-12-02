@@ -7,10 +7,7 @@ mod stateful;
 
 pub use stateful::{StatefulMiddlewareFactory, STATEFUL_MIDDLEWARE};
 
-use drasi_contracts::{
-    ComponentRole, GraphChangeCodec, ImplementationIdentity, OutputProgress, PipeRequirements,
-    PortDescriptor, PortDirection, PortId,
-};
+use drasi_contracts::{GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
     Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
     FactoryMetadata, PluginDefinition,
@@ -58,35 +55,14 @@ impl Factory for MiddlewareFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(MIDDLEWARE, "1").expect("constant"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: configuration_definition().schema(),
-            ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
-                .into_iter()
-                .map(|(id, direction)| {
-                    PortDescriptor::new(
-                        PortId::try_new(id).expect("constant"),
-                        direction,
-                        GraphChangeCodec::schema().descriptor().clone(),
-                        PipeRequirements::default(),
-                    )
-                })
-                .collect(),
-            completion: None,
-            capabilities: Capabilities {
-                output_snapshots: vec![PortId::try_new("out").expect("constant port")],
-                output_projections: [(
-                    PortId::try_new("out").expect("constant port"),
-                    PortId::try_new("in").expect("constant port"),
-                )]
-                .into(),
+        FactoryMetadata::transformer(MIDDLEWARE, configuration_definition().schema())
+            .with_capabilities(Capabilities {
+                output_snapshots: vec![PortId::output()],
+                output_projections: [(PortId::output(), PortId::input())].into(),
                 input_binding_updates: true,
                 output_progress: Some(OutputProgress::Origin),
                 ..Capabilities::default()
-            },
-        }
+            })
     }
 
     fn create(

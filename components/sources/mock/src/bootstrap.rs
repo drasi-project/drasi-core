@@ -11,7 +11,6 @@ use anyhow::Result;
 use async_trait::async_trait;
 use drasi_contracts::{
     BootstrapLabels, ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec,
-    ImplementationIdentity,
 };
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
@@ -42,15 +41,7 @@ pub struct MockBootstrapFactory;
 
 impl BootstrapFactory for MockBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new(MOCK_BOOTSTRAP, "1")
-                .expect("constant implementation"),
-            configuration_version: 1,
-            configuration: definition().schema(),
-            source_progress: false,
-            independent_state: false,
-            pairing: None,
-        }
+        BootstrapFactoryMetadata::new(MOCK_BOOTSTRAP, definition().schema())
     }
 
     /// A quiescent, unpaired provider in the namespace of the source it is

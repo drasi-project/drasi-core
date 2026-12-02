@@ -22,10 +22,7 @@ pub mod delivery;
 mod render;
 mod transport;
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, SinkCompletion, SinkOutputs,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, SinkCompletion, SinkOutputs};
 use drasi_network_common::wire;
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ConsumerMode, ControlSender, CreateRequest,
@@ -61,15 +58,6 @@ pub fn plugin() -> anyhow::Result<PluginDefinition> {
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_computation_plugin!(plugin());
 
-fn input_port() -> PortDescriptor {
-    PortDescriptor::new(
-        PortId::try_new("in").expect("constant port"),
-        PortDirection::Input,
-        GraphChangeCodec::schema().descriptor().clone(),
-        PipeRequirements::default(),
-    )
-}
-
 fn managed() -> Capabilities {
     Capabilities {
         management: true,
@@ -97,24 +85,19 @@ impl Factory for HttpSinkFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by `metadata_is_valid`.
-            implementation: ImplementationIdentity::try_new(HTTP_SINK, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: HttpSinkConfig::definition().schema(),
-            ports: vec![input_port()],
-            completion: Some(SinkCompletion::Handled),
-            capabilities: Capabilities {
-                binds_inputs: true,
-                services: drasi_plugin_sdk::HostServices {
-                    sink_batching: true,
-                    ..Default::default()
-                },
-                ..managed()
+        FactoryMetadata::sink(
+            HTTP_SINK,
+            HttpSinkConfig::definition().schema(),
+            SinkCompletion::Handled,
+        )
+        .with_capabilities(Capabilities {
+            binds_inputs: true,
+            services: drasi_plugin_sdk::HostServices {
+                sink_batching: true,
+                ..Default::default()
             },
-        }
+            ..managed()
+        })
     }
 
     fn create(
@@ -160,23 +143,18 @@ impl Factory for HttpDeliveryFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by `metadata_is_valid`.
-            implementation: ImplementationIdentity::try_new(HTTP_DELIVERY, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: HttpDeliveryConfig::definition().schema(),
-            ports: vec![input_port()],
-            completion: Some(SinkCompletion::Handled),
-            capabilities: Capabilities {
-                services: drasi_plugin_sdk::HostServices {
-                    consumer: Some(ConsumerMode::External),
-                    ..Default::default()
-                },
-                ..managed()
+        FactoryMetadata::sink(
+            HTTP_DELIVERY,
+            HttpDeliveryConfig::definition().schema(),
+            SinkCompletion::Handled,
+        )
+        .with_capabilities(Capabilities {
+            services: drasi_plugin_sdk::HostServices {
+                consumer: Some(ConsumerMode::External),
+                ..Default::default()
             },
-        }
+            ..managed()
+        })
     }
 
     fn create(

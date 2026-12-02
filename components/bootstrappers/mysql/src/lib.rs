@@ -26,7 +26,7 @@ use async_trait::async_trait;
 use config::BootstrapConfig;
 use drasi_contracts::{
     BootstrapPreparation, BootstrapState, BootstrapWatermark, ComponentId,
-    ComputationBootstrapSnapshot, GraphChangeCodec, ImplementationIdentity, SourceProgressView,
+    ComputationBootstrapSnapshot, GraphChangeCodec, SourceProgressView,
 };
 use drasi_mysql_common::replication::coordination;
 use drasi_plugin_sdk::{
@@ -44,7 +44,7 @@ pub const MYSQL_STANDALONE_BOOTSTRAP: &str = "drasi.mysql/snapshot";
 /// Paired with `drasi.mysql/transactions` (`startFrom: snapshot`).
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(
-        ImplementationIdentity::try_new(MYSQL_BOOTSTRAP, "1").expect("constant implementation"),
+        MYSQL_BOOTSTRAP,
         coordination::protocol(coordination::TRANSACTIONS),
     )
 }

@@ -6,7 +6,6 @@
 #![warn(unreachable_pub)]
 
 use async_trait::async_trait;
-use drasi_contracts::ImplementationIdentity;
 use drasi_plugin_sdk::{
     ConfigDefinition, ConfigOption, ConfigType, CredentialRequest, Credentials, IdentityProvider,
     IdentityProviderFactory, PluginDefinition, ProviderCategory, ProviderCreateRequest,
@@ -98,8 +97,7 @@ pub struct TestIdentityFactory;
 impl IdentityProviderFactory for TestIdentityFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            ImplementationIdentity::try_new(TEST_IDENTITY, "1")
-                .expect("valid test identity provider identity"),
+            drasi_plugin_sdk::metadata::implementation(TEST_IDENTITY),
             ProviderCategory::Identity,
             CONFIGURATION_VERSION,
             &configuration().expect("valid test identity configuration"),

@@ -17,9 +17,7 @@
 
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
-    ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec, ImplementationIdentity,
-};
+use drasi_contracts::{ComponentId, ComputationBootstrapSnapshot, GraphChangeCodec};
 use drasi_mssql_common::cdc::{
     coordination, definition,
     provider::{SnapshotProvider, DEFAULT_STOP_TIMEOUT_MS},
@@ -101,23 +99,12 @@ pub fn definition() -> ConfigDefinition {
 }
 
 fn snapshot_metadata() -> BootstrapFactoryMetadata {
-    BootstrapFactoryMetadata {
-        implementation: ImplementationIdentity::try_new(MSSQL_SNAPSHOT, "1")
-            .expect("constant implementation"),
-        configuration_version: 1,
-        configuration: definition().schema(),
-        source_progress: false,
-        independent_state: false,
-        pairing: None,
-    }
+    BootstrapFactoryMetadata::new(MSSQL_SNAPSHOT, definition().schema())
 }
 
 /// Paired with a `drasi.mssql/changes` source that owns a `barrierTable`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
-    PairedBootstrapFactory::new(
-        ImplementationIdentity::try_new(MSSQL_BOOTSTRAP, "1").expect("constant implementation"),
-        coordination::protocol(),
-    )
+    PairedBootstrapFactory::new(MSSQL_BOOTSTRAP, coordination::protocol())
 }
 
 pub fn plugin() -> Result<PluginDefinition> {

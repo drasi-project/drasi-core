@@ -4,13 +4,10 @@
 
 mod component;
 
-use drasi_contracts::{
-    ComponentRole, GraphChangeCodec, ImplementationIdentity, PipeRequirements, PortDescriptor,
-    PortDirection, PortId, SinkCompletion,
-};
+use drasi_contracts::{GraphChangeCodec, SinkCompletion};
 use drasi_plugin_sdk::{
-    Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, PluginDefinition,
+    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
+    PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -45,20 +42,11 @@ impl Factory for CaptureFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(CAPTURE, "1").expect("constant"),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: component::configuration_definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new("in").expect("constant"),
-                PortDirection::Input,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: Some(SinkCompletion::Handled),
-            capabilities: Capabilities::default(),
-        }
+        FactoryMetadata::sink(
+            CAPTURE,
+            component::configuration_definition().schema(),
+            SinkCompletion::Handled,
+        )
     }
 
     fn create(

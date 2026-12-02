@@ -75,36 +75,26 @@ impl Factory for SseFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(crate::SSE_SINK, "1")
-                .unwrap_or_else(|error| unreachable!("constant SSE implementation: {error}")),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: SseSinkConfig::definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new("in")
-                    .unwrap_or_else(|error| unreachable!("constant port: {error}")),
-                PortDirection::Input,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: Some(SinkCompletion::Accepted),
-            capabilities: Capabilities {
-                binds_inputs: true,
-                management: true,
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
-                erases_owned_state: true,
-                services: drasi_plugin_sdk::HostServices {
-                    output_snapshot_reads: true,
-                    ..Default::default()
-                },
-                ..Capabilities::default()
+        FactoryMetadata::sink(
+            crate::SSE_SINK,
+            SseSinkConfig::definition().schema(),
+            SinkCompletion::Accepted,
+        )
+        .with_capabilities(Capabilities {
+            binds_inputs: true,
+            management: true,
+            update_modes: vec![
+                ComponentUpdateMode::InPlace,
+                ComponentUpdateMode::Restart,
+                ComponentUpdateMode::Recreate,
+            ],
+            erases_owned_state: true,
+            services: drasi_plugin_sdk::HostServices {
+                output_snapshot_reads: true,
+                ..Default::default()
             },
-        }
+            ..Capabilities::default()
+        })
     }
     fn create(
         &self,

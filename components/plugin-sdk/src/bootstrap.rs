@@ -75,6 +75,20 @@ pub struct BootstrapFactoryMetadata {
     pub pairing: Option<BootstrapProtocol>,
 }
 impl BootstrapFactoryMetadata {
+    /// Version `1` of the implementation `name` and of its configuration
+    /// schema: an unpaired provider without source progress or independent
+    /// state. The identity is validated when the plugin definition is built.
+    pub fn new(name: impl Into<std::sync::Arc<str>>, configuration: ConfigSchema) -> Self {
+        Self {
+            implementation: crate::metadata::implementation(name),
+            configuration_version: 1,
+            configuration,
+            source_progress: false,
+            independent_state: false,
+            pairing: None,
+        }
+    }
+
     pub fn validate(&self, plugin: &PluginIdentity) -> anyhow::Result<()> {
         self.implementation.validate()?;
         anyhow::ensure!(
@@ -459,9 +473,10 @@ pub struct PairedBootstrapFactory {
 }
 
 impl PairedBootstrapFactory {
-    pub fn new(implementation: ImplementationIdentity, protocol: BootstrapProtocol) -> Self {
+    /// Version `1` of the implementation `name`.
+    pub fn new(name: impl Into<std::sync::Arc<str>>, protocol: BootstrapProtocol) -> Self {
         Self {
-            implementation,
+            implementation: crate::metadata::implementation(name),
             protocol,
         }
     }
@@ -1169,10 +1184,7 @@ mod tests {
     #[test]
     fn description_must_match_declared_pairing_and_completion() -> anyhow::Result<()> {
         let protocol = BootstrapProtocol::new("drasi.test/coordinated", 1);
-        let factory = PairedBootstrapFactory::new(
-            ImplementationIdentity::try_new("drasi.test/paired", "1")?,
-            protocol.clone(),
-        );
+        let factory = PairedBootstrapFactory::new("drasi.test/paired", protocol.clone());
         let metadata = factory.metadata();
         let description = factory.describe(&serde_json::json!({}))?;
         metadata.validate_description(&description)?;

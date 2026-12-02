@@ -113,17 +113,17 @@ pub struct MsSqlSource {
 }
 
 impl MsSqlSource {
-    pub(crate) fn ports() -> Result<Vec<PortDescriptor>> {
-        Ok(vec![PortDescriptor::new(
-            PortId::try_new("out")?,
+    pub(crate) fn ports() -> Vec<PortDescriptor> {
+        vec![PortDescriptor::new(
+            PortId::output(),
             PortDirection::Output,
             GraphChangeCodec::schema().descriptor().clone(),
             PipeRequirements::default(),
-        )])
+        )]
     }
 
     pub fn describe(id: ComponentId) -> Result<ComponentDescriptor> {
-        Ok(ComponentDescriptor::try_new(id, Self::ports()?)?)
+        Ok(ComponentDescriptor::try_new(id, Self::ports())?)
     }
 
     /// Configuration-only construction; no I/O.

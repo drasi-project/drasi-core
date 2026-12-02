@@ -6,6 +6,7 @@ use drasi_contracts::{
     lifecycle::{CancellationToken, DisposeReason, OperationScope, StateIntent, StopMode},
     ComponentId, PortDirection,
 };
+use drasi_contracts::{ComponentRole, ImplementationIdentity};
 use drasi_plugin_sdk::{
     lifecycle::{
         DisposeContext, InitializeContext, PauseContext, ResumeContext, StartContext, StopContext,
@@ -151,7 +152,7 @@ fn factory_metadata_constructs_without_database_io() -> Result<()> {
         );
         assert_eq!(metadata.role, ComponentRole::Source);
         assert_eq!(metadata.completion, None);
-        assert_eq!(metadata.ports, MySqlSource::ports(output)?);
+        assert_eq!(metadata.ports, MySqlSource::ports(output));
         assert_eq!(metadata.ports.len(), 1);
         assert_eq!(metadata.ports[0].id().as_str(), "out");
         assert_eq!(metadata.ports[0].direction(), PortDirection::Output);

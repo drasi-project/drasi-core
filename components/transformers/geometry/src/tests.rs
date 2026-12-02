@@ -11,6 +11,7 @@
 use super::*;
 use crate::{logic::GeometryLogic, state::State};
 use anyhow::{Context, Result};
+use drasi_contracts::PortId;
 use drasi_contracts::{ChangeEnvelope, ComponentId, ComponentUpdateData, InputEnvelope, StreamId};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,

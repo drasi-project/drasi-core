@@ -383,8 +383,8 @@ pub fn configuration_options() -> [ConfigOption; 6] {
 /// The capabilities every stateful transformer declares. Implementations add
 /// their own, such as a semantic kind or extra readers.
 pub fn capabilities(manages_updates: bool) -> Capabilities {
-    let input = || PortId::try_new(INPUT_PORT).expect("constant port");
-    let output = || PortId::try_new(OUTPUT_PORT).expect("constant port");
+    let input = PortId::input;
+    let output = PortId::output;
     Capabilities {
         output_progress: Some(OutputProgress::Origin),
         output_snapshots: vec![output()],

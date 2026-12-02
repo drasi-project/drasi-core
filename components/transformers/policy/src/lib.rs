@@ -18,10 +18,7 @@ mod template;
 
 use config::PolicyConfig;
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, OutputProgress,
-    PipeRequirements, PortDescriptor, PortDirection, PortId,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
     Factory, FactoryMetadata, PluginDefinition, ServiceBindings, UpdatePlanner, UpdateRequest,
@@ -66,34 +63,17 @@ impl Factory for PolicyFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(POLICY, "1")
-                .expect("constant identity"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: PolicyConfig::definition().schema(),
-            ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
-                .into_iter()
-                .map(|(id, direction)| {
-                    PortDescriptor::new(
-                        PortId::try_new(id).expect("constant port"),
-                        direction,
-                        GraphChangeCodec::schema().descriptor().clone(),
-                        PipeRequirements::default(),
-                    )
-                })
-                .collect(),
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::transformer(POLICY, PolicyConfig::definition().schema()).with_capabilities(
+            Capabilities {
                 continuations: true,
-                output_snapshots: vec![PortId::try_new("out").expect("constant port")],
+                output_snapshots: vec![PortId::output()],
                 output_progress: Some(OutputProgress::Origin),
                 erases_owned_state: true,
                 management: true,
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..Capabilities::default()
             },
-        }
+        )
     }
 
     fn update_planner(&self) -> Option<&dyn UpdatePlanner> {

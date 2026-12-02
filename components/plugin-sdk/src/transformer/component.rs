@@ -17,7 +17,7 @@ use super::{
     engine::Engine,
     observations::{Observations, Run},
     output::TransformerOutput,
-    Options, Phase, Settings, TransformerLogic, INPUT_PORT, OUTPUT_PORT,
+    Options, Phase, Settings, TransformerLogic, INPUT_PORT,
 };
 use crate::{
     lifecycle::{
@@ -28,10 +28,6 @@ use crate::{
     PluginComponent, PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings,
     PluginManagement, PluginTransformer, UpdateRequest,
 };
-
-fn output_port() -> PortId {
-    PortId::try_new(OUTPUT_PORT).expect("constant port")
-}
 
 /// A transformer whose output is the state it maintains. `L` decides how
 /// inputs change that state; everything else is shared.
@@ -81,9 +77,9 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
         let readers = logic.readers(
             &output,
             OutputReaders::new()
-                .with_snapshot(output_port(), output.clone())
-                .with_snapshot_follow(output_port(), output.clone())
-                .with_replay(output_port(), output.clone()),
+                .with_snapshot(PortId::output(), output.clone())
+                .with_snapshot_follow(PortId::output(), output.clone())
+                .with_replay(PortId::output(), output.clone()),
         );
         let schedule = CommittedSchedule::default();
         let engine = Engine::new(
@@ -126,7 +122,7 @@ impl<L: TransformerLogic> StatefulTransformer<L> {
     fn outputs(&self, outputs: Option<drasi_contracts::ChangeEnvelope>) -> Vec<OutputEnvelope> {
         outputs
             .into_iter()
-            .map(|envelope| OutputEnvelope::new(output_port(), envelope).with_current_context())
+            .map(|envelope| OutputEnvelope::new(PortId::output(), envelope).with_current_context())
             .collect()
     }
 
@@ -275,7 +271,7 @@ impl<L: TransformerLogic> PluginComponent for StatefulTransformer<L> {
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         self.engine.unconnected_inputs = ctx.unconnected_inputs();
         self.engine.state_subscribers = ctx.state_subscribers();
-        if let Some(floor) = ctx.output_sequence_floors().get(&output_port()) {
+        if let Some(floor) = ctx.output_sequence_floors().get(&PortId::output()) {
             self.output.raise_sequence_floor(*floor);
         }
         Ok(self.start_activation().await?)
@@ -365,7 +361,7 @@ impl<L: TransformerLogic> PluginTransformer for StatefulTransformer<L> {
         Ok(output
             .into_iter()
             .map(|envelope| {
-                OutputEnvelope::new(output_port(), envelope)
+                OutputEnvelope::new(PortId::output(), envelope)
                     .with_execution_context(self.processing_context.clone())
             })
             .collect())

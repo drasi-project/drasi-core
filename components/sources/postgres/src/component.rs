@@ -205,33 +205,30 @@ impl PostgresTransactionSource {
         self.activation.clone()
     }
 
-    pub(crate) fn row_ports() -> Result<Vec<PortDescriptor>> {
-        Ok(vec![PortDescriptor::new(
-            PortId::try_new("out")?,
+    pub(crate) fn row_ports() -> Vec<PortDescriptor> {
+        vec![PortDescriptor::new(
+            PortId::output(),
             PortDirection::Output,
             GraphChangeCodec::schema().descriptor().clone(),
             PipeRequirements::default(),
-        )])
+        )]
     }
 
     pub fn describe_rows(id: ComponentId) -> Result<ComponentDescriptor> {
-        Ok(ComponentDescriptor::try_new(id, Self::row_ports()?)?)
+        Ok(ComponentDescriptor::try_new(id, Self::row_ports())?)
     }
 
-    pub(crate) fn transaction_ports() -> Result<Vec<PortDescriptor>> {
-        Ok(vec![PortDescriptor::new(
-            PortId::try_new("out")?,
+    pub(crate) fn transaction_ports() -> Vec<PortDescriptor> {
+        vec![PortDescriptor::new(
+            PortId::output(),
             PortDirection::Output,
             SourceTransactionCodec::schema().descriptor().clone(),
             PipeRequirements::default(),
-        )])
+        )]
     }
 
     pub fn describe(id: ComponentId) -> Result<ComponentDescriptor> {
-        Ok(ComponentDescriptor::try_new(
-            id,
-            Self::transaction_ports()?,
-        )?)
+        Ok(ComponentDescriptor::try_new(id, Self::transaction_ports())?)
     }
 
     fn is_rows(&self) -> bool {

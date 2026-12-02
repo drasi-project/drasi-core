@@ -18,10 +18,7 @@ pub mod config;
 mod render;
 mod transport;
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, SinkCompletion, SinkOutputs,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, SinkCompletion, SinkOutputs};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
     Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
@@ -64,36 +61,26 @@ impl Factory for GrpcSinkFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by `metadata_is_valid`.
-            implementation: ImplementationIdentity::try_new(GRPC_SINK, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: GrpcSinkConfig::definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new("in").expect("constant port"),
-                PortDirection::Input,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: Some(SinkCompletion::Handled),
-            capabilities: Capabilities {
-                binds_inputs: true,
-                management: true,
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
-                erases_owned_state: true,
-                services: drasi_plugin_sdk::HostServices {
-                    sink_batching: true,
-                    ..Default::default()
-                },
-                ..Capabilities::default()
+        FactoryMetadata::sink(
+            GRPC_SINK,
+            GrpcSinkConfig::definition().schema(),
+            SinkCompletion::Handled,
+        )
+        .with_capabilities(Capabilities {
+            binds_inputs: true,
+            management: true,
+            update_modes: vec![
+                ComponentUpdateMode::InPlace,
+                ComponentUpdateMode::Restart,
+                ComponentUpdateMode::Recreate,
+            ],
+            erases_owned_state: true,
+            services: drasi_plugin_sdk::HostServices {
+                sink_batching: true,
+                ..Default::default()
             },
-        }
+            ..Capabilities::default()
+        })
     }
 
     fn create(

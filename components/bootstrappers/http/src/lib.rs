@@ -7,7 +7,7 @@ pub(crate) mod snapshot;
 mod tests;
 
 use anyhow::Result;
-use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
+use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
@@ -37,15 +37,7 @@ drasi_plugin_sdk::export_computation_plugin!(plugin());
 
 impl BootstrapFactory for HttpBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new(HTTP_BOOTSTRAP, "1")
-                .expect("constant implementation"),
-            configuration_version: 1,
-            configuration: snapshot::definition().schema(),
-            source_progress: false,
-            independent_state: false,
-            pairing: None,
-        }
+        BootstrapFactoryMetadata::new(HTTP_BOOTSTRAP, snapshot::definition().schema())
     }
 
     /// A quiescent, unpaired provider in the namespace of the source it is

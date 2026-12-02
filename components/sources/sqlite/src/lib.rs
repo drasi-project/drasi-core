@@ -29,9 +29,7 @@ mod rest;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ConfigDetails, ControlSender, CreateRequest,
     CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
@@ -81,15 +79,9 @@ fn implementation(mode: Mode) -> &'static str {
 /// Factory metadata. The constants it uses are proven valid by
 /// `factory_metadata_constructs_without_database_io`.
 fn metadata(mode: Mode) -> FactoryMetadata {
-    FactoryMetadata {
-        implementation: ImplementationIdentity::try_new(implementation(mode), "1")
-            .expect("constant implementation"),
-        role: ComponentRole::Source,
-        completion: None,
-        ports: SqliteSource::ports(mode.output()).expect("constant port descriptor"),
-        configuration_version: 1,
-        configuration: config::definition(mode).schema(),
-        capabilities: Capabilities {
+    FactoryMetadata::source(implementation(mode), config::definition(mode).schema())
+        .with_ports(SqliteSource::ports(mode.output()))
+        .with_capabilities(Capabilities {
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
             // Journal factories drop their journal tables; volatile factories
@@ -106,8 +98,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
             // subscriber that its paired provider cannot catch up.
             reread_check: mode.journal(),
             ..Capabilities::default()
-        },
-    }
+        })
 }
 
 /// The declared description: the

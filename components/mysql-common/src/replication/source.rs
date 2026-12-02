@@ -323,21 +323,21 @@ impl MySqlSource {
         })
     }
 
-    pub fn ports(output: MySqlOutput) -> Result<Vec<PortDescriptor>> {
+    pub fn ports(output: MySqlOutput) -> Vec<PortDescriptor> {
         let schema = match output {
             MySqlOutput::Changes => GraphChangeCodec::schema(),
             MySqlOutput::Transactions => SourceTransactionCodec::schema(),
         };
-        Ok(vec![PortDescriptor::new(
-            PortId::try_new("out")?,
+        vec![PortDescriptor::new(
+            PortId::output(),
             PortDirection::Output,
             schema.descriptor().clone(),
             PipeRequirements::default(),
-        )])
+        )]
     }
 
     pub fn describe(id: ComponentId, output: MySqlOutput) -> Result<ComponentDescriptor> {
-        Ok(ComponentDescriptor::try_new(id, Self::ports(output)?)?)
+        Ok(ComponentDescriptor::try_new(id, Self::ports(output))?)
     }
 
     /// The configuration this activation connects with.

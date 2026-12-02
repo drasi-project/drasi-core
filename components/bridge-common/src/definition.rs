@@ -4,7 +4,7 @@
 //! The published configuration of the bridge source and sink factories, and
 //! the checked parse every factory entry point shares.
 
-use drasi_contracts::{ComponentRole, ImplementationIdentity, PortDescriptor};
+use drasi_contracts::{ComponentRole, PortDescriptor, PortDirection, PortId, SinkCompletion};
 use drasi_plugin_sdk::{
     Capabilities, ConfigDefinition, ConfigOption, ConfigType, CreateRequest, FactoryMetadata,
 };
@@ -55,35 +55,26 @@ pub fn definition(role: ComponentRole) -> ConfigDefinition {
 /// source admission; neither endpoint declares management, so every change
 /// reconstructs the endpoint.
 pub fn metadata(role: ComponentRole, capabilities: Capabilities) -> FactoryMetadata {
-    let source = role == ComponentRole::Source;
-    let port = if source {
+    let port = |id, direction| {
         PortDescriptor::new(
-            drasi_contracts::PortId::try_new("out").expect("constant port"),
-            drasi_contracts::PortDirection::Output,
-            PortableDelivery::Events.schema().descriptor().clone(),
-            crate::config::port_requirements(),
-        )
-    } else {
-        PortDescriptor::new(
-            drasi_contracts::PortId::try_new("in").expect("constant port"),
-            drasi_contracts::PortDirection::Input,
+            id,
+            direction,
             PortableDelivery::Events.schema().descriptor().clone(),
             crate::config::port_requirements(),
         )
     };
-    FactoryMetadata {
-        implementation: ImplementationIdentity::try_new(
-            if source { SOURCE_FACTORY } else { SINK_FACTORY },
-            "1",
+    let metadata = if role == ComponentRole::Source {
+        FactoryMetadata::source(SOURCE_FACTORY, definition(role).schema())
+            .with_ports(vec![port(PortId::output(), PortDirection::Output)])
+    } else {
+        FactoryMetadata::sink(
+            SINK_FACTORY,
+            definition(role).schema(),
+            SinkCompletion::Handled,
         )
-        .expect("constant bridge factory identity"),
-        role,
-        configuration_version: 1,
-        configuration: definition(role).schema(),
-        ports: vec![port],
-        completion: (!source).then_some(drasi_contracts::SinkCompletion::Handled),
-        capabilities,
-    }
+        .with_ports(vec![port(PortId::input(), PortDirection::Input)])
+    };
+    metadata.with_capabilities(capabilities)
 }
 
 /// Parses and validates a construction's configuration for `role`, including

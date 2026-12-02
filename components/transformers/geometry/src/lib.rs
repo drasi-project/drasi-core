@@ -21,10 +21,7 @@ mod state;
 mod tests;
 
 use anyhow::Context;
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment,
     transformer::{self, StatefulTransformer},
@@ -74,32 +71,12 @@ impl Factory for GeometryFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(GEOMETRY, "1")
-                .expect("constant identity"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: config::definition().schema(),
-            ports: [
-                (transformer::INPUT_PORT, PortDirection::Input),
-                (transformer::OUTPUT_PORT, PortDirection::Output),
-            ]
-            .into_iter()
-            .map(|(id, direction)| {
-                PortDescriptor::new(
-                    PortId::try_new(id).expect("constant port"),
-                    direction,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )
-            })
-            .collect(),
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::transformer(GEOMETRY, config::definition().schema()).with_capabilities(
+            Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..transformer::capabilities(true)
             },
-        }
+        )
     }
 
     fn create(

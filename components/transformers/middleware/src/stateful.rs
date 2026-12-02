@@ -10,10 +10,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_contracts::{
-    ChangeEnvelope, ComponentId, ComponentRole, GraphChangeCodec, ImplementationIdentity,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
-};
+use drasi_contracts::{ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId};
 use drasi_core_types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
@@ -140,29 +137,8 @@ impl Factory for StatefulMiddlewareFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(STATEFUL_MIDDLEWARE, "1")
-                .expect("constant"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: configuration_definition().schema(),
-            ports: [
-                (transformer::INPUT_PORT, PortDirection::Input),
-                (transformer::OUTPUT_PORT, PortDirection::Output),
-            ]
-            .into_iter()
-            .map(|(id, direction)| {
-                PortDescriptor::new(
-                    PortId::try_new(id).expect("constant"),
-                    direction,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )
-            })
-            .collect(),
-            completion: None,
-            capabilities: transformer::capabilities(false),
-        }
+        FactoryMetadata::transformer(STATEFUL_MIDDLEWARE, configuration_definition().schema())
+            .with_capabilities(transformer::capabilities(false))
     }
 
     fn create(

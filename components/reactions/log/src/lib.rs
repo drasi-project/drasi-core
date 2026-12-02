@@ -20,10 +20,7 @@ pub mod config;
 mod output;
 mod render;
 
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, GraphChangeCodec, ImplementationIdentity, PipeRequirements,
-    PortDescriptor, PortDirection, PortId, SinkCompletion, SinkOutputs,
-};
+use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, SinkCompletion, SinkOutputs};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
     Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
@@ -65,28 +62,18 @@ impl Factory for LogSinkFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            // Constant identifiers; validated by `metadata_is_valid`.
-            implementation: ImplementationIdentity::try_new(LOG_SINK, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: LogSinkConfig::definition().schema(),
-            ports: vec![PortDescriptor::new(
-                PortId::try_new("in").expect("constant port"),
-                PortDirection::Input,
-                GraphChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-            completion: Some(SinkCompletion::Handled),
-            capabilities: Capabilities {
-                binds_inputs: true,
-                management: true,
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
-                erases_owned_state: true,
-                ..Capabilities::default()
-            },
-        }
+        FactoryMetadata::sink(
+            LOG_SINK,
+            LogSinkConfig::definition().schema(),
+            SinkCompletion::Handled,
+        )
+        .with_capabilities(Capabilities {
+            binds_inputs: true,
+            management: true,
+            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+            erases_owned_state: true,
+            ..Capabilities::default()
+        })
     }
 
     fn create(

@@ -23,9 +23,7 @@ mod worker;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_contracts::{
-    ComponentRole, ComponentUpdateMode, ImplementationIdentity, PortDescriptor, StreamId,
-};
+use drasi_contracts::{ComponentUpdateMode, StreamId};
 use drasi_plugin_sdk::{
     lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
     ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ConfigDetails,
@@ -64,22 +62,16 @@ pub fn plugin() -> Result<PluginDefinition> {
 drasi_plugin_sdk::export_computation_plugin!(plugin());
 
 fn metadata(mode: Mode) -> FactoryMetadata {
-    let (implementation, ports): (&str, Result<Vec<PortDescriptor>>) = match mode {
+    let (implementation, ports) = match mode {
         Mode::Transactions => (
             POSTGRES_SOURCE,
             PostgresTransactionSource::transaction_ports(),
         ),
         Mode::Rows => (POSTGRES_ROWS, PostgresTransactionSource::row_ports()),
     };
-    FactoryMetadata {
-        implementation: ImplementationIdentity::try_new(implementation, "1")
-            .expect("constant implementation"),
-        role: ComponentRole::Source,
-        configuration_version: 1,
-        configuration: config::definition(mode).schema(),
-        ports: ports.expect("constant port descriptor"),
-        completion: None,
-        capabilities: Capabilities {
+    FactoryMetadata::source(implementation, config::definition(mode).schema())
+        .with_ports(ports)
+        .with_capabilities(Capabilities {
             management: true,
             update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Restart],
             erases_owned_state: true,
@@ -92,8 +84,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
                 ..HostServices::default()
             },
             ..Capabilities::default()
-        },
-    }
+        })
 }
 
 /// Parses and validates a factory request for `mode`.
@@ -250,6 +241,7 @@ fn create(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use drasi_contracts::{ComponentRole, ImplementationIdentity};
     use drasi_plugin_sdk::ExportedPlugin;
 
     #[test]
@@ -261,12 +253,12 @@ mod tests {
             (
                 POSTGRES_SOURCE,
                 PostgresSourceFactory.metadata(),
-                PostgresTransactionSource::transaction_ports()?,
+                PostgresTransactionSource::transaction_ports(),
             ),
             (
                 POSTGRES_ROWS,
                 PostgresRowsFactory.metadata(),
-                PostgresTransactionSource::row_ports()?,
+                PostgresTransactionSource::row_ports(),
             ),
         ] {
             assert_eq!(

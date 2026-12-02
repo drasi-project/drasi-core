@@ -13,9 +13,8 @@ use std::{num::NonZeroUsize, sync::Arc};
 use anyhow::Context;
 use drasi_contracts::ComputationQueryLanguage as QueryLanguage;
 use drasi_contracts::{
-    ComponentRole, ComponentSemanticKind, ComponentUpdateMode, GraphChangeCodec,
-    ImplementationIdentity, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    QueryDescription, QueryExecutionSettings, QueryRecoveryPolicy, StreamId,
+    ComponentSemanticKind, ComponentUpdateMode, GraphChangeCodec, PortId, QueryDescription,
+    QueryExecutionSettings, QueryRecoveryPolicy, StreamId,
 };
 use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
 use drasi_plugin_sdk::{
@@ -174,13 +173,9 @@ impl Factory for IndexedQueryFactory {
         transformer::describe(request)
     }
     fn metadata(&self) -> FactoryMetadata {
-        let output = || PortId::try_new(transformer::OUTPUT_PORT).expect("constant port");
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(INDEXED_IMPLEMENTATION, "1")
-                .expect("constant implementation"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: query_configuration_schema(
+        FactoryMetadata::transformer(
+            INDEXED_IMPLEMENTATION,
+            query_configuration_schema(
                 [
                     ("query", ConfigType::String, true),
                     ("language", ConfigType::String, false),
@@ -195,28 +190,16 @@ impl Factory for IndexedQueryFactory {
                 .chain(transformer::configuration_fields()),
                 &self.middleware,
             ),
-            ports: [("in", PortDirection::Input), ("out", PortDirection::Output)]
-                .into_iter()
-                .map(|(name, direction)| {
-                    PortDescriptor::new(
-                        PortId::try_new(name).expect("constant port"),
-                        direction,
-                        GraphChangeCodec::schema().descriptor().clone(),
-                        PipeRequirements::default(),
-                    )
-                })
-                .collect(),
-            completion: None,
-            // A query is a stateful transformer; it adds its query reads.
-            capabilities: Capabilities {
-                semantic_kind: Some(ComponentSemanticKind::Query),
-                output_queries: vec![output()],
-                query_observations: true,
-                query_recovery_views: true,
-                update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
-                ..transformer::capabilities(true)
-            },
-        }
+        )
+        // A query is a stateful transformer; it adds its query reads.
+        .with_capabilities(Capabilities {
+            semantic_kind: Some(ComponentSemanticKind::Query),
+            output_queries: vec![PortId::output()],
+            query_observations: true,
+            query_recovery_views: true,
+            update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
+            ..transformer::capabilities(true)
+        })
     }
 
     fn create(

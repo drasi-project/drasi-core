@@ -20,7 +20,22 @@ evaluator, query parsers or legacy plugin SDK.
    configuration versions, a `ConfigSchema`, fixed port/schema descriptors, sink
    completion and explicit `Capabilities`, including `Capabilities::services`:
    the Host services its components are constructed with (see "Host services"
-   below). Its required `configuration_details()` describes every schema field.
+   below). `FactoryMetadata::source`, `::sink` and `::transformer` declare
+   version `1` of the implementation and its configuration with the
+   conventional graph-change ports (`in`, `out`); `with_capabilities` and
+   `with_ports` replace the defaults (`BootstrapFactoryMetadata::new` does the
+   same for bootstrap factories):
+
+   ```rust,ignore
+   fn metadata(&self) -> FactoryMetadata {
+       FactoryMetadata::source(MY_SOURCE, MyConfig::definition().schema())
+           .with_capabilities(Capabilities { management: true, ..Capabilities::default() })
+   }
+   ```
+
+   The identity and ports are validated by `PluginDefinition::new`, so the
+   declaration needs no `expect`. Its required `configuration_details()`
+   describes every schema field.
    Its synchronous `create()` receives a `CreateRequest`, a `ControlSender` and
    every bound Host service together (`ServiceBindings`), returning a
    `CreatedComponent`. Its
@@ -387,6 +402,8 @@ impl PluginComponent for MySource {
 There are no no-op defaults. A component that owns no instance or activation
 work opts in explicitly with `passive_lifecycle!()` inside its `#[async_trait]`
 impl; it must not run independent workers that produce output while paused.
+A component with some hooks of its own lists the passive rest by name, for
+example `passive_lifecycle!(initialize, pause, resume, dispose)`.
 Every context exposes `scope()` (operation ID, component ID, generation),
 `deadline()` and `cancellation()`. Deadlines are cooperative: expiry is neither
 completion nor rollback, so check the token and return promptly. Framework

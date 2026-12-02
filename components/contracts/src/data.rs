@@ -83,6 +83,18 @@ name_type!(
 name_type!(PortId, "Port identity within a component.");
 name_type!(ResourceId, "Resource identity within a computation graph.");
 
+impl PortId {
+    /// The conventional data input port, `in`.
+    pub fn input() -> Self {
+        Self(Arc::from("in"))
+    }
+
+    /// The conventional data output port, `out`.
+    pub fn output() -> Self {
+        Self(Arc::from("out"))
+    }
+}
+
 macro_rules! identity_type {
     ($name:ident, $doc:literal) => {
         #[doc = $doc]

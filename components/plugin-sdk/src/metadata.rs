@@ -751,6 +751,111 @@ pub struct FactoryMetadata {
     pub capabilities: Capabilities,
 }
 
+/// Version `1` of the implementation `name`. It is validated, with the rest
+/// of the factory's metadata, when the plugin definition is built.
+pub fn implementation(name: impl Into<std::sync::Arc<str>>) -> ImplementationIdentity {
+    ImplementationIdentity {
+        name: name.into(),
+        version: "1".into(),
+        plugin: None,
+    }
+}
+
+/// A data port carrying graph changes, with default pipe requirements.
+fn graph_change_port(id: PortId, direction: PortDirection) -> PortDescriptor {
+    PortDescriptor::new(
+        id,
+        direction,
+        drasi_contracts::GraphChangeCodec::schema()
+            .descriptor()
+            .clone(),
+        drasi_contracts::PipeRequirements::default(),
+    )
+}
+
+/// Metadata declarations. Each constructor declares version `1` of the
+/// implementation and of its configuration schema, the conventional
+/// graph-change ports and no capabilities; [`Self::with_capabilities`] and
+/// [`Self::with_ports`] replace those. The identity and ports are validated
+/// when the plugin definition is built.
+impl FactoryMetadata {
+    /// A source with one output port, `out`.
+    pub fn source(
+        implementation: impl Into<std::sync::Arc<str>>,
+        configuration: ConfigSchema,
+    ) -> Self {
+        Self::declare(
+            implementation,
+            ComponentRole::Source,
+            configuration,
+            vec![graph_change_port(PortId::output(), PortDirection::Output)],
+            None,
+        )
+    }
+
+    /// A sink with one input port, `in`, that acknowledges delivery as
+    /// `completion` declares.
+    pub fn sink(
+        implementation: impl Into<std::sync::Arc<str>>,
+        configuration: ConfigSchema,
+        completion: SinkCompletion,
+    ) -> Self {
+        Self::declare(
+            implementation,
+            ComponentRole::Sink,
+            configuration,
+            vec![graph_change_port(PortId::input(), PortDirection::Input)],
+            Some(completion),
+        )
+    }
+
+    /// A transformer with one input port, `in`, and one output port, `out`.
+    pub fn transformer(
+        implementation: impl Into<std::sync::Arc<str>>,
+        configuration: ConfigSchema,
+    ) -> Self {
+        Self::declare(
+            implementation,
+            ComponentRole::Transformer,
+            configuration,
+            vec![
+                graph_change_port(PortId::input(), PortDirection::Input),
+                graph_change_port(PortId::output(), PortDirection::Output),
+            ],
+            None,
+        )
+    }
+
+    fn declare(
+        implementation: impl Into<std::sync::Arc<str>>,
+        role: ComponentRole,
+        configuration: ConfigSchema,
+        ports: Vec<PortDescriptor>,
+        completion: Option<SinkCompletion>,
+    ) -> Self {
+        Self {
+            implementation: self::implementation(implementation),
+            role,
+            configuration_version: 1,
+            configuration,
+            ports,
+            completion,
+            capabilities: Capabilities::default(),
+        }
+    }
+
+    pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
+        self.capabilities = capabilities;
+        self
+    }
+
+    /// Replaces the conventional ports.
+    pub fn with_ports(mut self, ports: Vec<PortDescriptor>) -> Self {
+        self.ports = ports;
+        self
+    }
+}
+
 impl FactoryMetadata {
     pub fn descriptor(&self, id: ComponentId) -> anyhow::Result<ComponentDescriptor> {
         let mut ports = self.ports.clone();

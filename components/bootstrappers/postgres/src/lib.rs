@@ -20,7 +20,7 @@
 mod standalone;
 
 use anyhow::Result;
-use drasi_contracts::{GraphChangeCodec, ImplementationIdentity};
+use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
     BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
     BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
@@ -40,10 +40,7 @@ pub const POSTGRES_ROW_BOOTSTRAP: &str = "drasi.postgres/coordinated-row-bootstr
 pub struct StandalonePostgresBootstrapFactory;
 
 fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
-    PairedBootstrapFactory::new(
-        ImplementationIdentity::try_new(name, "1").expect("constant implementation"),
-        coordination::protocol(protocol),
-    )
+    PairedBootstrapFactory::new(name, coordination::protocol(protocol))
 }
 
 /// Paired with `drasi/postgres-transactions` configured with
@@ -75,13 +72,8 @@ pub fn plugin() -> Result<PluginDefinition> {
 impl BootstrapFactory for StandalonePostgresBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
-            implementation: ImplementationIdentity::try_new(POSTGRES_SNAPSHOT, "1")
-                .expect("constant implementation"),
-            configuration_version: 1,
-            configuration: standalone::definition().schema(),
-            source_progress: false,
             independent_state: true,
-            pairing: None,
+            ..BootstrapFactoryMetadata::new(POSTGRES_SNAPSHOT, standalone::definition().schema())
         }
     }
 

@@ -29,9 +29,9 @@ use crate::{
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_contracts::{
-    ComponentDescriptor, ComponentRole, ComponentUpdateMode, DeliveryGuarantee, DeliveryHandler,
-    DeliveryItem, GraphChangeCodec, ImplementationIdentity, OutputAliases, PermanentFailurePolicy,
-    PipeRequirements, PortDescriptor, PortDirection, PortId, SinkCompletion, SinkOutputs,
+    ComponentDescriptor, ComponentUpdateMode, DeliveryGuarantee, DeliveryHandler, DeliveryItem,
+    GraphChangeCodec, OutputAliases, PermanentFailurePolicy, PipeRequirements, PortDescriptor,
+    PortDirection, PortId, SinkCompletion, SinkOutputs,
 };
 use drasi_plugin_sdk::{
     lifecycle::{
@@ -165,7 +165,7 @@ pub trait StoredProcBackend: Send + Sync + Sized + 'static {
 /// The sink's single input port.
 pub fn input_port() -> PortDescriptor {
     PortDescriptor::new(
-        PortId::try_new("in").expect("constant port"),
+        PortId::input(),
         PortDirection::Input,
         GraphChangeCodec::schema().descriptor().clone(),
         PipeRequirements::default(),
@@ -296,31 +296,27 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(B::IMPLEMENTATION, "1")
-                .expect("constant implementation identity"),
-            role: ComponentRole::Sink,
-            configuration_version: 1,
-            configuration: B::definition().schema(),
-            ports: vec![input_port()],
-            completion: Some(SinkCompletion::Handled),
-            capabilities: Capabilities {
-                binds_inputs: true,
-                management: true,
-                update_modes: vec![
-                    ComponentUpdateMode::InPlace,
-                    ComponentUpdateMode::Restart,
-                    ComponentUpdateMode::Recreate,
-                ],
-                erases_owned_state: true,
-                services: drasi_plugin_sdk::HostServices {
-                    consumer: Some(ConsumerMode::External),
-                    activation_credentials: true,
-                    ..Default::default()
-                },
-                ..Capabilities::default()
+        FactoryMetadata::sink(
+            B::IMPLEMENTATION,
+            B::definition().schema(),
+            SinkCompletion::Handled,
+        )
+        .with_capabilities(Capabilities {
+            binds_inputs: true,
+            management: true,
+            update_modes: vec![
+                ComponentUpdateMode::InPlace,
+                ComponentUpdateMode::Restart,
+                ComponentUpdateMode::Recreate,
+            ],
+            erases_owned_state: true,
+            services: drasi_plugin_sdk::HostServices {
+                consumer: Some(ConsumerMode::External),
+                activation_credentials: true,
+                ..Default::default()
             },
-        }
+            ..Capabilities::default()
+        })
     }
 
     fn configuration_details(&self) -> ConfigDetails {
