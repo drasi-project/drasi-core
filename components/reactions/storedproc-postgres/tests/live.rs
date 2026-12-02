@@ -16,54 +16,39 @@ use drasi_storedproc_common::{
     owner, Position, ProgressTable,
 };
 use serde_json::{json, Value};
+use shared_tests::databases::{postgres, DatabaseContainer, POSTGRES_PASSWORD};
 use std::time::Duration;
-use testcontainers::{runners::AsyncRunner, ContainerAsync, GenericImage, ImageExt};
 use tokio_postgres::{Client, NoTls};
 
 const TABLE: &str = "conformance_progress";
 
+/// The fixture source recorded in container attribution.
+const FIXTURE_SOURCE: &str = "components/reactions/storedproc-postgres/tests/live.rs";
+
 struct Database {
-    _container: ContainerAsync<GenericImage>,
+    _container: DatabaseContainer,
     port: u16,
     admin: Client,
 }
 
-async fn client(port: u16) -> Result<Client> {
-    let (client, connection) = tokio_postgres::connect(
-        &format!("host=127.0.0.1 port={port} user=postgres password=postgres dbname=postgres"),
-        NoTls,
-    )
-    .await?;
-    tokio::spawn(async move {
-        let _ = connection.await;
-    });
-    Ok(client)
+/// The `postgres` superuser's connection settings for the server on `port`.
+fn settings(port: u16) -> String {
+    format!("host=127.0.0.1 port={port} user=postgres password={POSTGRES_PASSWORD} dbname=postgres")
 }
 
 impl Database {
     async fn start() -> Result<Self> {
-        let container = GenericImage::new("postgres", "16-alpine")
-            .with_exposed_port(testcontainers::core::ContainerPort::Tcp(5432))
-            .with_env_var("POSTGRES_PASSWORD", "postgres")
-            .start()
-            .await?;
-        let port = container.get_host_port_ipv4(5432).await?;
-        let mut last = None;
-        for _ in 0..120 {
-            match client(port).await {
-                Ok(admin) if admin.simple_query("SELECT 1").await.is_ok() => {
-                    return Ok(Self {
-                        _container: container,
-                        port,
-                        admin,
-                    })
-                }
-                Ok(_) => {}
-                Err(error) => last = Some(error),
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        Err(last.unwrap_or_else(|| anyhow::anyhow!("PostgreSQL did not start")))
+        let container = postgres().start(FIXTURE_SOURCE).await?;
+        let port = container.port();
+        let (admin, connection) = tokio_postgres::connect(&settings(port), NoTls).await?;
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        Ok(Self {
+            _container: container,
+            port,
+            admin,
+        })
     }
 }
 
@@ -80,9 +65,8 @@ impl Connector for PgConnector {
     async fn connect(&mut self) -> Result<PgSession> {
         let (client, connection) = tokio_postgres::connect(
             &format!(
-                "host=127.0.0.1 port={} user=postgres password=postgres dbname=postgres \
-                 options='-c statement_timeout=20000'",
-                self.port
+                "{} options='-c statement_timeout=20000'",
+                settings(self.port)
             ),
             NoTls,
         )

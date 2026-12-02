@@ -2266,7 +2266,7 @@ dependencies = [
  "mysql_common",
  "serde",
  "serde_json",
- "testcontainers",
+ "shared-tests",
  "tokio",
 ]
 
@@ -2286,7 +2286,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
- "testcontainers",
+ "shared-tests",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",

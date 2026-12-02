@@ -42,7 +42,7 @@ tokio-postgres-rustls = "0.14"
 [dev-dependencies]
 drasi-storedproc-common = { workspace = true, features = ["conformance"] }
 serde_json = "1"
-testcontainers = "0.27"
+shared-tests = { path = "../../../shared-tests" }
 tokio = { version = "1", features = ["net", "sync", "rt", "macros", "time"] }
 
 [lints]

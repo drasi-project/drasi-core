@@ -23,14 +23,16 @@ use drasi_storedproc_common::{
 };
 use mysql_common::Value;
 use serde_json::json;
+use shared_tests::databases::{mysql, DatabaseContainer, MySqlVersion, MYSQL_PASSWORD};
 use std::time::Duration;
-use testcontainers::{runners::AsyncRunner, ContainerAsync, GenericImage, ImageExt};
 
 const TABLE: &str = "conformance_progress";
-const PASSWORD: &str = "plugin-test";
+
+/// The fixture source recorded in container attribution.
+const FIXTURE_SOURCE: &str = "components/reactions/storedproc-mysql/tests/live.rs";
 
 struct Database {
-    _container: ContainerAsync<GenericImage>,
+    _container: DatabaseContainer,
     port: u16,
     admin: Connection,
 }
@@ -38,10 +40,10 @@ struct Database {
 fn endpoint(port: u16) -> Result<Endpoint> {
     let config = MySqlStoredProcConfig::parse(json!({
         "host": "127.0.0.1", "port": port, "database": "test", "user": "root",
-        "password": PASSWORD, "sslMode": "disable",
+        "password": MYSQL_PASSWORD, "sslMode": "disable",
         "defaultTemplate": {"added": {"template": "CALL x({{param after.id}})"}}
     }))?;
-    drasi_reaction_storedproc_mysql::endpoint(&config, "root".into(), PASSWORD.into())
+    drasi_reaction_storedproc_mysql::endpoint(&config, "root".into(), MYSQL_PASSWORD.into())
 }
 
 async fn connect(port: u16) -> Result<Connection> {
@@ -54,28 +56,14 @@ async fn connect(port: u16) -> Result<Connection> {
 
 impl Database {
     async fn start() -> Result<Self> {
-        let container = GenericImage::new("mysql", "8.4")
-            .with_exposed_port(testcontainers::core::ContainerPort::Tcp(3306))
-            .with_env_var("MYSQL_ROOT_PASSWORD", PASSWORD)
-            .with_env_var("MYSQL_DATABASE", "test")
-            .start()
-            .await?;
-        let port = container.get_host_port_ipv4(3306).await?;
-        let mut last = None;
-        for _ in 0..240 {
-            match connect(port).await {
-                Ok(admin) => {
-                    return Ok(Self {
-                        _container: container,
-                        port,
-                        admin,
-                    })
-                }
-                Err(error) => last = Some(error),
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-        Err(last.unwrap_or_else(|| anyhow::anyhow!("MySQL did not start")))
+        let container = mysql(MySqlVersion::V8_4).start(FIXTURE_SOURCE).await?;
+        let port = container.port();
+        let admin = connect(port).await?;
+        Ok(Self {
+            _container: container,
+            port,
+            admin,
+        })
     }
 
     async fn rows(&mut self, sql: &str) -> Result<Vec<String>> {
