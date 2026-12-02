@@ -3,6 +3,7 @@
 
 use crate::{read_table_schemas, TableKey};
 use anyhow::{Context, Result};
+use drasi_contracts::SourceFailure;
 use drasi_core_types::schema::{NodeSchema, PropertySchema, PropertyType, SourceSchema};
 use rusqlite::Connection;
 
@@ -68,7 +69,9 @@ pub fn describe_source(
                         .columns
                         .get(node.properties.len())
                         .is_some_and(|name| name == column),
-                "SQLite discovery schema differs from captured columns"
+                SourceFailure::SchemaChanged(format!(
+                    "SQLite table '{name}' differs from its captured columns"
+                ))
             );
             let mut description = if declared.is_empty() {
                 "SQLite column without a declared type".to_owned()
@@ -101,7 +104,7 @@ pub fn describe_source(
         }
         anyhow::ensure!(
             node.properties.len() == captured.columns.len(),
-            "SQLite discovery schema changed"
+            SourceFailure::SchemaChanged(format!("SQLite table '{name}' changed its columns"))
         );
         result.nodes.push(node);
     }
@@ -161,6 +164,38 @@ mod tests {
             ["ignored", "items"]
         );
         assert!(describe_source(&database, &[], &[], 1, 65536).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn unusable_tables_and_missing_keys_are_typed_source_failures() -> Result<()> {
+        let failure = |sql: &str, keys: &[TableKey]| -> Result<SourceFailure> {
+            let database = Connection::open_in_memory()?;
+            database.execute_batch(sql)?;
+            let error = describe_source(&database, &["items".into()], keys, 4, 65536)
+                .expect_err("the table cannot be captured");
+            Ok(error
+                .downcast_ref::<SourceFailure>()
+                .cloned()
+                .expect("a typed source failure"))
+        };
+        assert!(matches!(
+            failure(
+                "CREATE TABLE items(id INTEGER, value GENERATED ALWAYS AS (id + 1))",
+                &[]
+            )?,
+            SourceFailure::Unsupported(_)
+        ));
+        assert!(matches!(
+            failure(
+                "CREATE TABLE items(id INTEGER)",
+                &[TableKey {
+                    table: "items".into(),
+                    key_columns: vec!["code".into()],
+                }]
+            )?,
+            SourceFailure::SchemaChanged(_)
+        ));
         Ok(())
     }
 

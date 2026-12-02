@@ -287,12 +287,12 @@ fast the subscriber consumes the snapshot.
 
 | Hook | Behaviour |
 |---|---|
-| `initialize` | Validates the configuration and that a database file's directory exists. Opens nothing. |
+| `initialize` | Checks that a database file's directory exists (parsing validated the configuration). Opens nothing. |
 | `start` | Refused while an earlier activation is owned. Honours cancellation and the deadline across progress readiness, opening the database, `initSql`, journal validation and binding the listener. A failed or cancelled start signals every spawned worker to exit; Stop joins them. A pre-cancelled start does nothing. After success the source reports `ready` through its `ControlSender`. |
 | `pause` | See [Pause](#pause). |
 | `resume` | Reopens writes, journal replay and output. |
 | `stop` | See [Stop](#stop). |
-| `dispose` | Requires a stopped source. See [Erase](#erase). |
+| `dispose` | The SDK disposes only a stopped source. See [Erase](#erase). |
 
 ### Pause
 
@@ -437,6 +437,8 @@ refuse `walMode`: they keep `DELETE` mode with an exclusive lock.
 |---|---|
 | Invalid configuration | Refused at construction (`from_value`), with the field named. |
 | Database open, `initSql`, journal or capture identity check fails | Start fails; workers are signalled to exit; Stop joins. A broken capture identity is `SourceFailure::SchemaChanged`. |
+| A selected table cannot be captured, or its configured key is missing | Typed `SourceFailure`: a virtual or generated-column table, a table shadowing every rowid alias, or a schema over its limits is `Unsupported`; a table whose columns or configured key no longer match is `SchemaChanged`. |
+| The journal no longer retains a subscriber's position, or the journal belongs to another binding | Typed `SourceFailure::PositionUnavailable` (record purged, unknown cursor version, missing journal for a saved cursor) or `SchemaChanged` (different source, stream, table selection or initialization mode); foreign journal tables or existing rows without a coordinated snapshot are `Unsupported`. |
 | DDL through the source breaks the capture identity | That transaction rolls back with `SourceFailure::SchemaChanged`; the source keeps running. |
 | REST bind fails | Start fails. |
 | Listener or worker ends after start | Reported once through `next()`; the source withdraws readiness (`ControlSender::not_ready`). Stop, then start again. |

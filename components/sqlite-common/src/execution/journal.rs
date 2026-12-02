@@ -7,8 +7,8 @@ use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use drasi_contracts::{
     ComponentId, InputPositionComparator, InputPositionPolicy, SourceProgressKey,
-    SourceProgressSnapshot, SourceProgressView, SourceTransaction, SourceTransactionCodec,
-    SourceTransactionLimits, StreamId,
+    SourceFailure, SourceProgressSnapshot, SourceProgressView, SourceTransaction,
+    SourceTransactionCodec, SourceTransactionLimits, StreamId,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -183,7 +183,9 @@ pub fn page(
         expected += 1;
         anyhow::ensure!(
             sequence == expected,
-            "SQLite journal no longer retains record {expected}"
+            SourceFailure::PositionUnavailable(format!(
+                "SQLite journal no longer retains record {expected}"
+            ))
         );
         records.push(record(
             source, epoch, sequence, timestamp, &payload, limits,
@@ -191,8 +193,10 @@ pub fn page(
     }
     anyhow::ensure!(
         !records.is_empty() || after >= through,
-        "SQLite journal no longer retains record {}",
-        after + 1
+        SourceFailure::PositionUnavailable(format!(
+            "SQLite journal no longer retains record {}",
+            after + 1
+        ))
     );
     Ok(records)
 }
@@ -227,7 +231,10 @@ pub fn position_of(position: &[u8]) -> Result<(Uuid, u64)> {
     let position: Position = serde_json::from_slice(position)?;
     anyhow::ensure!(
         position.version == 1,
-        "SQLite cursor has an unknown version"
+        SourceFailure::PositionUnavailable(format!(
+            "SQLite cursor has an unknown version {}",
+            position.version
+        ))
     );
     Ok((position.epoch, position.sequence))
 }
@@ -372,11 +379,15 @@ impl Journal {
                 !snapshot
                     .checkpoints
                     .contains_key(&SourceProgressKey::Source(source.clone())),
-                "SQLite journal is missing for an existing consumer cursor"
+                SourceFailure::PositionUnavailable(
+                    "SQLite journal is missing for an existing consumer cursor".into()
+                )
             );
             anyhow::ensure!(
                 coordination != Coordination::Live,
-                "SQLite coordinated journal requires its paired snapshot; initialization mode cannot change"
+                SourceFailure::Unsupported(
+                    "SQLite coordinated journal requires its paired snapshot; initialization mode cannot change".into()
+                )
             );
             let bootstrap = match coordination {
                 Coordination::Snapshot(epoch) => Some(epoch),
@@ -388,7 +399,9 @@ impl Journal {
                 let table: String = row.get(0)?;
                 anyhow::ensure!(
                     !table.to_ascii_lowercase().starts_with("__drasi_"),
-                    "unrecognized SQLite journal; explicit recovery required"
+                    SourceFailure::Unsupported(format!(
+                        "unrecognized SQLite journal table '{table}'; explicit recovery required"
+                    ))
                 );
                 if !config.tables.is_empty() && !config.tables.contains(&table) {
                     continue;
@@ -403,7 +416,9 @@ impl Journal {
                 )?;
                 anyhow::ensure!(
                     !populated || bootstrap.is_some(),
-                    "SQLite replay cannot adopt existing rows without coordinated bootstrap"
+                    SourceFailure::Unsupported(format!(
+                        "SQLite replay cannot adopt the existing rows of '{table}' without coordinated bootstrap"
+                    ))
                 );
             }
             drop(rows);
@@ -439,7 +454,9 @@ impl Journal {
         )?;
         anyhow::ensure!(
             coordinated == coordination.coordinated(),
-            "SQLite coordinated journal requires its paired snapshot; initialization mode cannot change"
+            SourceFailure::SchemaChanged(
+                "SQLite coordinated journal requires its paired snapshot; initialization mode cannot change".into()
+            )
         );
         let marker = if coordinated {
             let epoch: String = transaction.query_row(
@@ -457,7 +474,10 @@ impl Journal {
         )?;
         anyhow::ensure!(
             stored == binding,
-            "SQLite journal belongs to a different source, stream, consumer or table selection"
+            SourceFailure::SchemaChanged(
+                "SQLite journal belongs to a different source, stream, consumer or table selection"
+                    .into()
+            )
         );
         // DDL applied while the source was stopped may only extend the
         // capture identity the journal's element IDs are bound to.
@@ -512,7 +532,10 @@ impl Journal {
         };
         let resume = match (journal.position(snapshot)?, coordination) {
             (Some(position), _) if position > head => {
-                anyhow::bail!("SQLite consumer cursor is outside retained history")
+                return Err(SourceFailure::PositionUnavailable(format!(
+                    "SQLite consumer cursor {position} is past the journal head {head}"
+                ))
+                .into())
             }
             // Each subscriber catches up (coordinated) or is re-read, or
             // resets, on its own: one whose position is no longer retained
@@ -524,7 +547,9 @@ impl Journal {
             (None, Coordination::None) => {
                 anyhow::ensure!(
                     retired == 0,
-                    "SQLite consumer has no cursor for already retired history"
+                    SourceFailure::PositionUnavailable(
+                        "SQLite consumer has no cursor for already retired history".into()
+                    )
                 );
                 0
             }
@@ -688,7 +713,9 @@ impl Journal {
             if let Some(position) = confirmed.filter(|position| *position < self.sent) {
                 anyhow::ensure!(
                     position >= self.retired,
-                    "SQLite journal no longer retains the records after {position}"
+                    SourceFailure::PositionUnavailable(format!(
+                        "SQLite journal no longer retains the records after {position}"
+                    ))
                 );
                 log::info!(
                     "SQLite source {} re-reads its journal after {position}",
@@ -827,7 +854,9 @@ impl Journal {
     ) -> Result<Vec<JournalRecord>> {
         anyhow::ensure!(
             after >= self.retired && through <= self.head,
-            "SQLite journal no longer retains the requested records"
+            SourceFailure::PositionUnavailable(format!(
+                "SQLite journal no longer retains records {after}..{through}"
+            ))
         );
         page(connection, &self.source, self.epoch, after, through, limits)
     }
@@ -981,6 +1010,36 @@ mod erase_tests {
         assert_eq!(tables(&locked)?.len(), 4, "a locked erase changes nothing");
         assert_eq!(erase_owned(&locked, &source, timeout)?, Erased::Dropped);
         std::fs::remove_dir_all(&directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_record_no_longer_retained_is_an_unavailable_position() -> Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE __drasi_journal_outbox_v1(
+               sequence INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, payload BLOB NOT NULL);",
+        )?;
+        const LIMIT: std::num::NonZeroUsize = std::num::NonZeroUsize::new(1024).expect("positive");
+        let limits = SourceTransactionLimits {
+            max_changes: LIMIT,
+            max_bytes: LIMIT,
+            max_duration_ms: std::num::NonZeroU64::new(1000).expect("positive"),
+        };
+        let Err(error) = page(
+            &connection,
+            &ComponentId::try_new(SOURCE)?,
+            Uuid::new_v4(),
+            0,
+            2,
+            limits,
+        ) else {
+            panic!("record 1 was never retained");
+        };
+        assert!(matches!(
+            error.downcast_ref::<SourceFailure>(),
+            Some(SourceFailure::PositionUnavailable(_))
+        ));
         Ok(())
     }
 

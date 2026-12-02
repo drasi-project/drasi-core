@@ -4,6 +4,7 @@
 
 use anyhow::{Context, Result};
 use base64::Engine;
+use drasi_contracts::SourceFailure;
 use drasi_core_types::models::{Element, ElementMetadata, ElementPropertyMap, ElementReference};
 use rusqlite::{types::ValueRef, Connection};
 use serde::{Deserialize, Serialize};
@@ -93,19 +94,22 @@ pub fn validate_selection(tables: &[String], table_keys: &[TableKey]) -> Result<
     };
     anyhow::ensure!(
         tables.iter().all(|table| valid_table(table)),
-        "invalid SQLite table name"
+        SourceFailure::Unsupported("invalid SQLite table name".into())
     );
     let unique: BTreeSet<_> = tables.iter().collect();
-    anyhow::ensure!(unique.len() == tables.len(), "duplicate SQLite table");
+    anyhow::ensure!(
+        unique.len() == tables.len(),
+        SourceFailure::Unsupported("duplicate SQLite table".into())
+    );
     let mut keyed_tables = BTreeSet::new();
     for key in table_keys {
         anyhow::ensure!(
             valid_table(&key.table) && keyed_tables.insert(key.table.clone()),
-            "invalid or duplicate SQLite key table"
+            SourceFailure::Unsupported("invalid or duplicate SQLite key table".into())
         );
         anyhow::ensure!(
             tables.is_empty() || tables.contains(&key.table),
-            "SQLite key configuration names an unselected table"
+            SourceFailure::Unsupported("SQLite key configuration names an unselected table".into())
         );
         let mut columns = BTreeSet::new();
         anyhow::ensure!(
@@ -115,7 +119,9 @@ pub fn validate_selection(tables: &[String], table_keys: &[TableKey]) -> Result<
                         && !column.contains('\0')
                         && columns.insert(column.to_ascii_lowercase())
                 }),
-            "SQLite key columns must be nonempty, distinct identifiers"
+            SourceFailure::Unsupported(
+                "SQLite key columns must be nonempty, distinct identifiers".into()
+            )
         );
     }
     Ok(())
@@ -148,7 +154,12 @@ pub fn read_table_schemas(
         if kind == "view" {
             continue;
         }
-        anyhow::ensure!(kind == "table", "SQLite capture requires regular tables");
+        anyhow::ensure!(
+            kind == "table",
+            SourceFailure::Unsupported(format!(
+                "SQLite capture requires regular tables; '{name}' is a {kind} table"
+            ))
+        );
         let mut foreign_keys =
             connection.prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")?;
         let mut targets = foreign_keys.query([&name])?;
@@ -158,7 +169,9 @@ pub fn read_table_schemas(
                     .get::<_, String>(0)?
                     .to_ascii_lowercase()
                     .starts_with("__drasi_"),
-                "SQLite application tables cannot reference journal tables"
+                SourceFailure::Unsupported(format!(
+                    "SQLite table '{name}' references a journal table"
+                ))
             );
         }
         let mut info = connection
@@ -174,12 +187,17 @@ pub fn read_table_schemas(
             let hidden: i64 = column.get(2)?;
             anyhow::ensure!(
                 hidden == 0,
-                "SQLite capture does not support generated/hidden columns"
+                SourceFailure::Unsupported(format!(
+                    "SQLite capture does not support generated or hidden columns ('{name}'.'{column_name}')"
+                ))
             );
             bytes = bytes
                 .checked_add(name.len() + column_name.len())
                 .context("SQLite schema byte overflow")?;
-            anyhow::ensure!(bytes <= max_bytes, "SQLite schema exceeds byte limit");
+            anyhow::ensure!(
+                bytes <= max_bytes,
+                SourceFailure::Unsupported("SQLite schema exceeds its byte limit".into())
+            );
             if column.get::<_, i64>(1)? > 0 {
                 table.keys.push(column_name.clone());
             }
@@ -195,8 +213,11 @@ pub fn read_table_schemas(
                         .iter()
                         .find(|column| column.eq_ignore_ascii_case(key))
                         .cloned()
-                        .with_context(|| {
-                            format!("SQLite key column '{key}' is missing from table '{name}'")
+                        .ok_or_else(|| {
+                            SourceFailure::SchemaChanged(format!(
+                                "SQLite key column '{key}' is missing from table '{name}'"
+                            ))
+                            .into()
                         })
                 })
                 .collect::<Result<Vec<_>>>()?;
@@ -205,14 +226,14 @@ pub fn read_table_schemas(
             table.rowid_alias = Some(
                 ["_rowid_", "rowid", "oid"].into_iter()
                     .find(|alias| table.columns.iter().all(|column| !column.eq_ignore_ascii_case(alias)))
-                    .with_context(|| format!(
+                    .ok_or_else(|| SourceFailure::Unsupported(format!(
                         "SQLite table '{name}' shadows every rowid alias; configure explicit key columns"
-                    ))?,
+                    )))?,
             );
         }
         anyhow::ensure!(
             tables.len() < max_tables,
-            "SQLite schema table count exceeds limit"
+            SourceFailure::Unsupported("SQLite schema table count exceeds its limit".into())
         );
         tables.insert(name, table);
     }
@@ -244,7 +265,7 @@ pub fn row_element<'a>(
 ) -> Result<Element> {
     anyhow::ensure!(
         usize::try_from(count)? == table.columns.len(),
-        "SQLite capture schema changed"
+        SourceFailure::SchemaChanged(format!("SQLite table '{table_name}' changed its columns"))
     );
     anyhow::ensure!(
         !table.keys.is_empty() || table.rowid_alias.is_some(),

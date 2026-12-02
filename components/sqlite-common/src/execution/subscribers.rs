@@ -251,8 +251,10 @@ impl CatchUp {
             };
             anyhow::ensure!(
                 !page.is_empty(),
-                "SQLite journal no longer retains record {}",
-                after + 1
+                drasi_contracts::SourceFailure::PositionUnavailable(format!(
+                    "SQLite journal no longer retains record {}",
+                    after + 1
+                ))
             );
             self.buffered.extend(page);
         }

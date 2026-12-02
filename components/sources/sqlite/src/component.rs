@@ -290,10 +290,9 @@ impl PluginComponent for SqliteSource {
     fn input_position_policy(&self) -> Option<Arc<drasi_contracts::InputPositionPolicy>> {
         self.positions.clone()
     }
-    /// Validates the configuration and that a database file's directory
-    /// exists. Opens no connection and binds no listener.
+    /// Checks that a database file's directory exists; parsing validated
+    /// the configuration. Opens no connection and binds no listener.
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        self.config.validate()?;
         if let Some(path) = &self.engine.path {
             let parent = path
                 .parent()
@@ -384,11 +383,6 @@ impl PluginComponent for SqliteSource {
     /// a retryable failure that changed nothing. Volatile factories own no
     /// state, so their erase is a no-op.
     async fn dispose(&mut self, ctx: &DisposeContext) -> LifecycleResult {
-        if self.runtime.cleanup_required() {
-            return Err(LifecycleError::retryable(anyhow::anyhow!(
-                "dispose requires a stopped SQLite source"
-            )));
-        }
         if !ctx.erases_owned_state() || !self.config.mode.journal() {
             return Ok(());
         }
@@ -408,7 +402,9 @@ impl PluginComponent for SqliteSource {
             tokio::task::spawn_blocking(move || journal::erase_owned(&path, &source, timeout))
                 .await
                 .map_err(|error| {
-                    LifecycleError::retryable(anyhow::anyhow!("SQLite erase task failed: {error}"))
+                    LifecycleError::retryable(
+                        anyhow::Error::new(error).context("SQLite erase task failed"),
+                    )
                 })?
                 .map_err(|error| LifecycleError::new(LifecycleErrorKind::Retryable, error))?;
         if erased == Erased::NotOwned {

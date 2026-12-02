@@ -294,7 +294,7 @@ async fn invalid_files_and_schema_fail_instead_of_returning_empty_snapshots() ->
             "CREATE TABLE items(id INTEGER,value GENERATED ALWAYS AS (id+1))",
             "items",
             None,
-            "generated/hidden",
+            "generated or hidden",
         ),
     ] {
         let (_directory, path) = seed(sql)?;

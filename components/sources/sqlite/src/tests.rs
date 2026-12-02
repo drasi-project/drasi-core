@@ -143,7 +143,7 @@ fn factory_metadata_constructs_without_database_io() -> anyhow::Result<()> {
         assert_eq!(metadata.ports[0].direction(), PortDirection::Output);
         assert!(metadata.capabilities.management);
         assert!(metadata.capabilities.erases_owned_state);
-        let details = SqliteSourceFactory(mode).configuration_details();
+        let details = Factory::configuration(&SqliteSourceFactory(mode)).details();
         details.validate_schema(&metadata.configuration)?;
         let id = ComponentId::generate();
         let descriptor = SqliteSource::describe(id.clone(), mode.output())?;
@@ -962,7 +962,7 @@ async fn token_rotation_applies_in_place() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn erase_is_a_no_op_for_volatile_sources_and_requires_stop() {
+async fn erase_is_a_no_op_for_volatile_sources() {
     let directory = tempfile::tempdir().expect("directory");
     let path = directory.path().join("app.db");
     database(&path);
@@ -979,12 +979,6 @@ async fn erase_is_a_no_op_for_volatile_sources_and_requires_stop() {
         )
         .expect("erase context")
     };
-    assert!(
-        step("erase while running", source.dispose(&erase(1)))
-            .await
-            .is_err(),
-        "dispose requires a stopped source"
-    );
     step(
         "stop",
         source.stop(&stop_ctx(StopMode::Drain, Duration::from_secs(5))),
