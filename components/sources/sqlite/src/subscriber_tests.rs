@@ -23,8 +23,7 @@ use drasi_core_types::{
     models::ElementValue,
 };
 use drasi_plugin_sdk::{
-    lifecycle::{InitializeContext, StartContext, StopContext},
-    testing::create_request,
+    testing::{contexts, create_request},
     wire::Scope,
     DurableBootstrapProvider, PluginComponent, PluginSource, SourceBootstrapLiveProgress,
 };
@@ -187,16 +186,6 @@ fn coordinator(request: &CreateRequest, port: &SourceProgressView) -> Result<Coo
     )
 }
 
-fn scope(name: &str) -> drasi_contracts::lifecycle::OperationScope {
-    drasi_contracts::lifecycle::OperationScope::new(
-        name,
-        "sqlite-subscriber-test",
-        1,
-        Some(tokio::time::Instant::now() + Duration::from_secs(10)),
-        drasi_contracts::lifecycle::CancellationToken::new(),
-    )
-}
-
 /// The coordinated source, constructed and initialized: its subscribers'
 /// providers serve only while it exists.
 async fn create(
@@ -209,23 +198,18 @@ async fn create(
         ControlSender::default(),
         SourceBootstrapLiveProgress::Single(port.clone()),
     )?;
-    source
-        .initialize(&InitializeContext::new(scope("initialize")))
-        .await?;
+    source.initialize(&contexts::initialize()).await?;
     Ok(source)
 }
 
 async fn start(source: &mut SqliteSource) -> Result<()> {
-    source
-        .start(&mut StartContext::new(scope("start"), None))
-        .await?;
+    source.start(&mut contexts::start()).await?;
     Ok(())
 }
 
 async fn stop(source: &mut SqliteSource) -> Result<()> {
     source
-        .stop(&StopContext::new(
-            scope("stop"),
+        .stop(&contexts::stop(
             drasi_plugin_sdk::lifecycle::StopMode::Drain,
         ))
         .await?;
@@ -565,7 +549,7 @@ async fn catch_up_from_own_positions() -> Result<()> {
         BootstrapPreparation::Ready
     );
     {
-        let mut context = StartContext::new(scope("start"), None);
+        let mut context = contexts::start();
         let started = source.start(&mut context);
         tokio::pin!(started);
         assert!(

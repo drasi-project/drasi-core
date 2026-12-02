@@ -1,8 +1,6 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-use crate::lifecycle_ctx;
-
 use super::*;
 use anyhow::Context;
 use drasi_contracts::{
@@ -10,8 +8,8 @@ use drasi_contracts::{
     SinkCompletion, SinkOutputs, StreamId,
 };
 use drasi_plugin_sdk::{
-    lifecycle::{Assessment, UpdateBoundary},
-    testing::SinkConformance,
+    lifecycle::{Assessment, DisposeReason, StartContext, StateIntent, StopMode, UpdateBoundary},
+    testing::{contexts, SinkConformance},
     Component, ConsumerMode, ControlSender, CreateRequest, CreatedComponent, Credentials,
     ExportedPlugin, Factory, FactoryMetadata, Scope, UpdateRequest,
 };
@@ -409,22 +407,31 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
     assert_eq!(original["user"], "");
     assert_eq!(original["password"], "");
     assert!(
-        sink.start(&mut lifecycle_ctx::start()).await.is_err(),
+        sink.start(&mut contexts::start()).await.is_err(),
         "bound startup cannot fall back to literals"
     );
     assert!(sink
-        .start(&mut lifecycle_ctx::start_with(Credentials::Token {
-            username: String::new(),
-            token: "transient-only".into(),
-            expires_at_ms: None,
-        }))
+        .start(&mut StartContext::new(
+            contexts::scope("start"),
+            Some(Credentials::Token {
+                username: String::new(),
+                token: "transient-only".into(),
+                expires_at_ms: None,
+            })
+        ))
         .await
         .is_err());
     assert_eq!(sink.configuration()?, original);
     assert!(!sink.configuration()?.to_string().contains("transient-only"));
-    sink.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
     assert!(
-        sink.dispose(&lifecycle_ctx::erase()).await.is_err(),
+        sink.dispose(&contexts::dispose(
+            DisposeReason::Removal,
+            StateIntent::Erase,
+            1
+        )?)
+        .await
+        .is_err(),
         "erase without any activation account fails clearly instead of guessing"
     );
     Ok(())
@@ -433,11 +440,10 @@ async fn activation_credentials_are_explicit_transient_and_not_constructor_io() 
 #[tokio::test]
 async fn a_cancelled_start_opens_nothing_and_stays_startable() -> Result<()> {
     let mut sink = consumer(&request(settings()))?;
-    let mut ctx = lifecycle_ctx::start();
-    ctx.cancellation().cancel();
+    let mut ctx = contexts::cancelled_start();
     let error = sink.start(&mut ctx).await.expect_err("cancelled");
     assert!(error.is_retryable());
-    sink.stop(&lifecycle_ctx::stop()).await?;
+    sink.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }
 

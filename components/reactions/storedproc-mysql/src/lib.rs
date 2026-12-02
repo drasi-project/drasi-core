@@ -49,32 +49,3 @@ pub fn plugin() -> Result<PluginDefinition> {
 }
 #[cfg(feature = "dynamic-plugin")]
 drasi_plugin_sdk::export_computation_plugin!(plugin());
-
-#[cfg(test)]
-#[allow(dead_code)]
-pub(crate) mod lifecycle_ctx {
-    use drasi_plugin_sdk::lifecycle::{
-        CancellationToken, DisposeContext, DisposeReason, InitializeContext, OperationScope,
-        StartContext, StateIntent, StopContext, StopMode,
-    };
-
-    pub(crate) fn scope() -> OperationScope {
-        OperationScope::new("test", "component", 1, None, CancellationToken::new())
-    }
-    pub(crate) fn initialize() -> InitializeContext {
-        InitializeContext::new(scope())
-    }
-    pub(crate) fn start() -> StartContext {
-        StartContext::new(scope(), None)
-    }
-    pub(crate) fn start_with(credentials: drasi_plugin_sdk::Credentials) -> StartContext {
-        StartContext::new(scope(), Some(credentials))
-    }
-    pub(crate) fn stop() -> StopContext {
-        StopContext::new(scope(), StopMode::Drain)
-    }
-    pub(crate) fn erase() -> DisposeContext {
-        DisposeContext::new(scope(), DisposeReason::Removal, StateIntent::Erase, 1)
-            .expect("valid dispose context")
-    }
-}
