@@ -147,8 +147,8 @@ impl sdk::Factory for TestFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let ports = match self.role {
@@ -190,7 +190,7 @@ impl sdk::Factory for TestFactory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -362,21 +362,21 @@ impl sdk::Factory for RereadingFactory {
         sdk::config::Schema::from_published(
             <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
             sdk::config::PublishedDetails {
-                    fields: BTreeMap::from([(
-                        "retained_after".into(),
-                        sdk::config::PublishedFieldDetails {
-                            description: "Fixture field retained_after.".into(),
-                            ..Default::default()
-                        },
-                    )]),
-                },
+                fields: BTreeMap::from([(
+                    "retained_after".into(),
+                    sdk::config::PublishedFieldDetails {
+                        description: "Fixture field retained_after.".into(),
+                        ..Default::default()
+                    },
+                )]),
+            },
         )
     }
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared().with_rereads())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared().with_rereads())
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
@@ -408,7 +408,7 @@ impl sdk::Factory for RereadingFactory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -604,7 +604,7 @@ async fn statically_linked_bootstrap_uses_the_existing_factory_contract() -> any
 fn panic_code(error: &anyhow::Error) -> u32 {
     error
         .chain()
-        .find_map(|cause| cause.downcast_ref::<sdk::transport::Failure>())
+        .find_map(|cause| cause.downcast_ref::<sdk::__host::transport::Failure>())
         .expect("failure retained in the cause chain")
         .code
 }
@@ -1327,7 +1327,7 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     }
     unsafe extern "C" fn must_not_enter(_: *mut abi::PluginHandle) -> abi::Status {
         // Returning an error lets this test fail, without unwinding through C.
-        sdk::transport::status_result(Err(sdk::transport::Failure::failed(
+        sdk::__host::transport::status_result(Err(sdk::__host::transport::Failure::failed(
             "entry must not execute",
         )))
     }
@@ -1358,8 +1358,8 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
     static UNSUPPORTED_WIRE: SharedMetadata = SharedMetadata(abi::Metadata {
         header: abi::Header::new::<abi::Metadata>(),
         target: abi::BorrowedBytes {
-            data: sdk::metadata::TARGET.as_ptr(),
-            len: sdk::metadata::TARGET.len(),
+            data: sdk::__host::metadata::TARGET.as_ptr(),
+            len: sdk::__host::metadata::TARGET.len(),
         },
         manifest: abi::BorrowedBytes {
             data: UNSUPPORTED_WIRE_MANIFEST.as_ptr(),

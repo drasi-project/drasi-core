@@ -6,7 +6,7 @@
 //! [`set_max_log_level`] changes every loaded library's level after load.
 
 use drasi_plugin_abi as abi;
-use drasi_plugin_sdk::transport::take_status;
+use drasi_plugin_sdk::__host::transport::take_status;
 use std::sync::{Mutex, PoisonError};
 
 struct Table(abi::logging::HostLoggerV1);

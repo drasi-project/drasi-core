@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_plugin_sdk::{wire::CreateRequest, ApplyUpdateRequest, UpdateRequest};
+use drasi_plugin_sdk::{wire::ApplyUpdateRequest, wire::CreateRequest, wire::UpdateRequest};
 
 pub(super) struct UpdateState {
     request: ApplyUpdateRequest,

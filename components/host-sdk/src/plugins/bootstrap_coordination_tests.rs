@@ -132,10 +132,10 @@ impl sdk::Factory for SourceFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         Ok(
-            drasi_plugin_sdk::ComponentDescription::undeclared().with_coordination(
-                sdk::BootstrapCoordination {
+            drasi_plugin_sdk::contracts::ComponentDescription::undeclared().with_coordination(
+                sdk::contracts::BootstrapCoordination {
                     protocol: protocol(),
                     required: true,
                     catch_up: false,

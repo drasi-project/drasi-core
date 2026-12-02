@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_host_sdk::plugins::{PluginComponentFactory, PluginComponentProxy};
-use drasi_plugin_sdk::Scope;
+use drasi_plugin_sdk::wire::Scope;
 use std::path::Path;
 
 #[path = "archives.rs"]

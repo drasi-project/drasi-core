@@ -11,9 +11,9 @@ use std::{
 
 use drasi_lib::graph::{QuerySourceProgress, SourceProgressSnapshot};
 use drasi_plugin_sdk::{
+    __host::progress::{self, ProgressIdentity},
+    __host::transport::{self, Failure},
     abi::{self, recovery::*},
-    progress::{self, ProgressIdentity},
-    transport::{self, Failure},
 };
 use tokio::sync::watch;
 
@@ -228,7 +228,7 @@ mod tests {
     use super::*;
     use drasi_lib::graph::ComponentId;
     use drasi_plugin_sdk::{
-        transport::{take_reply, take_status, OperationFuture},
+        __host::transport::{take_reply, take_status, OperationFuture},
         HostSourceProgress,
     };
     use futures::poll;

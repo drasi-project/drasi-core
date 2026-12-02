@@ -25,8 +25,8 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, ControlSender, HostSourceProgress, PluginComponent, PluginManagement,
-    PluginSource, UpdateRequest,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, ControlSender, HostSourceProgress,
+    PluginComponent, PluginManagement, PluginSource,
 };
 use drasi_sqlite_common::{
     execution::{

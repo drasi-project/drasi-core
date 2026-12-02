@@ -22,7 +22,7 @@ use drasi_plugin_sdk::testing::{
     contexts, create_reaction, update_request, ReactionConformance, ReactionProbe,
 };
 use drasi_plugin_sdk::{
-    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginComponent, PluginManagement, PluginReaction,
 };
 use futures::StreamExt;
@@ -293,8 +293,8 @@ impl Factory for Observed {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         SseReactionFactory.metadata()
@@ -328,7 +328,7 @@ impl Factory for Observed {
 impl drasi_plugin_sdk::UpdatePlanner for Observed {
     fn assess(
         &self,
-        request: &drasi_plugin_sdk::UpdateRequest,
+        request: &drasi_plugin_sdk::wire::UpdateRequest,
     ) -> Result<drasi_plugin_sdk::lifecycle::Assessment> {
         drasi_plugin_sdk::UpdatePlanner::assess(&SseReactionFactory, request)
     }
@@ -585,7 +585,7 @@ async fn apply_refuses_stale_plans_and_unsettled_boundaries() -> Result<()> {
     request.proposed.inputs = inputs();
     let management = reaction.management().context("management")?;
     let assessment = management.assess(&request)?;
-    let update = drasi_plugin_sdk::ApplyUpdateRequest {
+    let update = drasi_plugin_sdk::wire::ApplyUpdateRequest {
         operation_id: "test".into(),
         request: request.clone(),
         plan: assessment.plan().context("plan")?,

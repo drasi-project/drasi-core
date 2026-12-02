@@ -6,7 +6,7 @@ mod component;
 
 use drasi_contracts::{GraphChangeCodec, ReactionCompletion};
 use drasi_plugin_sdk::{
-    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginDefinition,
 };
 use std::sync::Arc;
@@ -35,7 +35,7 @@ impl Factory for ProfilerReactionFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         let config = ProfilerReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
@@ -71,7 +71,7 @@ impl Factory for ProfilerReactionFactory {
 mod tests {
     use super::*;
     use drasi_contracts::ComponentRole;
-    use drasi_plugin_sdk::ExportedPlugin;
+    use drasi_plugin_sdk::__host::ExportedPlugin;
 
     #[test]
     fn factory_exports_a_handled_reaction() -> anyhow::Result<()> {

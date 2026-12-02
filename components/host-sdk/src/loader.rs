@@ -341,7 +341,7 @@ pub fn scan_plugin_metadata(path: &Path) -> Option<PluginMetadataSummary> {
                     .as_ref()
                     .and_then(|build| build.core_version.clone())
                     .unwrap_or_default(),
-                target_triple: drasi_plugin_sdk::metadata::TARGET.to_owned(),
+                target_triple: drasi_plugin_sdk::__host::metadata::TARGET.to_owned(),
                 git_commit: build
                     .as_ref()
                     .map(|build| build.git_commit.clone())

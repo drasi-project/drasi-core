@@ -129,7 +129,7 @@ async fn create(
     let mut component = factory(loaded)?.create_component_with_processing_resource(
         component_id()?,
         json!({"delay_ms":1000, "fail_input":fail_input, "fail_due":fail_due}),
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: GRAPH.into(),
             graph_id: GRAPH.into(),
             generation: 1,

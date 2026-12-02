@@ -17,7 +17,8 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginReaction, UpdateRequest,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
+    PluginReaction,
 };
 
 /// Everything derived from the configuration that `handle` reads. Replaced

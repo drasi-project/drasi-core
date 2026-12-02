@@ -9,7 +9,7 @@ use drasi_core::models::{Element, ElementReference, ElementValue};
 use drasi_lib::graph::{BinaryEnvelopeCodec, ChangeEnvelope, TransactionContext};
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
-    transport::{self, Failure},
+    __host::transport::{self, Failure},
     wire,
 };
 use std::{
@@ -307,7 +307,7 @@ async fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_plugin_sdk::transport::{take_status, OperationFuture};
+    use drasi_plugin_sdk::__host::transport::{take_status, OperationFuture};
 
     #[tokio::test]
     async fn retained_context_survives_revocation_and_pending_requests_fail_closed() {

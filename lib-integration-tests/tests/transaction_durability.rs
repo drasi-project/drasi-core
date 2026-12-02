@@ -274,7 +274,7 @@ async fn query_unstarted(root: &Path, name: &str, id: ComponentId) -> Result<Que
             "stream": format!("{name}/out"),
             "outboxCapacity": 8,
         }),
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: "transaction-crash".into(),
             graph_id: "transaction-crash".into(),
             generation: 1,

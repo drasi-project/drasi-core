@@ -6,7 +6,7 @@ mod component;
 
 use drasi_contracts::{GraphChangeCodec, ReactionCompletion};
 use drasi_plugin_sdk::{
-    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginDefinition,
 };
 use std::sync::Arc;
@@ -33,7 +33,7 @@ impl Factory for CaptureReactionFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         let configuration = component::Configuration::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(configuration.on_permanent_failure))
     }

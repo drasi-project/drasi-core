@@ -35,8 +35,8 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::ComponentDescription> {
-        Ok(sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
+        Ok(sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -61,7 +61,7 @@ impl sdk::Factory for Factory {
                 })
                 .collect(),
             completion: None,
-            capabilities: sdk::metadata::Capabilities {
+            capabilities: sdk::Capabilities {
                 continuations: true,
                 ..Default::default()
             },
@@ -69,7 +69,7 @@ impl sdk::Factory for Factory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

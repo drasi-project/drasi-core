@@ -32,7 +32,8 @@ use drasi_plugin_sdk::{
     config::PublishedDetails,
     lifecycle::UpdateBoundary,
     testing::{ConformanceTarget, LifecycleSubject, ReactionSubject, SourceSubject},
-    FactoryMetadata, UpdateRequest,
+    wire::UpdateRequest,
+    FactoryMetadata,
 };
 use serde_json::Value;
 use std::{path::Path, sync::Arc};

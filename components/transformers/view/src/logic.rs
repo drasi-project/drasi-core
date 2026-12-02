@@ -12,7 +12,8 @@ use drasi_core_types::models::{SourceChange, SourceMiddlewareConfig};
 use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
     transformer::{self, HostState, Observations, Phase, TransformerLogic},
-    CreateRequest, HostProcessingContext,
+    wire::CreateRequest,
+    HostProcessingContext,
 };
 use serde::Deserialize;
 

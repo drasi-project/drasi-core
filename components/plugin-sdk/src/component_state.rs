@@ -15,10 +15,7 @@
 
 use std::{fmt, sync::Arc};
 
-pub use drasi_contracts::component_state::{
-    ComponentStateError, StateMutation, MAX_STATE_BYTES, MAX_STATE_ENTRIES, MAX_STATE_KEY_BYTES,
-    MAX_STATE_MUTATIONS, MAX_STATE_VALUE_BYTES,
-};
+pub use drasi_contracts::component_state::{ComponentStateError, StateMutation};
 use serde::{Deserialize, Serialize};
 
 use crate::{

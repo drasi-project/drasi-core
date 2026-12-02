@@ -9,7 +9,7 @@ pub use stateful::{StatefulMiddlewareTransformerFactory, STANDARD_STATEFUL_MIDDL
 
 use drasi_contracts::{GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
-    Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
     FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
@@ -45,7 +45,7 @@ impl Factory for MiddlewareTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         serde_json::from_value::<component::Configuration>(request.request.configuration.clone())?;
         Ok(request.volatile_transformer())
     }

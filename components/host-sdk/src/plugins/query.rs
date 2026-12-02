@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use drasi_lib::graph::*;
-use drasi_plugin_sdk::{CreateRequest, Scope, UpdateRequest};
+use drasi_plugin_sdk::{wire::CreateRequest, wire::Scope, wire::UpdateRequest};
 
 use super::{PluginComponentFactory, PluginLibrary};
 

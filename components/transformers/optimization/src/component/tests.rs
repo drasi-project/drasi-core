@@ -9,9 +9,10 @@ use drasi_contracts::{
 use drasi_core_types::models::{ElementMetadata, ElementPropertyMap};
 use drasi_plugin_sdk::UpdatePlanner;
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     lifecycle::{DisposeReason, StateIntent, StopMode},
     testing::{self, contexts},
-    ExportedPlugin, Factory,
+    Factory,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -582,7 +583,7 @@ async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
     let mut optimization = started(knapsack(10.0)).await?;
     send(&mut optimization, &items()).await?;
     settle(&mut optimization).await?;
-    let update = drasi_plugin_sdk::ApplyUpdateRequest {
+    let update = drasi_plugin_sdk::wire::ApplyUpdateRequest {
         operation_id: "update-1".into(),
         request: request(knapsack(10.0), knapsack(4.0)),
         plan: pause.plan().context("plan")?,
@@ -597,7 +598,7 @@ async fn updates_are_planned_and_applied_at_a_pause() -> Result<()> {
         Err(ApplyError::Refused { .. })
     ));
     optimization.pause(&contexts::pause()).await?;
-    let stale = drasi_plugin_sdk::ApplyUpdateRequest {
+    let stale = drasi_plugin_sdk::wire::ApplyUpdateRequest {
         request: request(knapsack(7.0), knapsack(4.0)),
         ..update.clone()
     };

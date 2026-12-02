@@ -67,7 +67,7 @@ pub(crate) fn reaction_with(
         configuration,
     );
     request.inputs = inputs.to_vec();
-    request.scope = Some(drasi_plugin_sdk::Scope {
+    request.scope = Some(drasi_plugin_sdk::wire::Scope {
         instance_id: "instance".into(),
         graph_id: GRAPH.into(),
         generation: 1,

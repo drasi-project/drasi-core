@@ -114,7 +114,7 @@ async fn run_query() -> Result<()> {
     let mut query = factory.create_component_with_processing(
         ComponentId::try_new("3283a204-e18e-5bf6-8246-51c299f70b09")?,
         configuration,
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: "query-test".into(),
             graph_id: "query-test".into(),
             generation: 1,
@@ -188,7 +188,7 @@ async fn separately_loaded_query_supports_gql() -> Result<()> {
             RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
         ),
     ));
-    let scope = drasi_plugin_sdk::Scope {
+    let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
         graph_id: "query-test".into(),
         generation: 1,
@@ -246,7 +246,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
             RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
         ),
     ));
-    let scope = drasi_plugin_sdk::Scope {
+    let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
         graph_id: "query-test".into(),
         generation: 1,
@@ -334,7 +334,7 @@ async fn separately_loaded_aggregate_reuses_host_result_index() -> Result<()> {
             RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
         ),
     ));
-    let scope = drasi_plugin_sdk::Scope {
+    let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
         graph_id: "query-test".into(),
         generation: 1,
@@ -407,7 +407,7 @@ async fn separately_loaded_grouped_query_reuses_host_result_index() -> Result<()
             RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
         ),
     ));
-    let scope = drasi_plugin_sdk::Scope {
+    let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
         graph_id: "query-test".into(),
         generation: 1,
@@ -481,7 +481,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
             RocksDbMemoryBudget::from_total_budget_bytes(16 << 20)?,
         ),
     ));
-    let scope = drasi_plugin_sdk::Scope {
+    let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "query-test".into(),
         graph_id: "query-test".into(),
         generation: 1,
@@ -565,7 +565,7 @@ async fn separately_loaded_indexed_query_matches_relationships() -> Result<()> {
     let mut query = factory.create_component_with_processing(
         ComponentId::try_new("f115fec1-9a5a-5abd-bedf-3617fffbe14f")?,
         json!({"query": "MATCH (a:Item)-[:LINK]->(b:Item) RETURN a.value AS left, b.value AS right"}),
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: "query-test".into(),
             graph_id: "query-test".into(),
             generation: 1,

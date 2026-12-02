@@ -68,9 +68,12 @@ pub use update::{update_plan, validate_reconstruction};
 use crate::{
     config::Field,
     config::ValueType,
+    contracts::ComponentDescription,
+    contracts::OutputDescription,
+    contracts::ProgressPersistence,
+    contracts::ResourceDurability,
     wire::{ApplyUpdateRequest, CreateRequest, DescribeRequest, UpdateRequest},
-    Capabilities, ComponentDescription, HostProcessingContext, OutputDescription,
-    ProgressPersistence, ResourceDurability,
+    Capabilities, HostProcessingContext,
 };
 
 /// The input port every stateful transformer reads.

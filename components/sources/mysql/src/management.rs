@@ -30,7 +30,7 @@ use drasi_mysql_common::replication::StartFrom;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::{ensure_same_component, BoundaryPlanner},
-    UpdateRequest,
+    wire::UpdateRequest,
 };
 
 /// Fingerprint naming the live fact a start-field change relies on.

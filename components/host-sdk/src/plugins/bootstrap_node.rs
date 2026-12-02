@@ -210,7 +210,7 @@ impl ComponentFactory for PluginBootstrapNodeFactory {
                 == ElementNamespace::ServedSource;
         let configuration = serde_json::to_value(context.configuration())
             .map_err(ComponentCreationError::terminal)?;
-        let scope = drasi_plugin_sdk::Scope {
+        let scope = drasi_plugin_sdk::wire::Scope {
             instance_id: context.instance_id.to_string(),
             graph_id: context.graph_id.to_string(),
             generation: context.generation.0,

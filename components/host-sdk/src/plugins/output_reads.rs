@@ -17,11 +17,11 @@ use drasi_lib::graph::*;
 use drasi_plugin_abi::{self as abi, output_reads as ext};
 use drasi_plugin_sdk::wire::StateReadMode;
 use drasi_plugin_sdk::{
-    metadata::FactoryMetadata,
-    output_reads::{Outcome, WireCursor, WireQueryHead},
-    transport::{
+    __host::metadata::FactoryMetadata,
+    __host::transport::{
         checked_table, take_status, Failure, OperationCancellation, OperationFuture, ReceivedBytes,
     },
+    output_reads::{Outcome, WireCursor, WireQueryHead},
 };
 use serde::Deserialize;
 use std::result::Result;
@@ -869,8 +869,8 @@ impl PluginOutputReads {
 mod tests {
     use super::*;
     use drasi_plugin_sdk::{
+        __host::transport::export_operation,
         output_reads::{WireFrame, WireRecord},
-        transport::export_operation,
         wire,
     };
     use std::{borrow::Cow, collections::BTreeMap, sync::atomic::AtomicUsize};

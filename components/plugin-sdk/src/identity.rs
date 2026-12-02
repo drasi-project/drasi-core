@@ -14,7 +14,7 @@
 
 pub use crate::abi::identity::{
     MAX_CREDENTIAL_FIELD_BYTES, MAX_CREDENTIAL_PAYLOAD_BYTES, MAX_PROPERTIES,
-    MAX_PROPERTY_KEY_BYTES, MAX_PROPERTY_VALUE_BYTES, PROTOCOL_VERSION,
+    MAX_PROPERTY_KEY_BYTES, MAX_PROPERTY_VALUE_BYTES,
 };
 use crate::{
     abi::{self, identity::HostCredentialsV1, BorrowedBytes, OperationHandle},

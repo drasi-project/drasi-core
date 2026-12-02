@@ -11,7 +11,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::graph::Component as _;
-use drasi_plugin_sdk::{Component, ControlSender, CreateRequest, Factory};
+use drasi_plugin_sdk::{wire::CreateRequest, Component, ControlSender, Factory};
 
 const CALL: &str =
     "CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{param after.value}})";

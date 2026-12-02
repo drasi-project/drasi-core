@@ -6,7 +6,8 @@ use crate::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeReason, StateIntent, StopMode, UpdateBoundary,
 };
 use crate::{
-    ApplyUpdateRequest, ComponentUpdateData, ComponentUpdateMode, PluginManagement, UpdateRequest,
+    contracts::ComponentUpdateData, contracts::ComponentUpdateMode, wire::ApplyUpdateRequest,
+    wire::UpdateRequest, PluginManagement,
 };
 use abi::operation::*;
 use async_trait::async_trait;
@@ -188,8 +189,8 @@ impl Factory for QueryFactory {
     fn describe(
         &self,
         _request: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::ComponentDescription> {
-        Ok(crate::ComponentDescription::undeclared())
+    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
+        Ok(crate::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
@@ -355,7 +356,7 @@ impl Fixture {
                 .clone(),
             configuration_version: 1,
             configuration: serde_json::json!({"outbox_capacity": 2}),
-            scope: Some(crate::Scope {
+            scope: Some(crate::wire::Scope {
                 instance_id: "instance".into(),
                 graph_id: "graph".into(),
                 generation: 1,

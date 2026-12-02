@@ -84,8 +84,8 @@ fn config(path: &Path, port: u16) -> Value {
     })
 }
 
-fn scope() -> drasi_plugin_sdk::Scope {
-    drasi_plugin_sdk::Scope {
+fn scope() -> drasi_plugin_sdk::wire::Scope {
+    drasi_plugin_sdk::wire::Scope {
         instance_id: GRAPH.into(),
         graph_id: GRAPH.into(),
         generation: 1,

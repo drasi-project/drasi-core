@@ -10,9 +10,10 @@ use drasi_contracts::{
 use drasi_core_types::models::{ElementMetadata, ElementPropertyMap, ElementValue};
 use drasi_plugin_sdk::UpdatePlanner;
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     lifecycle::{DisposeReason, StateIntent, StopMode},
     testing::{contexts, update_request},
-    ExportedPlugin, Factory,
+    Factory,
 };
 use serde_json::{json, Value};
 

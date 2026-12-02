@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 struct BoundCreateRequest {
     activation_credentials_version: u32,
-    request: crate::CreateRequest,
+    request: crate::wire::CreateRequest,
 }
 
 /// Only use after negotiating the activation-credentials extension for the
 /// factory. The ordinary CreateRequest encoding remains unchanged.
-pub fn encode_bound_create_request(request: &crate::CreateRequest) -> anyhow::Result<Vec<u8>> {
+pub fn encode_bound_create_request(
+    request: &crate::wire::CreateRequest,
+) -> anyhow::Result<Vec<u8>> {
     if request.update_directive.is_some() {
         let mut request = request.clone();
         request.activation_credentials_bound = true;
@@ -28,8 +30,8 @@ pub fn encode_bound_create_request(request: &crate::CreateRequest) -> anyhow::Re
     })
 }
 
-pub(crate) fn decode_create_request(bytes: &[u8]) -> anyhow::Result<crate::CreateRequest> {
-    if let Ok(request) = crate::wire::decode::<crate::CreateRequest>(bytes) {
+pub(crate) fn decode_create_request(bytes: &[u8]) -> anyhow::Result<crate::wire::CreateRequest> {
+    if let Ok(request) = crate::wire::decode::<crate::wire::CreateRequest>(bytes) {
         return Ok(request);
     }
     if let Ok(mut bound) = crate::wire::decode::<BoundCreateRequest>(bytes) {
@@ -43,10 +45,6 @@ pub(crate) fn decode_create_request(bytes: &[u8]) -> anyhow::Result<crate::Creat
     crate::wire::decode_update_creation(bytes)
         .map_err(|error| anyhow::anyhow!("invalid component creation request: {error:#}"))
 }
-
-pub use crate::abi::activation_credentials::{
-    MAX_CREDENTIAL_FIELD_BYTES, MAX_CREDENTIAL_PAYLOAD_BYTES,
-};
 
 /// The component's configured endpoint, computed without I/O during construction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +76,7 @@ mod tests {
     #[test]
     fn activation_credentials_creation_marker_is_never_in_base_wire_or_configuration(
     ) -> anyhow::Result<()> {
-        let request = crate::CreateRequest {
+        let request = crate::wire::CreateRequest {
             inputs: Vec::new(),
             id: ComponentId::try_new("be265aa1-f390-4488-b8c1-f9145f17e406")?,
             implementation: ImplementationIdentity::try_new("fixture/credentials", "1")?,
@@ -100,7 +98,7 @@ mod tests {
         assert_eq!(serde_json::to_value(bound)?, json);
         let mut invalid = json;
         invalid["activation_credentials_bound"] = serde_json::Value::Bool(true);
-        assert!(serde_json::from_value::<crate::CreateRequest>(invalid).is_err());
+        assert!(serde_json::from_value::<crate::wire::CreateRequest>(invalid).is_err());
         let unsupported = crate::wire::encode(&BoundCreateRequest {
             activation_credentials_version: 2,
             request,
@@ -127,14 +125,14 @@ mod tests {
 
     #[test]
     fn reconstruction_and_credentials_share_one_strict_execution_envelope() -> anyhow::Result<()> {
-        let directive = crate::UpdateDirective {
+        let directive = crate::wire::UpdateDirective {
             operation_id: "accepted-operation".into(),
-            plan: crate::ComponentUpdatePlan {
-                mode: crate::ComponentUpdateMode::Recreate,
-                data: crate::ComponentUpdateData::Preserve,
+            plan: crate::contracts::ComponentUpdatePlan {
+                mode: crate::contracts::ComponentUpdateMode::Recreate,
+                data: crate::contracts::ComponentUpdateData::Preserve,
             },
         };
-        let mut request = crate::CreateRequest {
+        let mut request = crate::wire::CreateRequest {
             id: ComponentId::try_new("be265aa1-f390-4488-b8c1-f9145f17e406")?,
             implementation: ImplementationIdentity::try_new("fixture/credentials", "1")?,
             configuration_version: 1,

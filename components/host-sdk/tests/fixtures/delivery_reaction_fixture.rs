@@ -39,9 +39,11 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         request: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::ComponentDescription> {
-        let guarantee: sdk::DeliveryGuarantee = match self.0 {
-            sdk::DeliveryReactionMode::Transactional => sdk::DeliveryGuarantee::ExactlyOnce,
+    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
+        let guarantee: sdk::contracts::DeliveryGuarantee = match self.0 {
+            sdk::DeliveryReactionMode::Transactional => {
+                sdk::contracts::DeliveryGuarantee::ExactlyOnce
+            }
             sdk::DeliveryReactionMode::External => {
                 serde_json::from_value(request.request.configuration["deliveryGuarantee"].clone())
                     .unwrap_or_default()
@@ -110,7 +112,7 @@ impl sdk::Factory for Factory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

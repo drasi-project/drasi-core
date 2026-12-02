@@ -14,9 +14,7 @@ use drasi_contracts::{
     BootstrapLabels, BootstrapSnapshot, ChangeEnvelope, ComponentId, GraphChangeCodec, StreamId,
 };
 use drasi_core_types::models::SourceChange;
-use drasi_plugin_sdk::{
-    bootstrap::validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope,
-};
+use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
 use drasi_sqlite_common::{read_table, read_table_schemas, validate_selection, TableKey};
 use rusqlite::{limits::Limit, Connection, ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};

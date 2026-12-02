@@ -13,8 +13,9 @@ mod component;
 use drasi_bridge_common::{config, definition};
 use drasi_contracts::{ComponentRole, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    wire::DescribeRequest, Capabilities, Component, ComponentDescription, ControlSender,
-    CreateRequest, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
+    contracts::ComponentDescription, wire::CreateRequest, wire::DescribeRequest, Capabilities,
+    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+    ServiceBindings,
 };
 use std::sync::Arc;
 

@@ -38,8 +38,11 @@ impl sdk::Factory for Factory {
             sdk::config::PublishedDetails::default(),
         )
     }
-    fn describe(&self, _request: &sdk::wire::DescribeRequest) -> Result<sdk::ComponentDescription> {
-        Ok(sdk::ComponentDescription::undeclared())
+    fn describe(
+        &self,
+        _request: &sdk::wire::DescribeRequest,
+    ) -> Result<sdk::contracts::ComponentDescription> {
+        Ok(sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -67,7 +70,7 @@ impl sdk::Factory for Factory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         services: sdk::ServiceBindings,
     ) -> Result<sdk::CreatedComponent> {
@@ -158,7 +161,7 @@ async fn reaction(plugin: &PluginLibrary, directory: &Path) -> Result<PluginComp
     let mut reaction = plugin.factories()[0].create_component_with_services(
         id,
         serde_json::json!({}),
-        Some(sdk::Scope {
+        Some(sdk::wire::Scope {
             instance_id: GRAPH.into(),
             graph_id: GRAPH.into(),
             generation: 1,

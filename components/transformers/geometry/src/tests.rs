@@ -17,10 +17,11 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     lifecycle::UpdateBoundary,
     testing::{self, update_request},
     transformer::{MemoryState, Phase, Rows, TransformerLogic},
-    ApplyUpdateRequest, ExportedPlugin,
+    wire::ApplyUpdateRequest,
 };
 use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, sync::Mutex};
@@ -1102,7 +1103,7 @@ async fn a_restart_reopens_the_stored_memberships_and_records_exactly() -> Resul
 
 // ----------------------------------------------------------- management
 
-fn request(current: Value, proposed: Value) -> Result<drasi_plugin_sdk::UpdateRequest> {
+fn request(current: Value, proposed: Value) -> Result<drasi_plugin_sdk::wire::UpdateRequest> {
     Ok(update_request(
         &GeometryTransformerFactory,
         &ComponentId::try_new(ID)?,

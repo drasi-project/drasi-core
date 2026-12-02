@@ -16,8 +16,9 @@ use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
     config::Schema,
     transformer::{self, Observations, Phase, StatefulTransformer, TransformerLogic},
-    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    HostProcessingContext, ServiceBindings,
+    wire::CreateRequest,
+    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, HostProcessingContext,
+    ServiceBindings,
 };
 use serde::Deserialize;
 
@@ -128,7 +129,7 @@ impl Factory for StatefulMiddlewareTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         transformer::describe(request)
     }
 

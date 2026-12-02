@@ -6,7 +6,7 @@ use drasi_contracts::{BootstrapLabels, ComponentId, StreamId};
 use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
-use drasi_plugin_sdk::{ExportedPlugin, Scope, ServedSource};
+use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 use serde_json::{json, Value};
 
 const SOURCE_ID: &str = "4a4b64d8-9d8b-5ddd-867d-2f925822946c";

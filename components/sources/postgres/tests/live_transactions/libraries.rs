@@ -8,7 +8,7 @@ use super::*;
 use drasi_core::interface::FailureMode;
 use drasi_host_sdk::plugins::{self, PluginDeliveryReactionProxy, PluginLibrary};
 use drasi_lib::DrasiLib;
-use drasi_plugin_sdk::{DeliveryReactionMode, Scope};
+use drasi_plugin_sdk::{wire::Scope, DeliveryReactionMode};
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::path::PathBuf;

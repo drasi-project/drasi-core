@@ -9,7 +9,7 @@ use drasi_lib::graph::{
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
     self as sdk,
-    transport::{self, Failure},
+    __host::transport::{self, Failure},
     wire,
 };
 use std::{

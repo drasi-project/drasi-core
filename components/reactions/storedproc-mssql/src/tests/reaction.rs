@@ -7,14 +7,15 @@ use drasi_contracts::{ComponentRole, PortDirection, ReactionCompletion};
 use drasi_core_types::models::ElementValue;
 use drasi_mssql_common::sql::MAX_BOUND_PARAMETERS;
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     lifecycle::{DisposeReason, LifecycleErrorKind, StateIntent, StopMode},
     testing::{contexts, create_request},
-    Component, ControlSender, Credentials, DeliveryReactionMode, ExportedPlugin, Factory,
-    PluginComponent, Scope,
+    wire::Scope,
+    Component, ControlSender, Credentials, DeliveryReactionMode, Factory, PluginComponent,
 };
 use drasi_storedproc_common::StoredProcBackend;
 
-fn request(configuration: Value, bound: bool) -> drasi_plugin_sdk::CreateRequest {
+fn request(configuration: Value, bound: bool) -> drasi_plugin_sdk::wire::CreateRequest {
     let mut request = create_request(
         &MsSqlStoredProcFactory,
         &ComponentId::try_new(REACTION_ID).expect("id"),

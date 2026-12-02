@@ -27,7 +27,8 @@ use drasi_plugin_sdk::lifecycle::{
     LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, Credentials, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, Credentials, PluginComponent, PluginManagement,
+    PluginSource,
 };
 use drasi_postgres_common::replication::rows::{row_checkpoint, row_live_config, row_position};
 use drasi_postgres_common::{

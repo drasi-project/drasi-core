@@ -32,8 +32,8 @@ mod state;
 
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
-    Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -68,10 +68,10 @@ impl Factory for OtelSourceFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         Ok(request.source_description(
-            drasi_plugin_sdk::OutputDescription::VOLATILE,
-            drasi_plugin_sdk::ProgressPersistence::Volatile,
+            drasi_plugin_sdk::contracts::OutputDescription::VOLATILE,
+            drasi_plugin_sdk::contracts::ProgressPersistence::Volatile,
         ))
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {

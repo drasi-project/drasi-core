@@ -6,7 +6,7 @@
 //! cancellation, retirement and negotiated bounds.
 
 use super::*;
-use crate::plugins::config::{PublishedSchema};
+use crate::plugins::config::PublishedSchema;
 use async_trait::async_trait;
 use drasi_contracts::ElementImage;
 use drasi_core::models::{ElementMetadata, ElementReference};
@@ -440,8 +440,8 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let ports = if self.transformer() {
@@ -492,7 +492,7 @@ impl sdk::Factory for Factory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -703,10 +703,10 @@ fn raw_open(
     proxy: &PluginComponentProxy,
     port: &str,
     capability: u32,
-) -> Result<abi::output_reads::OutputReadHandle, sdk::transport::Failure> {
+) -> Result<abi::output_reads::OutputReadHandle, sdk::__host::transport::Failure> {
     let mut handle = abi::output_reads::OutputReadHandle::null();
     unsafe {
-        sdk::transport::take_status((table.open.unwrap())(
+        sdk::__host::transport::take_status((table.open.unwrap())(
             proxy.inner.state(),
             abi::BorrowedBytes::new(port.as_bytes()),
             capability,
@@ -720,16 +720,16 @@ fn raw_request(
     handle: &abi::output_reads::OutputReadHandle,
     code: u32,
     input: &[u8],
-) -> Result<sdk::transport::OperationFuture, sdk::transport::Failure> {
+) -> Result<sdk::__host::transport::OperationFuture, sdk::__host::transport::Failure> {
     let mut operation = abi::OperationHandle::null();
     unsafe {
-        sdk::transport::take_status(((*handle.vtable).request.unwrap())(
+        sdk::__host::transport::take_status(((*handle.vtable).request.unwrap())(
             handle.state,
             code,
             abi::BorrowedBytes::new(input),
             &mut operation,
         ))?;
-        sdk::transport::OperationFuture::new(operation)
+        sdk::__host::transport::OperationFuture::new(operation)
     }
 }
 
@@ -740,10 +740,10 @@ impl Drop for OwnedRead {
     }
 }
 impl OwnedRead {
-    fn transfer(&self) -> Result<Self, sdk::transport::Failure> {
+    fn transfer(&self) -> Result<Self, sdk::__host::transport::Failure> {
         let mut transfer = abi::output_reads::OutputReadHandle::null();
         unsafe {
-            sdk::transport::take_status(((*self.0.vtable).transfer.unwrap())(
+            sdk::__host::transport::take_status(((*self.0.vtable).transfer.unwrap())(
                 self.0.state,
                 abi::output_reads::operation::SNAPSHOT,
                 abi::BorrowedBytes::new(&[]),
@@ -758,7 +758,8 @@ impl OwnedRead {
 async fn transfer_owns_one_observation_and_cannot_cross_activation() -> anyhow::Result<()> {
     use abi::output_reads::{capability, transfer_operation};
     let table = unsafe {
-        *sdk::ExportedPlugin::new(definition(Kind::Both, &Created::default())?)?.output_reads()
+        *sdk::__host::ExportedPlugin::new(definition(Kind::Both, &Created::default())?)?
+            .output_reads()
     };
     let fixture = fixture(Kind::Both)?;
     let (mut proxy, shared) = fixture.create("paged-observation").await?;
@@ -842,7 +843,8 @@ async fn transfer_owns_one_observation_and_cannot_cross_activation() -> anyhow::
 async fn transfer_release_cancels_unpolled_work_and_returns_capacity() -> anyhow::Result<()> {
     use abi::output_reads::{capability, transfer_operation, MAX_TRANSFERS};
     let table = unsafe {
-        *sdk::ExportedPlugin::new(definition(Kind::Both, &Created::default())?)?.output_reads()
+        *sdk::__host::ExportedPlugin::new(definition(Kind::Both, &Created::default())?)?
+            .output_reads()
     };
     let fixture = fixture(Kind::Both)?;
     let (mut proxy, shared) = fixture.create("paged-release").await?;
@@ -893,7 +895,8 @@ async fn transfer_release_cancels_unpolled_work_and_returns_capacity() -> anyhow
 async fn stop_releases_an_abandoned_transfer_without_any_follow_lease() -> anyhow::Result<()> {
     use abi::output_reads::{capability, transfer_operation};
     let table = unsafe {
-        *sdk::ExportedPlugin::new(definition(Kind::Both, &Created::default())?)?.output_reads()
+        *sdk::__host::ExportedPlugin::new(definition(Kind::Both, &Created::default())?)?
+            .output_reads()
     };
     let fixture = fixture(Kind::Both)?;
     let (mut proxy, shared) = fixture.create("stopped-transfer").await?;
@@ -925,17 +928,18 @@ async fn raw_extension_rejects_unknown_ports_capabilities_and_operations() -> an
     use abi::output_reads::{capability, operation};
     let created = Created::default();
     let table = unsafe {
-        *sdk::ExportedPlugin::new(definition(Kind::SnapshotOnly, &created)?)?.output_reads()
+        *sdk::__host::ExportedPlugin::new(definition(Kind::SnapshotOnly, &created)?)?.output_reads()
     };
     let fixture = fixture(Kind::SnapshotOnly)?;
     let (proxy, _) = fixture.create("raw").await?;
 
-    let code =
-        |result: Result<abi::output_reads::OutputReadHandle, sdk::transport::Failure>| match result
-        {
-            Ok(_) => panic!("open succeeded"),
-            Err(error) => error.code,
-        };
+    let code = |result: Result<
+        abi::output_reads::OutputReadHandle,
+        sdk::__host::transport::Failure,
+    >| match result {
+        Ok(_) => panic!("open succeeded"),
+        Err(error) => error.code,
+    };
     assert_eq!(
         code(raw_open(&table, &proxy, "missing", capability::SNAPSHOT)),
         abi::status::INVALID_ARGUMENT
@@ -955,9 +959,10 @@ async fn raw_extension_rejects_unknown_ports_capabilities_and_operations() -> an
     );
 
     let handle = raw_open(&table, &proxy, "out", capability::SNAPSHOT)?;
-    let status = |result: Result<sdk::transport::OperationFuture, sdk::transport::Failure>| {
-        result.err().expect("request was accepted").code
-    };
+    let status = |result: Result<
+        sdk::__host::transport::OperationFuture,
+        sdk::__host::transport::Failure,
+    >| { result.err().expect("request was accepted").code };
     assert_eq!(
         status(raw_request(&handle, operation::COMMITTED_HEAD, &[])),
         abi::status::UNSUPPORTED
@@ -1567,16 +1572,16 @@ async fn follow_declarations_must_match_registrations_and_outputs() -> anyhow::R
 fn raw_next(
     lease: &abi::output_follow::OutputFollowLeaseHandle,
     acknowledged: u64,
-) -> Result<sdk::transport::OperationFuture, sdk::transport::Failure> {
+) -> Result<sdk::__host::transport::OperationFuture, sdk::__host::transport::Failure> {
     let input = sdk::wire::encode(&sdk::output_reads::WireNext { acknowledged }).unwrap();
     let mut operation = abi::OperationHandle::null();
     unsafe {
-        sdk::transport::take_status(((*lease.vtable).next.unwrap())(
+        sdk::__host::transport::take_status(((*lease.vtable).next.unwrap())(
             lease.state,
             abi::BorrowedBytes::new(&input),
             &mut operation,
         ))?;
-        sdk::transport::OperationFuture::new(operation)
+        sdk::__host::transport::OperationFuture::new(operation)
     }
 }
 
@@ -1597,20 +1602,21 @@ async fn raw_item(
 async fn raw_lease_retains_an_unacknowledged_item_until_it_is_observed() -> anyhow::Result<()> {
     use abi::output_follow as follow;
     let created = Created::default();
-    let table =
-        unsafe { *sdk::ExportedPlugin::new(definition(Kind::Follow, &created)?)?.output_follow() };
+    let table = unsafe {
+        *sdk::__host::ExportedPlugin::new(definition(Kind::Follow, &created)?)?.output_follow()
+    };
     let fixture = fixture(Kind::Follow)?;
     let (mut proxy, shared) = fixture.create("raw-follow").await?;
 
     let mut provider = follow::OutputFollowProviderHandle::null();
-    let status = |result: Result<(), sdk::transport::Failure>| result.err().map(|e| e.code);
+    let status = |result: Result<(), sdk::__host::transport::Failure>| result.err().map(|e| e.code);
     for (port, expected) in [
         ("missing", abi::status::INVALID_ARGUMENT),
         ("\u{0}\u{1}", abi::status::INVALID_ARGUMENT),
     ] {
         assert_eq!(
             status(unsafe {
-                sdk::transport::take_status((table.open.unwrap())(
+                sdk::__host::transport::take_status((table.open.unwrap())(
                     proxy.inner.state(),
                     abi::BorrowedBytes::new(port.as_bytes()),
                     &mut provider,
@@ -1620,7 +1626,7 @@ async fn raw_lease_retains_an_unacknowledged_item_until_it_is_observed() -> anyh
         );
     }
     unsafe {
-        sdk::transport::take_status((table.open.unwrap())(
+        sdk::__host::transport::take_status((table.open.unwrap())(
             proxy.inner.state(),
             abi::BorrowedBytes::new(b"out"),
             &mut provider,
@@ -1635,15 +1641,15 @@ async fn raw_lease_retains_an_unacknowledged_item_until_it_is_observed() -> anyh
         let mut lease = follow::OutputFollowLeaseHandle::null();
         let mut operation = abi::OperationHandle::null();
         unsafe {
-            sdk::transport::take_status(((*provider.vtable).begin.unwrap())(
+            sdk::__host::transport::take_status(((*provider.vtable).begin.unwrap())(
                 provider.state,
                 abi::BorrowedBytes::new(limits),
                 &mut lease,
                 &mut operation,
             ))?;
-            Ok::<_, sdk::transport::Failure>((
+            Ok::<_, sdk::__host::transport::Failure>((
                 lease,
-                sdk::transport::OperationFuture::new(operation)?,
+                sdk::__host::transport::OperationFuture::new(operation)?,
             ))
         }
     };
@@ -1703,7 +1709,8 @@ type RawProvider = abi::output_follow::OutputFollowProviderHandle;
 
 fn raw_follow_table() -> anyhow::Result<abi::output_follow::PluginOutputFollowV2> {
     Ok(unsafe {
-        *sdk::ExportedPlugin::new(definition(Kind::Follow, &Created::default())?)?.output_follow()
+        *sdk::__host::ExportedPlugin::new(definition(Kind::Follow, &Created::default())?)?
+            .output_follow()
     })
 }
 
@@ -1713,7 +1720,7 @@ fn raw_follow_provider(
 ) -> anyhow::Result<RawProvider> {
     let mut provider = RawProvider::null();
     unsafe {
-        sdk::transport::take_status((table.open.unwrap())(
+        sdk::__host::transport::take_status((table.open.unwrap())(
             proxy.inner.state(),
             abi::BorrowedBytes::new(b"out"),
             &mut provider,
@@ -1733,18 +1740,21 @@ fn raw_limits() -> Vec<u8> {
 
 fn raw_follow_begin(
     provider: &RawProvider,
-) -> Result<(RawLease, sdk::transport::OperationFuture), sdk::transport::Failure> {
+) -> Result<(RawLease, sdk::__host::transport::OperationFuture), sdk::__host::transport::Failure> {
     let limits = raw_limits();
     let mut lease = RawLease::null();
     let mut operation = abi::OperationHandle::null();
     unsafe {
-        sdk::transport::take_status(((*provider.vtable).begin.unwrap())(
+        sdk::__host::transport::take_status(((*provider.vtable).begin.unwrap())(
             provider.state,
             abi::BorrowedBytes::new(&limits),
             &mut lease,
             &mut operation,
         ))?;
-        Ok((lease, sdk::transport::OperationFuture::new(operation)?))
+        Ok((
+            lease,
+            sdk::__host::transport::OperationFuture::new(operation)?,
+        ))
     }
 }
 
@@ -1773,11 +1783,11 @@ async fn raw_snapshot_pages(lease: &RawLease) -> anyhow::Result<()> {
     loop {
         let mut operation = abi::OperationHandle::null();
         let future = unsafe {
-            sdk::transport::take_status(((*lease.vtable).snapshot_page.unwrap())(
+            sdk::__host::transport::take_status(((*lease.vtable).snapshot_page.unwrap())(
                 lease.state,
                 &mut operation,
             ))?;
-            sdk::transport::OperationFuture::new(operation)?
+            sdk::__host::transport::OperationFuture::new(operation)?
         };
         let reply = future.await?;
         let sdk::output_reads::Outcome::Ok(page) = sdk::wire::decode::<

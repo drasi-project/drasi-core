@@ -72,7 +72,7 @@ impl Linked {
         use drasi_plugin_sdk::{Factory, PluginComponent};
         let factory = drasi_reaction_storedproc_postgres::PostgresStoredProcFactory;
         let metadata = factory.metadata();
-        let mut reaction = factory.build(&drasi_plugin_sdk::CreateRequest {
+        let mut reaction = factory.build(&drasi_plugin_sdk::wire::CreateRequest {
             id: component_id(component),
             implementation: metadata.implementation,
             configuration_version: metadata.configuration_version,

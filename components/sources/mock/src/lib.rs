@@ -39,9 +39,10 @@ pub use generator::{
 
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ComponentDescription, ControlSender,
-    CreateRequest, CreatedComponent, Factory, FactoryMetadata, OutputDescription, PluginDefinition,
-    ProgressPersistence, ServiceBindings, UpdatePlanner, UpdateRequest,
+    contracts::ComponentDescription, contracts::OutputDescription, contracts::ProgressPersistence,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
+    UpdatePlanner,
 };
 use std::sync::Arc;
 

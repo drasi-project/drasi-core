@@ -15,8 +15,8 @@ use std::{
 use drasi_lib::graph::{ComponentState, ComponentStateError, StateMutation};
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
-    component_state::{StateFailure, StateFailureKind},
-    transport::{self, Failure},
+    __host::component_state::{StateFailure, StateFailureKind},
+    __host::transport::{self, Failure},
     wire,
 };
 

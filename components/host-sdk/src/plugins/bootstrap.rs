@@ -15,10 +15,11 @@ use drasi_lib::graph::{
 };
 use drasi_plugin_abi::{self as abi, bootstrap::*};
 use drasi_plugin_sdk::{
-    bootstrap::{self as wire, BootstrapFactoryMetadata, StateBytes},
-    transport::{checked_table, take_reply, take_status, OperationFuture, ReceivedBytes},
+    __host::bootstrap::{self as wire, BootstrapFactoryMetadata, StateBytes},
+    __host::transport::{checked_table, take_reply, take_status, OperationFuture, ReceivedBytes},
+    wire::CreateRequest,
+    wire::Scope,
     BootstrapCreateRequest, BootstrapLabels, BootstrapOutputDescription, BootstrapSession,
-    CreateRequest, Scope,
 };
 use serde::de::DeserializeOwned;
 use std::{
@@ -427,9 +428,9 @@ impl Remote {
             .compare_exchange(IDLE, CALLING, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|state| {
                 if state == RETIRED {
-                    drasi_plugin_sdk::transport::Failure::closed()
+                    drasi_plugin_sdk::__host::transport::Failure::closed()
                 } else {
-                    drasi_plugin_sdk::transport::Failure::new(
+                    drasi_plugin_sdk::__host::transport::Failure::new(
                         abi::status::BUSY,
                         "bootstrap host operation already active",
                     )
@@ -811,7 +812,7 @@ impl Stream for SnapshotStream {
         if self.generation != self.remote.current_snapshot.load(Ordering::Acquire) {
             self.ended = true;
             return Poll::Ready(Some(Err(
-                drasi_plugin_sdk::transport::Failure::closed().into()
+                drasi_plugin_sdk::__host::transport::Failure::closed().into(),
             )));
         }
         if self.operation.is_none() {

@@ -9,7 +9,7 @@ use drasi_contracts::{
     },
     ComponentDescriptor, ComponentRole, ImplementationIdentity,
 };
-use drasi_plugin_sdk::{self as sdk, abi, telemetry::*, transport, wire};
+use drasi_plugin_sdk::{self as sdk, __host::transport, abi, telemetry::*, wire};
 use metrics::{Counter, Gauge, Histogram};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -64,8 +64,8 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::ComponentDescription> {
-        Ok(sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
+        Ok(sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -85,7 +85,7 @@ impl sdk::Factory for Factory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

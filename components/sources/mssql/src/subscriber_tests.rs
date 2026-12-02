@@ -170,7 +170,7 @@ async fn subscribed() -> Subscribed {
         &source_id(),
         f.source.configuration().unwrap(),
     );
-    request.scope = Some(drasi_plugin_sdk::Scope {
+    request.scope = Some(drasi_plugin_sdk::wire::Scope {
         instance_id: "instance".into(),
         graph_id: "graph".into(),
         generation: 1,

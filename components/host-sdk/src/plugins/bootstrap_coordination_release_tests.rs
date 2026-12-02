@@ -11,15 +11,17 @@ struct Counts {
 }
 
 struct Fixture {
-    exported: sdk::ExportedPlugin,
+    exported: sdk::__host::ExportedPlugin,
     counts: Mutex<Option<Arc<Counts>>>,
 }
 
 fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| Fixture {
-        exported: sdk::ExportedPlugin::new(source_definition(Arc::new(State::default())).unwrap())
-            .unwrap(),
+        exported: sdk::__host::ExportedPlugin::new(
+            source_definition(Arc::new(State::default())).unwrap(),
+        )
+        .unwrap(),
         counts: Mutex::new(None),
     })
 }

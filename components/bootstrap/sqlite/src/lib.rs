@@ -26,8 +26,8 @@ mod snapshot;
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, BootstrapCompletionKind, BootstrapFactory,
-    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, CreateRequest,
+    config::Field, config::Schema, config::ValueType, wire::CreateRequest, BootstrapCompletionKind,
+    BootstrapFactory, BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession,
     ElementNamespace, HostSourceProgress, PluginBootstrapProvider, PluginDefinition,
     SubscriberScope,
 };
@@ -245,7 +245,7 @@ fn parse(configuration: &serde_json::Value) -> Result<Configuration> {
 mod tests {
     use super::*;
     use drasi_contracts::{ComponentId, StreamId};
-    use drasi_plugin_sdk::{ExportedPlugin, Scope, ServedSource};
+    use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
     use serde_json::json;
 
     const SOURCE_ID: &str = "052ef9a0-75ff-5510-bd5a-45b21f5f6ccd";

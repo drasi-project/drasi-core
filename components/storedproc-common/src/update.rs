@@ -19,7 +19,8 @@ use drasi_contracts::{
 };
 use drasi_plugin_sdk::{
     update_planning::{ensure_same_component, inputs_changed},
-    CreateRequest, UpdateRequest,
+    wire::CreateRequest,
+    wire::UpdateRequest,
 };
 
 /// Why a graph identity change is unsupported.

@@ -7,8 +7,8 @@ use drasi_core::interface::StorageDurability;
 use std::sync::Mutex;
 use tokio_stream::StreamExt;
 
-fn scope() -> sdk::Scope {
-    sdk::Scope {
+fn scope() -> sdk::wire::Scope {
+    sdk::wire::Scope {
         instance_id: "plugin-bootstrap".into(),
         graph_id: "plugin-bootstrap".into(),
         generation: 1,
@@ -222,7 +222,7 @@ async fn bootstrap_drop_and_cancelled_cleanup_retain_the_worker_owner() -> anyho
     let error = provider.stop().await.unwrap_err();
     assert_eq!(
         error
-            .downcast_ref::<sdk::transport::Failure>()
+            .downcast_ref::<sdk::__host::transport::Failure>()
             .unwrap()
             .code,
         abi::status::BUSY
@@ -253,7 +253,7 @@ async fn bootstrap_stale_stream_cannot_read_or_cancel_its_replacement() -> anyho
     let failure = old.changes.next().await.unwrap().unwrap_err();
     assert_eq!(
         failure
-            .downcast_ref::<sdk::transport::Failure>()
+            .downcast_ref::<sdk::__host::transport::Failure>()
             .unwrap()
             .code,
         abi::status::CLOSED

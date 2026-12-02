@@ -19,8 +19,8 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, ComponentStateService, HostAdmission, PluginComponent, PluginManagement,
-    PluginSource, Scope, UpdateRequest,
+    wire::ApplyUpdateRequest, wire::Scope, wire::UpdateRequest, ComponentStateService,
+    HostAdmission, PluginComponent, PluginManagement, PluginSource,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::net::TcpListener;

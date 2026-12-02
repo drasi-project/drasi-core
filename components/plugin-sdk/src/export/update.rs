@@ -3,8 +3,10 @@
 
 use super::*;
 use crate::{
+    contracts::ComponentUpdateMode,
     lifecycle::{ApplyError, Assessment},
-    ApplyUpdateRequest, ComponentUpdateMode, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::UpdateRequest,
 };
 
 fn validate_request(state: &FactoryState, request: &UpdateRequest) -> anyhow::Result<()> {

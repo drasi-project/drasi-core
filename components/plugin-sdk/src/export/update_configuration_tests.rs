@@ -6,8 +6,9 @@ use crate::lifecycle::{
     ApplyContext, ApplyError, Assessment, DisposeReason, StateIntent, StopMode, UpdateBoundary,
 };
 use crate::{
-    config::Field, config::Schema, config::ValueType, ApplyUpdateRequest, ComponentUpdateData,
-    ComponentUpdateMode, PluginManagement, UpdateRequest,
+    config::Field, config::Schema, config::ValueType, contracts::ComponentUpdateData,
+    contracts::ComponentUpdateMode, wire::ApplyUpdateRequest, wire::UpdateRequest,
+    PluginManagement,
 };
 use abi::operation::*;
 use async_trait::async_trait;
@@ -76,8 +77,8 @@ impl Factory for TestFactory {
     fn describe(
         &self,
         _request: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::ComponentDescription> {
-        Ok(crate::ComponentDescription::undeclared())
+    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
+        Ok(crate::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let configuration = self.configuration().published();
@@ -219,7 +220,7 @@ impl Fixture {
                 .clone(),
             configuration_version: 1,
             configuration: json!({"stream": "counter/out", "count": 2, "paused": false, "interval_ms": 10}),
-            scope: Some(crate::Scope {
+            scope: Some(crate::wire::Scope {
                 instance_id: "instance".into(),
                 graph_id: "graph".into(),
                 generation: 1,

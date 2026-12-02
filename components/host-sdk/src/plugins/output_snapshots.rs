@@ -13,10 +13,10 @@ use drasi_lib::graph::{
     ComponentId, OutputCatalogue, OutputEndpoint, OutputReadError, PortId, Record,
 };
 use drasi_plugin_sdk::{
+    __host::output_snapshots::{OutputSnapshotHeader, SnapshotOpen},
+    __host::transport::{self, Failure},
     abi::{self, output_snapshots::*},
     output_reads::{Outcome, WireCursor, WireRecord},
-    output_snapshots::{OutputSnapshotHeader, SnapshotOpen},
-    transport::{self, Failure},
     wire,
 };
 use std::{

@@ -98,7 +98,7 @@ impl Middleware {
     pub(crate) fn new(
         descriptor: ComponentDescriptor,
         value: serde_json::Value,
-        scope: Option<&drasi_plugin_sdk::Scope>,
+        scope: Option<&drasi_plugin_sdk::wire::Scope>,
     ) -> Result<Self> {
         let configuration: Configuration = serde_json::from_value(value)?;
         let pipeline = Pipeline::new(

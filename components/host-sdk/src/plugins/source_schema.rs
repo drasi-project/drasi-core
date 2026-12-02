@@ -6,7 +6,7 @@ use anyhow::Context;
 use async_trait::async_trait;
 use drasi_lib::graph::{decode_bounded_messagepack, ComponentRole, SourceSchemaReader};
 use drasi_plugin_abi::{self as abi, source_schema::*};
-use drasi_plugin_sdk::transport::{
+use drasi_plugin_sdk::__host::transport::{
     take_reply, take_status, Failure, OperationCancellation, OperationFuture,
 };
 use std::sync::{Arc, Mutex, Weak};

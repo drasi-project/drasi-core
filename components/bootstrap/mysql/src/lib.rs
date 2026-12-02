@@ -30,10 +30,9 @@ use drasi_contracts::{
 };
 use drasi_mysql_common::replication::coordination;
 use drasi_plugin_sdk::{
-    BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, CreateRequest, DurableBootstrapProvider,
-    ElementNamespace, HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider,
-    PluginDefinition,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
+    BootstrapOutputDescription, BootstrapSession, DurableBootstrapProvider, ElementNamespace,
+    HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
 };
 use std::sync::Arc;
 

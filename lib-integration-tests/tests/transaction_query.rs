@@ -71,7 +71,7 @@ async fn plugin_query(
     let mut query = factory.create_component_with_processing_resource(
         id,
         configuration,
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: graph.into(),
             graph_id: graph.into(),
             generation: 1,

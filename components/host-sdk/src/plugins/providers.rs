@@ -15,9 +15,11 @@ use drasi_plugin_abi::{
     providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVtable},
 };
 use drasi_plugin_sdk::{
-    metadata::{ProviderCategory, ProviderFactoryMetadata},
-    providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
-    transport::{checked_table, take_reply, take_status, Failure, OperationFuture, ReceivedBytes},
+    __host::metadata::{ProviderCategory, ProviderFactoryMetadata},
+    __host::providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
+    __host::transport::{
+        checked_table, take_reply, take_status, Failure, OperationFuture, ReceivedBytes,
+    },
     IndexProviderFactory, IndexProviderRequest,
 };
 use std::{
@@ -62,7 +64,7 @@ pub(super) fn read_factories(
     identity: &drasi_lib::graph::PluginIdentity,
 ) -> anyhow::Result<Vec<Arc<ProviderFactoryProxy>>> {
     let bytes = unsafe { take_reply(table.factories.expect("validated")(plugin.state()))? };
-    let metadata = drasi_plugin_sdk::providers::decode_metadata(&bytes)?;
+    let metadata = drasi_plugin_sdk::__host::providers::decode_metadata(&bytes)?;
     let mut identities = std::collections::BTreeSet::new();
     metadata
         .into_iter()
@@ -107,7 +109,7 @@ impl ProviderFactoryProxy {
     /// Pure plugin validation of a creation request. No I/O.
     pub fn validate(&self, request: &ProviderCreateRequest) -> anyhow::Result<()> {
         request.validate(&self.metadata)?;
-        let bytes = drasi_plugin_sdk::providers::encode_create_request(request)?;
+        let bytes = drasi_plugin_sdk::__host::providers::encode_create_request(request)?;
         unsafe {
             take_status(self.table.validate.expect("validated")(
                 self.plugin.state(),
@@ -148,7 +150,7 @@ impl ProviderFactoryProxy {
 impl ProviderFactoryProxy {
     /// The configuration-only constructor: no I/O.
     fn construct(&self, request: &ProviderCreateRequest) -> anyhow::Result<Arc<ProviderOwner>> {
-        let bytes = drasi_plugin_sdk::providers::encode_create_request(request)?;
+        let bytes = drasi_plugin_sdk::__host::providers::encode_create_request(request)?;
         let mut handle = ProviderHandle::null();
         unsafe {
             take_status(self.table.create.expect("validated")(
@@ -545,7 +547,7 @@ fn secret_reference(key: &str) -> anyhow::Result<(bool, &str)> {
         "secret-json" => true,
         _ => anyhow::bail!("a secret store resolves only secret:NAME and secret-json:NAME"),
     };
-    drasi_plugin_sdk::secret_store::validate_name(name)?;
+    drasi_plugin_sdk::__host::secret_store::validate_name(name)?;
     Ok((json, name))
 }
 
@@ -581,7 +583,7 @@ impl ConfigurationResolver for SecretStoreResolver {
 
     async fn resolve(&self, key: &str) -> anyhow::Result<serde_json::Value> {
         let (json, name) = secret_reference(key)?;
-        let payload = drasi_plugin_sdk::secret_store::encode_request(name)?;
+        let payload = drasi_plugin_sdk::__host::secret_store::encode_request(name)?;
         let reply = self.provider.request(&payload).await.map_err(|failure| {
             log::debug!(
                 target: LOG_TARGET,
@@ -598,7 +600,7 @@ impl ConfigurationResolver for SecretStoreResolver {
                 retryable(&failure),
             )
         })?;
-        let value = drasi_plugin_sdk::secret_store::decode_reply(&reply)?.into_inner();
+        let value = drasi_plugin_sdk::__host::secret_store::decode_reply(&reply)?.into_inner();
         if json {
             serde_json::from_str(&value).map_err(|_| {
                 classify(

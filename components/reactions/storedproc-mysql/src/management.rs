@@ -30,7 +30,7 @@ use drasi_network_common::client_tls::ClientTls;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::BoundaryPlanner,
-    UpdateRequest,
+    wire::UpdateRequest,
 };
 
 /// Classifies the MySQL fields: the login and transport (Stop) and the

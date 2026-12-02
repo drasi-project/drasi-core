@@ -69,8 +69,8 @@ impl sdk::Factory for SchemaFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         sdk::Factory::metadata(&TestFactory {
@@ -83,7 +83,7 @@ impl sdk::Factory for SchemaFactory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -180,7 +180,9 @@ async fn source_schema_matrix() -> anyhow::Result<()> {
     }
     let busy = reader.describe_schema().await.unwrap_err();
     assert_eq!(
-        busy.downcast_ref::<sdk::transport::Failure>().unwrap().code,
+        busy.downcast_ref::<sdk::__host::transport::Failure>()
+            .unwrap()
+            .code,
         abi::status::BUSY
     );
     drop(pending);
@@ -207,7 +209,7 @@ async fn source_schema_matrix() -> anyhow::Result<()> {
         .unwrap_err();
     assert_eq!(
         retired
-            .downcast_ref::<sdk::transport::Failure>()
+            .downcast_ref::<sdk::__host::transport::Failure>()
             .unwrap()
             .code,
         abi::status::CLOSED
@@ -243,10 +245,10 @@ async fn source_schema_multi_thread() -> anyhow::Result<()> {
     source_schema_matrix().await
 }
 
-fn exported() -> &'static sdk::ExportedPlugin {
-    static EXPORT: std::sync::OnceLock<sdk::ExportedPlugin> = std::sync::OnceLock::new();
+fn exported() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: std::sync::OnceLock<sdk::__host::ExportedPlugin> = std::sync::OnceLock::new();
     EXPORT.get_or_init(|| {
-        sdk::ExportedPlugin::new(definition(Arc::new(Reader::default())).unwrap()).unwrap()
+        sdk::__host::ExportedPlugin::new(definition(Arc::new(Reader::default())).unwrap()).unwrap()
     })
 }
 
@@ -254,7 +256,7 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
     exported().metadata()
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
-    sdk::transport::status_boundary(|| unsafe { exported().entry(out) })
+    sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
 }
 unsafe extern "C" fn invalid_extension() -> *const abi::source_schema::PluginSourceSchemaV1 {
     static INVALID: abi::source_schema::PluginSourceSchemaV1 =

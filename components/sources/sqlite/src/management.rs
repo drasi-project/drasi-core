@@ -28,7 +28,7 @@ use anyhow::{Context, Result};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::{ensure_same_component, BoundaryPlanner},
-    UpdateRequest,
+    wire::UpdateRequest,
 };
 
 /// The parsed current and proposed configurations of `request`.

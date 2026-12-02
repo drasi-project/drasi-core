@@ -13,10 +13,10 @@ use std::sync::{
 
 static ENTERED: AtomicBool = AtomicBool::new(false);
 
-fn export() -> &'static sdk::ExportedPlugin {
-    static EXPORT: OnceLock<sdk::ExportedPlugin> = OnceLock::new();
+fn export() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: OnceLock<sdk::__host::ExportedPlugin> = OnceLock::new();
     EXPORT.get_or_init(|| {
-        sdk::ExportedPlugin::new(
+        sdk::__host::ExportedPlugin::new(
             sdk::PluginDefinition::new_with_bootstrap(
                 "fixture/malformed-bootstrap-coordination",
                 "1",
@@ -40,7 +40,7 @@ pub extern "C" fn drasi_plugin_metadata() -> *const abi::Metadata {
 #[no_mangle]
 pub unsafe extern "C" fn drasi_plugin_entry(out: *mut abi::PluginHandle) -> abi::Status {
     ENTERED.store(true, Ordering::Release);
-    sdk::transport::status_boundary(|| unsafe { export().entry(out) })
+    sdk::__host::transport::status_boundary(|| unsafe { export().entry(out) })
 }
 
 #[no_mangle]

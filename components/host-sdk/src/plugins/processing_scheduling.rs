@@ -22,7 +22,7 @@ use drasi_core::{
 };
 use drasi_plugin_abi::{self as abi, processing::*};
 use drasi_plugin_sdk::{
-    transport::{self, Failure},
+    __host::transport::{self, Failure},
     wire,
 };
 use serde::{Deserialize, Serialize};

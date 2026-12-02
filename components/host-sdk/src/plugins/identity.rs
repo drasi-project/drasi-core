@@ -8,9 +8,9 @@ use super::providers::{classify, failure_reason, retryable, ProviderProxy, LOG_T
 use drasi_lib::graph::{ResourceHandle, ResourceRole};
 use drasi_plugin_abi::{self as abi, identity::HostCredentialsV1};
 use drasi_plugin_sdk::{
-    identity::{decode_credentials, encode_request, CredentialRequest, Credentials},
-    metadata::ProviderCategory,
-    transport::{self, Failure},
+    __host::identity::{decode_credentials, encode_request, CredentialRequest, Credentials},
+    __host::metadata::ProviderCategory,
+    __host::transport::{self, Failure},
     ActivationCredentialContext,
 };
 use std::{
@@ -217,7 +217,7 @@ unsafe extern "C" fn request(
             Arc::increment_strong_count(context.cast::<State>());
             Arc::from_raw(context.cast::<State>())
         };
-        let request = drasi_plugin_sdk::identity::decode_request(unsafe {
+        let request = drasi_plugin_sdk::__host::identity::decode_request(unsafe {
             transport::borrowed_bytes(input, abi::identity::MAX_REQUEST_BYTES)?
         })
         .map_err(|error| Failure::new(abi::status::INVALID_ARGUMENT, format!("{error:#}")))?;
@@ -256,7 +256,7 @@ unsafe extern "C" fn request(
                             failure.message
                         );
                     })?;
-                    drasi_plugin_sdk::identity::encode_credentials(&credentials)
+                    drasi_plugin_sdk::__host::identity::encode_credentials(&credentials)
                         .map_err(|_| Failure::protocol("credentials exceed their bounds"))
                 }
             }

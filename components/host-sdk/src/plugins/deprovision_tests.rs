@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::plugins::config::{PublishedSchema};
+use crate::plugins::config::PublishedSchema;
 use std::{future::Future, sync::atomic::AtomicBool, task::Poll};
 use tokio::sync::Notify;
 
@@ -63,8 +63,8 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata {
@@ -90,7 +90,7 @@ impl sdk::Factory for Factory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -450,7 +450,7 @@ async fn deletion_cancels_an_accepted_control_operation_case() -> anyhow::Result
         .await
         .expect_err("stopped control reply must be fenced");
     assert!(error.chain().any(|cause| cause
-        .downcast_ref::<sdk::transport::Failure>()
+        .downcast_ref::<sdk::__host::transport::Failure>()
         .is_some_and(|failure| matches!(
             failure.code,
             abi::status::CLOSED | abi::status::CANCELLED

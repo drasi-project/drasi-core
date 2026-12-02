@@ -34,7 +34,8 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginReaction, UpdateRequest,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
+    PluginReaction,
 };
 use std::{collections::BTreeMap, time::Duration};
 use tonic::{

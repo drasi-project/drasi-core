@@ -25,8 +25,8 @@ use drasi_core::{
 };
 use drasi_plugin_abi::{self as abi, processing::*};
 use drasi_plugin_sdk::{
-    processing::{index_error_from_failure, index_error_to_failure, AtomicStateInfo},
-    transport::{self, checked_table, take_status, Failure, OperationFuture},
+    __host::processing::{index_error_from_failure, index_error_to_failure, AtomicStateInfo},
+    __host::transport::{self, checked_table, take_status, Failure, OperationFuture},
     wire,
 };
 use futures::StreamExt;
@@ -1452,7 +1452,7 @@ impl RequestHandler for IndexRequests<'_> {
             }
             request::STATE_INFO => {
                 wire::decode::<()>(input)?;
-                wire::encode(&drasi_plugin_sdk::processing::ProcessingStateInfo {
+                wire::encode(&drasi_plugin_sdk::__host::processing::ProcessingStateInfo {
                     atomic: self.resources.atomic_result_transaction().is_ok(),
                     volatile,
                     non_atomic_publication: self

@@ -46,7 +46,7 @@ pub struct FileSecretStoreFactory;
 impl SecretStoreFactory for FileSecretStoreFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            drasi_plugin_sdk::metadata::implementation(FILE_SECRET_STORE),
+            drasi_plugin_sdk::implementation(FILE_SECRET_STORE),
             ProviderCategory::SecretStore,
             CONFIGURATION_VERSION,
             &configuration(),

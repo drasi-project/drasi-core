@@ -9,7 +9,7 @@
 //! A store's own configuration may use only environment references: it is
 //! constructed before, and independently of, every other secret store.
 
-pub use crate::abi::secret_store::{MAX_NAME_BYTES, MAX_VALUE_BYTES, PROTOCOL_VERSION};
+pub use crate::abi::secret_store::{MAX_NAME_BYTES, MAX_VALUE_BYTES};
 use crate::{
     metadata::ProviderFactoryMetadata,
     providers::{ProviderCreateRequest, ProviderError},

@@ -39,8 +39,8 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -74,7 +74,7 @@ impl sdk::Factory for Factory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -113,8 +113,8 @@ impl sdk::Factory for TransactionalFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let mut metadata = Factory.metadata();
@@ -127,7 +127,7 @@ impl sdk::Factory for TransactionalFactory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -146,7 +146,10 @@ struct Transformer {
 }
 
 impl Transformer {
-    fn new(request: &sdk::CreateRequest, metadata: sdk::FactoryMetadata) -> anyhow::Result<Self> {
+    fn new(
+        request: &sdk::wire::CreateRequest,
+        metadata: sdk::FactoryMetadata,
+    ) -> anyhow::Result<Self> {
         let observations = request
             .configuration
             .get("observations")
@@ -265,9 +268,9 @@ impl sdk::Factory for ConsumerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         Ok(request.delivery_reaction(
-            drasi_plugin_sdk::DeliveryGuarantee::ExactlyOnce,
+            drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
             drasi_contracts::PermanentFailurePolicy::Stall,
         ))
     }
@@ -302,7 +305,7 @@ impl sdk::Factory for ConsumerFactory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

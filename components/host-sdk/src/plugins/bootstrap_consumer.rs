@@ -9,7 +9,7 @@ use drasi_lib::graph::{
     SubscriberBootstrapProvider,
 };
 use drasi_plugin_abi::operation;
-use drasi_plugin_sdk::{bootstrap::Completed, wire, Scope};
+use drasi_plugin_sdk::{__host::bootstrap::Completed, wire, wire::Scope};
 use futures::StreamExt;
 
 use super::proxy::RemoteComponent;
@@ -290,13 +290,13 @@ impl BootstrapBinding {
         let streamed = async {
             // The whole watermark set, including duplicates and its size, is
             // validated before any snapshot change is read.
-            drasi_plugin_sdk::bootstrap::validate_watermarks(
+            drasi_plugin_sdk::__host::bootstrap::validate_watermarks(
                 &snapshot
                     .watermarks
                     .iter()
                     .cloned()
                     .map(Into::into)
-                    .collect::<Vec<drasi_plugin_sdk::bootstrap::Watermark>>(),
+                    .collect::<Vec<drasi_plugin_sdk::__host::bootstrap::Watermark>>(),
             )?;
             let mut active_bindings = bindings.map(<[InputBinding]>::to_vec);
             while let Some(envelope) = snapshot.changes.next().await {

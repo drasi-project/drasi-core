@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use drasi_host_sdk::plugins::{self, PluginComponentProxy, PluginLibrary};
 use drasi_lib::{graph::*, observability::*};
-use drasi_plugin_sdk::{abi, transport, wire};
+use drasi_plugin_sdk::{__host::transport, abi, wire};
 use std::{sync::Arc, time::Duration};
 
 mod fixtures;

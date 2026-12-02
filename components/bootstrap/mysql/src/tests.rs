@@ -3,7 +3,7 @@
 
 use super::*;
 use drasi_contracts::{BootstrapLabels, StreamId};
-use drasi_plugin_sdk::{ExportedPlugin, Scope, ServedSource};
+use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 
 #[test]
 fn coordinated_provider_is_paired_and_takes_no_configuration() -> Result<()> {

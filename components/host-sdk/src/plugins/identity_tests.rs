@@ -267,7 +267,7 @@ async fn refresh_and_failure_matrix() -> anyhow::Result<()> {
         assert_eq!((fixture.probe)(fixture::AUTHENTICATED), 2);
         *provider.value.lock().unwrap() = Credentials::Token {
             username: "provider-user".into(),
-            token: "x".repeat(sdk::activation_credentials::MAX_CREDENTIAL_FIELD_BYTES + 1),
+            token: "x".repeat(sdk::abi::activation_credentials::MAX_CREDENTIAL_FIELD_BYTES + 1),
             expires_at_ms: None,
         };
         assert!(proxy
@@ -520,7 +520,7 @@ async fn cancellation_matrix() -> anyhow::Result<()> {
             .await?;
         let before = (fixture.probe)(fixture::AUTHENTICATED);
         for payload in [
-            vec![0; sdk::activation_credentials::MAX_CREDENTIAL_PAYLOAD_BYTES + 1],
+            vec![0; sdk::abi::activation_credentials::MAX_CREDENTIAL_PAYLOAD_BYTES + 1],
             sdk::wire::encode(&json!({"kind":"certificate","secret":"do-not-leak-certificate"}))?,
             sdk::wire::encode(&json!({"kind":"token","username":"provider-user","token":false}))?,
             Vec::new(),
@@ -962,7 +962,7 @@ async fn recipe_identity_matrix() -> anyhow::Result<()> {
     let mut borrowed = specification.clone();
     borrowed.ownership = ResourceOwnership::Borrowed;
     let mut oversized = serde_json::Map::new();
-    for index in 0..=sdk::identity::MAX_PROPERTIES {
+    for index in 0..=sdk::__host::identity::MAX_PROPERTIES {
         oversized.insert(format!("key{index}"), json!("value"));
     }
     for (declaration, recipe) in [
@@ -1106,7 +1106,7 @@ async fn on_demand_matrix() -> anyhow::Result<()> {
         if let Some(service) = &service {
             // The fixed context adds a key, so a full request is oversized.
             let mut full = sdk::CredentialRequest::new();
-            for index in 0..sdk::identity::MAX_PROPERTIES {
+            for index in 0..sdk::__host::identity::MAX_PROPERTIES {
                 full = full.with(format!("key{index}"), "value");
             }
             let error = service.request(full).await.unwrap_err();

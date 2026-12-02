@@ -38,9 +38,7 @@
 use crate::ingress::{AdmitFailure, Ingress, IngressError, IngressErrorKind};
 use drasi_contracts::{AdmissionReceipt, ChangeEnvelope, GraphChangeCodec, ProducerSession};
 use drasi_core_types::models::SourceChange;
-use drasi_plugin_sdk::{
-    component_state::StateMutation, AdmissionError, AdmissionErrorKind, HostAdmission,
-};
+use drasi_plugin_sdk::{AdmissionError, AdmissionErrorKind, HostAdmission, StateMutation};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 
@@ -516,9 +514,9 @@ mod tests {
     use drasi_contracts::{ComponentDescriptor, ComponentId, GraphChangeCodec};
     use drasi_core_types::models::{Element, ElementMetadata, ElementReference};
     use drasi_plugin_sdk::{
+        __host::transport::{self, Failure},
         abi,
         lifecycle::{CancellationToken as LifecycleCancellation, StopMode},
-        transport::{self, Failure},
         wire,
     };
     use serde_json::json;

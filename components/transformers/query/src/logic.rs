@@ -27,7 +27,9 @@ use drasi_core::{
 };
 use drasi_plugin_sdk::{
     transformer::{Observations, Phase, Rows, TransformerLogic, TransformerOutput},
-    ApplyUpdateRequest, FactoryMetadata, HostProcessingContext, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::UpdateRequest,
+    FactoryMetadata, HostProcessingContext,
 };
 use drasi_query_common::{ContinuousQueryDefinition, QueryInputScopes, QueryOperation};
 

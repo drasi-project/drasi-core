@@ -25,11 +25,11 @@ use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
 use drasi_contracts::{ComponentUpdateMode, StreamId};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
-    ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ControlSender,
-    CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
-    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
-    SourceBootstrapProgress, UpdatePlanner, UpdateRequest,
+    contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
+    wire::DescribeRequest, wire::UpdateRequest, ActivationCredentialContext,
+    ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
+    Factory, FactoryMetadata, HostServices, PluginDefinition, PluginSourceBootstrapCoordinator,
+    ServiceBindings, SourceBootstrapCoordination, SourceBootstrapProgress, UpdatePlanner,
 };
 use std::sync::Arc;
 
@@ -242,7 +242,7 @@ fn create(
 mod tests {
     use super::*;
     use drasi_contracts::{ComponentRole, ImplementationIdentity};
-    use drasi_plugin_sdk::ExportedPlugin;
+    use drasi_plugin_sdk::__host::ExportedPlugin;
 
     #[test]
     fn factory_metadata_constructs_without_database_io() -> Result<()> {

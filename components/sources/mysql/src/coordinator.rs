@@ -33,7 +33,7 @@ use drasi_mysql_common::replication::{
     coordination, ActivationCredentials, MySqlCatchUp, MySqlSnapshot, MySqlSource, StartFrom,
 };
 use drasi_plugin_sdk::{
-    Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
     SubscriberScope,
 };
@@ -65,8 +65,8 @@ pub fn offer(config: &SourceConfig) -> Option<BootstrapCoordination> {
 pub(crate) fn declare(
     mode: Mode,
     request: &drasi_plugin_sdk::wire::DescribeRequest,
-    description: drasi_plugin_sdk::ComponentDescription,
-) -> Result<drasi_plugin_sdk::ComponentDescription> {
+    description: drasi_plugin_sdk::contracts::ComponentDescription,
+) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
     let config = SourceConfig::from_value(mode, &request.request.configuration)?;
     Ok(match offer(&config) {
         Some(offer) => description.with_coordination(offer),

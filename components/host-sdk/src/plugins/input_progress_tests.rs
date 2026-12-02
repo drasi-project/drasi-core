@@ -24,8 +24,8 @@ fn named_id(value: &str) -> ComponentId {
         other => panic!("missing explicit fixture component ID for {other}"),
     })
 }
-fn scope() -> sdk::Scope {
-    sdk::Scope {
+fn scope() -> sdk::wire::Scope {
+    sdk::wire::Scope {
         instance_id: GRAPH.into(),
         graph_id: GRAPH.into(),
         generation: 1,
@@ -99,7 +99,7 @@ fn plugin_query(
             "query": text, "stream": format!("{}/out", owner.component_id()),
             "outboxCapacity": outbox_capacity, "volatile": true,
         }),
-        sdk::Scope {
+        sdk::wire::Scope {
             instance_id: instance.into(),
             graph_id: owner.graph_id().into(),
             generation: 1,
@@ -109,9 +109,9 @@ fn plugin_query(
     )
 }
 
-fn export() -> &'static sdk::ExportedPlugin {
-    static EXPORT: OnceLock<sdk::ExportedPlugin> = OnceLock::new();
-    EXPORT.get_or_init(|| sdk::ExportedPlugin::new(definition().unwrap()).unwrap())
+fn export() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: OnceLock<sdk::__host::ExportedPlugin> = OnceLock::new();
+    EXPORT.get_or_init(|| sdk::__host::ExportedPlugin::new(definition().unwrap()).unwrap())
 }
 unsafe extern "C" fn metadata() -> *const abi::Metadata {
     export().metadata()
@@ -437,7 +437,7 @@ mod graph_inputs {
             super::super::super::factory::recovery_tests::recovery_fixture()?,
         ] {
             let owner = Arc::new(QuerySourceProgress::new(GRAPH, id(101))?);
-            let before = sdk::progress::encode_snapshot(&owner.snapshot())?;
+            let before = sdk::__host::progress::encode_snapshot(&owner.snapshot())?;
             let mut reaction = reaction_factory(&library, ReactionCompletion::Handled)
                 .create_component_with_services(
                     id(101),
@@ -466,7 +466,10 @@ mod graph_inputs {
             reaction
                 .stop(&crate::plugins::test_hooks::stop_ctx())
                 .await?;
-            assert_eq!(sdk::progress::encode_snapshot(&owner.snapshot())?, before);
+            assert_eq!(
+                sdk::__host::progress::encode_snapshot(&owner.snapshot())?,
+                before
+            );
             reaction
                 .start(&crate::plugins::test_hooks::start_ctx())
                 .await?;
@@ -714,7 +717,7 @@ mod graph_inputs {
                 .create_component_with_services(
                     named_id("producer"),
                     json!({"mode":"fanout"}),
-                    Some(sdk::Scope {
+                    Some(sdk::wire::Scope {
                         instance_id: instance.into(),
                         graph_id: graph_id.clone(),
                         generation: 1,
@@ -780,7 +783,7 @@ mod graph_inputs {
                     .create_component_with_services(
                         owner.component_id().clone(),
                         json!({"mode":"fanout"}),
-                        Some(sdk::Scope {
+                        Some(sdk::wire::Scope {
                             instance_id: instance.into(),
                             graph_id: graph_id.clone(),
                             generation: 1,

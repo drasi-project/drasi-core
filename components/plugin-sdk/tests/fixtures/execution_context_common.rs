@@ -132,8 +132,8 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::ComponentDescription> {
-        Ok(sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
+        Ok(sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let name = match self.0 {
@@ -184,7 +184,7 @@ impl sdk::Factory for Factory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -447,7 +447,7 @@ impl PluginReaction for Probe {
 
 #[no_mangle]
 pub extern "C" fn drasi_execution_context_test_observations() -> sdk::abi::Reply {
-    sdk::transport::reply_boundary(|| {
+    sdk::__host::transport::reply_boundary(|| {
         telemetry()
             .provider
             .force_flush()
@@ -465,6 +465,6 @@ pub extern "C" fn drasi_execution_context_test_observations() -> sdk::abi::Reply
             "spans": spans,
             "outside_context": trace(&OpenTelemetryContextAdapter.current_context()),
         }))
-        .map_err(sdk::transport::Failure::from)
+        .map_err(sdk::__host::transport::Failure::from)
     })
 }

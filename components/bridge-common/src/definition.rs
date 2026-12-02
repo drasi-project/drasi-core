@@ -6,7 +6,8 @@
 
 use drasi_contracts::{ComponentRole, PortDescriptor, PortDirection, PortId, ReactionCompletion};
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, Capabilities, CreateRequest, FactoryMetadata,
+    config::Field, config::Schema, config::ValueType, wire::CreateRequest, Capabilities,
+    FactoryMetadata,
 };
 use serde_json::Value;
 

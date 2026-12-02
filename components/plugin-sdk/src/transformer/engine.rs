@@ -26,7 +26,7 @@ use super::{
     logical_sequence, non_atomic, observations::Observations, output::TransformerOutput, rebuild,
     recovery, Options, Phase, Rows, Settings, TransformerLogic,
 };
-use crate::{CreateRequest, HostProcessing, HostProcessingContext};
+use crate::{wire::CreateRequest, HostProcessing, HostProcessingContext};
 
 pub(super) const CONFIGURATION: &str = "\0transformer:configuration:v1";
 pub(super) const UPDATE_OPERATION: &str = "\0transformer:update-operation:v1";

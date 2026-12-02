@@ -73,13 +73,15 @@ async fn write_non_atomic_marker(
 pub(super) async fn non_atomic_info(
     resources: &IndexBundle,
     component: &ComponentId,
-) -> Result<Option<drasi_plugin_sdk::processing::ProcessingResetInfo>> {
+) -> Result<Option<drasi_plugin_sdk::__host::processing::ProcessingResetInfo>> {
     Ok(non_atomic_marker(resources, component)
         .await?
-        .map(|marker| drasi_plugin_sdk::processing::ProcessingResetInfo {
-            generation: marker.state.generation,
-            in_progress: marker.state.in_progress,
-        }))
+        .map(
+            |marker| drasi_plugin_sdk::__host::processing::ProcessingResetInfo {
+                generation: marker.state.generation,
+                in_progress: marker.state.in_progress,
+            },
+        ))
 }
 
 pub(super) async fn begin_non_atomic(

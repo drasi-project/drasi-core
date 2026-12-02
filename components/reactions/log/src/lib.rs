@@ -22,8 +22,8 @@ mod render;
 
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
-    Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -53,7 +53,7 @@ impl Factory for LogReactionFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         let config = LogReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }

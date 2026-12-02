@@ -23,7 +23,9 @@ use drasi_plugin_sdk::lifecycle::{
     PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::update_planning::{ensure_same_component, BoundaryPlanner};
-use drasi_plugin_sdk::{ApplyUpdateRequest, PluginComponent, PluginManagement, UpdateRequest};
+use drasi_plugin_sdk::{
+    wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{num::NonZeroUsize, time::Duration};

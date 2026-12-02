@@ -316,7 +316,7 @@ async fn plain_graph(
                 "maxTables":8,"maxBytes":1048576,
                 "maxDurationMs":5000,"outputCapacity":2,"shutdownTimeoutMs":5000,
             }),
-            Some(drasi_plugin_sdk::Scope {
+            Some(drasi_plugin_sdk::wire::Scope {
                 instance_id: INSTANCE.into(), graph_id: ComponentBatch::GRAPH_ID.into(), generation: 1,
             }),
             None,
@@ -335,7 +335,7 @@ async fn plain_graph(
                 "stream": format!("{name}/out"), "outboxCapacity": 32,
                 "volatile": true, "bootstrap": true,
             }),
-            drasi_plugin_sdk::Scope {
+            drasi_plugin_sdk::wire::Scope {
                 instance_id: INSTANCE.into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
@@ -921,7 +921,7 @@ async fn transaction_graph(
                     "maxDurationMs": config.transactions.max_duration_ms,
                 },
             }),
-            drasi_plugin_sdk::Scope {
+            drasi_plugin_sdk::wire::Scope {
                 instance_id: INSTANCE.into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
@@ -1166,7 +1166,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     let mut source = factory.create_component_with_services(
         id("source"),
         flat(&config, None, false),
-        Some(drasi_plugin_sdk::Scope {
+        Some(drasi_plugin_sdk::wire::Scope {
             instance_id: INSTANCE.into(),
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 1,
@@ -1188,7 +1188,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
     let mut retry = factory.create_component_with_services(
         id("source"),
         flat(&config, None, false),
-        Some(drasi_plugin_sdk::Scope {
+        Some(drasi_plugin_sdk::wire::Scope {
             instance_id: INSTANCE.into(),
             graph_id: ComponentBatch::GRAPH_ID.into(),
             generation: 2,

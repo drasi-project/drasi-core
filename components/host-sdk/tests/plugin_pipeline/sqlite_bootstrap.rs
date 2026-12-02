@@ -4,7 +4,7 @@
 use super::*;
 use drasi_host_sdk::plugins::PluginBootstrapProxy;
 use drasi_plugin_abi as abi;
-use drasi_plugin_sdk::Scope;
+use drasi_plugin_sdk::wire::Scope;
 use futures::{StreamExt, TryStreamExt};
 use std::collections::BTreeMap;
 

@@ -7,7 +7,8 @@ use crate::{
     abi::{self, bootstrap_coordination::*},
     bootstrap::{self, SubscriberScope},
     transport::{self, Failure},
-    ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
+    wire::CreateRequest,
+    ControlSender, CreatedComponent, DurableBootstrapProvider,
 };
 use async_trait::async_trait;
 use drasi_contracts::{

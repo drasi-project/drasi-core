@@ -18,7 +18,7 @@ use drasi_contracts::{
     BootstrapLabels, BootstrapProtocol, ComponentId, SourceCatchUp, SourceProgressView, StreamId,
 };
 use drasi_plugin_sdk::{
-    Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
     SubscriberScope,
 };

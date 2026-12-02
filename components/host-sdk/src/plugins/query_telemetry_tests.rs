@@ -4,7 +4,7 @@
 use super::*;
 use drasi_lib::graph::*;
 use drasi_plugin_sdk as sdk;
-use drasi_plugin_sdk::{query_telemetry::QueryTelemetry, query_transport::QueryBeginReply};
+use drasi_plugin_sdk::{__host::query_transport::QueryBeginReply, query_telemetry::QueryTelemetry};
 use std::task::Poll;
 
 unsafe extern "C" fn unused(
@@ -30,7 +30,7 @@ fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
             reserved: 0,
             begin: Some(unused),
             begin_delivery_reaction: Some(unused),
-            with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_scope),
+            with_scope: Some(drasi_plugin_sdk::__host::telemetry_bridge::with_scope),
         },
         PluginTelemetryV4 {
             header: abi::Header::new::<PluginTelemetryV4>(),
@@ -38,7 +38,7 @@ fn extensions() -> (PluginTelemetryV2, PluginTelemetryV4) {
             capabilities: CONTEXT | QUERY_OBSERVATIONS,
             reserved: 0,
             supports_factory: Some(supports_factory),
-            with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_query_scope),
+            with_scope: Some(drasi_plugin_sdk::__host::telemetry_bridge::with_query_scope),
         },
     )
 }
@@ -548,8 +548,8 @@ impl sdk::Factory for QueryFactory {
     fn describe(
         &self,
         _request: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::ComponentDescription> {
-        Ok(sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
+        Ok(sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         let schema = GraphChangeCodec::schema();
@@ -586,7 +586,7 @@ impl sdk::Factory for QueryFactory {
 
     fn create(
         &self,
-        _: &sdk::CreateRequest,
+        _: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

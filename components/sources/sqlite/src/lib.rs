@@ -31,10 +31,10 @@ use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
-    Factory, FactoryMetadata, HostServices, PluginDefinition, PluginSourceBootstrapCoordinator,
-    ServiceBindings, SourceBootstrapCoordination, SourceBootstrapProgress, UpdatePlanner,
-    UpdateRequest,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
+    PluginSourceBootstrapCoordinator, ServiceBindings, SourceBootstrapCoordination,
+    SourceBootstrapProgress, UpdatePlanner,
 };
 use std::sync::Arc;
 
@@ -106,7 +106,7 @@ fn metadata(mode: Mode) -> FactoryMetadata {
 pub fn describe(
     mode: Mode,
     descriptor: &drasi_contracts::ComponentDescriptor,
-) -> drasi_plugin_sdk::ComponentDescription {
+) -> drasi_plugin_sdk::contracts::ComponentDescription {
     use drasi_sqlite_common::execution::SqliteProgress;
     let description = drasi_sqlite_common::execution::description(
         match mode {
@@ -131,13 +131,13 @@ pub fn describe(
 pub fn describe_configuration(
     config: &SourceConfig,
     descriptor: &drasi_contracts::ComponentDescriptor,
-) -> Result<drasi_plugin_sdk::ComponentDescription> {
+) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
     let keys: Vec<drasi_sqlite_common::TableKey> = config.settings.table_keys.clone();
     let description = describe(config.mode, descriptor).with_element_identity(
         drasi_sqlite_common::execution::element_identity(&config.settings.tables, &keys)?,
     );
     Ok(if config.mode.journal() && config.coordinated_snapshot {
-        description.with_coordination(drasi_plugin_sdk::BootstrapCoordination {
+        description.with_coordination(drasi_plugin_sdk::contracts::BootstrapCoordination {
             protocol: drasi_sqlite_common::execution::coordination_protocol(),
             required: true,
             catch_up: true,
@@ -208,7 +208,7 @@ impl Factory for SqliteSourceFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         describe_configuration(&self.configuration(&request.request)?, &request.descriptor)
     }
     fn metadata(&self) -> FactoryMetadata {

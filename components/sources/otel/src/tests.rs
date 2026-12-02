@@ -394,7 +394,7 @@ async fn an_in_place_update_changes_the_projection_of_the_next_export() -> Resul
         .context("management")?
         .apply(
             &contexts::apply(UpdateBoundary::Pause),
-            &drasi_plugin_sdk::ApplyUpdateRequest {
+            &drasi_plugin_sdk::wire::ApplyUpdateRequest {
                 operation_id: "update".into(),
                 request: update,
                 plan,

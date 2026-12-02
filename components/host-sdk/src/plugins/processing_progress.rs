@@ -611,7 +611,7 @@ impl Draft {
         &self,
         resources: &IndexBundle,
         input: drasi_contracts::InputEnvelope,
-    ) -> Result<drasi_plugin_sdk::processing::InputProgressDecision> {
+    ) -> Result<drasi_plugin_sdk::__host::processing::InputProgressDecision> {
         self.epoch.ensure_current()?;
         anyhow::ensure!(
             !self.progress.has_deferred()?,
@@ -638,7 +638,7 @@ impl Draft {
         &self,
         resources: &IndexBundle,
         input: drasi_contracts::InputEnvelope,
-    ) -> Result<drasi_plugin_sdk::processing::InputProgressDecision> {
+    ) -> Result<drasi_plugin_sdk::__host::processing::InputProgressDecision> {
         Ok(self.resolve_input(resources, &input).await?.2)
     }
 
@@ -649,7 +649,7 @@ impl Draft {
     ) -> Result<(
         GraphInputProgress,
         Option<SourceCheckpoint>,
-        drasi_plugin_sdk::processing::InputProgressDecision,
+        drasi_plugin_sdk::__host::processing::InputProgressDecision,
     )> {
         self.epoch.ensure_current()?;
         anyhow::ensure!(
@@ -676,7 +676,7 @@ impl Draft {
         Ok((
             progress,
             saved,
-            drasi_plugin_sdk::processing::InputProgressDecision {
+            drasi_plugin_sdk::__host::processing::InputProgressDecision {
                 duplicate,
                 source_id,
             },
@@ -858,7 +858,7 @@ impl Draft {
             );
             Self::insert(&mut snapshot, input, checkpoint)?;
         }
-        drasi_plugin_sdk::progress::encode_snapshot(&snapshot)?;
+        drasi_plugin_sdk::__host::progress::encode_snapshot(&snapshot)?;
         let mut state = self
             .state
             .lock()
@@ -892,7 +892,7 @@ impl Draft {
             );
         }
         snapshot.checkpoints.insert(key, checkpoint);
-        drasi_plugin_sdk::progress::encode_snapshot(snapshot)?;
+        drasi_plugin_sdk::__host::progress::encode_snapshot(snapshot)?;
         Ok(())
     }
 
@@ -972,7 +972,7 @@ impl Draft {
         snapshot
             .transport_sequences
             .insert(stream.clone(), sequence);
-        drasi_plugin_sdk::progress::encode_snapshot(&snapshot)?;
+        drasi_plugin_sdk::__host::progress::encode_snapshot(&snapshot)?;
         self.checkpoint_store(resources)?
             .stage_checkpoint(&self.progress.transport_key(&stream)?, sequence, None)
             .await?;

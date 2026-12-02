@@ -25,8 +25,9 @@ mod transport;
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, ReactionCompletion, ReactionOutputs};
 use drasi_network_common::wire;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
-    DeliveryReactionMode, Factory, FactoryMetadata, PluginDefinition, UpdateRequest,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
+    ControlSender, CreatedComponent, DeliveryReactionMode, Factory, FactoryMetadata,
+    PluginDefinition,
 };
 use std::sync::Arc;
 
@@ -79,7 +80,7 @@ impl Factory for HttpReactionFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         let config = HttpReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
@@ -134,11 +135,11 @@ impl Factory for HttpDeliveryReactionFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         let config =
             delivery_reaction::HttpDeliveryConfig::parse(request.request.configuration.clone())?;
         Ok(request.delivery_reaction(
-            drasi_plugin_sdk::DeliveryGuarantee::ExactlyOnce,
+            drasi_plugin_sdk::contracts::DeliveryGuarantee::ExactlyOnce,
             config.on_permanent_failure,
         ))
     }

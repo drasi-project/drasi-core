@@ -22,8 +22,9 @@ use drasi_middleware_common::Mode;
 use drasi_plugin_sdk::{
     config::Schema,
     transformer::{self, StatefulTransformer},
-    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    PluginDefinition, ServiceBindings,
+    wire::CreateRequest,
+    Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+    ServiceBindings,
 };
 use std::sync::Arc;
 
@@ -64,7 +65,7 @@ impl Factory for ViewTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         transformer::describe(request)
     }
 

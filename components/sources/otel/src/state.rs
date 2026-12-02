@@ -217,8 +217,8 @@ impl ProjectionState {
     pub(crate) fn shard_mutations<'a>(
         &self,
         ids: impl IntoIterator<Item = &'a str>,
-    ) -> anyhow::Result<Vec<drasi_plugin_sdk::component_state::StateMutation>> {
-        use drasi_plugin_sdk::component_state::StateMutation;
+    ) -> anyhow::Result<Vec<drasi_plugin_sdk::StateMutation>> {
+        use drasi_plugin_sdk::StateMutation;
         let shards: std::collections::BTreeSet<u64> = ids.into_iter().map(shard_of).collect();
         let mut contents: BTreeMap<u64, PersistedShard> = shards
             .iter()

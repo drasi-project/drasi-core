@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use crate::plugins::config::{ValueType};
+use crate::plugins::config::ValueType;
 
 struct ConfigurationFactory(TestFactory);
 
@@ -10,8 +10,8 @@ impl sdk::Factory for ConfigurationFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         sdk::Factory::metadata(&self.0)
@@ -20,20 +20,20 @@ impl sdk::Factory for ConfigurationFactory {
         sdk::config::Schema::from_published(
             <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
             sdk::config::Schema::new([sdk::config::Field::new(
-                    "count",
-                    ValueType::Integer,
-                    false,
-                    "Number of events.",
-                )
-                .default(2)
-                .minimum(0)
-                .maximum(4)])
-                .details(),
+                "count",
+                ValueType::Integer,
+                false,
+                "Number of events.",
+            )
+            .default(2)
+            .minimum(0)
+            .maximum(4)])
+            .details(),
         )
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         control: sdk::ControlSender,
         services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -41,10 +41,10 @@ impl sdk::Factory for ConfigurationFactory {
     }
 }
 
-fn exported() -> &'static sdk::ExportedPlugin {
-    static EXPORT: std::sync::OnceLock<sdk::ExportedPlugin> = std::sync::OnceLock::new();
+fn exported() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: std::sync::OnceLock<sdk::__host::ExportedPlugin> = std::sync::OnceLock::new();
     EXPORT.get_or_init(|| {
-        sdk::ExportedPlugin::new(
+        sdk::__host::ExportedPlugin::new(
             sdk::PluginDefinition::new(
                 "test/configuration",
                 "1",
@@ -69,7 +69,7 @@ unsafe extern "C" fn configuration() -> *const abi::configuration::Configuration
     exported().configuration()
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
-    sdk::transport::status_boundary(|| unsafe { exported().entry(out) })
+    sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
 }
 unsafe extern "C" fn incompatible_configuration(
 ) -> *const abi::configuration::ConfigurationMetadataV1 {

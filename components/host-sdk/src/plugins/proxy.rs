@@ -6,8 +6,8 @@ use async_trait::async_trait;
 use drasi_lib::graph::*;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
-    metadata::FactoryMetadata,
-    transport::{
+    __host::metadata::FactoryMetadata,
+    __host::transport::{
         checked_table, take_reply, take_status, Failure, OperationCancellation, OperationFuture,
         ReceivedBytes,
     },
@@ -22,7 +22,7 @@ use super::{
     control::{self, ControlBinding},
     loader::PluginOwner,
 };
-use drasi_plugin_sdk::telemetry_transport;
+use drasi_plugin_sdk::__host::telemetry_transport;
 use std::{
     future::Future,
     ops::Deref,
@@ -60,7 +60,9 @@ impl PluginReply {
     ) -> std::result::Result<Self, Failure> {
         if contextual {
             let decoded = match timing {
-                Some(timing) => drasi_plugin_sdk::timing_transport::decode_reply(&bytes, timing),
+                Some(timing) => {
+                    drasi_plugin_sdk::__host::timing_transport::decode_reply(&bytes, timing)
+                }
                 None => telemetry_transport::decode_reply(&bytes),
             }
             .map_err(|error| Failure::protocol(error.to_string()))?;
@@ -468,8 +470,9 @@ impl RemoteComponent {
             None
         };
         if let (Some(timing), Some(extension)) = (&timing, timing_extension) {
-            let encoded =
-                drasi_plugin_sdk::timing_transport::encode_request(&current, contexts, input)?;
+            let encoded = drasi_plugin_sdk::__host::timing_transport::encode_request(
+                &current, contexts, input,
+            )?;
             let table = timing.table();
             let mut operation = abi::OperationHandle::null();
             unsafe {
@@ -659,12 +662,12 @@ pub struct PluginComponentProxy {
     /// describer), forwarded unchanged.
     description: drasi_lib::graph::ComponentDescription,
     metadata: FactoryMetadata,
-    creation_request: drasi_plugin_sdk::CreateRequest,
+    creation_request: drasi_plugin_sdk::wire::CreateRequest,
     pub(super) codec: Arc<BinaryEnvelopeCodec>,
     schemas: Vec<Arc<Schema>>,
     pending: bool,
     activated: bool,
-    construction_scope: Option<drasi_plugin_sdk::Scope>,
+    construction_scope: Option<drasi_plugin_sdk::wire::Scope>,
     bindings: SourceBindings,
     input_bindings: Vec<InputBinding>,
     batching: Option<abi::batching::PluginBatchingV1>,
@@ -710,7 +713,7 @@ pub struct PluginComponentProxy {
     /// metadata declares it.
     management: Option<abi::management::PluginManagementV1>,
     /// The latest live assessment, whose fingerprint an accepted apply repeats.
-    assessment: Mutex<Option<(drasi_plugin_sdk::UpdateRequest, Assessment)>>,
+    assessment: Mutex<Option<(drasi_plugin_sdk::wire::UpdateRequest, Assessment)>>,
 }
 
 pub(super) struct SourceCoordinator {
@@ -943,7 +946,7 @@ impl PluginComponentProxy {
     pub(super) unsafe fn new(
         raw: abi::ComponentHandle,
         metadata: FactoryMetadata,
-        request: &drasi_plugin_sdk::CreateRequest,
+        request: &drasi_plugin_sdk::wire::CreateRequest,
         codec: Arc<BinaryEnvelopeCodec>,
         schemas: Vec<Arc<Schema>>,
         plugin: Arc<PluginOwner>,
@@ -977,8 +980,8 @@ impl PluginComponentProxy {
                     inner.raw.state,
                 ))?
             };
-            let recovery: drasi_plugin_sdk::progress::InstanceRecovery =
-                drasi_plugin_sdk::progress::decode(&bytes)?;
+            let recovery: drasi_plugin_sdk::__host::progress::InstanceRecovery =
+                drasi_plugin_sdk::__host::progress::decode(&bytes)?;
             anyhow::ensure!(
                 recovery.version == abi::recovery::VERSION,
                 "unsupported source recovery declaration"
@@ -2042,7 +2045,7 @@ impl Component for PluginComponentProxy {
                     );
                 }
                 let completion = if self.metadata.capabilities.quiescent_bootstrap.is_none() {
-                    wire::encode(&drasi_plugin_sdk::bootstrap::Completed::from(
+                    wire::encode(&drasi_plugin_sdk::__host::bootstrap::Completed::from(
                         drasi_contracts::BootstrapCompletion::default(),
                     ))?
                 } else {

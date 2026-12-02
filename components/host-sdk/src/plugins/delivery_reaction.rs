@@ -16,9 +16,10 @@ use drasi_core::{
 use drasi_lib::graph::*;
 use drasi_plugin_abi::{self as abi, delivery_reaction::PluginDeliveryReactionV1};
 use drasi_plugin_sdk::{
-    delivery_reaction::{BeginBatch, DeliveryReactionMode, HandleOperation},
-    transport::take_status,
-    wire, Scope,
+    __host::delivery_reaction::{BeginBatch, DeliveryReactionMode, HandleOperation},
+    __host::transport::take_status,
+    wire,
+    wire::Scope,
 };
 use std::{num::NonZeroUsize, sync::Arc};
 
@@ -200,11 +201,14 @@ impl PluginDeliveryReactionProxy {
     }
     fn validate_mode(&self) -> anyhow::Result<()> {
         let response = unsafe {
-            drasi_plugin_sdk::transport::take_reply(self.extension.inspect.expect("validated")(
-                self.component.inner.state(),
+            drasi_plugin_sdk::__host::transport::take_reply(self
+                .extension
+                .inspect
+                .expect("validated")(
+                self.component.inner.state()
             ))?
         };
-        let actual: drasi_plugin_sdk::delivery_reaction::FactoryDeliveryReaction =
+        let actual: drasi_plugin_sdk::__host::delivery_reaction::FactoryDeliveryReaction =
             wire::decode(&response)?;
         anyhow::ensure!(
             actual.version == abi::delivery_reaction::VERSION && actual.mode == Some(self.mode),
@@ -799,7 +803,7 @@ mod tests {
     use crate::plugins::tests::delivery_reaction_tests::{
         batch, factory, id, initialized_delivery_reaction, options, plugin, provider, scope,
     };
-    use drasi_plugin_sdk::transport::Failure;
+    use drasi_plugin_sdk::__host::transport::Failure;
     use serde_json::json;
 
     #[tokio::test(flavor = "current_thread")]

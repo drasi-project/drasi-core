@@ -605,7 +605,7 @@ unsafe extern "C" fn begin_unpolled(
     unsafe { &*context.cast::<UnpolledWork>() }
         .0
         .fetch_add(1, Ordering::SeqCst);
-    sdk::transport::status_result(Err(sdk::transport::Failure::failed(
+    sdk::__host::transport::status_result(Err(sdk::__host::transport::Failure::failed(
         "unpolled work must not start",
     )))
 }
@@ -630,9 +630,13 @@ async fn indexed_processing_closes_with_an_unpolled_foreign_operation() -> anyho
     let service = binding.table();
     let mut raw = abi::OperationHandle::null();
     unsafe {
-        sdk::transport::take_status(service.run.unwrap()(service.context, &work_table, &mut raw))?;
+        sdk::__host::transport::take_status(service.run.unwrap()(
+            service.context,
+            &work_table,
+            &mut raw,
+        ))?;
     }
-    let operation = unsafe { sdk::transport::OperationFuture::new(raw)? };
+    let operation = unsafe { sdk::__host::transport::OperationFuture::new(raw)? };
     tokio::time::timeout(Duration::from_secs(5), binding.close()).await??;
     assert_eq!(work.0.load(Ordering::SeqCst), 0);
     let failure = match operation.await {
@@ -669,7 +673,7 @@ async fn indexed_processing_close_cancels_started_work() -> anyhow::Result<()> {
         operation
             .await
             .unwrap_err()
-            .downcast_ref::<sdk::transport::Failure>()
+            .downcast_ref::<sdk::__host::transport::Failure>()
             .map(|error| error.code),
         Some(abi::status::CANCELLED)
     );

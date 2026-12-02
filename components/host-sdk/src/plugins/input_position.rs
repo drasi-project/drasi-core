@@ -8,9 +8,9 @@ use drasi_contracts::{
     MAX_SOURCE_POSITION_BYTES,
 };
 use drasi_plugin_sdk::{
+    __host::transport::{take_reply, Failure},
     abi::{self, position_policy::InputPositionPolicyV1},
     input_position::decode_key,
-    transport::{take_reply, Failure},
 };
 
 use super::proxy::plugin_operation_cause;
@@ -78,8 +78,8 @@ mod tests {
     use super::*;
     use drasi_contracts::SourceProgressKey;
     use drasi_plugin_sdk::{
+        __host::transport,
         input_position::{encode, encode_key},
-        transport,
     };
     use std::{
         ffi::c_void,

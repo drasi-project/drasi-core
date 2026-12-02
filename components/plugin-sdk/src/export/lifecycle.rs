@@ -7,9 +7,10 @@
 
 use super::*;
 use crate::{
+    contracts::ComponentUpdateMode,
     lifecycle::{DisposeReason, StateIntent},
+    wire::ApplyUpdateRequest,
     wire::LifecycleRequest,
-    ApplyUpdateRequest, ComponentUpdateMode,
 };
 use std::{future::Future, sync::MutexGuard};
 

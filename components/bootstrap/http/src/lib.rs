@@ -9,9 +9,9 @@ mod tests;
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
-    HostSourceProgress, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
+    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
+    PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
 use std::sync::Arc;
 

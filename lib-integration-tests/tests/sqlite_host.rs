@@ -8,7 +8,7 @@
 use anyhow::{Context, Result};
 use drasi_host_sdk::plugins::PluginLibrary;
 use drasi_lib::{graph::*, Query};
-use drasi_plugin_sdk::{BootstrapSession, Scope, ServedSource};
+use drasi_plugin_sdk::{wire::Scope, BootstrapSession, ServedSource};
 use futures::StreamExt;
 use serde_json::{json, Value};
 use std::{net::TcpListener, sync::Arc, time::Duration};

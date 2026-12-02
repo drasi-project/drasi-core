@@ -15,9 +15,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_network_common::client_tls::ClientTls;
-use drasi_plugin_sdk::{
-    bootstrap::validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope,
-};
+use drasi_plugin_sdk::{validate_subscriber_scope, QuiescentBootstrapProvider, SubscriberScope};
 use drasi_postgres_common::{
     config::{default_tls_mode, TlsMode},
     replication::settings::{

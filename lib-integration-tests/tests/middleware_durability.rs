@@ -133,7 +133,7 @@ async fn persistent_query_named(
             "stream": output_stream.as_str(),
             "outboxCapacity": 8,
         }),
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: "middleware-durability".into(),
             graph_id: "middleware-durability".into(),
             generation: 1,

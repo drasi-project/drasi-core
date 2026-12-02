@@ -15,8 +15,9 @@ use drasi_plugin_sdk::lifecycle::{
 };
 use drasi_plugin_sdk::testing::{contexts, update_request, Offer, SourceConformance, SourceProbe};
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, BootstrapFactory, BootstrapSession, ControlMessage, ControlNotification,
-    PluginBootstrapProvider, PluginComponent, PluginControlHandler, PluginSource, ServedSource,
+    wire::ApplyUpdateRequest, BootstrapFactory, BootstrapSession, ControlMessage,
+    ControlNotification, PluginBootstrapProvider, PluginComponent, PluginControlHandler,
+    PluginSource, ServedSource,
 };
 use futures::TryStreamExt;
 use rand::{rngs::StdRng, SeedableRng};
@@ -668,7 +669,7 @@ fn served() -> anyhow::Result<ServedSource> {
 async fn bootstrap(session: BootstrapSession) -> anyhow::Result<Vec<SourceChange>> {
     let factory = MockBootstrapFactory;
     let metadata = factory.metadata();
-    let request = drasi_plugin_sdk::CreateRequest {
+    let request = drasi_plugin_sdk::wire::CreateRequest {
         id: id(0x21),
         implementation: metadata.implementation,
         configuration_version: metadata.configuration_version,

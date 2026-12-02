@@ -294,7 +294,7 @@ fn paired_provider(
     query: ComponentId,
     source: impl Into<String>,
     config: &PostgresTransactionConfig,
-    scope: drasi_plugin_sdk::Scope,
+    scope: drasi_plugin_sdk::wire::Scope,
     owner: Arc<QuerySourceProgress>,
 ) -> Result<Arc<drasi_host_sdk::plugins::PluginBootstrapProxy>> {
     use drasi_bootstrap_postgres as bootstrap_plugin;
@@ -463,7 +463,7 @@ impl PluginQuery {
         let mut query = factory.create_component_with_processing_resource(
             self.id.clone(),
             configuration,
-            drasi_plugin_sdk::Scope {
+            drasi_plugin_sdk::wire::Scope {
                 instance_id: self.instance.clone(),
                 graph_id: self.graph.clone(),
                 generation: 1,

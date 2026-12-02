@@ -6,10 +6,12 @@ use async_trait::async_trait;
 use drasi_lib::graph::{ComponentId, OutputCatalogue, QuerySourceProgress, ResourceCleanup};
 use drasi_plugin_abi::{self as abi, bootstrap_coordination::*};
 use drasi_plugin_sdk::{
-    bootstrap,
-    transport::{self, checked_table, take_reply, take_status, Failure, OperationFuture},
-    BootstrapLabels, BootstrapProtocol, CoordinatorDescription, CreateRequest, Scope,
-    SourceBootstrapMetadata, SourceBootstrapOpen,
+    __host::bootstrap,
+    __host::transport::{self, checked_table, take_reply, take_status, Failure, OperationFuture},
+    wire::CreateRequest,
+    wire::Scope,
+    BootstrapLabels, BootstrapProtocol, CoordinatorDescription, SourceBootstrapMetadata,
+    SourceBootstrapOpen,
 };
 use std::{
     collections::BTreeMap,
@@ -196,7 +198,7 @@ impl PluginSourceBootstrapResource {
             "source bootstrap identity binding does not match its creation request"
         );
         let bytes = if identity.is_some() {
-            drasi_plugin_sdk::activation_credentials::encode_bound_create_request(&request)?
+            drasi_plugin_sdk::__host::activation_credentials::encode_bound_create_request(&request)?
         } else {
             bootstrap::encode(&request)?
         };

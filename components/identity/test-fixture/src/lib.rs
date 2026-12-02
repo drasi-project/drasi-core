@@ -98,7 +98,7 @@ pub struct TestIdentityFactory;
 impl IdentityProviderFactory for TestIdentityFactory {
     fn metadata(&self) -> ProviderFactoryMetadata {
         ProviderFactoryMetadata::new(
-            drasi_plugin_sdk::metadata::implementation(TEST_IDENTITY),
+            drasi_plugin_sdk::implementation(TEST_IDENTITY),
             ProviderCategory::Identity,
             CONFIGURATION_VERSION,
             &configuration(),

@@ -41,9 +41,11 @@ use drasi_plugin_sdk::{
         StopMode, UpdateBoundary,
     },
     update_planning::BoundaryPlanner,
-    ActivationCredentialContext, ApplyUpdateRequest, Capabilities, Component, ControlSender,
-    CreateRequest, CreatedComponent, Credentials, DeliveryReactionMode, Factory, FactoryMetadata,
-    PluginComponent, PluginManagement, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::CreateRequest,
+    wire::UpdateRequest,
+    ActivationCredentialContext, Capabilities, Component, ControlSender, CreatedComponent,
+    Credentials, DeliveryReactionMode, Factory, FactoryMetadata, PluginComponent, PluginManagement,
 };
 use drasi_reaction_common::OperationType;
 use drasi_template_common::{BoundCommand, Placeholder};
@@ -287,7 +289,7 @@ impl<B: StoredProcBackend> Factory for StoredProcFactory<B> {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         let config = B::parse(
             &request.request.configuration,
             request.request.activation_credentials_bound,

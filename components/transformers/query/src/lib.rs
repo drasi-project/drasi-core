@@ -20,8 +20,11 @@ use drasi_core::{middleware::MiddlewareTypeRegistry, query::QueryEvaluator};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     lifecycle::Assessment,
-    transformer, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, HostProcessing, PluginDefinition, ServiceBindings, UpdateRequest,
+    transformer,
+    wire::CreateRequest,
+    wire::UpdateRequest,
+    Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
+    HostProcessing, PluginDefinition, ServiceBindings,
 };
 use drasi_query_common::{query_builder, ContinuousQueryDefinition, QueryExecutionSettingsExt};
 
@@ -192,7 +195,7 @@ impl Factory for IndexedQueryFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         transformer::describe(request)
     }
     fn metadata(&self) -> FactoryMetadata {

@@ -3,7 +3,7 @@
 
 //! Negotiated context capsules. Event bytes and all base wire records are unchanged.
 
-use crate::{abi, wire, CreateRequest, FactoryMetadata};
+use crate::{abi, wire, wire::CreateRequest, FactoryMetadata};
 use drasi_contracts::{
     telemetry::{ExecutionContext, ExecutionScope, TelemetryScope},
     ComponentSemanticKind,

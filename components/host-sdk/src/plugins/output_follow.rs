@@ -14,8 +14,8 @@ use async_trait::async_trait;
 use drasi_lib::graph::*;
 use drasi_plugin_abi::{self as abi, output_follow as ext};
 use drasi_plugin_sdk::{
+    __host::transport::{checked_table, take_status, Failure, OperationFuture},
     output_reads::{WireFollowItem, WireFollowLimits, WireNext},
-    transport::{checked_table, take_status, Failure, OperationFuture},
 };
 use std::{result::Result, sync::Arc};
 
@@ -258,7 +258,7 @@ impl OutputFollow for PluginFollow {
 mod tests {
     use super::super::output_reads::Fence;
     use super::*;
-    use drasi_plugin_sdk::{output_reads::Outcome, transport::export_operation, wire};
+    use drasi_plugin_sdk::{__host::transport::export_operation, output_reads::Outcome, wire};
     use std::{
         borrow::Cow,
         collections::VecDeque,

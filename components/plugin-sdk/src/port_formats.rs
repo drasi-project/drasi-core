@@ -147,13 +147,13 @@ impl FactoryMetadata {
 
 #[cfg(test)]
 mod tests {
+    use crate::config::{PublishedField, PublishedSchema};
     use bytes::Bytes;
     use drasi_contracts::{
         ComponentRole, ImplementationIdentity, PipeRequirements, PortDescriptor, PortDirection,
         PortFormatAlternative, PortId, SchemaId, SchemaVersion,
     };
     use serde_json::json;
-    use crate::config::{PublishedField, PublishedSchema};
 
     use super::*;
     use crate::metadata::Capabilities;

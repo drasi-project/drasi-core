@@ -4,7 +4,7 @@
 //! Port-scoped snapshot consumption through the exported tables.
 
 use super::*;
-use crate::plugins::config::{PublishedSchema};
+use crate::plugins::config::PublishedSchema;
 use async_trait::async_trait;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk as sdk;
@@ -70,8 +70,8 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let (role, ports, snapshot_inputs) = match self.0 {
@@ -145,7 +145,7 @@ impl sdk::Factory for Factory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

@@ -3,7 +3,7 @@
 
 #[path = "handled_branch_fixture_common.rs"]
 mod common;
-use drasi_plugin_sdk::{abi, transport, ExportedPlugin};
+use drasi_plugin_sdk::{__host::transport, __host::ExportedPlugin, abi};
 use std::sync::OnceLock;
 
 fn exported() -> Result<&'static ExportedPlugin, &'static str> {

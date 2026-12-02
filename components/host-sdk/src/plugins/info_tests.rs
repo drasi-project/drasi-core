@@ -5,10 +5,10 @@ use super::*;
 
 const SOURCE: &str = "test/presented-source";
 
-fn exported() -> &'static sdk::ExportedPlugin {
-    static EXPORT: std::sync::OnceLock<sdk::ExportedPlugin> = std::sync::OnceLock::new();
+fn exported() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: std::sync::OnceLock<sdk::__host::ExportedPlugin> = std::sync::OnceLock::new();
     EXPORT.get_or_init(|| {
-        sdk::ExportedPlugin::new(
+        sdk::__host::ExportedPlugin::new(
             sdk::PluginDefinition::new(
                 "test/info",
                 "1",
@@ -36,7 +36,7 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
     exported().metadata()
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
-    sdk::transport::status_boundary(|| unsafe { exported().entry(out) })
+    sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
 }
 unsafe extern "C" fn info() -> *const abi::info::PluginInfoV1 {
     exported().info()

@@ -15,7 +15,7 @@ use drasi_core_types::models::{
 };
 use drasi_plugin_sdk::lifecycle::{LifecycleErrorKind, StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_reaction, ReactionConformance, ReactionProbe};
-use drasi_plugin_sdk::{ExportedPlugin, PluginComponent};
+use drasi_plugin_sdk::{__host::ExportedPlugin, PluginComponent};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, Once};
 
@@ -476,7 +476,7 @@ async fn in_place_update_applies_to_a_running_reaction() -> Result<()> {
 
 #[tokio::test(flavor = "current_thread")]
 async fn apply_refuses_a_stale_or_unpaused_update() -> Result<()> {
-    use drasi_plugin_sdk::ApplyUpdateRequest;
+    use drasi_plugin_sdk::wire::ApplyUpdateRequest;
     let current = aliased("items", json!({}));
     let proposed = aliased("items", json!({"level": "debug"}));
     let mut reaction = reaction(current.clone())?;

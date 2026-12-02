@@ -19,24 +19,24 @@ impl sdk::Factory for Factory {
         sdk::config::Schema::from_published(
             <Self as drasi_plugin_sdk::Factory>::metadata(self).configuration,
             sdk::config::PublishedDetails {
-                    fields: [(
-                        "stream".to_string(),
-                        sdk::config::PublishedFieldDetails {
-                            description: "Output stream.".into(),
-                            ..Default::default()
-                        },
-                    )]
-                    .into(),
-                },
+                fields: [(
+                    "stream".to_string(),
+                    sdk::config::PublishedFieldDetails {
+                        description: "Output stream.".into(),
+                        ..Default::default()
+                    },
+                )]
+                .into(),
+            },
         )
     }
     fn describe(
         &self,
         request: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::ComponentDescription> {
+    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
         Ok(request.source_description(
-            sdk::OutputDescription::DURABLE,
-            sdk::ProgressPersistence::Durable,
+            sdk::contracts::OutputDescription::DURABLE,
+            sdk::contracts::ProgressPersistence::Durable,
         ))
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
@@ -73,7 +73,7 @@ impl sdk::Factory for Factory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

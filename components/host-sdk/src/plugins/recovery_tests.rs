@@ -170,7 +170,7 @@ async fn query(path: &Path, progress: Arc<QuerySourceProgress>) -> Result<Plugin
                     "maxDurationMs": limits.max_duration_ms,
                 },
             }),
-            sdk::Scope {
+            sdk::wire::Scope {
                 instance_id: GRAPH.into(),
                 graph_id: GRAPH.into(),
                 generation: 1,
@@ -531,8 +531,8 @@ impl Factory for ProbeFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> sdk::FactoryMetadata {
         sdk::FactoryMetadata {
@@ -574,7 +574,7 @@ impl Factory for ProbeFactory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         services: sdk::ServiceBindings,
     ) -> Result<sdk::CreatedComponent> {
@@ -669,10 +669,10 @@ impl sdk::PluginSource for Probe {
         Ok(None)
     }
 }
-fn export() -> &'static sdk::ExportedPlugin {
-    static EXPORT: OnceLock<sdk::ExportedPlugin> = OnceLock::new();
+fn export() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: OnceLock<sdk::__host::ExportedPlugin> = OnceLock::new();
     EXPORT.get_or_init(|| {
-        sdk::ExportedPlugin::new(
+        sdk::__host::ExportedPlugin::new(
             sdk::PluginDefinition::new(
                 "fixture/progress",
                 "1",
@@ -688,7 +688,7 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
     export().metadata()
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
-    sdk::transport::status_boundary(|| unsafe { export().entry(out) })
+    sdk::__host::transport::status_boundary(|| unsafe { export().entry(out) })
 }
 unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecoveryV1 {
     export().recovery()
@@ -909,7 +909,9 @@ fn recovery_rejects_malformed_extension_before_plugin_entry() {
     static ENTERED: AtomicBool = AtomicBool::new(false);
     unsafe extern "C" fn must_not_enter(_: *mut abi::PluginHandle) -> abi::Status {
         ENTERED.store(true, Ordering::Relaxed);
-        sdk::transport::status_boundary(|| Err(sdk::transport::Failure::failed("unexpected entry")))
+        sdk::__host::transport::status_boundary(|| {
+            Err(sdk::__host::transport::Failure::failed("unexpected entry"))
+        })
     }
     unsafe extern "C" fn malformed() -> *const abi::recovery::PluginRecoveryV1 {
         static TABLES: OnceLock<[abi::recovery::PluginRecoveryV1; 4]> = OnceLock::new();

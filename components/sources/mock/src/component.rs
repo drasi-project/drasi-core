@@ -18,7 +18,7 @@ use drasi_plugin_sdk::lifecycle::{
     ResumeContext, StartContext, StopContext, UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginSource, UpdateRequest,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, PluginComponent, PluginManagement, PluginSource,
 };
 use rand::{rngs::StdRng, SeedableRng};
 use std::collections::VecDeque;

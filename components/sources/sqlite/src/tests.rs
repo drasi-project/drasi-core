@@ -9,12 +9,13 @@ use drasi_contracts::{
 use drasi_contracts::{ComponentRole, ImplementationIdentity};
 use drasi_plugin_sdk::testing::network::free_port;
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     lifecycle::{
         DisposeContext, DisposeReason, InitializeContext, PauseContext, ResumeContext,
         StartContext, StateIntent, StopContext, UpdateBoundary,
     },
     testing::{create_source, Offer, SourceConformance, SourceProbe},
-    ExportedPlugin, PluginComponent, PluginSource,
+    PluginComponent, PluginSource,
 };
 use serde_json::{json, Value};
 use std::{
@@ -884,7 +885,7 @@ async fn token_rotation_applies_in_place() {
     let management = source.management().expect("management");
     let assessment = management.assess(&request).expect("assess");
     let plan = assessment.plan().expect("supported");
-    let update = drasi_plugin_sdk::ApplyUpdateRequest {
+    let update = drasi_plugin_sdk::wire::ApplyUpdateRequest {
         operation_id: "rotate".into(),
         request,
         plan,

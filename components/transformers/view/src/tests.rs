@@ -26,8 +26,10 @@ use drasi_core_types::models::{
 };
 use drasi_middleware_common::{Mode, Pipeline};
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     transformer::{self, MemoryState, Rows},
-    ControlSender, CreateRequest, ExportedPlugin, Factory, ServiceBindings,
+    wire::CreateRequest,
+    ControlSender, Factory, ServiceBindings,
 };
 use serde_json::{json, Value};
 use tokio::sync::Notify;

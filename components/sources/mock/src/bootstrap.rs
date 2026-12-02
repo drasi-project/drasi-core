@@ -14,8 +14,8 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::{
-    config::Schema, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
+    config::Schema, wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory,
+    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, ElementNamespace,
     HostSourceProgress, PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource,
     SubscriberScope,
 };
@@ -122,7 +122,7 @@ impl QuiescentBootstrapProvider for MockBootstrapProvider {
         graph_id: &str,
         component_id: &ComponentId,
     ) -> Result<()> {
-        drasi_plugin_sdk::bootstrap::validate_subscriber_scope(
+        drasi_plugin_sdk::validate_subscriber_scope(
             self.subscriber_scope.as_ref(),
             instance_id,
             graph_id,

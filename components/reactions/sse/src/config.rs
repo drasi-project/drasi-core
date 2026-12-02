@@ -11,7 +11,7 @@ use drasi_network_common::config::{self as shared, ListenerDescriptions, Listene
 use drasi_plugin_sdk::update_planning::{ensure_same_component, inputs_changed, BoundaryPlanner};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
-    UpdateRequest,
+    wire::UpdateRequest,
 };
 use drasi_reaction_common::sse::SseRoute;
 use serde::{Deserialize, Serialize};

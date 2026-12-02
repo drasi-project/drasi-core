@@ -12,7 +12,7 @@ use drasi_contracts::{
 use drasi_plugin_sdk::lifecycle::{StopMode, UpdateBoundary};
 use drasi_plugin_sdk::testing::{contexts, create_request, update_request};
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, Component, ControlSender, Factory, PluginDeliveryReaction,
+    wire::ApplyUpdateRequest, Component, ControlSender, Factory, PluginDeliveryReaction,
 };
 use serde_json::{json, Value};
 use std::num::NonZeroUsize;

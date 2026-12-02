@@ -70,8 +70,8 @@ impl sdk::Factory for FormatFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let mut metadata = sdk::Factory::metadata(&TestFactory {
@@ -80,8 +80,12 @@ impl sdk::Factory for FormatFactory {
             controlled: false,
             transactional: false,
         });
-        metadata.configuration = metadata.configuration.with_port_formats();
-        metadata.capabilities.port_formats = vec![sdk::PortFormatAlternative {
+        metadata.configuration.fields.extend(
+            sdk::config::Schema::new([sdk::config::Field::port_formats()])
+                .published()
+                .fields,
+        );
+        metadata.capabilities.port_formats = vec![sdk::contracts::PortFormatAlternative {
             port: PortId::try_new("out").unwrap(),
             schema: alternative_descriptor(),
         }];
@@ -92,7 +96,7 @@ impl sdk::Factory for FormatFactory {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         _services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -110,10 +114,10 @@ impl sdk::Factory for FormatFactory {
     }
 }
 
-fn exported() -> &'static sdk::ExportedPlugin {
-    static EXPORT: std::sync::OnceLock<sdk::ExportedPlugin> = std::sync::OnceLock::new();
+fn exported() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: std::sync::OnceLock<sdk::__host::ExportedPlugin> = std::sync::OnceLock::new();
     EXPORT.get_or_init(|| {
-        sdk::ExportedPlugin::new(
+        sdk::__host::ExportedPlugin::new(
             sdk::PluginDefinition::new(
                 "test/port-formats",
                 "1",
@@ -133,7 +137,7 @@ unsafe extern "C" fn metadata() -> *const abi::Metadata {
     exported().metadata()
 }
 unsafe extern "C" fn entry(out: *mut abi::PluginHandle) -> abi::Status {
-    sdk::transport::status_boundary(|| unsafe { exported().entry(out) })
+    sdk::__host::transport::status_boundary(|| unsafe { exported().entry(out) })
 }
 
 #[test]
@@ -236,8 +240,8 @@ impl sdk::Factory for InvalidPrimary {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let mut metadata = sdk::Factory::metadata(&FormatFactory);
@@ -248,7 +252,7 @@ impl sdk::Factory for InvalidPrimary {
 
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         control: sdk::ControlSender,
         services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {
@@ -267,6 +271,6 @@ fn invalid_primary_designation_is_rejected_at_export() {
             Arc::new(Schema::new(alternative_descriptor(), Arc::new(NoRecords))),
         ],
     )
-    .and_then(sdk::ExportedPlugin::new);
+    .and_then(sdk::__host::ExportedPlugin::new);
     assert!(exported.is_err());
 }

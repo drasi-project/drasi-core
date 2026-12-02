@@ -8,7 +8,7 @@ use axum::{
     http::{Method, Uri},
     routing::get,
 };
-use drasi_plugin_sdk::Scope;
+use drasi_plugin_sdk::wire::Scope;
 use futures::{StreamExt, TryStreamExt};
 
 pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrary>> {

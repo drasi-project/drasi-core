@@ -106,7 +106,7 @@ async fn query(
                 QueryRecoveryPolicy::AutoReset => "autoReset",
             },
         }),
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: graph.into(),
             graph_id: graph.into(),
             generation: 1,
@@ -228,7 +228,7 @@ async fn query_rejects_unqualified_garnet_without_touching_storage() -> Result<(
         let mut query = factory.create_component_with_processing(
             query_id.clone(),
             serde_json::json!({"query":"MATCH (n:Item) RETURN n.name AS name"}),
-            drasi_plugin_sdk::Scope {
+            drasi_plugin_sdk::wire::Scope {
                 instance_id: "plugin-garnet-capabilities".into(),
                 graph_id: "plugin-garnet-capabilities".into(),
                 generation: 1,

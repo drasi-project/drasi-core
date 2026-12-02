@@ -15,8 +15,8 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, ControlMessage, ControlNotification, ControlSender, PluginControlHandler,
-    UpdateRequest,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, ControlMessage, ControlNotification,
+    ControlSender, PluginControlHandler,
 };
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};

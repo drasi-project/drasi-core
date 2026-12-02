@@ -6,7 +6,7 @@ mod component;
 
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
+    wire::CreateRequest, Capabilities, Component, ControlSender, CreatedComponent, Factory,
     FactoryMetadata, PluginDefinition,
 };
 use std::sync::Arc;
@@ -33,7 +33,7 @@ impl Factory for ArithmeticTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         Ok(request.volatile_transformer())
     }
     fn configuration(&self) -> drasi_plugin_sdk::config::Schema {

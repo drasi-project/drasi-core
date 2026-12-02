@@ -9,7 +9,7 @@
 
 use crate::{
     lifecycle::{Assessment, UpdateBoundary},
-    UpdateRequest,
+    wire::UpdateRequest,
 };
 use drasi_contracts::ComponentUpdateData;
 

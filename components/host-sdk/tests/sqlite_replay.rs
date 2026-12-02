@@ -16,7 +16,7 @@ use drasi_index_rocksdb::{
 };
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::testing::network::free_port;
-use drasi_plugin_sdk::Scope;
+use drasi_plugin_sdk::wire::Scope;
 use serde_json::{json, Value};
 use std::{
     num::{NonZeroU64, NonZeroUsize},

@@ -25,8 +25,10 @@ use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
     lifecycle::Assessment,
     transformer::{self, StatefulTransformer},
-    Capabilities, Component, ControlSender, CreateRequest, CreatedComponent, Factory,
-    FactoryMetadata, PluginDefinition, ServiceBindings, UpdatePlanner, UpdateRequest,
+    wire::CreateRequest,
+    wire::UpdateRequest,
+    Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
+    PluginDefinition, ServiceBindings, UpdatePlanner,
 };
 use std::sync::Arc;
 
@@ -58,7 +60,7 @@ impl Factory for GeometryTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         transformer::describe(request)
     }
 

@@ -6,7 +6,7 @@ use crate::CounterSourceFactory;
 use drasi_contracts::ComponentId;
 use drasi_plugin_sdk::lifecycle::{DisposeReason, StateIntent, StopMode};
 use drasi_plugin_sdk::testing::contexts;
-use drasi_plugin_sdk::{CreateRequest, Factory};
+use drasi_plugin_sdk::{wire::CreateRequest, Factory};
 use serde_json::json;
 
 fn request(configuration: serde_json::Value) -> anyhow::Result<CreateRequest> {

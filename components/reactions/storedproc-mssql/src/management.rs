@@ -29,7 +29,7 @@ use anyhow::Result;
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, UpdateBoundary},
     update_planning::BoundaryPlanner,
-    UpdateRequest,
+    wire::UpdateRequest,
 };
 
 /// The boundary each field needs, for documentation and tests.

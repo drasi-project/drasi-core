@@ -205,7 +205,7 @@ async fn delivery_reaction_completion_recovers_after_process_exit() -> anyhow::R
                 factory.as_ref(),
                 id(423),
                 json!({"path":directory.path().join("effects.db")}),
-                sdk::Scope {
+                sdk::wire::Scope {
                     generation: 2,
                     ..scope()
                 },

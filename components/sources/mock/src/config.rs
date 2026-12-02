@@ -5,7 +5,7 @@
 //! update assessment.
 
 use drasi_contracts::{ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan, StreamId};
-use drasi_plugin_sdk::{config::Schema, lifecycle::Assessment, UpdateRequest};
+use drasi_plugin_sdk::{config::Schema, lifecycle::Assessment, wire::UpdateRequest};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 

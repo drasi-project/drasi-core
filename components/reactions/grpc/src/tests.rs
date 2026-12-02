@@ -489,7 +489,7 @@ async fn in_place_and_restart_updates_apply_to_a_running_reaction() -> Result<()
     request.proposed.inputs = inputs();
     let management = reaction.management().context("management")?;
     let assessment = management.assess(&request)?;
-    let update = drasi_plugin_sdk::ApplyUpdateRequest {
+    let update = drasi_plugin_sdk::wire::ApplyUpdateRequest {
         operation_id: "restart-while-running".into(),
         request,
         plan: assessment.plan().context("plan")?,
@@ -937,7 +937,7 @@ async fn batching_policy_follows_in_place_updates() -> Result<()> {
     management
         .apply(
             &contexts::apply(UpdateBoundary::Pause),
-            &drasi_plugin_sdk::ApplyUpdateRequest {
+            &drasi_plugin_sdk::wire::ApplyUpdateRequest {
                 operation_id: "batching".into(),
                 request,
                 plan,

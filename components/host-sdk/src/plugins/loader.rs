@@ -8,8 +8,8 @@ use drasi_lib::graph::{
 };
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
-    metadata::{PluginMetadata, TARGET},
-    transport::{borrowed_bytes, checked_table, take_status},
+    __host::metadata::{PluginMetadata, TARGET},
+    __host::transport::{borrowed_bytes, checked_table, take_status},
     wire,
 };
 use libloading::Library;
@@ -53,7 +53,7 @@ impl PluginLibrary {
                 .with_info(info)?,
             ));
         }
-        let exported = drasi_plugin_sdk::ExportedPlugin::new(definition)?;
+        let exported = drasi_plugin_sdk::__host::ExportedPlugin::new(definition)?;
         // Exported handles retain the definition; metadata is copied before the
         // temporary export backing is released. Statically linked code cannot unload.
         let plugin = unsafe {
@@ -206,7 +206,9 @@ impl PluginLibrary {
 
     unsafe fn from_exports(
         metadata: impl FnOnce() -> *const abi::Metadata,
-        entry: impl FnOnce(*mut abi::PluginHandle) -> Result<(), drasi_plugin_sdk::transport::Failure>,
+        entry: impl FnOnce(
+            *mut abi::PluginHandle,
+        ) -> Result<(), drasi_plugin_sdk::__host::transport::Failure>,
         extensions: Extensions,
     ) -> anyhow::Result<Arc<Self>> {
         let manifest = unsafe { read_metadata(metadata())? };
@@ -293,10 +295,12 @@ impl PluginLibrary {
         }
         let mut bootstrap_factories = Vec::new();
         if let Some(extension) = tables.bootstrap {
-            use drasi_plugin_sdk::bootstrap;
+            use drasi_plugin_sdk::__host::bootstrap;
             let bytes = unsafe {
-                drasi_plugin_sdk::transport::take_reply(extension.factories.expect("validated")(
-                    plugin.raw.state,
+                drasi_plugin_sdk::__host::transport::take_reply(extension
+                    .factories
+                    .expect("validated")(
+                    plugin.raw.state
                 ))?
             };
             let metadata: Vec<bootstrap::BootstrapFactoryMetadata> = bootstrap::decode(&bytes)?;
@@ -313,7 +317,7 @@ impl PluginLibrary {
                 let index = u32::try_from(index)?;
                 let pairing = if let Some(extension) = coordination {
                     let response = unsafe {
-                        drasi_plugin_sdk::transport::take_reply(extension
+                        drasi_plugin_sdk::__host::transport::take_reply(extension
                             .bootstrap_factory
                             .expect("validated")(
                             plugin.raw.state, index
@@ -395,7 +399,7 @@ macro_rules! extension_tables {
         }
 
         impl Extensions {
-            fn exported(export: &drasi_plugin_sdk::ExportedPlugin) -> Self {
+            fn exported(export: &drasi_plugin_sdk::__host::ExportedPlugin) -> Self {
                 Self {
                     $($name: Some(export.$name()),)*
                 }
@@ -609,8 +613,8 @@ mod telemetry_tests {
         _: *const abi::Transaction,
         _: *mut abi::OperationHandle,
     ) -> abi::Status {
-        drasi_plugin_sdk::transport::status_boundary(|| {
-            Err(drasi_plugin_sdk::transport::Failure::protocol(
+        drasi_plugin_sdk::__host::transport::status_boundary(|| {
+            Err(drasi_plugin_sdk::__host::transport::Failure::protocol(
                 "validation must not invoke callbacks",
             ))
         })
@@ -622,8 +626,8 @@ mod telemetry_tests {
         _: abi::telemetry::ScopedCall,
         _: *mut std::ffi::c_void,
     ) -> abi::Status {
-        drasi_plugin_sdk::transport::status_result(Err(
-            drasi_plugin_sdk::transport::Failure::protocol(
+        drasi_plugin_sdk::__host::transport::status_result(Err(
+            drasi_plugin_sdk::__host::transport::Failure::protocol(
                 "validation must not invoke scoped construction",
             ),
         ))
@@ -632,8 +636,8 @@ mod telemetry_tests {
     #[test]
     fn query_telemetry_v4_rejects_malformed_advertised_tables() {
         unsafe extern "C" fn supports(_: *mut std::ffi::c_void, _: *mut u32) -> abi::Status {
-            drasi_plugin_sdk::transport::status_result(Err(
-                drasi_plugin_sdk::transport::Failure::protocol(
+            drasi_plugin_sdk::__host::transport::status_result(Err(
+                drasi_plugin_sdk::__host::transport::Failure::protocol(
                     "validation must not invoke a factory",
                 ),
             ))
@@ -644,7 +648,7 @@ mod telemetry_tests {
             capabilities: abi::telemetry::CONTEXT | abi::telemetry::QUERY_OBSERVATIONS,
             reserved: 0,
             supports_factory: Some(supports),
-            with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_query_scope),
+            with_scope: Some(drasi_plugin_sdk::__host::telemetry_bridge::with_query_scope),
         };
         assert!(
             unsafe { read_extension::<abi::telemetry::PluginTelemetryV4>(None) }
@@ -876,7 +880,7 @@ mod activation_credentials_tests {
     #[test]
     fn activation_credentials_extension_rejects_malformed_tables_before_entry() -> anyhow::Result<()>
     {
-        let export = sdk::ExportedPlugin::new(fixture::definition()?)?;
+        let export = sdk::__host::ExportedPlugin::new(fixture::definition()?)?;
         let manifest = unsafe { read_metadata(export.metadata())? };
         let table = unsafe { *export.activation_credentials() };
         assert!(
@@ -1000,13 +1004,14 @@ mod bootstrap_coordination_tests {
 
     #[test]
     fn bootstrap_coordination_foreign_tables_validate_before_entry() -> anyhow::Result<()> {
-        let export =
-            drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
+        let export = drasi_plugin_sdk::__host::ExportedPlugin::new(
+            drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/coordination-shape",
                 "1",
                 super::super::tests::position_policy_fixture::factories(),
                 vec![drasi_lib::graph::GraphChangeCodec::schema()],
-            )?)?;
+            )?,
+        )?;
         let table = unsafe { *export.bootstrap_coordination() };
         assert!(unsafe {
             read_extension::<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>(None)?
@@ -1092,15 +1097,16 @@ mod declared_extension_tests {
     /// library loads; nothing is probed or discovered at construction.
     #[test]
     fn declared_services_require_their_extension_before_entry() -> anyhow::Result<()> {
-        let export =
-            drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
+        let export = drasi_plugin_sdk::__host::ExportedPlugin::new(
+            drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/declared-extension",
                 "1",
                 vec![Arc::new(
                     super::super::factory::recovery_tests::ProbeFactory(true),
                 )],
                 vec![drasi_lib::graph::GraphChangeCodec::schema()],
-            )?)?;
+            )?,
+        )?;
         let entered = std::cell::Cell::new(false);
         let error = unsafe {
             PluginLibrary::from_exports(
@@ -1141,13 +1147,14 @@ mod position_policy_tests {
 
     #[test]
     fn position_policy_extension_shape_validates_every_required_field() -> anyhow::Result<()> {
-        let export =
-            drasi_plugin_sdk::ExportedPlugin::new(drasi_plugin_sdk::PluginDefinition::new(
+        let export = drasi_plugin_sdk::__host::ExportedPlugin::new(
+            drasi_plugin_sdk::PluginDefinition::new(
                 "fixture/position-policy-shape",
                 "1",
                 position_policy_fixture::factories(),
                 vec![drasi_lib::graph::GraphChangeCodec::schema()],
-            )?)?;
+            )?,
+        )?;
         let table = unsafe { *export.position_policy() };
         assert!(
             unsafe { read_extension::<abi::position_policy::PluginPositionPolicyV1>(None)? }

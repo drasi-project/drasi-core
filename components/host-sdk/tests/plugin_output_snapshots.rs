@@ -423,7 +423,7 @@ async fn start_reaction(
     let mut reaction = plugin.factories()[0].create_component_with_services(
         component_id("ui"),
         reaction_configuration.clone(),
-        Some(drasi_plugin_sdk::Scope {
+        Some(drasi_plugin_sdk::wire::Scope {
             instance_id: "snapshot-tests".into(),
             graph_id: catalogue.graph_id().to_string(),
             generation: 1,

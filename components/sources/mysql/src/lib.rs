@@ -28,10 +28,11 @@ use drasi_mysql_common::replication::{
     MySqlSource,
 };
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, wire::DescribeRequest, ActivationCredentialContext,
-    ActivationCredentialEndpoint, Capabilities, Component, ComponentDescription, ControlSender,
-    CreateRequest, CreatedComponent, Factory, FactoryMetadata, HostServices, PluginDefinition,
-    ServiceBindings, SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
+    contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
+    wire::DescribeRequest, wire::UpdateRequest, ActivationCredentialContext,
+    ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
+    Factory, FactoryMetadata, HostServices, PluginDefinition, ServiceBindings,
+    SourceBootstrapCoordination, UpdatePlanner,
 };
 use std::sync::Arc;
 

@@ -5,7 +5,7 @@
 //! plugin table the install returns. This target installs the process's
 //! `log` logger, so it is a separate test binary.
 
-use drasi_plugin_sdk::{abi, diagnostics, log, transport};
+use drasi_plugin_sdk::{__host::transport, abi, diagnostics, log};
 use std::sync::Mutex;
 
 static FORWARDED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());

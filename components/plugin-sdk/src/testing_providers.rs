@@ -5,6 +5,7 @@
 //! tables and operations a Host uses for a loaded library.
 
 use crate::{
+    __host::ExportedPlugin,
     abi::{
         self,
         providers::{operation, ProviderHandle},
@@ -14,7 +15,7 @@ use crate::{
     metadata::ProviderFactoryMetadata,
     providers::{ProviderCreateRequest, ProviderError, ProviderErrorReason, ProviderScope},
     transport::{checked_table, take_reply, take_status, Failure, OperationFuture},
-    ExportedPlugin, PluginDefinition, ProviderCategory,
+    PluginDefinition, ProviderCategory,
 };
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;

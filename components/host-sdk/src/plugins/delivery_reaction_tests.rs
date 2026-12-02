@@ -108,8 +108,8 @@ pub(in crate::plugins) fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
 pub(in crate::plugins) fn id(value: u128) -> ComponentId {
     component_id(value)
 }
-pub(in crate::plugins) fn scope() -> sdk::Scope {
-    sdk::Scope {
+pub(in crate::plugins) fn scope() -> sdk::wire::Scope {
+    sdk::wire::Scope {
         instance_id: GRAPH.into(),
         graph_id: GRAPH.into(),
         generation: 1,
@@ -148,7 +148,7 @@ pub(in crate::plugins) async fn initialized_delivery_reaction(
     factory: &PluginComponentFactory,
     id: ComponentId,
     configuration: serde_json::Value,
-    scope: sdk::Scope,
+    scope: sdk::wire::Scope,
     provider: Arc<dyn IndexProvider>,
     options: DeliveryOptions,
 ) -> anyhow::Result<PluginDeliveryReactionProxy> {
@@ -1254,7 +1254,7 @@ fn delivery_reaction_factories_describe_their_keyed_inputs() -> anyhow::Result<(
     let transactional = factory(plugin.as_ref(), sdk::DeliveryReactionMode::Transactional);
     let describe = |factory: &PluginComponentFactory, configuration: serde_json::Value| {
         let specification = factory.specification(id(433), configuration.clone())?;
-        let request = sdk::CreateRequest {
+        let request = sdk::wire::CreateRequest {
             id: id(433),
             implementation: specification.implementation.clone(),
             configuration_version: specification.configuration_version,

@@ -50,8 +50,8 @@ fn endpoint(value: &str, port: &str) -> Endpoint {
 fn stream(value: &str) -> StreamId {
     StreamId::try_new(value).expect("stream")
 }
-fn scope() -> drasi_plugin_sdk::Scope {
-    drasi_plugin_sdk::Scope {
+fn scope() -> drasi_plugin_sdk::wire::Scope {
+    drasi_plugin_sdk::wire::Scope {
         instance_id: INSTANCE.into(),
         graph_id: ComponentBatch::GRAPH_ID.into(),
         generation: 1,

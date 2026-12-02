@@ -32,9 +32,9 @@ use drasi_plugin_sdk::lifecycle::{
     UpdateBoundary,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
-    Factory, FactoryMetadata, HostOutputSnapshot, HostOutputSnapshots, PluginComponent,
-    PluginManagement, PluginReaction, UpdateRequest,
+    wire::ApplyUpdateRequest, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, HostOutputSnapshot,
+    HostOutputSnapshots, PluginComponent, PluginManagement, PluginReaction,
 };
 use serde_json::{json, Value};
 use std::{
@@ -67,7 +67,7 @@ impl Factory for SseReactionFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         let config = SseReactionConfig::parse(request.request.configuration.clone())?;
         Ok(request.unkeyed_reaction(config.on_permanent_failure))
     }
@@ -993,7 +993,7 @@ pub(crate) fn events(
 /// The HTTP outcome of a failed snapshot read. An absent capability is explicit
 /// and never an empty snapshot.
 fn snapshot_failure(error: &anyhow::Error) -> (StatusCode, &'static str) {
-    use drasi_plugin_sdk::{abi::status, transport::Failure};
+    use drasi_plugin_sdk::{__host::transport::Failure, abi::status};
     if let Some(read) = error.downcast_ref::<OutputReadError>() {
         return match read {
             OutputReadError::Absent { .. } => (

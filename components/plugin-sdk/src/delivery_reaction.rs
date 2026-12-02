@@ -107,7 +107,7 @@ impl Drop for CallGuard<'_> {
 impl DeliveryReactionState {
     pub(crate) fn new(
         mode: DeliveryReactionMode,
-        request: &crate::CreateRequest,
+        request: &crate::wire::CreateRequest,
         schemas: &[Arc<Schema>],
     ) -> anyhow::Result<Self> {
         let scope = request

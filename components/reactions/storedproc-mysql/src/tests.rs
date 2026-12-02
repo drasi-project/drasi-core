@@ -8,10 +8,14 @@ use drasi_contracts::{
     ReactionCompletion, ReactionOutputs, StreamId,
 };
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     lifecycle::{Assessment, DisposeReason, StartContext, StateIntent, StopMode, UpdateBoundary},
     testing::{contexts, ReactionConformance},
-    Component, ControlSender, CreateRequest, CreatedComponent, Credentials, DeliveryReactionMode,
-    ExportedPlugin, Factory, FactoryMetadata, Scope, UpdateRequest,
+    wire::CreateRequest,
+    wire::Scope,
+    wire::UpdateRequest,
+    Component, ControlSender, CreatedComponent, Credentials, DeliveryReactionMode, Factory,
+    FactoryMetadata,
 };
 use drasi_reaction_common::OperationType;
 use drasi_storedproc_common::reaction::input_port;
@@ -259,7 +263,7 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
         (drasi_contracts::ComponentUpdateData::Reset, false),
     ] {
         let mut recreate = request(settings());
-        recreate.update_directive = Some(drasi_plugin_sdk::UpdateDirective {
+        recreate.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
             operation_id: "update-1".into(),
             plan: drasi_contracts::ComponentUpdatePlan {
                 mode: drasi_contracts::ComponentUpdateMode::Recreate,
@@ -354,8 +358,8 @@ impl Factory for MyFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         MySqlStoredProcFactory.metadata()

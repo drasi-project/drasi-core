@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
-use drasi_plugin_sdk::Scope;
+use drasi_plugin_sdk::wire::Scope;
 
 #[path = "../../../../lib/tests/fixtures/query_semantics.rs"]
 mod cases;

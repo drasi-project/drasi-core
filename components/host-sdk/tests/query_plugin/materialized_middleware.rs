@@ -4,7 +4,7 @@
 use super::*;
 use drasi_core::graph::InMemoryIndexProvider;
 use drasi_lib::DrasiLib;
-use drasi_plugin_sdk::Scope;
+use drasi_plugin_sdk::wire::Scope;
 use tokio::sync::mpsc;
 
 struct Feed(ComponentDescriptor, mpsc::Receiver<InputEnvelope>);

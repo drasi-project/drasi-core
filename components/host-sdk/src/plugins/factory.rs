@@ -9,8 +9,8 @@ use async_trait::async_trait;
 use drasi_lib::graph::*;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
-    metadata::FactoryMetadata,
-    transport::{checked_table, take_status},
+    __host::metadata::FactoryMetadata,
+    __host::transport::{checked_table, take_status},
     wire::{self, CreateRequest, Scope},
 };
 use std::{collections::BTreeMap, sync::Arc};
@@ -386,7 +386,7 @@ impl PluginComponentFactory {
         );
         let table = unsafe { checked_table(self.raw.vtable)? };
         let response = unsafe {
-            drasi_plugin_sdk::transport::take_reply(table
+            drasi_plugin_sdk::__host::transport::take_reply(table
                 .assess
                 .expect("validated factory assessment")(
                 self.raw.state,
@@ -505,7 +505,7 @@ impl PluginComponentFactory {
     fn context_request(
         &self,
         context: &ConstructionContext,
-        update_directive: Option<drasi_plugin_sdk::UpdateDirective>,
+        update_directive: Option<drasi_plugin_sdk::wire::UpdateDirective>,
     ) -> CreateRequest {
         CreateRequest {
             id: context.component_id.clone(),
@@ -550,7 +550,7 @@ impl PluginComponentFactory {
         );
         let table = unsafe { checked_table(self.raw.vtable)? };
         let response = unsafe {
-            drasi_plugin_sdk::transport::take_reply(table
+            drasi_plugin_sdk::__host::transport::take_reply(table
                 .describe
                 .expect("validated factory describer")(
                 self.raw.state,
@@ -660,11 +660,11 @@ impl PluginComponentFactory {
         bindings.delivery_reaction = true;
         let component = self.construct(request, bindings)?;
         let response = unsafe {
-            drasi_plugin_sdk::transport::take_reply(extension.inspect.expect("validated")(
+            drasi_plugin_sdk::__host::transport::take_reply(extension.inspect.expect("validated")(
                 component.inner.state(),
             ))?
         };
-        let actual: drasi_plugin_sdk::delivery_reaction::FactoryDeliveryReaction =
+        let actual: drasi_plugin_sdk::__host::delivery_reaction::FactoryDeliveryReaction =
             wire::decode(&response)?;
         anyhow::ensure!(
             actual.version == abi::delivery_reaction::VERSION && actual.mode == Some(mode),
@@ -1007,7 +1007,9 @@ impl PluginComponentFactory {
                 request.activation_credentials_bound = true;
                 let request_bytes = wire::encode(&request)?;
                 let response = unsafe {
-                    drasi_plugin_sdk::transport::take_reply(extension.context.expect("validated")(
+                    drasi_plugin_sdk::__host::transport::take_reply(extension
+                        .context
+                        .expect("validated")(
                         self.raw.state,
                         abi::BorrowedBytes::new(&request_bytes),
                     ))?
@@ -1030,7 +1032,7 @@ impl PluginComponentFactory {
         let context_enabled =
             execution_scope.has_adapter() || !execution_scope.context().is_empty();
         let bytes = if self.telemetry.is_some() {
-            drasi_plugin_sdk::telemetry_transport::encode_creation(&bytes)?
+            drasi_plugin_sdk::__host::telemetry_transport::encode_creation(&bytes)?
         } else {
             anyhow::ensure!(
                 execution_scope.context().is_empty(),
@@ -1591,7 +1593,7 @@ impl ComponentFactory for PluginComponentFactory {
         }
         let proxy = self.construct(request, bindings).map_err(|error| {
             if error
-                .downcast_ref::<drasi_plugin_sdk::transport::Failure>()
+                .downcast_ref::<drasi_plugin_sdk::__host::transport::Failure>()
                 .is_some_and(|failure| {
                     super::proxy::plugin_failure_disposition(failure)
                         == FailureDisposition::Retryable

@@ -8,8 +8,8 @@ use crate::lifecycle::{
     UpdateBoundary,
 };
 use crate::{
-    ApplyUpdateRequest, ComponentUpdateData, ComponentUpdateMode, ComponentUpdatePlan,
-    PluginManagement, UpdateRequest,
+    contracts::ComponentUpdateData, contracts::ComponentUpdateMode, contracts::ComponentUpdatePlan,
+    wire::ApplyUpdateRequest, wire::UpdateRequest, PluginManagement,
 };
 use abi::operation::*;
 use async_trait::async_trait;
@@ -40,7 +40,7 @@ enum Fault {
 #[derive(Default)]
 struct ProbeState {
     calls: Mutex<Vec<&'static str>>,
-    directives: Mutex<Vec<Option<crate::UpdateDirective>>>,
+    directives: Mutex<Vec<Option<crate::wire::UpdateDirective>>>,
     faults: Mutex<BTreeMap<&'static str, VecDeque<Fault>>>,
     instances: Arc<AtomicUsize>,
     activations: Arc<AtomicUsize>,
@@ -215,8 +215,8 @@ impl Factory for ProbeFactory {
     fn describe(
         &self,
         _request: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::ComponentDescription> {
-        Ok(crate::ComponentDescription::undeclared())
+    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
+        Ok(crate::contracts::ComponentDescription::undeclared())
     }
     fn metadata(&self) -> FactoryMetadata {
         let directions = match self.options.role {
@@ -697,7 +697,7 @@ impl Harness {
                 .clone(),
             configuration_version: 1,
             configuration: serde_json::json!({"value": 1}),
-            scope: Some(crate::Scope {
+            scope: Some(crate::wire::Scope {
                 instance_id: "instance".into(),
                 graph_id: "graph".into(),
                 generation: 1,
@@ -2303,7 +2303,7 @@ async fn reconstruction_directives_reach_actual_factories_without_becoming_plann
     let initial = harness.create()?;
     initial.run(DISPOSE).await?;
     assert_eq!(*harness.state.directives.lock().unwrap(), vec![None]);
-    let directive = crate::UpdateDirective {
+    let directive = crate::wire::UpdateDirective {
         operation_id: "accepted-reconstruction".into(),
         plan: ComponentUpdatePlan {
             mode: ComponentUpdateMode::Recreate,
@@ -2329,7 +2329,7 @@ async fn reconstruction_directives_reach_actual_factories_without_becoming_plann
     component.run(DISPOSE).await?;
 
     let unsupported = Harness::new(Options::default())?;
-    let envelope = |directive: crate::UpdateDirective, version: u32| {
+    let envelope = |directive: crate::wire::UpdateDirective, version: u32| {
         serde_json::json!({
             "update_creation_version": version,
             "request": unsupported.request,
@@ -2340,7 +2340,7 @@ async fn reconstruction_directives_reach_actual_factories_without_becoming_plann
     assert!(unsupported.create_bytes(&bytes).is_err());
     assert_eq!(unsupported.state.count("create"), 0);
 
-    let make = |directive: crate::UpdateDirective, version: u32| {
+    let make = |directive: crate::wire::UpdateDirective, version: u32| {
         wire::encode(&serde_json::json!({
             "update_creation_version": version,
             "request": harness.request,
@@ -2403,7 +2403,7 @@ async fn credential_bound_updates_recheck_the_same_description_only_factory_plan
             ..Options::update(ComponentUpdateMode::Restart)
         })?;
         harness.request.activation_credentials_bound = true;
-        harness.request.update_directive = reconstructed.then(|| crate::UpdateDirective {
+        harness.request.update_directive = reconstructed.then(|| crate::wire::UpdateDirective {
             operation_id: "previous-reconstruction".into(),
             plan: ComponentUpdatePlan {
                 mode: ComponentUpdateMode::Recreate,

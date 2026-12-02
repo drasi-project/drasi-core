@@ -31,8 +31,11 @@ use crate::{
         InitializeContext, LifecycleErrorKind, LifecycleResult, OperationScope, PauseContext,
         ResumeContext, StartContext, StateIntent, StopContext, StopMode, UpdateBoundary,
     },
-    ApplyUpdateRequest, Component, ControlSender, CreateRequest, Factory, FactoryMetadata,
-    PluginComponent, PluginReaction, PluginSource, ServiceBindings, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::CreateRequest,
+    wire::UpdateRequest,
+    Component, ControlSender, Factory, FactoryMetadata, PluginComponent, PluginReaction,
+    PluginSource, ServiceBindings,
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;

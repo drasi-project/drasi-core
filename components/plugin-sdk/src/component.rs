@@ -19,7 +19,8 @@ use crate::{
         ApplyContext, ApplyError, Assessment, DisposeContext, InitializeContext, LifecycleResult,
         PauseContext, ResumeContext, StartContext, StopContext,
     },
-    ApplyUpdateRequest, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::UpdateRequest,
 };
 
 #[async_trait]

@@ -24,8 +24,8 @@ use drasi_mssql_common::cdc::{
     CdcSettings,
 };
 use drasi_plugin_sdk::{
-    config::Field, config::Schema, config::ValueType, BootstrapCompletionKind, BootstrapFactory,
-    BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession, CreateRequest,
+    config::Field, config::Schema, config::ValueType, wire::CreateRequest, BootstrapCompletionKind,
+    BootstrapFactory, BootstrapFactoryMetadata, BootstrapOutputDescription, BootstrapSession,
     ElementNamespace, HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider,
     PluginDefinition, QuiescentBootstrapProvider, SubscriberScope,
 };
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn coordinated_provider_is_paired_and_takes_no_configuration() -> Result<()> {
-        drasi_plugin_sdk::ExportedPlugin::new(plugin()?)?;
+        drasi_plugin_sdk::__host::ExportedPlugin::new(plugin()?)?;
         let factory = coordinated_factory();
         let metadata = factory.metadata();
         assert!(metadata.source_progress);
@@ -235,7 +235,7 @@ mod tests {
             id: ComponentId::try_new("c3f6a5b3-08d4-5c1f-8f61-d10a5e0de2f8")?,
             implementation: MsSqlSnapshotFactory.metadata().implementation,
             configuration_version: 1,
-            scope: Some(drasi_plugin_sdk::Scope {
+            scope: Some(drasi_plugin_sdk::wire::Scope {
                 instance_id: "instance".into(),
                 graph_id: "graph".into(),
                 generation: 1,

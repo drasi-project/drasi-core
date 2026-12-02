@@ -24,9 +24,12 @@ use crate::{
         ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleResult, StartContext,
         StopContext,
     },
-    ApplyUpdateRequest, BootstrapInput, CreateRequest, HostProcessing, PluginBootstrapInput,
-    PluginComponent, PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings,
-    PluginManagement, PluginTransformer, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::CreateRequest,
+    wire::UpdateRequest,
+    BootstrapInput, HostProcessing, PluginBootstrapInput, PluginComponent,
+    PluginDurableBootstrapInput, PluginDurableOutput, PluginInputBindings, PluginManagement,
+    PluginTransformer,
 };
 
 /// A transformer whose output is the state it maintains. `L` decides how

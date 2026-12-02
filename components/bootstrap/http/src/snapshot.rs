@@ -18,7 +18,7 @@ use drasi_network_common::{
     http_client::{self, HttpVersion, MAX_REDIRECTS},
 };
 use drasi_plugin_sdk::{
-    bootstrap::validate_subscriber_scope, QuiescentBootstrapProvider, ServedSource, SubscriberScope,
+    validate_subscriber_scope, QuiescentBootstrapProvider, ServedSource, SubscriberScope,
 };
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};

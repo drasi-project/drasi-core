@@ -22,10 +22,9 @@ mod snapshot;
 use anyhow::Result;
 use drasi_contracts::GraphChangeCodec;
 use drasi_plugin_sdk::{
-    BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapOutputDescription, BootstrapSession, CreateRequest, ElementNamespace,
-    HostSourceProgress, PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition,
-    SubscriberScope,
+    wire::CreateRequest, BootstrapCompletionKind, BootstrapFactory, BootstrapFactoryMetadata,
+    BootstrapOutputDescription, BootstrapSession, ElementNamespace, HostSourceProgress,
+    PairedBootstrapFactory, PluginBootstrapProvider, PluginDefinition, SubscriberScope,
 };
 use drasi_postgres_common::replication::coordination;
 use std::sync::Arc;
@@ -126,7 +125,7 @@ drasi_plugin_sdk::export_plugin!(plugin());
 mod tests {
     use super::*;
     use drasi_contracts::{ComponentId, StreamId};
-    use drasi_plugin_sdk::{ExportedPlugin, Scope, ServedSource};
+    use drasi_plugin_sdk::{__host::ExportedPlugin, wire::Scope, ServedSource};
 
     const SOURCE_ID: &str = "ca61606a-85bf-514b-83b4-bdf81b539289";
 

@@ -12,8 +12,8 @@ use drasi_core::graph::InMemoryIndexProvider;
 const GRAPH: &str = "plugin-service-bindings";
 const PRODUCER: u128 = 0x5e4;
 
-fn scope() -> sdk::Scope {
-    sdk::Scope {
+fn scope() -> sdk::wire::Scope {
+    sdk::wire::Scope {
         instance_id: GRAPH.into(),
         graph_id: GRAPH.into(),
         generation: 1,
@@ -59,12 +59,12 @@ impl sdk::Factory for Factory {
     fn describe(
         &self,
         _: &sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<sdk::ComponentDescription> {
-        Ok(sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<sdk::contracts::ComponentDescription> {
+        Ok(sdk::contracts::ComponentDescription::undeclared())
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _: sdk::ControlSender,
         services: sdk::ServiceBindings,
     ) -> anyhow::Result<sdk::CreatedComponent> {

@@ -11,12 +11,15 @@ use drasi_contracts::{
 use drasi_contracts::{ComponentRole, ReactionCompletion};
 use drasi_plugin_sdk::testing::contexts;
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, ActivationCredentialContext, CreateRequest, DeliveryReactionMode,
-    Factory, UpdateRequest,
+    __host::ExportedPlugin,
+    lifecycle::{LifecycleErrorKind, UpdateBoundary},
+    wire::ApplyUpdateRequest,
+    wire::Scope,
+    PluginComponent, PluginManagement,
 };
 use drasi_plugin_sdk::{
-    lifecycle::{LifecycleErrorKind, UpdateBoundary},
-    ApplyUpdateRequest, ExportedPlugin, PluginComponent, PluginManagement, Scope,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, ActivationCredentialContext,
+    DeliveryReactionMode, Factory,
 };
 use drasi_reaction_common::OperationType;
 use serde_json::{json, Value};
@@ -477,7 +480,7 @@ fn only_a_preserving_recreate_reconstructs() {
         (ComponentUpdateData::Rebootstrap, false),
     ] {
         let mut recreate = request(config());
-        recreate.update_directive = Some(drasi_plugin_sdk::UpdateDirective {
+        recreate.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
             operation_id: "update-1".into(),
             plan: drasi_contracts::ComponentUpdatePlan {
                 mode: drasi_contracts::ComponentUpdateMode::Recreate,

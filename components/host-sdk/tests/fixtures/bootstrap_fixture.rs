@@ -123,7 +123,7 @@ impl sdk::BootstrapFactory for Factory {
     }
     fn create(
         &self,
-        request: &sdk::CreateRequest,
+        request: &sdk::wire::CreateRequest,
         _session: &sdk::BootstrapSession,
         progress: Option<sdk::HostSourceProgress>,
     ) -> anyhow::Result<sdk::PluginBootstrapProvider> {

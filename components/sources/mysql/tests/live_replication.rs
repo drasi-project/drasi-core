@@ -768,7 +768,7 @@ impl LiveQuery {
         let mut query = factory.create_component_with_processing_resource(
             definition.id.clone(),
             configuration,
-            drasi_plugin_sdk::Scope {
+            drasi_plugin_sdk::wire::Scope {
                 instance_id: settings.instance.clone(),
                 graph_id: definition.graph_id.clone(),
                 generation: 1,

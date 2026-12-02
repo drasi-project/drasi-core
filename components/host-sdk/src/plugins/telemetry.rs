@@ -5,7 +5,7 @@ use drasi_lib::observability::*;
 use drasi_plugin_abi::telemetry::{METRICS, SPANS};
 use drasi_plugin_abi::{self as abi, telemetry::*};
 use drasi_plugin_sdk::{
-    transport::{self, Failure},
+    __host::transport::{self, Failure},
     wire,
 };
 #[cfg(test)]
@@ -112,7 +112,7 @@ struct BindingState {
 
 impl BindingState {
     fn traced<T>(&self, work: impl FnOnce() -> T) -> T {
-        if drasi_plugin_sdk::telemetry_bridge::plugin_spans_captured() {
+        if drasi_plugin_sdk::__host::telemetry_bridge::plugin_spans_captured() {
             tracing::dispatcher::with_default(&self.dispatch, work)
         } else {
             work()
@@ -462,7 +462,7 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                 let slot = QuerySlot(state.query_count.clone());
                 let Some(observation) = state.backend.begin_query_observation(&request)? else {
                     return wire::encode(
-                        &Option::<drasi_plugin_sdk::query_transport::QueryBeginReply>::None,
+                        &Option::<drasi_plugin_sdk::__host::query_transport::QueryBeginReply>::None,
                     )
                     .map_err(|error| TelemetryError::Invalid(error.to_string()));
                 };
@@ -491,13 +491,14 @@ unsafe extern "C" fn begin_query(context: *mut c_void, bytes: abi::BorrowedBytes
                     owner: state.query_owner,
                     lease: queries.next,
                 };
-                let reply =
-                    wire::encode(&Some(drasi_plugin_sdk::query_transport::QueryBeginReply {
+                let reply = wire::encode(&Some(
+                    drasi_plugin_sdk::__host::query_transport::QueryBeginReply {
                         owner: token.owner,
                         lease: token.lease,
                         context: encoded_context,
-                    }))
-                    .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
+                    },
+                ))
+                .map_err(|error| TelemetryError::Invalid(error.to_string()))?;
                 let mut processing = state
                     .processing_context
                     .lock()

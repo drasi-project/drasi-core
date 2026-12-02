@@ -31,7 +31,7 @@ use drasi_mssql_common::cdc::{
     provider::{CredentialSource, SnapshotProvider},
 };
 use drasi_plugin_sdk::{
-    Component, ControlSender, CreateRequest, CreatedComponent, DurableBootstrapProvider,
+    wire::CreateRequest, Component, ControlSender, CreatedComponent, DurableBootstrapProvider,
     PluginSourceBootstrapCoordinator, SourceBootstrapLiveProgress, SourceBootstrapProgress,
     SubscriberScope,
 };
@@ -53,8 +53,8 @@ pub fn offer(_config: &SourceConfig) -> Option<BootstrapCoordination> {
 /// Adds the configured source's coordination offer to its description.
 pub(crate) fn declare(
     request: &drasi_plugin_sdk::wire::DescribeRequest,
-    description: drasi_plugin_sdk::ComponentDescription,
-) -> Result<drasi_plugin_sdk::ComponentDescription> {
+    description: drasi_plugin_sdk::contracts::ComponentDescription,
+) -> Result<drasi_plugin_sdk::contracts::ComponentDescription> {
     let config = SourceConfig::from_value(&request.request.configuration)?;
     Ok(match offer(&config) {
         Some(offer) => description.with_coordination(offer),
@@ -308,7 +308,7 @@ mod tests {
                 "password": "p", "tables": ["dbo.Items"]
             }),
         );
-        request.scope = Some(drasi_plugin_sdk::Scope {
+        request.scope = Some(drasi_plugin_sdk::wire::Scope {
             instance_id: "instance".into(),
             graph_id: "graph".into(),
             generation: 1,
@@ -363,7 +363,7 @@ mod tests {
                 "password": "p", "tables": ["dbo.Items"], "barrierTable": "dbo.DrasiBarrier"
             }),
         );
-        request.scope = Some(drasi_plugin_sdk::Scope {
+        request.scope = Some(drasi_plugin_sdk::wire::Scope {
             instance_id: "instance".into(),
             graph_id: "graph".into(),
             generation: 1,

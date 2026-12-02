@@ -419,7 +419,7 @@ async fn consumer_state(
 
 #[tokio::test(flavor = "current_thread")]
 async fn consumers_resume_partial_fanout_with_shared_and_separate_journals() -> Result<()> {
-    use drasi_plugin_sdk::{DeliveryReactionMode, Scope};
+    use drasi_plugin_sdk::{wire::Scope, DeliveryReactionMode};
     let producer = plugin()?;
     let consumer = delivery_reaction_plugin()?;
     for shared in [false, true] {

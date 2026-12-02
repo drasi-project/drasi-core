@@ -161,7 +161,7 @@ async fn producer(capacity: usize) -> Result<Query> {
             "outboxCapacity": capacity,
             "volatile": true,
         }),
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: "consumer-contract".into(),
             graph_id: "consumer-contract".into(),
             generation: 1,

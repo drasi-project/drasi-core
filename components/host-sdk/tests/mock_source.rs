@@ -16,7 +16,7 @@ use drasi_host_sdk::plugins::{self, conformance::LoadedTarget, PluginLibrary};
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::lifecycle::UpdateBoundary;
 use drasi_plugin_sdk::testing::{contexts::scope, SourceConformance};
-use drasi_plugin_sdk::{BootstrapSession, Scope, ServedSource};
+use drasi_plugin_sdk::{wire::Scope, BootstrapSession, ServedSource};
 use futures::TryStreamExt;
 use serde_json::json;
 use std::path::{Path, PathBuf};

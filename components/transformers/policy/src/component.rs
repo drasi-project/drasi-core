@@ -18,7 +18,10 @@ use drasi_plugin_sdk::{
         LifecycleResult, PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
     },
     update_planning::{ensure_same_component, inputs_changed},
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginTransformer, Scope, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::Scope,
+    wire::UpdateRequest,
+    PluginComponent, PluginManagement, PluginTransformer,
 };
 use std::{
     collections::{BTreeMap, HashMap},

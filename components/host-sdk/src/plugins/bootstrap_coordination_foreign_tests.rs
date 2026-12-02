@@ -12,7 +12,7 @@ struct Observations {
 }
 
 struct Export {
-    exported: sdk::ExportedPlugin,
+    exported: sdk::__host::ExportedPlugin,
     state: Arc<State>,
     observations: Mutex<Option<Arc<Observations>>>,
 }
@@ -22,7 +22,8 @@ fn export() -> &'static Export {
     EXPORT.get_or_init(|| {
         let state = Arc::new(State::default());
         Export {
-            exported: sdk::ExportedPlugin::new(source_definition(state.clone()).unwrap()).unwrap(),
+            exported: sdk::__host::ExportedPlugin::new(source_definition(state.clone()).unwrap())
+                .unwrap(),
             state,
             observations: Mutex::new(None),
         }
@@ -361,8 +362,8 @@ impl sdk::Factory for CoordinationFreeFactory {
     fn describe(
         &self,
         _request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
-        Ok(drasi_plugin_sdk::ComponentDescription::undeclared())
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
+        Ok(drasi_plugin_sdk::contracts::ComponentDescription::undeclared())
     }
     /// The flag declares coordination without a progress mode: a
     /// contradiction refused when the plugin is defined.
@@ -409,10 +410,10 @@ fn coordination_free_definition(supported: bool) -> anyhow::Result<sdk::PluginDe
         vec![GraphChangeCodec::schema()],
     )
 }
-fn coordination_free_export() -> &'static sdk::ExportedPlugin {
-    static EXPORT: OnceLock<sdk::ExportedPlugin> = OnceLock::new();
+fn coordination_free_export() -> &'static sdk::__host::ExportedPlugin {
+    static EXPORT: OnceLock<sdk::__host::ExportedPlugin> = OnceLock::new();
     EXPORT.get_or_init(|| {
-        sdk::ExportedPlugin::new(coordination_free_definition(false).unwrap()).unwrap()
+        sdk::__host::ExportedPlugin::new(coordination_free_definition(false).unwrap()).unwrap()
     })
 }
 unsafe extern "C" fn coordination_free_metadata() -> *const abi::Metadata {

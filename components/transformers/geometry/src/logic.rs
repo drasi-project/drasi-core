@@ -17,7 +17,10 @@ use drasi_core_types::models::SourceChange;
 use drasi_plugin_sdk::{
     transformer::{self, HostState, Observations, Phase, TransformerLogic},
     update_planning::{ensure_same_component, inputs_changed},
-    ApplyUpdateRequest, CreateRequest, HostProcessingContext, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::CreateRequest,
+    wire::UpdateRequest,
+    HostProcessingContext,
 };
 
 use crate::{

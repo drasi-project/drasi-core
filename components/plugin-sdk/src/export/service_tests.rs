@@ -54,7 +54,10 @@ struct ShapedFactory {
 }
 
 impl crate::UpdatePlanner for ShapedFactory {
-    fn assess(&self, _: &crate::UpdateRequest) -> anyhow::Result<crate::lifecycle::Assessment> {
+    fn assess(
+        &self,
+        _: &crate::wire::UpdateRequest,
+    ) -> anyhow::Result<crate::lifecycle::Assessment> {
         anyhow::bail!("not assessed in these tests")
     }
 }
@@ -122,8 +125,8 @@ impl Factory for ShapedFactory {
     fn describe(
         &self,
         _: &crate::wire::DescribeRequest,
-    ) -> anyhow::Result<crate::ComponentDescription> {
-        Ok(crate::ComponentDescription::undeclared())
+    ) -> anyhow::Result<crate::contracts::ComponentDescription> {
+        Ok(crate::contracts::ComponentDescription::undeclared())
     }
     fn update_planner(&self) -> Option<&dyn crate::UpdatePlanner> {
         self.shape
@@ -280,7 +283,7 @@ fn a_claimed_factory_implementation_that_is_missing_is_refused_when_defined() {
     );
     let error = refusal(Shape {
         capabilities: crate::Capabilities {
-            update_modes: vec![crate::ComponentUpdateMode::Recreate],
+            update_modes: vec![crate::contracts::ComponentUpdateMode::Recreate],
             ..Default::default()
         },
         ..described()
@@ -471,7 +474,7 @@ fn create(
         implementation: metadata.implementation,
         configuration_version: 1,
         configuration: serde_json::json!({}),
-        scope: Some(crate::Scope {
+        scope: Some(crate::wire::Scope {
             instance_id: "instance".into(),
             graph_id: "graph".into(),
             generation: 1,

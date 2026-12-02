@@ -117,7 +117,7 @@ fn bootstrap_provider(
     bootstrap: &plugins::PluginBootstrapFactory,
     query: ComponentId,
     configuration: Value,
-    scope: drasi_plugin_sdk::Scope,
+    scope: drasi_plugin_sdk::wire::Scope,
     owner: Option<Arc<QuerySourceProgress>>,
 ) -> Result<Arc<plugins::PluginBootstrapProxy>> {
     if !bootstrap.requires_source_bootstrap() {
@@ -227,7 +227,7 @@ async fn create_reaction(
         .create_delivery_reaction(
             id,
             configuration,
-            drasi_plugin_sdk::Scope {
+            drasi_plugin_sdk::wire::Scope {
                 instance_id: "plugin-mssql".into(),
                 graph_id: ComponentBatch::GRAPH_ID.into(),
                 generation: 1,
@@ -557,7 +557,7 @@ async fn subscribed_graph(dynamic: bool) -> Result<()> {
 async fn unpaired_subscriber_is_refused_alone(dynamic: bool) -> Result<()> {
     let plugins = plugins(dynamic)?;
     let settings = unreachable_settings();
-    let scope = drasi_plugin_sdk::Scope {
+    let scope = drasi_plugin_sdk::wire::Scope {
         instance_id: "plugin-mssql-unpaired".into(),
         graph_id: ComponentBatch::GRAPH_ID.into(),
         generation: 1,

@@ -29,10 +29,10 @@ use anyhow::{Context, Result};
 use config::SourceConfig;
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, ActivationCredentialContext, ActivationCredentialEndpoint, Capabilities,
-    Component, ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata,
-    HostServices, HostSourceProgress, PluginDefinition, ServiceBindings,
-    SourceBootstrapCoordination, UpdatePlanner, UpdateRequest,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, ActivationCredentialContext,
+    ActivationCredentialEndpoint, Capabilities, Component, ControlSender, CreatedComponent,
+    Factory, FactoryMetadata, HostServices, HostSourceProgress, PluginDefinition, ServiceBindings,
+    SourceBootstrapCoordination, UpdatePlanner,
 };
 use std::sync::Arc;
 
@@ -120,7 +120,7 @@ impl Factory for MsSqlChangesFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         coordinator::declare(
             request,
             description(
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn factory_metadata_constructs_without_database_io() -> Result<()> {
-        drasi_plugin_sdk::ExportedPlugin::new(plugin()?)?;
+        drasi_plugin_sdk::__host::ExportedPlugin::new(plugin()?)?;
         #[cfg(feature = "dynamic-plugin")]
         assert!(!drasi_plugin_metadata().is_null());
         let metadata = MsSqlChangesFactory.metadata();

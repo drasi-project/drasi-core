@@ -7,11 +7,11 @@
 
 use drasi_contracts::ImplementationIdentity;
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     config::Schema,
     io_runtime::{io_workers_variable, IO_WORKERS_VARIABLE},
-    metadata::ProviderFactoryMetadata,
-    ExportedPlugin, PluginDefinition, ProviderCategory, ProviderCreateRequest, ProviderFactory,
-    SecretStore, SecretStoreFactory,
+    PluginDefinition, ProviderCategory, ProviderCreateRequest, ProviderFactory,
+    ProviderFactoryMetadata, SecretStore, SecretStoreFactory,
 };
 use std::{num::NonZeroUsize, sync::Arc};
 

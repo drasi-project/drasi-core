@@ -17,7 +17,7 @@ use drasi_lib::{
         TelemetrySettings, TraceContextV1,
     },
 };
-use drasi_plugin_sdk::{abi, transport, wire};
+use drasi_plugin_sdk::{__host::transport, abi, wire};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
 use serde_json::{json, Value};

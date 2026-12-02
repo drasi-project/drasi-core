@@ -17,7 +17,10 @@ use drasi_plugin_sdk::{
         ApplyContext, ApplyError, Assessment, DisposeContext, LifecycleError, LifecycleResult,
         PauseContext, ResumeContext, StartContext, StopContext, UpdateBoundary,
     },
-    ApplyUpdateRequest, PluginComponent, PluginManagement, PluginTransformer, Scope, UpdateRequest,
+    wire::ApplyUpdateRequest,
+    wire::Scope,
+    wire::UpdateRequest,
+    PluginComponent, PluginManagement, PluginTransformer,
 };
 use std::{
     collections::{HashMap, VecDeque},

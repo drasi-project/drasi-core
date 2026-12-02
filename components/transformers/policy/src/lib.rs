@@ -20,8 +20,9 @@ use config::PolicyConfig;
 
 use drasi_contracts::{ComponentUpdateMode, GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
-    lifecycle::Assessment, Capabilities, Component, ControlSender, CreateRequest, CreatedComponent,
-    Factory, FactoryMetadata, PluginDefinition, ServiceBindings, UpdatePlanner, UpdateRequest,
+    lifecycle::Assessment, wire::CreateRequest, wire::UpdateRequest, Capabilities, Component,
+    ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition, ServiceBindings,
+    UpdatePlanner,
 };
 use std::sync::Arc;
 
@@ -54,7 +55,7 @@ impl Factory for PolicyTransformerFactory {
     fn describe(
         &self,
         request: &drasi_plugin_sdk::wire::DescribeRequest,
-    ) -> anyhow::Result<drasi_plugin_sdk::ComponentDescription> {
+    ) -> anyhow::Result<drasi_plugin_sdk::contracts::ComponentDescription> {
         Ok(request.volatile_transformer())
     }
 

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 mod execution_context_common;
-use drasi_plugin_sdk::{abi, transport, ExportedPlugin};
+use drasi_plugin_sdk::{__host::transport, __host::ExportedPlugin, abi};
 use std::sync::OnceLock;
 
 fn exported() -> &'static ExportedPlugin {

@@ -8,10 +8,10 @@ use drasi_contracts::{
 };
 use drasi_contracts::{ComponentRole, ImplementationIdentity};
 use drasi_plugin_sdk::{
+    __host::ExportedPlugin,
     lifecycle::{
         DisposeContext, InitializeContext, PauseContext, ResumeContext, StartContext, StopContext,
     },
-    ExportedPlugin,
 };
 use serde_json::{json, Value};
 use std::time::Duration;

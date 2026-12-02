@@ -291,7 +291,7 @@ async fn unstarted_query(path: &Path, options: QueryOptions) -> Result<Query> {
             // AutoReset rebuilds from the bound bootstrap provider.
             "bootstrap": options.recovery == QueryRecoveryPolicy::AutoReset,
         }),
-        drasi_plugin_sdk::Scope {
+        drasi_plugin_sdk::wire::Scope {
             instance_id: "query-graph".into(),
             graph_id: "query-graph".into(),
             generation: 1,

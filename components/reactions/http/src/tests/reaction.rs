@@ -12,7 +12,7 @@ use drasi_plugin_sdk::testing::{
     update_request, ReactionConformance, ReactionProbe,
 };
 use drasi_plugin_sdk::{
-    ApplyUpdateRequest, DeliveryReactionMode, ExportedPlugin, Factory, PluginReaction,
+    __host::ExportedPlugin, wire::ApplyUpdateRequest, DeliveryReactionMode, Factory, PluginReaction,
 };
 use serde_json::{json, Value};
 use std::time::Instant;

@@ -4,72 +4,145 @@
 //! The Drasi plugin SDK. See the crate README for the ownership, scheduling
 //! and capability contracts.
 
-pub use drasi_contracts::{
-    BootstrapCoordination, ComponentDescription, ComponentUpdateData, ComponentUpdateMode,
-    ComponentUpdatePlan, DeliveryFailure, DeliveryFailureClass, DeliveryGuarantee,
-    DependencyCapabilities, DependencyRequirement, DurabilityRequirement, InputDelivery,
-    OutputDescription, PermanentFailurePolicy, PortFormatAlternative, PortFormatCatalogue,
-    ProgressPersistence, ReactionBatching, ResourceCapabilities, ResourceDurability,
-};
+/// The shared contracts every plugin uses: envelopes, codecs, identities,
+/// descriptions, delivery and the worker primitives, re-exported so a
+/// plugin depends on this SDK alone.
+pub use drasi_contracts as contracts;
+/// The shared graph and result values (elements, variable values,
+/// provider descriptions), re-exported so a plugin depends on this SDK alone.
+pub use drasi_core_types as types;
 pub use drasi_plugin_abi as abi;
 /// The facade plugins write diagnostics and operator output through; see
 /// [`diagnostics`].
 pub use log;
 /// Shared scoped telemetry APIs for static and components.
 pub mod telemetry {
+    pub use crate::telemetry_bridge::plugin_telemetry_losses;
     pub use drasi_contracts::telemetry::facade::*;
     pub use drasi_contracts::telemetry::*;
     pub use metrics::{Counter, Gauge, Histogram, Recorder};
 }
-pub mod activation_credentials;
-pub mod admission;
-pub mod bootstrap;
-pub mod bootstrap_coordination;
+mod activation_credentials;
+mod admission;
+mod bootstrap;
+mod bootstrap_coordination;
 mod bounded_bootstrap;
 mod component;
-pub mod component_state;
+mod component_state;
 pub mod config;
 mod control;
-pub mod delivery_reaction;
+mod definition;
+mod delivery_reaction;
 pub mod diagnostics;
 mod export;
-pub mod identity;
-pub mod info;
+mod identity;
+mod info;
 pub mod input_position;
 pub mod io_runtime;
 pub mod lifecycle;
-pub mod metadata;
+mod metadata;
 pub mod output_reads;
-pub mod output_snapshots;
+mod output_snapshots;
 mod port_formats;
-pub mod processing;
-pub mod progress;
-pub mod providers;
+pub mod prelude;
+mod processing;
+mod progress;
+mod providers;
 pub mod query_telemetry;
-pub mod query_transport;
-pub mod scheduling;
-pub mod secret_store;
-#[doc(hidden)]
-pub mod telemetry_bridge;
+mod query_transport;
+mod scheduling;
+mod secret_store;
+mod telemetry_bridge;
 mod telemetry_capture;
-pub mod telemetry_transport;
+mod telemetry_transport;
 #[cfg(feature = "test-support")]
 pub mod testing;
-pub mod timing_transport;
+mod timing_transport;
 mod transaction;
 pub mod transformer;
-pub mod transport;
+mod transport;
 pub mod update_planning;
 pub mod wire;
+
+/// Host SDK internals: the ABI marshalling, the telemetry and timing wire
+/// forms and the Host side of the Host services, by SDK module. Not plugin
+/// API; the Host SDK and `export_plugin!` use it.
+#[doc(hidden)]
+pub mod __host {
+    pub mod transport {
+        pub use crate::transport::*;
+    }
+    pub mod query_transport {
+        pub use crate::query_transport::*;
+    }
+    pub mod telemetry_transport {
+        pub use crate::telemetry_transport::*;
+    }
+    pub mod timing_transport {
+        pub use crate::timing_transport::*;
+    }
+    pub mod telemetry_bridge {
+        pub use crate::telemetry_bridge::*;
+    }
+    pub mod processing {
+        pub use crate::processing::{
+            index_error_from_failure, index_error_to_failure, AtomicStateInfo,
+            InputProgressDecision, ProcessingResetInfo, ProcessingStateInfo,
+        };
+    }
+    pub mod activation_credentials {
+        pub use crate::activation_credentials::*;
+    }
+    pub mod admission {
+        pub use crate::admission::*;
+    }
+    pub mod bootstrap {
+        pub use crate::bootstrap::*;
+    }
+    pub mod bootstrap_coordination {
+        pub use crate::bootstrap_coordination::*;
+    }
+    pub mod component_state {
+        pub use crate::component_state::*;
+    }
+    pub mod delivery_reaction {
+        pub use crate::delivery_reaction::*;
+    }
+    pub mod identity {
+        pub use crate::identity::*;
+    }
+    pub mod info {
+        pub use crate::info::*;
+    }
+    pub mod metadata {
+        pub use crate::metadata::*;
+    }
+    pub mod output_snapshots {
+        pub use crate::output_snapshots::*;
+    }
+    pub mod progress {
+        pub use crate::progress::*;
+    }
+    pub mod providers {
+        pub use crate::providers::*;
+    }
+    pub mod scheduling {
+        pub use crate::scheduling::*;
+    }
+    pub mod secret_store {
+        pub use crate::secret_store::*;
+    }
+    pub use crate::export::ExportedPlugin;
+}
 
 pub use activation_credentials::ActivationCredentialContext;
 pub use admission::{AdmissionError, AdmissionErrorKind, HostAdmission};
 pub use bootstrap::{
-    BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory, BootstrapFactoryMetadata,
-    BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol, BootstrapSession,
-    DurableBootstrapProvider, ElementIdentity, ElementNamespace, PairedBootstrapFactory,
-    PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource, SourceBootstrapOpen,
-    SubscriberScope,
+    validate_subscriber_scope, BootstrapCompletionKind, BootstrapCreateRequest, BootstrapFactory,
+    BootstrapFactoryMetadata, BootstrapLabels, BootstrapOutputDescription, BootstrapProtocol,
+    BootstrapSession, DurableBootstrapProvider, ElementIdentity, ElementNamespace,
+    PairedBootstrapFactory, PluginBootstrapProvider, QuiescentBootstrapProvider, ServedSource,
+    SourceBootstrapOpen, SubscriberScope,
 };
 pub use bootstrap_coordination::{
     ensure_coordinated_request, CoordinatorDescription, LiveStartProvider, PairedBootstrapProvider,
@@ -87,20 +160,20 @@ pub use control::{
     ControlDirection, ControlMessage, ControlNotification, ControlSender, ControlTarget,
     PluginControlHandler, SendControl,
 };
+pub use definition::{
+    ActivationCredentialEndpoint, Component, CreatedComponent, Factory, PluginDefinition,
+    ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
+};
 pub use delivery_reaction::{
     DeliveryReactionMode, PluginDeliveryReaction, PluginTransactionalDeliveryReaction,
 };
-pub use export::{
-    ActivationCredentialEndpoint, Component, CreatedComponent, ExportedPlugin, Factory,
-    PluginDefinition, ServiceBindings, SourceBootstrapCoordination, UpdatePlanner,
-};
 pub use identity::{
-    CredentialError, CredentialErrorKind, CredentialRequest, CredentialService, Credentials,
-    IdentityProvider, IdentityProviderFactory,
+    property as credential_property, CredentialError, CredentialErrorKind, CredentialRequest,
+    CredentialService, Credentials, IdentityProvider, IdentityProviderFactory,
 };
 pub use info::{BuildInfo, FactoryPresentation, FactoryReference, PluginInfo, Presentation};
 pub use metadata::{
-    Capabilities, FactoryMetadata, HostServices, PluginMetadata, ProviderCategory,
+    implementation, Capabilities, FactoryMetadata, HostServices, PluginMetadata, ProviderCategory,
     ProviderFactoryMetadata,
 };
 pub use output_snapshots::{
@@ -116,10 +189,6 @@ pub use providers::{
 pub use scheduling::HostScheduling;
 pub use secret_store::{SecretStore, SecretStoreFactory, SecretValue};
 pub use transaction::{HostTransactionContext, TransactionalComponent};
-pub use wire::{
-    ApplyUpdateRequest, CreateRequest, DisposeRequest, LifecycleRequest, Scope, UpdateDirective,
-    UpdateRequest,
-};
 
 /// Export only under a plugin crate's `dynamic-plugin` feature. The expression is
 /// evaluated once and must return `anyhow::Result<PluginDefinition>`. It must be
@@ -131,14 +200,15 @@ macro_rules! export_plugin {
         #[used]
         static __DRASI_PLUGIN_ABI_VERSION_MARKER: [u8; $crate::abi::ABI_VERSION_MARKER.len()] =
             $crate::abi::ABI_VERSION_MARKER;
-        fn __drasi_plugin_export() -> &'static std::result::Result<$crate::ExportedPlugin, String> {
+        fn __drasi_plugin_export(
+        ) -> &'static std::result::Result<$crate::__host::ExportedPlugin, String> {
             static EXPORT: std::sync::OnceLock<
-                std::result::Result<$crate::ExportedPlugin, String>,
+                std::result::Result<$crate::__host::ExportedPlugin, String>,
             > = std::sync::OnceLock::new();
             EXPORT.get_or_init(|| {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     ($definition)
-                        .and_then($crate::ExportedPlugin::new)
+                        .and_then($crate::__host::ExportedPlugin::new)
                         .map_err(|error| format!("{error:#}"))
                 }))
                 .unwrap_or_else(|_| Err("plugin definition panicked".into()))
@@ -160,7 +230,7 @@ macro_rules! export_plugin {
             table: *const $crate::abi::logging::HostLoggerV1,
             out: *mut $crate::abi::logging::PluginLoggerV1,
         ) -> $crate::abi::Status {
-            $crate::transport::status_boundary(|| unsafe {
+            $crate::__host::transport::status_boundary(|| unsafe {
                 $crate::diagnostics::install_host_logger(table, out)
             })
         }
@@ -168,9 +238,9 @@ macro_rules! export_plugin {
         pub unsafe extern "C" fn drasi_plugin_entry(
             out: *mut $crate::abi::PluginHandle,
         ) -> $crate::abi::Status {
-            $crate::transport::status_boundary(|| match __drasi_plugin_export() {
+            $crate::__host::transport::status_boundary(|| match __drasi_plugin_export() {
                 Ok(export) => unsafe { export.entry(out) },
-                Err(error) => Err($crate::transport::Failure::failed(error.clone())),
+                Err(error) => Err($crate::__host::transport::Failure::failed(error.clone())),
             })
         }
     };
@@ -184,7 +254,7 @@ macro_rules! __export_extensions {
     () => {};
     (telemetry_v2: $symbol:ident => $table:ty $(, $($rest:tt)*)?) => {
         $crate::__export_extensions!(@entry telemetry_v2 $symbol $table {
-            if let Err(error) = $crate::telemetry_bridge::initialize_plugin_logging() {
+            if let Err(error) = $crate::__host::telemetry_bridge::initialize_plugin_logging() {
                 // Logging itself failed to start, so standard error is the only channel.
                 eprintln!("telemetry initialization failed: {error}");
                 return std::ptr::null();

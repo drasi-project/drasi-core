@@ -16,7 +16,7 @@ use drasi_core_types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
 use drasi_plugin_sdk::testing::contexts;
-use drasi_plugin_sdk::{lifecycle::LifecycleErrorKind, Scope};
+use drasi_plugin_sdk::{lifecycle::LifecycleErrorKind, wire::Scope};
 use serde::Deserialize;
 use serde_json::json;
 use std::{

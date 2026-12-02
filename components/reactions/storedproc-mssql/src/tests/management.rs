@@ -6,7 +6,8 @@ use crate::{management::FIELD_BOUNDARIES, MsSqlStoredProcFactory};
 use drasi_plugin_sdk::{
     lifecycle::{Assessment, StopMode, UpdateBoundary},
     testing::{contexts, update_request},
-    ApplyUpdateRequest, Factory, PluginComponent,
+    wire::ApplyUpdateRequest,
+    Factory, PluginComponent,
 };
 
 fn changed(field: &str, value: Value) -> Value {
@@ -56,7 +57,7 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
         (&mut moved.proposed, "elsewhere"),
     ] {
         request.inputs = inputs();
-        request.scope = Some(drasi_plugin_sdk::Scope {
+        request.scope = Some(drasi_plugin_sdk::wire::Scope {
             instance_id: "instance".into(),
             graph_id: graph.into(),
             generation: 1,
@@ -91,12 +92,12 @@ fn update_rules_are_the_ones_every_stored_procedure_reaction_shares() -> Result<
             current.clone(),
         );
         recreate.inputs = inputs();
-        recreate.scope = Some(drasi_plugin_sdk::Scope {
+        recreate.scope = Some(drasi_plugin_sdk::wire::Scope {
             instance_id: "instance".into(),
             graph_id: GRAPH.into(),
             generation: 1,
         });
-        recreate.update_directive = Some(drasi_plugin_sdk::UpdateDirective {
+        recreate.update_directive = Some(drasi_plugin_sdk::wire::UpdateDirective {
             operation_id: "update-1".into(),
             plan: drasi_contracts::ComponentUpdatePlan {
                 mode: drasi_contracts::ComponentUpdateMode::Recreate,
