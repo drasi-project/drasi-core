@@ -7,8 +7,9 @@ contains no component implementation, plugin export or registered factory.
 
 | Module | Feature | Contents |
 |---|---|---|
-| `config` | always (items gated by feature) | `SecretString` (always; `drasi_contracts::SecretString`); listener security settings (`SecuritySettings`, `IngressSecurity`, `TlsMaterial`, `RateLimit`) and secure defaults (`listener`); `IngressConfig` and `ingress_options` (`ingress`); sink helpers: reserved headers, `delivery_id`, `sanitize` (sink features) |
-| `security` | `listener` | Constant-time bearer-token `Authenticator` (case-insensitive scheme), with HMAC request signatures for webhook routes (`request-signatures`, enabled by `http-source`), per-client `RateLimiter`, TLS server configuration (rustls, ring) |
+| `config` | always (items gated by feature) | `SecretString` (always; `drasi_contracts::SecretString`); the listener settings shared by every listening component (`ListenerSettings`: address, connection limit, header deadline, tokens, rate limit and TLS, flattened into each configuration; its exposure rule, update boundaries and field declarations), the security settings built from them (`SecuritySettings`, `IngressSecurity`, `TlsMaterial`, `RateLimit`) and secure defaults (`listener`); `IngressConfig` and `ingress_options` (`ingress`); sink helpers: reserved headers, `delivery_id`, `sanitize` (sink features) |
+| `gate` | `listener` | `RequestGate`, the pause gate of a listener: Pause refuses new gated requests and returns once those inside have ended; used by the source ingress and the SSE sink |
+| `security` | `listener` | Constant-time bearer-token `Authenticator` (case-insensitive scheme; `authorize_token` for a token sent outside the header), with HMAC request signatures for webhook routes (`request-signatures`, enabled by `http-source`), per-client `RateLimiter`, TLS server configuration (rustls, ring) |
 | `http_client` | `http-client` (enabled by `http-sink`) | The outbound HTTP client of the HTTP sink and the HTTP bootstrap provider: reqwest on rustls (ring) with the bundled Mozilla roots plus a `ClientTls`, same-origin redirects up to a limit and an HTTP version (`http1`, `http2`, `auto`) |
 | `server` | `listener` | The shared HTTP listener: TLS, connection cap, header-read timeout, graceful drain; used by the HTTP source and the SSE sink |
 | `grpc_incoming` | `grpc-listener` | The connection-limited, TLS-capable incoming stream for tonic servers (HTTP/2 preface deadline, concurrent handshakes); used by the gRPC and OTel sources |
@@ -20,8 +21,9 @@ contains no component implementation, plugin export or registered factory.
 | `batching` | sink and `ingress` features | The one adaptive batching configuration (`AdaptiveBatchSettings`, the published `adaptive` object), its validator and the sink host-batching policy |
 | `client_tls` | `client-tls` (enabled by the sink features) | `ClientTls`, the one client TLS settings type of every outbound connection (database sources and sinks, HTTP and gRPC sinks): the `tlsCaPem`, `tlsClientCertificatePem` and secret `tlsClientPrivateKeyPem` fields, one 256 KiB limit per PEM value, one validation and the field declarations; and rustls client connections for database protocols (PostgreSQL, MySQL): the explicit ring provider, the system trust store plus configured CAs, full (the default), chain-only or no server verification, and PKCS#8, PKCS#1 or SEC1 client keys |
 
-Each component owns its configuration type, defaults and validation, and builds
-an `IngressConfig` from it. `http-source`, `grpc-source`, `http-sink` and
+Each component owns its configuration type, defaults and validation, flattens
+`ListenerSettings` into it when it listens, and builds an `IngressConfig` from
+it when it admits source data. `http-source`, `grpc-source`, `http-sink` and
 `grpc-sink` select the transport helpers; `listener` provides the shared
 server for components that serve clients. The default feature set has no
 HTTP or gRPC dependencies.
