@@ -73,12 +73,11 @@ impl Mode {
     }
 
     /// The constraint on the `middleware` array that the factory publishes.
-    pub fn constraint(self) -> ConfigurationConstraint {
+    pub fn constraint(self) -> anyhow::Result<ConfigurationConstraint> {
         ConfigurationConstraint::try_new(json!({
             "type": "array",
             "items": self.declaration_schema(),
         }))
-        .expect("constant middleware declaration schema")
     }
 
     /// The `stream`, `middleware` and `pipeline` options, in that order.
@@ -101,7 +100,7 @@ impl Mode {
                     self.kinds().join(", ")
                 ),
             )
-            .constraint(self.constraint()),
+            .try_constraint(self.constraint()),
             Field::new(
                 "pipeline",
                 ValueType::Array,
@@ -109,10 +108,9 @@ impl Mode {
                 "Ordered middleware names to apply; every name must refer to a declaration. \
                  An empty pipeline passes its input through unchanged.",
             )
-            .constraint(
-                ConfigurationConstraint::try_new(json!({"type": "array", "items": name_schema()}))
-                    .expect("constant pipeline schema"),
-            ),
+            .try_constraint(ConfigurationConstraint::try_new(
+                json!({"type": "array", "items": name_schema()}),
+            )),
         ]
     }
 }
@@ -135,8 +133,7 @@ impl Pipeline {
         middleware: &[SourceMiddlewareConfig],
         pipeline: &[String],
     ) -> Result<Self> {
-        let declaration = ConfigurationConstraint::try_new(mode.declaration_schema())
-            .expect("constant middleware declaration schema");
+        let declaration = ConfigurationConstraint::try_new(mode.declaration_schema())?;
         let factories = stateless_middleware_factories();
         let mut built: BTreeMap<&str, Arc<dyn StatelessMiddleware>> = BTreeMap::new();
         for config in middleware {

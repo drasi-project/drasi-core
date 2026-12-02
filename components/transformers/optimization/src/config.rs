@@ -691,7 +691,7 @@ impl OptimizationConfig {
                 false,
                 "Relative slack when fixing an earlier objective at its optimum in later lexicographic phases.",
             )
-            .constraint(constraint(json!({"type": "number", "minimum": 0})))
+            .try_constraint(constraint(json!({"type": "number", "minimum": 0})))
             .default(default_tolerance()),
             Field::new(
                 "statusLabel",
@@ -699,7 +699,7 @@ impl OptimizationConfig {
                 false,
                 "Label of the status element.",
             )
-            .constraint(constraint(json!({"type": "string", "minLength": 1})))
+            .try_constraint(constraint(json!({"type": "string", "minLength": 1})))
             .default(DEFAULT_STATUS_LABEL),
             Field::new(
                 "scenarioLabel",
@@ -707,7 +707,7 @@ impl OptimizationConfig {
                 false,
                 "Label of scenario elements.",
             )
-            .constraint(constraint(json!({"type": "string", "minLength": 1})))
+            .try_constraint(constraint(json!({"type": "string", "minLength": 1})))
             .default(DEFAULT_SCENARIO_LABEL),
             Field::new(
                 "sets",
@@ -715,21 +715,21 @@ impl OptimizationConfig {
                 true,
                 "Ordered index sets: {name, label?, namespace?, where?, key?} selects input records; {name, from, expand: {count, index}, where?} expands an earlier set.",
             )
-            .constraint(array()),
+            .try_constraint(array()),
             Field::new(
                 "variables",
                 Array,
                 true,
                 "Variable families {name, type: binary|integer|continuous, over?, where?, lower?, upper?, output?}. Without over, a single scalar variable.",
             )
-            .constraint(array()),
+            .try_constraint(array()),
             Field::new(
                 "constraints",
                 Array,
                 false,
                 "Linear constraints {name, forEach? | groupBy?, where?, terms, op: <=|>=|==, rhs}.",
             )
-            .constraint(array())
+            .try_constraint(array())
             .default(json!([])),
             Field::new(
                 "objectives",
@@ -737,7 +737,7 @@ impl OptimizationConfig {
                 false,
                 "Lexicographic objectives {name, sense: minimize|maximize, terms}. Empty solves for feasibility only.",
             )
-            .constraint(array())
+            .try_constraint(array())
             .default(json!([])),
             Field::new(
                 "scenarios",
@@ -745,7 +745,7 @@ impl OptimizationConfig {
                 false,
                 "What-if analyses {name, set, property, removeFrom?, removeProperty?, optimize?}: one re-solve per distinct value with matching members removed.",
             )
-            .constraint(array())
+            .try_constraint(array())
             .default(json!([])),
             Field::new(
                 "provenance",
@@ -753,14 +753,13 @@ impl OptimizationConfig {
                 false,
                 "{set, properties?}: copies the set's first member (all non-$ properties, or the listed ones) onto the status and scenario elements as provenance.",
             )
-            .constraint(constraint(json!({"type": "object"}))),
+            .try_constraint(constraint(json!({"type": "object"}))),
         ])
     }
 }
 
-fn constraint(schema: Value) -> ConfigurationConstraint {
+fn constraint(schema: Value) -> anyhow::Result<ConfigurationConstraint> {
     ConfigurationConstraint::try_new(schema)
-        .unwrap_or_else(|error| unreachable!("constant optimization schema: {error}"))
 }
 
 fn validate_name(kind: &str, name: &str) -> Result<()> {

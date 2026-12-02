@@ -210,7 +210,7 @@ impl LogReactionConfig {
                 false,
                 "Templates per output: route name to {added?, updated?, deleted?}, each {template: string}. A route name is an output alias, or its last dotted segment ('orders' matches 'east.orders'); per operation, the full alias wins, then the last segment, then defaultTemplate. Every route must select at least one incoming output.",
             )
-            .constraint(constraint(json!({
+            .try_constraint(constraint(json!({
                 "type": "object",
                 "propertyNames": {"minLength": 1},
                 "additionalProperties": operation_templates_schema(),
@@ -222,7 +222,7 @@ impl LogReactionConfig {
                 false,
                 "Templates {added?, updated?, deleted?}, each {template: string}, for operations that the output's route does not define.",
             )
-            .constraint(constraint(operation_templates_schema()))
+            .try_constraint(constraint(operation_templates_schema()))
             .default_description("none: such changes use `format`"),
             Field::new(
                 "format",
@@ -253,7 +253,7 @@ impl LogReactionConfig {
                 false,
                 "Target of each log record when output is 'log'.",
             )
-            .constraint(constraint(json!({"type": "string", "minLength": 1})))
+            .try_constraint(constraint(json!({"type": "string", "minLength": 1})))
             .default(DEFAULT_TARGET),
             Field::new(
                 "output",
@@ -297,7 +297,6 @@ fn operation_templates_schema() -> Value {
     })
 }
 
-fn constraint(schema: Value) -> ConfigurationConstraint {
+fn constraint(schema: Value) -> anyhow::Result<ConfigurationConstraint> {
     ConfigurationConstraint::try_new(schema)
-        .unwrap_or_else(|error| unreachable!("constant log reaction schema: {error}"))
 }
