@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **421 source files**; **1627 named types**. Source fingerprint: `fnv1a64:e58fac7d38d1b096`.
+Generated from **415 source files**; **1628 named types**. Source fingerprint: `fnv1a64:d43c71dbe41e806c`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
@@ -408,26 +408,26 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_contracts::component_update::ComponentUpdatePlan` — struct; [source](../../components/contracts/src/component_update.rs#L34).
 - `drasi_contracts::configuration_constraint::ConfigurationConstraint` — struct; [source](../../components/contracts/src/configuration_constraint.rs#L12).
 - `drasi_contracts::configuration_constraint::ConfigurationPosition` — struct; [source](../../components/contracts/src/configuration_constraint.rs#L198).
-- `drasi_contracts::data::ChangeOperation` — enum; [source](../../components/contracts/src/data.rs#L435).
-- `drasi_contracts::data::ChangeSet` — struct; [source](../../components/contracts/src/data.rs#L476).
-- `drasi_contracts::data::ChangeSetId` — struct; [source](../../components/contracts/src/data.rs#L124).
-- `drasi_contracts::data::ChangeSetRef` — type alias; [source](../../components/contracts/src/data.rs#L473).
-- `drasi_contracts::data::EnvelopeId` — struct; [source](../../components/contracts/src/data.rs#L128).
+- `drasi_contracts::data::ChangeOperation` — enum; [source](../../components/contracts/src/data.rs#L447).
+- `drasi_contracts::data::ChangeSet` — struct; [source](../../components/contracts/src/data.rs#L488).
+- `drasi_contracts::data::ChangeSetId` — struct; [source](../../components/contracts/src/data.rs#L136).
+- `drasi_contracts::data::ChangeSetRef` — type alias; [source](../../components/contracts/src/data.rs#L485).
+- `drasi_contracts::data::EnvelopeId` — struct; [source](../../components/contracts/src/data.rs#L140).
 - `drasi_contracts::data::PortId` — struct; [source](../../components/contracts/src/data.rs#L83).
-- `drasi_contracts::data::Record` — struct; [source](../../components/contracts/src/data.rs#L370).
-- `drasi_contracts::data::RecordId` — struct; [source](../../components/contracts/src/data.rs#L120).
-- `drasi_contracts::data::RecordImage` — enum; [source](../../components/contracts/src/data.rs#L261).
-- `drasi_contracts::data::RecordReference` — struct; [source](../../components/contracts/src/data.rs#L319).
-- `drasi_contracts::data::RecordValidationError` — struct; [source](../../components/contracts/src/data.rs#L272).
-- `drasi_contracts::data::RecordValidator` — trait; [source](../../components/contracts/src/data.rs#L297).
+- `drasi_contracts::data::Record` — struct; [source](../../components/contracts/src/data.rs#L382).
+- `drasi_contracts::data::RecordId` — struct; [source](../../components/contracts/src/data.rs#L132).
+- `drasi_contracts::data::RecordImage` — enum; [source](../../components/contracts/src/data.rs#L273).
+- `drasi_contracts::data::RecordReference` — struct; [source](../../components/contracts/src/data.rs#L331).
+- `drasi_contracts::data::RecordValidationError` — struct; [source](../../components/contracts/src/data.rs#L284).
+- `drasi_contracts::data::RecordValidator` — trait; [source](../../components/contracts/src/data.rs#L309).
 - `drasi_contracts::data::ResourceId` — struct; [source](../../components/contracts/src/data.rs#L84).
-- `drasi_contracts::data::Schema` — struct; [source](../../components/contracts/src/data.rs#L350).
-- `drasi_contracts::data::SchemaDescriptor` — struct; [source](../../components/contracts/src/data.rs#L161).
-- `drasi_contracts::data::SchemaFingerprint` — struct; [source](../../components/contracts/src/data.rs#L150).
+- `drasi_contracts::data::Schema` — struct; [source](../../components/contracts/src/data.rs#L362).
+- `drasi_contracts::data::SchemaDescriptor` — struct; [source](../../components/contracts/src/data.rs#L173).
+- `drasi_contracts::data::SchemaFingerprint` — struct; [source](../../components/contracts/src/data.rs#L162).
 - `drasi_contracts::data::SchemaId` — struct; [source](../../components/contracts/src/data.rs#L79).
-- `drasi_contracts::data::SchemaSpecification` — struct; [source](../../components/contracts/src/data.rs#L221).
-- `drasi_contracts::data::SchemaVersion` — struct; [source](../../components/contracts/src/data.rs#L133).
-- `drasi_contracts::data::UpdateSemantics` — enum; [source](../../components/contracts/src/data.rs#L428).
+- `drasi_contracts::data::SchemaSpecification` — struct; [source](../../components/contracts/src/data.rs#L233).
+- `drasi_contracts::data::SchemaVersion` — struct; [source](../../components/contracts/src/data.rs#L145).
+- `drasi_contracts::data::UpdateSemantics` — enum; [source](../../components/contracts/src/data.rs#L440).
 - `drasi_contracts::delivery::CursorEpoch` — enum; [source](../../components/contracts/src/delivery.rs#L54).
 - `drasi_contracts::delivery::DeliveryBatch` — struct; [source](../../components/contracts/src/delivery.rs#L425).
 - `drasi_contracts::delivery::DeliveryBatchIdentity` — struct; [source](../../components/contracts/src/delivery.rs#L151).
@@ -843,25 +843,26 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_core::evaluation::context::SideEffects` — enum; [source](../../core/src/evaluation/context.rs#L37).
 - `drasi_core::evaluation::expressions::ExpressionEvaluator` — struct; [source](../../core/src/evaluation/expressions/mod.rs#L45).
 - `drasi_core::evaluation::expressions::LogicalOperator` — enum; [source](../../core/src/evaluation/expressions/mod.rs#L50).
-- `drasi_core::evaluation::functions::AggregatingFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L77).
-- `drasi_core::evaluation::functions::ContextMutatorFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L107).
-- `drasi_core::evaluation::functions::Function` — enum; [source](../../core/src/evaluation/functions/mod.rs#L50).
-- `drasi_core::evaluation::functions::FunctionRegistry` — struct; [source](../../core/src/evaluation/functions/mod.rs#L116).
-- `drasi_core::evaluation::functions::LazyScalarFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L67).
-- `drasi_core::evaluation::functions::ScalarFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L57).
+- `drasi_core::evaluation::functions::AggregatingFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L84).
+- `drasi_core::evaluation::functions::ContextMutatorFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L114).
+- `drasi_core::evaluation::functions::Function` — enum; [source](../../core/src/evaluation/functions/mod.rs#L57).
+- `drasi_core::evaluation::functions::FunctionRegistry` — struct; [source](../../core/src/evaluation/functions/mod.rs#L123).
+- `drasi_core::evaluation::functions::LazyScalarFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L74).
+- `drasi_core::evaluation::functions::ScalarFunction` — trait; [source](../../core/src/evaluation/functions/mod.rs#L64).
 - `drasi_core::evaluation::functions::aggregation::Accumulator` — enum; [source](../../core/src/evaluation/functions/aggregation/mod.rs#L65).
 - `drasi_core::evaluation::functions::aggregation::RegisterAggregationFunctions` — trait; [source](../../core/src/evaluation/functions/aggregation/mod.rs#L42).
-- `drasi_core::evaluation::functions::aggregation::avg::Avg` — struct; [source](../../core/src/evaluation/functions/aggregation/avg.rs#L35).
-- `drasi_core::evaluation::functions::aggregation::collect::Collect` — struct; [source](../../core/src/evaluation/functions/aggregation/collect.rs#L31).
-- `drasi_core::evaluation::functions::aggregation::count::Count` — struct; [source](../../core/src/evaluation/functions/aggregation/count.rs#L32).
-- `drasi_core::evaluation::functions::aggregation::last::AggregatingLast` — struct; [source](../../core/src/evaluation/functions/aggregation/last.rs#L31).
+- `drasi_core::evaluation::functions::aggregation::avg::Avg` — struct; [source](../../core/src/evaluation/functions/aggregation/avg.rs#L32).
+- `drasi_core::evaluation::functions::aggregation::collect::Collect` — struct; [source](../../core/src/evaluation/functions/aggregation/collect.rs#L28).
+- `drasi_core::evaluation::functions::aggregation::count::Count` — struct; [source](../../core/src/evaluation/functions/aggregation/count.rs#L29).
+- `drasi_core::evaluation::functions::aggregation::extremum::Extremum` — struct; [source](../../core/src/evaluation/functions/aggregation/extremum.rs#L37).
+- `drasi_core::evaluation::functions::aggregation::extremum::Max` — struct; [source](../../core/src/evaluation/functions/aggregation/extremum.rs#L290).
+- `drasi_core::evaluation::functions::aggregation::extremum::Min` — struct; [source](../../core/src/evaluation/functions/aggregation/extremum.rs#L284).
+- `drasi_core::evaluation::functions::aggregation::last::AggregatingLast` — struct; [source](../../core/src/evaluation/functions/aggregation/last.rs#L27).
 - `drasi_core::evaluation::functions::aggregation::lazy_sorted_set::LazySortedSet` — struct; [source](../../core/src/evaluation/functions/aggregation/lazy_sorted_set.rs#L35).
 - `drasi_core::evaluation::functions::aggregation::lazy_sorted_set::SortedSetChangeLog` — type alias; [source](../../core/src/evaluation/functions/aggregation/lazy_sorted_set.rs#L33).
 - `drasi_core::evaluation::functions::aggregation::lazy_sorted_set::SortedSetEntryCount` — struct; [source](../../core/src/evaluation/functions/aggregation/lazy_sorted_set.rs#L27).
-- `drasi_core::evaluation::functions::aggregation::linear_gradient::LinearGradient` — struct; [source](../../core/src/evaluation/functions/aggregation/linear_gradient.rs#L34).
-- `drasi_core::evaluation::functions::aggregation::max::Max` — struct; [source](../../core/src/evaluation/functions/aggregation/max.rs#L40).
-- `drasi_core::evaluation::functions::aggregation::min::Min` — struct; [source](../../core/src/evaluation/functions/aggregation/min.rs#L38).
-- `drasi_core::evaluation::functions::aggregation::sum::Sum` — struct; [source](../../core/src/evaluation/functions/aggregation/sum.rs#L34).
+- `drasi_core::evaluation::functions::aggregation::linear_gradient::LinearGradient` — struct; [source](../../core/src/evaluation/functions/aggregation/linear_gradient.rs#L31).
+- `drasi_core::evaluation::functions::aggregation::sum::Sum` — struct; [source](../../core/src/evaluation/functions/aggregation/sum.rs#L33).
 - `drasi_core::evaluation::functions::context_mutators::RetainHistory` — struct; [source](../../core/src/evaluation/functions/context_mutators.rs#L22).
 - `drasi_core::evaluation::functions::cypher_scalar::char_length::CharLength` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/char_length.rs#L22).
 - `drasi_core::evaluation::functions::cypher_scalar::coalesce::Coalesce` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/coalesce.rs#L22).
@@ -872,11 +873,11 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_core::evaluation::functions::cypher_scalar::size::Size` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/size.rs#L22).
 - `drasi_core::evaluation::functions::cypher_scalar::timestamp::Timestamp` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/timestamp.rs#L22).
 - `drasi_core::evaluation::functions::cypher_scalar::to_boolean::ToBoolean` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_boolean.rs#L22).
-- `drasi_core::evaluation::functions::cypher_scalar::to_boolean::ToBooleanOrNull` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_boolean.rs#L67).
+- `drasi_core::evaluation::functions::cypher_scalar::to_boolean::ToBooleanOrNull` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_boolean.rs#L56).
 - `drasi_core::evaluation::functions::cypher_scalar::to_float::ToFloat` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_float.rs#L22).
-- `drasi_core::evaluation::functions::cypher_scalar::to_float::ToFloatOrNull` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_float.rs#L71).
+- `drasi_core::evaluation::functions::cypher_scalar::to_float::ToFloatOrNull` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_float.rs#L59).
 - `drasi_core::evaluation::functions::cypher_scalar::to_integer::ToInteger` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_integer.rs#L22).
-- `drasi_core::evaluation::functions::cypher_scalar::to_integer::ToIntegerOrNull` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_integer.rs#L78).
+- `drasi_core::evaluation::functions::cypher_scalar::to_integer::ToIntegerOrNull` — struct; [source](../../core/src/evaluation/functions/cypher_scalar/to_integer.rs#L67).
 - `drasi_core::evaluation::functions::drasi::max::DrasiMax` — struct; [source](../../core/src/evaluation/functions/drasi/max.rs#L22).
 - `drasi_core::evaluation::functions::drasi::min::DrasiMin` — struct; [source](../../core/src/evaluation/functions/drasi/min.rs#L22).
 - `drasi_core::evaluation::functions::drasi::stdevp::DrasiStdevP` — struct; [source](../../core/src/evaluation/functions/drasi/stdevp.rs#L22).
@@ -896,53 +897,53 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_core::evaluation::functions::list::index_of::IndexOf` — struct; [source](../../core/src/evaluation/functions/list/index_of.rs#L22).
 - `drasi_core::evaluation::functions::list::insert::Insert` — struct; [source](../../core/src/evaluation/functions/list/insert.rs#L22).
 - `drasi_core::evaluation::functions::list::range::Range` — struct; [source](../../core/src/evaluation/functions/list/range.rs#L22).
-- `drasi_core::evaluation::functions::list::reduce::Reduce` — struct; [source](../../core/src/evaluation/functions/list/reduce.rs#L28).
+- `drasi_core::evaluation::functions::list::reduce::Reduce` — struct; [source](../../core/src/evaluation/functions/list/reduce.rs#L26).
 - `drasi_core::evaluation::functions::list::tail::Tail` — struct; [source](../../core/src/evaluation/functions/list/tail.rs#L22).
-- `drasi_core::evaluation::functions::metadata::ChangeDateTime` — struct; [source](../../core/src/evaluation/functions/metadata.rs#L53).
+- `drasi_core::evaluation::functions::metadata::ChangeDateTime` — struct; [source](../../core/src/evaluation/functions/metadata.rs#L47).
 - `drasi_core::evaluation::functions::metadata::ElementId` — struct; [source](../../core/src/evaluation/functions/metadata.rs#L24).
-- `drasi_core::evaluation::functions::numeric::abs::Abs` — struct; [source](../../core/src/evaluation/functions/numeric/abs.rs#L23).
-- `drasi_core::evaluation::functions::numeric::ceil::Ceil` — struct; [source](../../core/src/evaluation/functions/numeric/ceil.rs#L23).
-- `drasi_core::evaluation::functions::numeric::floor::Floor` — struct; [source](../../core/src/evaluation/functions/numeric/floor.rs#L23).
-- `drasi_core::evaluation::functions::numeric::numeric_round::Round` — struct; [source](../../core/src/evaluation/functions/numeric/numeric_round.rs#L27).
-- `drasi_core::evaluation::functions::numeric::random::Rand` — struct; [source](../../core/src/evaluation/functions/numeric/random.rs#L24).
+- `drasi_core::evaluation::functions::numeric::Ceil` — struct; [source](../../core/src/evaluation/functions/numeric/mod.rs#L30).
+- `drasi_core::evaluation::functions::numeric::Floor` — struct; [source](../../core/src/evaluation/functions/numeric/mod.rs#L35).
+- `drasi_core::evaluation::functions::numeric::abs::Abs` — struct; [source](../../core/src/evaluation/functions/numeric/abs.rs#L22).
+- `drasi_core::evaluation::functions::numeric::numeric_round::Round` — struct; [source](../../core/src/evaluation/functions/numeric/numeric_round.rs#L26).
+- `drasi_core::evaluation::functions::numeric::random::Rand` — struct; [source](../../core/src/evaluation/functions/numeric/random.rs#L23).
 - `drasi_core::evaluation::functions::numeric::sign::Sign` — struct; [source](../../core/src/evaluation/functions/numeric/sign.rs#L22).
 - `drasi_core::evaluation::functions::past::GetVersionByTimestamp` — struct; [source](../../core/src/evaluation/functions/past/mod.rs#L53).
-- `drasi_core::evaluation::functions::past::GetVersionsByTimeRange` — struct; [source](../../core/src/evaluation/functions/past/mod.rs#L126).
+- `drasi_core::evaluation::functions::past::GetVersionsByTimeRange` — struct; [source](../../core/src/evaluation/functions/past/mod.rs#L107).
 - `drasi_core::evaluation::functions::past::RegisterPastFunctions` — trait; [source](../../core/src/evaluation/functions/past/mod.rs#L31).
-- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::Between` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L224).
+- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::Between` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L164).
 - `drasi_core::evaluation::functions::temporal_duration::temporal_duration::DurationFunc` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L30).
-- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::InDays` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L860).
-- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::InMonths` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L707).
-- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::InSeconds` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L908).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::Clock` — enum; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L1316).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::ClockFunction` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L1330).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::ClockResult` — enum; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L1322).
+- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::InDays` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L743).
+- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::InMonths` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L596).
+- `drasi_core::evaluation::functions::temporal_duration::temporal_duration::InSeconds` — struct; [source](../../core/src/evaluation/functions/temporal_duration/temporal_duration.rs#L780).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::Clock` — enum; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L1083).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::ClockFunction` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L1097).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::ClockResult` — enum; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L1089).
 - `drasi_core::evaluation::functions::temporal_instant::temporal_instant::Date` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L35).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::DateTime` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L523).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::LocalDateTime` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L191).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::LocalTime` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L114).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::Time` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L354).
-- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::Truncate` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L978).
-- `drasi_core::evaluation::functions::text::text::LTrim` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L106).
-- `drasi_core::evaluation::functions::text::text::Left` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L195).
-- `drasi_core::evaluation::functions::text::text::RTrim` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L134).
-- `drasi_core::evaluation::functions::text::text::RandomUUID` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L658).
-- `drasi_core::evaluation::functions::text::text::Replace` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L312).
-- `drasi_core::evaluation::functions::text::text::Reverse` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L162).
-- `drasi_core::evaluation::functions::text::text::Right` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L253).
-- `drasi_core::evaluation::functions::text::text::Split` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L361).
-- `drasi_core::evaluation::functions::text::text::Substring` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L434).
-- `drasi_core::evaluation::functions::text::text::ToLower` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L50).
-- `drasi_core::evaluation::functions::text::text::ToString` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L569).
-- `drasi_core::evaluation::functions::text::text::ToStringOrNull` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L612).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::DateTime` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L428).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::LocalDateTime` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L161).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::LocalTime` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L99).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::Time` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L288).
+- `drasi_core::evaluation::functions::temporal_instant::temporal_instant::Truncate` — struct; [source](../../core/src/evaluation/functions/temporal_instant/temporal_instant.rs#L841).
+- `drasi_core::evaluation::functions::text::text::LTrim` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L88).
+- `drasi_core::evaluation::functions::text::text::Left` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L159).
+- `drasi_core::evaluation::functions::text::text::RTrim` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L110).
+- `drasi_core::evaluation::functions::text::text::RandomUUID` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L508).
+- `drasi_core::evaluation::functions::text::text::Replace` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L242).
+- `drasi_core::evaluation::functions::text::text::Reverse` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L132).
+- `drasi_core::evaluation::functions::text::text::Right` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L200).
+- `drasi_core::evaluation::functions::text::text::Split` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L283).
+- `drasi_core::evaluation::functions::text::text::Substring` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L342).
+- `drasi_core::evaluation::functions::text::text::ToLower` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L44).
+- `drasi_core::evaluation::functions::text::text::ToString` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L435).
+- `drasi_core::evaluation::functions::text::text::ToStringOrNull` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L470).
 - `drasi_core::evaluation::functions::text::text::ToUpper` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L22).
-- `drasi_core::evaluation::functions::text::text::Trim` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L78).
-- `drasi_core::evaluation::functions::trigonometric::cos::Cos` — struct; [source](../../core/src/evaluation/functions/trigonometric/cos.rs#L23).
-- `drasi_core::evaluation::functions::trigonometric::degrees::Degrees` — struct; [source](../../core/src/evaluation/functions/trigonometric/degrees.rs#L23).
+- `drasi_core::evaluation::functions::text::text::Trim` — struct; [source](../../core/src/evaluation/functions/text/text.rs#L66).
+- `drasi_core::evaluation::functions::trigonometric::Cos` — struct; [source](../../core/src/evaluation/functions/trigonometric/mod.rs#L24).
+- `drasi_core::evaluation::functions::trigonometric::Degrees` — struct; [source](../../core/src/evaluation/functions/trigonometric/mod.rs#L39).
+- `drasi_core::evaluation::functions::trigonometric::Radians` — struct; [source](../../core/src/evaluation/functions/trigonometric/mod.rs#L44).
+- `drasi_core::evaluation::functions::trigonometric::Sin` — struct; [source](../../core/src/evaluation/functions/trigonometric/mod.rs#L29).
+- `drasi_core::evaluation::functions::trigonometric::Tan` — struct; [source](../../core/src/evaluation/functions/trigonometric/mod.rs#L34).
 - `drasi_core::evaluation::functions::trigonometric::pi::Pi` — struct; [source](../../core/src/evaluation/functions/trigonometric/pi.rs#L23).
-- `drasi_core::evaluation::functions::trigonometric::radians::Radians` — struct; [source](../../core/src/evaluation/functions/trigonometric/radians.rs#L23).
-- `drasi_core::evaluation::functions::trigonometric::sin::Sin` — struct; [source](../../core/src/evaluation/functions/trigonometric/sin.rs#L23).
-- `drasi_core::evaluation::functions::trigonometric::tan::Tan` — struct; [source](../../core/src/evaluation/functions/trigonometric/tan.rs#L23).
 - `drasi_core::evaluation::instant_query_clock::InstantQueryClock` — struct; [source](../../core/src/evaluation/instant_query_clock.rs#L17).
 - `drasi_core::evaluation::parts::QueryPartEvaluator` — struct; [source](../../core/src/evaluation/parts/mod.rs#L57).
 - `drasi_core::hashing::fnv::FnvHasher` — struct; [source](../../core/src/hashing/fnv.rs#L12).
@@ -1000,7 +1001,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_core_types::data_value::DataValueError` — enum; [source](../../core-types/src/data_value.rs#L40).
 - `drasi_core_types::evaluation::EvaluationError` — enum; [source](../../core-types/src/evaluation/mod.rs#L18).
 - `drasi_core_types::evaluation::FunctionError` — struct; [source](../../core-types/src/evaluation/mod.rs#L51).
-- `drasi_core_types::evaluation::FunctionEvaluationError` — enum; [source](../../core-types/src/evaluation/mod.rs#L63).
+- `drasi_core_types::evaluation::FunctionEvaluationError` — enum; [source](../../core-types/src/evaluation/mod.rs#L109).
 - `drasi_core_types::evaluation::variable_value::ListRange` — struct; [source](../../core-types/src/evaluation/variable_value/mod.rs#L87).
 - `drasi_core_types::evaluation::variable_value::RangeBound` — enum; [source](../../core-types/src/evaluation/variable_value/mod.rs#L99).
 - `drasi_core_types::evaluation::variable_value::VariableValue` — enum; [source](../../core-types/src/evaluation/variable_value/mod.rs#L33).
@@ -1132,7 +1133,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::instance::GraphSlot` — struct; [source](../../lib/src/computation/instance.rs#L163).
 - `drasi_lib::computation::instance::InstanceGraph` — struct; [source](../../lib/src/computation/instance.rs#L607).
 - `drasi_lib::computation::instance::InstanceLifecycle` — struct; [source](../../lib/src/computation/instance.rs#L597).
-- `drasi_lib::computation::instance::PendingComponents` — struct; [source](../../lib/src/computation/instance.rs#L912).
+- `drasi_lib::computation::instance::PendingComponents` — struct; [source](../../lib/src/computation/instance.rs#L933).
 - `drasi_lib::computation::instance::RejectedComputations` — struct; [source](../../lib/src/computation/instance.rs#L103).
 - `drasi_lib::computation::instance::StartupCancellation` — struct; [source](../../lib/src/computation/instance.rs#L667).
 - `drasi_lib::computation::instance_ops::InstanceConfigurationSnapshot` — struct; [source](../../lib/src/computation/instance_ops.rs#L19).
@@ -1212,7 +1213,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::composite_bootstrap::StateRecord` — struct; [source](../../lib/src/computation/v1/composite_bootstrap.rs#L54).
 - `drasi_lib::computation::v1::composite_bootstrap::StateScope` — enum; [source](../../lib/src/computation/v1/composite_bootstrap.rs#L109).
 - `drasi_lib::computation::v1::consumer_recovery::CheckpointRecord` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L214).
-- `drasi_lib::computation::v1::consumer_recovery::CheckpointedSink` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L992).
+- `drasi_lib::computation::v1::consumer_recovery::CheckpointedSink` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L983).
 - `drasi_lib::computation::v1::consumer_recovery::ConsumerCheckpoint` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L64).
 - `drasi_lib::computation::v1::consumer_recovery::ConsumerProgressResource` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L429).
 - `drasi_lib::computation::v1::consumer_recovery::ConsumerProgressStore` — trait; [source](../../lib/src/computation/v1/consumer_recovery.rs#L34).
@@ -1222,7 +1223,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::consumer_recovery::ConsumerRecoveryPolicy` — enum; [source](../../lib/src/computation/v1/consumer_recovery.rs#L438).
 - `drasi_lib::computation::v1::consumer_recovery::IndexConsumerProgress` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L221).
 - `drasi_lib::computation::v1::consumer_recovery::MemoryConsumerProgress` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L157).
-- `drasi_lib::computation::v1::consumer_recovery::QueryReplayFactory` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L1329).
+- `drasi_lib::computation::v1::consumer_recovery::QueryReplayFactory` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L1320).
 - `drasi_lib::computation::v1::consumer_recovery::QueryReplayTransformer` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L551).
 - `drasi_lib::computation::v1::consumer_recovery::QueryResultsResource` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L430).
 - `drasi_lib::computation::v1::consumer_recovery::ReplayWakeup` — struct; [source](../../lib/src/computation/v1/consumer_recovery.rs#L518).
@@ -1453,7 +1454,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::inspection::ComputationInspection` — struct; [source](../../lib/src/computation/v1/inspection.rs#L27).
 - `drasi_lib::computation::v1::inspection::ComputationInspectionResource` — struct; [source](../../lib/src/computation/v1/inspection.rs#L159).
 - `drasi_lib::computation::v1::inspection::ComputationInspector` — struct; [source](../../lib/src/computation/v1/inspection.rs#L60).
-- `drasi_lib::computation::v1::inspection::ComputationTopologyFactory` — struct; [source](../../lib/src/computation/v1/inspection.rs#L699).
+- `drasi_lib::computation::v1::inspection::ComputationTopologyFactory` — struct; [source](../../lib/src/computation/v1/inspection.rs#L666).
 - `drasi_lib::computation::v1::inspection::ComputationTopologySource` — struct; [source](../../lib/src/computation/v1/inspection.rs#L161).
 - `drasi_lib::computation::v1::inspection::History` — struct; [source](../../lib/src/computation/v1/inspection.rs#L44).
 - `drasi_lib::computation::v1::inspection::InspectionState` — struct; [source](../../lib/src/computation/v1/inspection.rs#L48).
@@ -1512,7 +1513,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::lifecycle::StopReport` — struct; [source](../../lib/src/computation/v1/lifecycle.rs#L720).
 - `drasi_lib::computation::v1::middleware::MiddlewareTransformer` — struct; [source](../../lib/src/computation/v1/middleware.rs#L257).
 - `drasi_lib::computation::v1::middleware::MiddlewareTransformerDefinition` — struct; [source](../../lib/src/computation/v1/middleware.rs#L64).
-- `drasi_lib::computation::v1::middleware::MiddlewareTransformerFactory` — struct; [source](../../lib/src/computation/v1/middleware.rs#L731).
+- `drasi_lib::computation::v1::middleware::MiddlewareTransformerFactory` — struct; [source](../../lib/src/computation/v1/middleware.rs#L702).
 - `drasi_lib::computation::v1::middleware::PendingWakeup` — struct; [source](../../lib/src/computation/v1/middleware.rs#L191).
 - `drasi_lib::computation::v1::middleware::ProcessingGuard` — struct; [source](../../lib/src/computation/v1/middleware.rs#L174).
 - `drasi_lib::computation::v1::middleware_recovery::Configuration` — struct; [source](../../lib/src/computation/v1/middleware_recovery.rs#L66).
@@ -1659,7 +1660,7 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::query_construction::QueryFactoryNotRegistered` — struct; [source](../../lib/src/computation/v1/query_construction.rs#L11).
 - `drasi_lib::computation::v1::query_scheduling::QueryControlWakeup` — struct; [source](../../lib/src/computation/v1/query_scheduling.rs#L171); conditional: `cfg (feature = "test-support")`.
 - `drasi_lib::computation::v1::query_scheduling::QueryScheduledSource` — struct; [source](../../lib/src/computation/v1/query_scheduling.rs#L186).
-- `drasi_lib::computation::v1::query_scheduling::QueryScheduledSourceFactory` — struct; [source](../../lib/src/computation/v1/query_scheduling.rs#L351).
+- `drasi_lib::computation::v1::query_scheduling::QueryScheduledSourceFactory` — struct; [source](../../lib/src/computation/v1/query_scheduling.rs#L317).
 - `drasi_lib::computation::v1::query_scheduling::QuerySchedulingObservation` — struct; [source](../../lib/src/computation/v1/query_scheduling.rs#L134).
 - `drasi_lib::computation::v1::query_scheduling::QuerySchedulingResource` — struct; [source](../../lib/src/computation/v1/query_scheduling.rs#L28).
 - `drasi_lib::computation::v1::query_scheduling::QuerySchedulingSession` — struct; [source](../../lib/src/computation/v1/query_scheduling.rs#L127).
@@ -1757,17 +1758,17 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::computation::v1::time_merge::storage::StorageState` — struct; [source](../../lib/src/computation/v1/time_merge/storage.rs#L12).
 - `drasi_lib::computation::v1::transaction_state::StepElements` — struct; [source](../../lib/src/computation/v1/transaction_state.rs#L238).
 - `drasi_lib::computation::v1::transaction_state::TransactionContext` — struct; [source](../../lib/src/computation/v1/transaction_state.rs#L68).
-- `drasi_lib::computation::v1::transaction_transformer::<local@1109>::Configuration` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L1109).
+- `drasi_lib::computation::v1::transaction_transformer::<local@1080>::Configuration` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L1080).
 - `drasi_lib::computation::v1::transaction_transformer::LinearTransaction` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L367).
 - `drasi_lib::computation::v1::transaction_transformer::Prepared` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L197).
 - `drasi_lib::computation::v1::transaction_transformer::RunGuard` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L350).
 - `drasi_lib::computation::v1::transaction_transformer::Step` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L189).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionStepDefinition` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L59).
-- `drasi_lib::computation::v1::transaction_transformer::TransactionTransformer` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L779).
+- `drasi_lib::computation::v1::transaction_transformer::TransactionTransformer` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L750).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionTransformerDefinition` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L145).
-- `drasi_lib::computation::v1::transaction_transformer::TransactionTransformerFactory` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L916).
+- `drasi_lib::computation::v1::transaction_transformer::TransactionTransformerFactory` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L887).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionWakeup` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L319).
-- `drasi_lib::computation::v1::transaction_transformer::TransactionalMiddlewareFactory` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L1095).
+- `drasi_lib::computation::v1::transaction_transformer::TransactionalMiddlewareFactory` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L1066).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionalTransformer` — trait; [source](../../lib/src/computation/v1/transaction_transformer.rs#L36).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionalTransformerFactory` — trait; [source](../../lib/src/computation/v1/transaction_transformer.rs#L68).
 - `drasi_lib::computation::v1::transaction_transformer::TransactionalTransformerRegistry` — struct; [source](../../lib/src/computation/v1/transaction_transformer.rs#L80).
@@ -1949,13 +1950,13 @@ Names below are definition-site paths, not duplicate public re-export paths. Blo
 - `drasi_lib::query_results::SnapshotResponse` — struct; [source](../../lib/src/query_results.rs#L132).
 - `drasi_lib::query_results::SnapshotStream` — struct; [source](../../lib/src/query_results.rs#L234).
 - `drasi_lib::state_guard::StateGuard` — struct; [source](../../lib/src/state_guard.rs#L24).
-- `drasi_lib::test_support::ControlInner` — struct; [source](../../lib/src/test_support.rs#L58); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::ControlState` — struct; [source](../../lib/src/test_support.rs#L68); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::DrainReport` — struct; [source](../../lib/src/test_support.rs#L29); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::FailureObserver` — struct; [source](../../lib/src/test_support.rs#L272); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::PendingRequest` — struct; [source](../../lib/src/test_support.rs#L267); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::QueryTestControl` — struct; [source](../../lib/src/test_support.rs#L48); conditional: `cfg (feature = "test-support")`.
-- `drasi_lib::test_support::QueryTestSession` — struct; [source](../../lib/src/test_support.rs#L321); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::ControlInner` — struct; [source](../../lib/src/test_support.rs#L63); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::ControlState` — struct; [source](../../lib/src/test_support.rs#L73); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::DrainReport` — struct; [source](../../lib/src/test_support.rs#L34); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::FailureObserver` — struct; [source](../../lib/src/test_support.rs#L277); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::PendingRequest` — struct; [source](../../lib/src/test_support.rs#L272); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::QueryTestControl` — struct; [source](../../lib/src/test_support.rs#L53); conditional: `cfg (feature = "test-support")`.
+- `drasi_lib::test_support::QueryTestSession` — struct; [source](../../lib/src/test_support.rs#L326); conditional: `cfg (feature = "test-support")`.
 - `drasi_query_common::configuration::QueryExecutionSettingsExt` — trait; [source](../../components/query-common/src/configuration.rs#L42).
 - `drasi_query_common::configuration::QueryInputScopes` — type alias; [source](../../components/query-common/src/configuration.rs#L125).
 - `drasi_query_common::definition::ContinuousQueryDefinition` — struct; [source](../../components/query-common/src/definition.rs#L23).
@@ -1988,7 +1989,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::component_state` | 75 | 3 |
 | `drasi_contracts::component_update` | 21 | 3 |
 | `drasi_contracts::configuration_constraint` | 277 | 2 |
-| `drasi_contracts::data` | 491 | 20 |
+| `drasi_contracts::data` | 499 | 20 |
 | `drasi_contracts::delivery` | 436 | 9 |
 | `drasi_contracts::delivery_failure` | 92 | 3 |
 | `drasi_contracts::description` | 698 | 25 |
@@ -2027,7 +2028,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_contracts::query_recovery` | 100 | 8 |
 | `drasi_contracts::reconnect` | 204 | 5 |
 | `drasi_contracts::scheduling` | 181 | 9 |
-| `drasi_contracts::secret` | 17 | 1 |
+| `drasi_contracts::secret` | 30 | 1 |
 | `drasi_contracts::snapshot` | 8 | 1 |
 | `drasi_contracts::snapshot_consumer` | 6 | 1 |
 | `drasi_contracts::source_failure` | 53 | 1 |
@@ -2058,7 +2059,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_core::computation::io_scope` | 190 | 6 |
 | `drasi_core::computation::observation` | 46 | 3 |
 | `drasi_core::computation::operation` | 369 | 4 |
-| `drasi_core::computation::query_adapter` | 451 | 3 |
+| `drasi_core::computation::query_adapter` | 407 | 3 |
 | `drasi_core::computation::scoped_index` | 312 | 1 |
 | `drasi_core::computation::scoped_index::output` | 302 | 0 |
 | `drasi_core::computation::transaction` | 45 | 2 |
@@ -2066,74 +2067,67 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_core::evaluation` | 12 | 0 |
 | `drasi_core::evaluation::context` | 157 | 3 |
 | `drasi_core::evaluation::expressions` | 2197 | 2 |
-| `drasi_core::evaluation::functions` | 130 | 6 |
-| `drasi_core::evaluation::functions::aggregation` | 47 | 2 |
-| `drasi_core::evaluation::functions::aggregation::avg` | 246 | 1 |
-| `drasi_core::evaluation::functions::aggregation::collect` | 108 | 1 |
-| `drasi_core::evaluation::functions::aggregation::count` | 107 | 1 |
-| `drasi_core::evaluation::functions::aggregation::last` | 106 | 1 |
+| `drasi_core::evaluation::functions` | 134 | 6 |
+| `drasi_core::evaluation::functions::aggregation` | 45 | 2 |
+| `drasi_core::evaluation::functions::aggregation::avg` | 178 | 1 |
+| `drasi_core::evaluation::functions::aggregation::collect` | 84 | 1 |
+| `drasi_core::evaluation::functions::aggregation::count` | 87 | 1 |
+| `drasi_core::evaluation::functions::aggregation::extremum` | 247 | 3 |
+| `drasi_core::evaluation::functions::aggregation::last` | 76 | 1 |
 | `drasi_core::evaluation::functions::aggregation::lazy_sorted_set` | 102 | 3 |
-| `drasi_core::evaluation::functions::aggregation::linear_gradient` | 233 | 1 |
-| `drasi_core::evaluation::functions::aggregation::max` | 527 | 1 |
-| `drasi_core::evaluation::functions::aggregation::min` | 517 | 1 |
-| `drasi_core::evaluation::functions::aggregation::sum` | 271 | 1 |
+| `drasi_core::evaluation::functions::aggregation::linear_gradient` | 199 | 1 |
+| `drasi_core::evaluation::functions::aggregation::sum` | 140 | 1 |
 | `drasi_core::evaluation::functions::context_mutators` | 21 | 1 |
 | `drasi_core::evaluation::functions::cypher_scalar` | 22 | 0 |
-| `drasi_core::evaluation::functions::cypher_scalar::char_length` | 31 | 1 |
+| `drasi_core::evaluation::functions::cypher_scalar::char_length` | 25 | 1 |
 | `drasi_core::evaluation::functions::cypher_scalar::coalesce` | 23 | 1 |
-| `drasi_core::evaluation::functions::cypher_scalar::head` | 36 | 1 |
-| `drasi_core::evaluation::functions::cypher_scalar::is_empty` | 33 | 1 |
-| `drasi_core::evaluation::functions::cypher_scalar::last` | 36 | 1 |
-| `drasi_core::evaluation::functions::cypher_scalar::null_if` | 28 | 1 |
-| `drasi_core::evaluation::functions::cypher_scalar::size` | 32 | 1 |
-| `drasi_core::evaluation::functions::cypher_scalar::timestamp` | 40 | 1 |
-| `drasi_core::evaluation::functions::cypher_scalar::to_boolean` | 87 | 2 |
-| `drasi_core::evaluation::functions::cypher_scalar::to_float` | 96 | 2 |
-| `drasi_core::evaluation::functions::cypher_scalar::to_integer` | 110 | 2 |
+| `drasi_core::evaluation::functions::cypher_scalar::head` | 30 | 1 |
+| `drasi_core::evaluation::functions::cypher_scalar::is_empty` | 27 | 1 |
+| `drasi_core::evaluation::functions::cypher_scalar::last` | 30 | 1 |
+| `drasi_core::evaluation::functions::cypher_scalar::null_if` | 25 | 1 |
+| `drasi_core::evaluation::functions::cypher_scalar::size` | 26 | 1 |
+| `drasi_core::evaluation::functions::cypher_scalar::timestamp` | 34 | 1 |
+| `drasi_core::evaluation::functions::cypher_scalar::to_boolean` | 68 | 2 |
+| `drasi_core::evaluation::functions::cypher_scalar::to_float` | 75 | 2 |
+| `drasi_core::evaluation::functions::cypher_scalar::to_integer` | 91 | 2 |
 | `drasi_core::evaluation::functions::drasi` | 6 | 0 |
-| `drasi_core::evaluation::functions::drasi::max` | 53 | 1 |
-| `drasi_core::evaluation::functions::drasi::min` | 53 | 1 |
-| `drasi_core::evaluation::functions::drasi::stdevp` | 81 | 1 |
+| `drasi_core::evaluation::functions::drasi::max` | 47 | 1 |
+| `drasi_core::evaluation::functions::drasi::min` | 47 | 1 |
+| `drasi_core::evaluation::functions::drasi::stdevp` | 66 | 1 |
 | `drasi_core::evaluation::functions::future` | 88 | 1 |
 | `drasi_core::evaluation::functions::future::awaiting` | 23 | 1 |
-| `drasi_core::evaluation::functions::future::future_element` | 107 | 1 |
-| `drasi_core::evaluation::functions::future::previous_distinct_value` | 130 | 1 |
-| `drasi_core::evaluation::functions::future::previous_value` | 128 | 1 |
-| `drasi_core::evaluation::functions::future::sliding_window` | 194 | 1 |
+| `drasi_core::evaluation::functions::future::future_element` | 88 | 1 |
+| `drasi_core::evaluation::functions::future::previous_distinct_value` | 118 | 1 |
+| `drasi_core::evaluation::functions::future::previous_value` | 116 | 1 |
+| `drasi_core::evaluation::functions::future::sliding_window` | 176 | 1 |
 | `drasi_core::evaluation::functions::future::state_codec` | 348 | 2 |
-| `drasi_core::evaluation::functions::future::true_for` | 236 | 1 |
-| `drasi_core::evaluation::functions::future::true_later` | 101 | 1 |
-| `drasi_core::evaluation::functions::future::true_now_or_later` | 104 | 1 |
-| `drasi_core::evaluation::functions::future::true_until` | 131 | 1 |
+| `drasi_core::evaluation::functions::future::true_for` | 208 | 1 |
+| `drasi_core::evaluation::functions::future::true_later` | 82 | 1 |
+| `drasi_core::evaluation::functions::future::true_now_or_later` | 85 | 1 |
+| `drasi_core::evaluation::functions::future::true_until` | 112 | 1 |
 | `drasi_core::evaluation::functions::list` | 12 | 0 |
-| `drasi_core::evaluation::functions::list::distinct` | 41 | 1 |
-| `drasi_core::evaluation::functions::list::index_of` | 38 | 1 |
-| `drasi_core::evaluation::functions::list::insert` | 54 | 1 |
-| `drasi_core::evaluation::functions::list::range` | 117 | 1 |
-| `drasi_core::evaluation::functions::list::reduce` | 93 | 1 |
-| `drasi_core::evaluation::functions::list::tail` | 36 | 1 |
-| `drasi_core::evaluation::functions::metadata` | 67 | 2 |
-| `drasi_core::evaluation::functions::numeric` | 12 | 0 |
-| `drasi_core::evaluation::functions::numeric::abs` | 59 | 1 |
-| `drasi_core::evaluation::functions::numeric::ceil` | 69 | 1 |
-| `drasi_core::evaluation::functions::numeric::floor` | 71 | 1 |
-| `drasi_core::evaluation::functions::numeric::numeric_round` | 737 | 1 |
-| `drasi_core::evaluation::functions::numeric::random` | 35 | 1 |
-| `drasi_core::evaluation::functions::numeric::sign` | 73 | 1 |
-| `drasi_core::evaluation::functions::past` | 228 | 3 |
+| `drasi_core::evaluation::functions::list::distinct` | 35 | 1 |
+| `drasi_core::evaluation::functions::list::index_of` | 32 | 1 |
+| `drasi_core::evaluation::functions::list::insert` | 41 | 1 |
+| `drasi_core::evaluation::functions::list::range` | 74 | 1 |
+| `drasi_core::evaluation::functions::list::reduce` | 76 | 1 |
+| `drasi_core::evaluation::functions::list::tail` | 30 | 1 |
+| `drasi_core::evaluation::functions::metadata` | 55 | 2 |
+| `drasi_core::evaluation::functions::numeric` | 17 | 2 |
+| `drasi_core::evaluation::functions::numeric::abs` | 36 | 1 |
+| `drasi_core::evaluation::functions::numeric::numeric_round` | 377 | 1 |
+| `drasi_core::evaluation::functions::numeric::random` | 26 | 1 |
+| `drasi_core::evaluation::functions::numeric::sign` | 50 | 1 |
+| `drasi_core::evaluation::functions::past` | 174 | 3 |
 | `drasi_core::evaluation::functions::temporal_duration` | 6 | 0 |
-| `drasi_core::evaluation::functions::temporal_duration::temporal_duration` | 1090 | 5 |
+| `drasi_core::evaluation::functions::temporal_duration::temporal_duration` | 916 | 5 |
 | `drasi_core::evaluation::functions::temporal_instant` | 10 | 0 |
-| `drasi_core::evaluation::functions::temporal_instant::temporal_instant` | 2178 | 9 |
+| `drasi_core::evaluation::functions::temporal_instant::temporal_instant` | 1930 | 9 |
 | `drasi_core::evaluation::functions::text` | 1 | 0 |
-| `drasi_core::evaluation::functions::text::text` | 628 | 14 |
-| `drasi_core::evaluation::functions::trigonometric` | 12 | 0 |
-| `drasi_core::evaluation::functions::trigonometric::cos` | 71 | 1 |
-| `drasi_core::evaluation::functions::trigonometric::degrees` | 71 | 1 |
-| `drasi_core::evaluation::functions::trigonometric::pi` | 25 | 1 |
-| `drasi_core::evaluation::functions::trigonometric::radians` | 71 | 1 |
-| `drasi_core::evaluation::functions::trigonometric::sin` | 71 | 1 |
-| `drasi_core::evaluation::functions::trigonometric::tan` | 71 | 1 |
+| `drasi_core::evaluation::functions::text::text` | 475 | 14 |
+| `drasi_core::evaluation::functions::trigonometric` | 23 | 5 |
+| `drasi_core::evaluation::functions::trigonometric::pi` | 22 | 1 |
+| `drasi_core::evaluation::functions::unary_float` | 49 | 0 |
 | `drasi_core::evaluation::instant_query_clock` | 28 | 1 |
 | `drasi_core::evaluation::parts` | 757 | 1 |
 | `drasi_core::evaluation::temporal_constants` | 1 | 0 |
@@ -2172,7 +2166,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_core_types` | 12 | 0 |
 | `drasi_core_types::component_identity` | 180 | 4 |
 | `drasi_core_types::data_value` | 471 | 5 |
-| `drasi_core_types::evaluation` | 158 | 3 |
+| `drasi_core_types::evaluation` | 197 | 3 |
 | `drasi_core_types::evaluation::context` | 3 | 0 |
 | `drasi_core_types::evaluation::temporal_constants` | 31 | 0 |
 | `drasi_core_types::evaluation::variable_value` | 439 | 3 |
@@ -2218,7 +2212,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::application::bootstrap` | 155 | 2 |
 | `drasi_lib::application::handle` | 98 | 1 |
 | `drasi_lib::application::property_builder` | 46 | 1 |
-| `drasi_lib::application::reaction` | 264 | 5 |
+| `drasi_lib::application::reaction` | 256 | 5 |
 | `drasi_lib::application::source` | 209 | 3 |
 | `drasi_lib::builder` | 511 | 2 |
 | `drasi_lib::channels` | 5 | 0 |
@@ -2232,12 +2226,12 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation` | 6 | 0 |
 | `drasi_lib::computation::components` | 217 | 3 |
 | `drasi_lib::computation::creation` | 92 | 1 |
-| `drasi_lib::computation::instance` | 972 | 13 |
+| `drasi_lib::computation::instance` | 982 | 13 |
 | `drasi_lib::computation::instance_ops` | 424 | 1 |
 | `drasi_lib::computation::runtime` | 998 | 2 |
 | `drasi_lib::computation::runtime::configuration` | 354 | 0 |
 | `drasi_lib::computation::runtime::events` | 232 | 2 |
-| `drasi_lib::computation::runtime::graph_query` | 1243 | 4 |
+| `drasi_lib::computation::runtime::graph_query` | 1235 | 4 |
 | `drasi_lib::computation::runtime::inspection` | 872 | 0 |
 | `drasi_lib::computation::runtime::managed` | 368 | 2 |
 | `drasi_lib::computation::runtime::query_assembly` | 886 | 0 |
@@ -2252,7 +2246,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::component` | 170 | 10 |
 | `drasi_lib::computation::v1::component_state` | 241 | 3 |
 | `drasi_lib::computation::v1::composite_bootstrap` | 809 | 13 |
-| `drasi_lib::computation::v1::consumer_recovery` | 1371 | 15 |
+| `drasi_lib::computation::v1::consumer_recovery` | 1362 | 15 |
 | `drasi_lib::computation::v1::control` | 749 | 13 |
 | `drasi_lib::computation::v1::data` | 1 | 0 |
 | `drasi_lib::computation::v1::delivery` | 591 | 11 |
@@ -2285,12 +2279,12 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::graph::topology` | 906 | 8 |
 | `drasi_lib::computation::v1::graph_bootstrap` | 2279 | 22 |
 | `drasi_lib::computation::v1::graph_codec` | 4 | 0 |
-| `drasi_lib::computation::v1::hooks` | 234 | 7 |
-| `drasi_lib::computation::v1::inspection` | 732 | 8 |
+| `drasi_lib::computation::v1::hooks` | 251 | 7 |
+| `drasi_lib::computation::v1::inspection` | 703 | 8 |
 | `drasi_lib::computation::v1::inventory` | 139 | 6 |
 | `drasi_lib::computation::v1::journal_budget` | 66 | 2 |
 | `drasi_lib::computation::v1::lifecycle` | 855 | 44 |
-| `drasi_lib::computation::v1::middleware` | 943 | 5 |
+| `drasi_lib::computation::v1::middleware` | 917 | 5 |
 | `drasi_lib::computation::v1::middleware_recovery` | 929 | 9 |
 | `drasi_lib::computation::v1::ordered_heap` | 169 | 5 |
 | `drasi_lib::computation::v1::output_bindings` | 400 | 8 |
@@ -2320,7 +2314,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::query_configuration` | 111 | 2 |
 | `drasi_lib::computation::v1::query_construction` | 183 | 4 |
 | `drasi_lib::computation::v1::query_identity` | 1 | 0 |
-| `drasi_lib::computation::v1::query_scheduling` | 429 | 6 |
+| `drasi_lib::computation::v1::query_scheduling` | 398 | 6 |
 | `drasi_lib::computation::v1::ranked_pipe` | 438 | 10 |
 | `drasi_lib::computation::v1::recovery` | 240 | 10 |
 | `drasi_lib::computation::v1::retained_pipe` | 620 | 14 |
@@ -2331,12 +2325,12 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::computation::v1::state_transfer` | 206 | 6 |
 | `drasi_lib::computation::v1::state_transfer::file` | 216 | 3 |
 | `drasi_lib::computation::v1::state_transfer::lane` | 411 | 10 |
-| `drasi_lib::computation::v1::time_merge` | 957 | 13 |
+| `drasi_lib::computation::v1::time_merge` | 931 | 13 |
 | `drasi_lib::computation::v1::time_merge::factory` | 262 | 2 |
 | `drasi_lib::computation::v1::time_merge::recovery` | 390 | 1 |
 | `drasi_lib::computation::v1::time_merge::storage` | 148 | 4 |
 | `drasi_lib::computation::v1::transaction_state` | 304 | 2 |
-| `drasi_lib::computation::v1::transaction_transformer` | 1026 | 15 |
+| `drasi_lib::computation::v1::transaction_transformer` | 1000 | 15 |
 | `drasi_lib::config` | 15 | 0 |
 | `drasi_lib::config::input` | 139 | 3 |
 | `drasi_lib::config::recovery` | 8 | 1 |
@@ -2348,7 +2342,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::indexes::config` | 16 | 2 |
 | `drasi_lib::indexes::providers` | 86 | 2 |
 | `drasi_lib::inspection` | 350 | 1 |
-| `drasi_lib::lib_core` | 591 | 3 |
+| `drasi_lib::lib_core` | 603 | 3 |
 | `drasi_lib::lib_core_ops` | 5 | 0 |
 | `drasi_lib::lib_core_ops::graph_ops` | 68 | 0 |
 | `drasi_lib::lib_core_ops::metrics_ops` | 38 | 0 |
@@ -2360,7 +2354,7 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::management::declarations` | 64 | 0 |
 | `drasi_lib::management::memory` | 225 | 3 |
 | `drasi_lib::management::queries` | 127 | 2 |
-| `drasi_lib::management::runtime` | 1983 | 8 |
+| `drasi_lib::management::runtime` | 1978 | 8 |
 | `drasi_lib::management::runtime::prepare` | 744 | 0 |
 | `drasi_lib::management::runtime::update_planning` | 648 | 0 |
 | `drasi_lib::management::store` | 136 | 10 |
@@ -2387,11 +2381,12 @@ The interactive companion colors these same **exclusive** namespace totals. Chil
 | `drasi_lib::queries` | 10 | 0 |
 | `drasi_lib::queries::label_extractor` | 95 | 3 |
 | `drasi_lib::queries::manager` | 177 | 1 |
-| `drasi_lib::queries::traits` | 33 | 1 |
+| `drasi_lib::queries::traits` | 32 | 1 |
 | `drasi_lib::query_results` | 207 | 11 |
 | `drasi_lib::schema` | 1 | 0 |
 | `drasi_lib::state_guard` | 33 | 1 |
-| `drasi_lib::test_support` | 298 | 7 |
+| `drasi_lib::test_support` | 299 | 7 |
+| `drasi_lib::test_support::lifecycle_contexts` | 30 | 0 |
 | `drasi_lib::workers` | 1 | 0 |
 | `drasi_query_common` | 34 | 0 |
 | `drasi_query_common::configuration` | 160 | 2 |

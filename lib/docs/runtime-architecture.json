@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:e58fac7d38d1b096",
+  "source_fingerprint": "fnv1a64:d43c71dbe41e806c",
   "source_files": [
     "components/contracts/src/admission_messages.rs",
     "components/contracts/src/binary_codec.rs",
@@ -141,11 +141,10 @@
     "core/src/evaluation/functions/aggregation/avg.rs",
     "core/src/evaluation/functions/aggregation/collect.rs",
     "core/src/evaluation/functions/aggregation/count.rs",
+    "core/src/evaluation/functions/aggregation/extremum.rs",
     "core/src/evaluation/functions/aggregation/last.rs",
     "core/src/evaluation/functions/aggregation/lazy_sorted_set.rs",
     "core/src/evaluation/functions/aggregation/linear_gradient.rs",
-    "core/src/evaluation/functions/aggregation/max.rs",
-    "core/src/evaluation/functions/aggregation/min.rs",
     "core/src/evaluation/functions/aggregation/mod.rs",
     "core/src/evaluation/functions/aggregation/sum.rs",
     "core/src/evaluation/functions/context_mutators.rs",
@@ -186,8 +185,6 @@
     "core/src/evaluation/functions/metadata.rs",
     "core/src/evaluation/functions/mod.rs",
     "core/src/evaluation/functions/numeric/abs.rs",
-    "core/src/evaluation/functions/numeric/ceil.rs",
-    "core/src/evaluation/functions/numeric/floor.rs",
     "core/src/evaluation/functions/numeric/mod.rs",
     "core/src/evaluation/functions/numeric/numeric_round.rs",
     "core/src/evaluation/functions/numeric/random.rs",
@@ -199,13 +196,9 @@
     "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
     "core/src/evaluation/functions/text/mod.rs",
     "core/src/evaluation/functions/text/text.rs",
-    "core/src/evaluation/functions/trigonometric/cos.rs",
-    "core/src/evaluation/functions/trigonometric/degrees.rs",
     "core/src/evaluation/functions/trigonometric/mod.rs",
     "core/src/evaluation/functions/trigonometric/pi.rs",
-    "core/src/evaluation/functions/trigonometric/radians.rs",
-    "core/src/evaluation/functions/trigonometric/sin.rs",
-    "core/src/evaluation/functions/trigonometric/tan.rs",
+    "core/src/evaluation/functions/unary_float.rs",
     "core/src/evaluation/instant_query_clock.rs",
     "core/src/evaluation/mod.rs",
     "core/src/evaluation/parts/mod.rs",
@@ -422,6 +415,7 @@
     "lib/src/schema.rs",
     "lib/src/state_guard.rs",
     "lib/src/test_support.rs",
+    "lib/src/test_support/lifecycle_contexts.rs",
     "lib/src/workers.rs"
   ],
   "types": [
@@ -2439,70 +2433,70 @@
       "name": "drasi_contracts::data::ChangeOperation",
       "kind": "enum",
       "file": "components/contracts/src/data.rs",
-      "line": 435,
+      "line": 447,
       "condition": "",
       "fields": [
         {
           "name": "ordinal",
           "declaration": "u64",
           "variant": "Added",
-          "line": 440,
+          "line": 452,
           "condition": ""
         },
         {
           "name": "after",
           "declaration": "Record",
           "variant": "Added",
-          "line": 441,
+          "line": 453,
           "condition": ""
         },
         {
           "name": "ordinal",
           "declaration": "u64",
           "variant": "Updated",
-          "line": 444,
+          "line": 456,
           "condition": ""
         },
         {
           "name": "before",
           "declaration": "Option < Record >",
           "variant": "Updated",
-          "line": 445,
+          "line": 457,
           "condition": ""
         },
         {
           "name": "after",
           "declaration": "Record",
           "variant": "Updated",
-          "line": 446,
+          "line": 458,
           "condition": ""
         },
         {
           "name": "semantics",
           "declaration": "UpdateSemantics",
           "variant": "Updated",
-          "line": 447,
+          "line": 459,
           "condition": ""
         },
         {
           "name": "ordinal",
           "declaration": "u64",
           "variant": "Deleted",
-          "line": 450,
+          "line": 462,
           "condition": ""
         },
         {
           "name": "identity",
           "declaration": "RecordReference",
           "variant": "Deleted",
-          "line": 451,
+          "line": 463,
           "condition": ""
         },
         {
           "name": "before",
           "declaration": "Option < Record >",
           "variant": "Deleted",
-          "line": 452,
+          "line": 464,
           "condition": ""
         }
       ]
@@ -2511,28 +2505,28 @@
       "name": "drasi_contracts::data::ChangeSet",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 476,
+      "line": 488,
       "condition": "",
       "fields": [
         {
           "name": "id",
           "declaration": "ChangeSetId",
           "variant": "",
-          "line": 480,
+          "line": 492,
           "condition": ""
         },
         {
           "name": "schema",
           "declaration": "SchemaDescriptor",
           "variant": "",
-          "line": 481,
+          "line": 493,
           "condition": ""
         },
         {
           "name": "operations",
           "declaration": "Arc < [ChangeOperation] >",
           "variant": "",
-          "line": 482,
+          "line": 494,
           "condition": ""
         }
       ]
@@ -2541,21 +2535,21 @@
       "name": "drasi_contracts::data::ChangeSetId",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 124,
+      "line": 136,
       "condition": "",
       "fields": [
         {
           "name": "namespace",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 124,
+          "line": 136,
           "condition": ""
         },
         {
           "name": "value",
           "declaration": "Bytes",
           "variant": "",
-          "line": 124,
+          "line": 136,
           "condition": ""
         }
       ]
@@ -2564,7 +2558,7 @@
       "name": "drasi_contracts::data::ChangeSetRef",
       "kind": "type alias",
       "file": "components/contracts/src/data.rs",
-      "line": 473,
+      "line": 485,
       "condition": "",
       "fields": []
     },
@@ -2572,21 +2566,21 @@
       "name": "drasi_contracts::data::EnvelopeId",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 128,
+      "line": 140,
       "condition": "",
       "fields": [
         {
           "name": "namespace",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 128,
+          "line": 140,
           "condition": ""
         },
         {
           "name": "value",
           "declaration": "Bytes",
           "variant": "",
-          "line": 128,
+          "line": 140,
           "condition": ""
         }
       ]
@@ -2611,28 +2605,28 @@
       "name": "drasi_contracts::data::Record",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 370,
+      "line": 382,
       "condition": "",
       "fields": [
         {
           "name": "reference",
           "declaration": "RecordReference",
           "variant": "",
-          "line": 379,
+          "line": 391,
           "condition": ""
         },
         {
           "name": "image",
           "declaration": "RecordImage",
           "variant": "",
-          "line": 380,
+          "line": 392,
           "condition": ""
         },
         {
           "name": "payload",
           "declaration": "Bytes",
           "variant": "",
-          "line": 381,
+          "line": 393,
           "condition": ""
         }
       ]
@@ -2641,21 +2635,21 @@
       "name": "drasi_contracts::data::RecordId",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 120,
+      "line": 132,
       "condition": "",
       "fields": [
         {
           "name": "namespace",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 120,
+          "line": 132,
           "condition": ""
         },
         {
           "name": "value",
           "declaration": "Bytes",
           "variant": "",
-          "line": 120,
+          "line": 132,
           "condition": ""
         }
       ]
@@ -2664,7 +2658,7 @@
       "name": "drasi_contracts::data::RecordImage",
       "kind": "enum",
       "file": "components/contracts/src/data.rs",
-      "line": 261,
+      "line": 273,
       "condition": "",
       "fields": []
     },
@@ -2672,21 +2666,21 @@
       "name": "drasi_contracts::data::RecordReference",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 319,
+      "line": 331,
       "condition": "",
       "fields": [
         {
           "name": "schema",
           "declaration": "SchemaDescriptor",
           "variant": "",
-          "line": 322,
+          "line": 334,
           "condition": ""
         },
         {
           "name": "identity",
           "declaration": "RecordId",
           "variant": "",
-          "line": 323,
+          "line": 335,
           "condition": ""
         }
       ]
@@ -2695,21 +2689,21 @@
       "name": "drasi_contracts::data::RecordValidationError",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 272,
+      "line": 284,
       "condition": "",
       "fields": [
         {
           "name": "code",
           "declaration": "String",
           "variant": "",
-          "line": 276,
+          "line": 288,
           "condition": ""
         },
         {
           "name": "message",
           "declaration": "String",
           "variant": "",
-          "line": 277,
+          "line": 289,
           "condition": ""
         }
       ]
@@ -2718,7 +2712,7 @@
       "name": "drasi_contracts::data::RecordValidator",
       "kind": "trait",
       "file": "components/contracts/src/data.rs",
-      "line": 297,
+      "line": 309,
       "condition": "",
       "fields": []
     },
@@ -2742,21 +2736,21 @@
       "name": "drasi_contracts::data::Schema",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 350,
+      "line": 362,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "SchemaDescriptor",
           "variant": "",
-          "line": 353,
+          "line": 365,
           "condition": ""
         },
         {
           "name": "validator",
           "declaration": "Arc < dyn RecordValidator >",
           "variant": "",
-          "line": 354,
+          "line": 366,
           "condition": ""
         }
       ]
@@ -2765,42 +2759,42 @@
       "name": "drasi_contracts::data::SchemaDescriptor",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 161,
+      "line": 173,
       "condition": "",
       "fields": [
         {
           "name": "id",
           "declaration": "SchemaId",
           "variant": "",
-          "line": 165,
+          "line": 177,
           "condition": ""
         },
         {
           "name": "version",
           "declaration": "SchemaVersion",
           "variant": "",
-          "line": 166,
+          "line": 178,
           "condition": ""
         },
         {
           "name": "encoding",
           "declaration": "Arc < str >",
           "variant": "",
-          "line": 167,
+          "line": 179,
           "condition": ""
         },
         {
           "name": "definition",
           "declaration": "Bytes",
           "variant": "",
-          "line": 168,
+          "line": 180,
           "condition": ""
         },
         {
           "name": "fingerprint",
           "declaration": "SchemaFingerprint",
           "variant": "",
-          "line": 169,
+          "line": 181,
           "condition": ""
         }
       ]
@@ -2809,14 +2803,14 @@
       "name": "drasi_contracts::data::SchemaFingerprint",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 150,
+      "line": 162,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "u64",
           "variant": "",
-          "line": 153,
+          "line": 165,
           "condition": ""
         }
       ]
@@ -2841,35 +2835,35 @@
       "name": "drasi_contracts::data::SchemaSpecification",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 221,
+      "line": 233,
       "condition": "",
       "fields": [
         {
           "name": "id",
           "declaration": "SchemaId",
           "variant": "",
-          "line": 223,
+          "line": 235,
           "condition": ""
         },
         {
           "name": "version",
           "declaration": "u32",
           "variant": "",
-          "line": 224,
+          "line": 236,
           "condition": ""
         },
         {
           "name": "encoding",
           "declaration": "String",
           "variant": "",
-          "line": 225,
+          "line": 237,
           "condition": ""
         },
         {
           "name": "definition",
           "declaration": "Vec < u8 >",
           "variant": "",
-          "line": 226,
+          "line": 238,
           "condition": ""
         }
       ]
@@ -2878,14 +2872,14 @@
       "name": "drasi_contracts::data::SchemaVersion",
       "kind": "struct",
       "file": "components/contracts/src/data.rs",
-      "line": 133,
+      "line": 145,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "u32",
           "variant": "",
-          "line": 135,
+          "line": 147,
           "condition": ""
         }
       ]
@@ -2894,7 +2888,7 @@
       "name": "drasi_contracts::data::UpdateSemantics",
       "kind": "enum",
       "file": "components/contracts/src/data.rs",
-      "line": 428,
+      "line": 440,
       "condition": "",
       "fields": []
     },
@@ -14407,7 +14401,7 @@
       "name": "drasi_core::evaluation::functions::AggregatingFunction",
       "kind": "trait",
       "file": "core/src/evaluation/functions/mod.rs",
-      "line": 77,
+      "line": 84,
       "condition": "",
       "fields": []
     },
@@ -14415,7 +14409,7 @@
       "name": "drasi_core::evaluation::functions::ContextMutatorFunction",
       "kind": "trait",
       "file": "core/src/evaluation/functions/mod.rs",
-      "line": 107,
+      "line": 114,
       "condition": "",
       "fields": []
     },
@@ -14423,35 +14417,35 @@
       "name": "drasi_core::evaluation::functions::Function",
       "kind": "enum",
       "file": "core/src/evaluation/functions/mod.rs",
-      "line": 50,
+      "line": 57,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < dyn ScalarFunction >",
           "variant": "Scalar",
-          "line": 51,
+          "line": 58,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "Arc < dyn LazyScalarFunction >",
           "variant": "LazyScalar",
-          "line": 52,
+          "line": 59,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "Arc < dyn AggregatingFunction >",
           "variant": "Aggregating",
-          "line": 53,
+          "line": 60,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "Arc < dyn ContextMutatorFunction >",
           "variant": "ContextMutator",
-          "line": 54,
+          "line": 61,
           "condition": ""
         }
       ]
@@ -14460,14 +14454,14 @@
       "name": "drasi_core::evaluation::functions::FunctionRegistry",
       "kind": "struct",
       "file": "core/src/evaluation/functions/mod.rs",
-      "line": 116,
+      "line": 123,
       "condition": "",
       "fields": [
         {
           "name": "functions",
           "declaration": "Arc < RwLock < HashMap < String , Arc < Function > > > >",
           "variant": "",
-          "line": 117,
+          "line": 124,
           "condition": ""
         }
       ]
@@ -14476,7 +14470,7 @@
       "name": "drasi_core::evaluation::functions::LazyScalarFunction",
       "kind": "trait",
       "file": "core/src/evaluation/functions/mod.rs",
-      "line": 67,
+      "line": 74,
       "condition": "",
       "fields": []
     },
@@ -14484,7 +14478,7 @@
       "name": "drasi_core::evaluation::functions::ScalarFunction",
       "kind": "trait",
       "file": "core/src/evaluation/functions/mod.rs",
-      "line": 57,
+      "line": 64,
       "condition": "",
       "fields": []
     },
@@ -14523,7 +14517,7 @@
       "name": "drasi_core::evaluation::functions::aggregation::avg::Avg",
       "kind": "struct",
       "file": "core/src/evaluation/functions/aggregation/avg.rs",
-      "line": 35,
+      "line": 32,
       "condition": "",
       "fields": []
     },
@@ -14531,7 +14525,7 @@
       "name": "drasi_core::evaluation::functions::aggregation::collect::Collect",
       "kind": "struct",
       "file": "core/src/evaluation/functions/aggregation/collect.rs",
-      "line": 31,
+      "line": 28,
       "condition": "",
       "fields": []
     },
@@ -14539,7 +14533,46 @@
       "name": "drasi_core::evaluation::functions::aggregation::count::Count",
       "kind": "struct",
       "file": "core/src/evaluation/functions/aggregation/count.rs",
-      "line": 32,
+      "line": 29,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_core::evaluation::functions::aggregation::extremum::Extremum",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/aggregation/extremum.rs",
+      "line": 37,
+      "condition": "",
+      "fields": [
+        {
+          "name": "name",
+          "declaration": "& 'static str",
+          "variant": "",
+          "line": 43,
+          "condition": ""
+        },
+        {
+          "name": "sign",
+          "declaration": "f64",
+          "variant": "",
+          "line": 44,
+          "condition": ""
+        }
+      ]
+    },
+    {
+      "name": "drasi_core::evaluation::functions::aggregation::extremum::Max",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/aggregation/extremum.rs",
+      "line": 290,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_core::evaluation::functions::aggregation::extremum::Min",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/aggregation/extremum.rs",
+      "line": 284,
       "condition": "",
       "fields": []
     },
@@ -14547,7 +14580,7 @@
       "name": "drasi_core::evaluation::functions::aggregation::last::AggregatingLast",
       "kind": "struct",
       "file": "core/src/evaluation/functions/aggregation/last.rs",
-      "line": 31,
+      "line": 27,
       "condition": "",
       "fields": []
     },
@@ -14616,23 +14649,7 @@
       "name": "drasi_core::evaluation::functions::aggregation::linear_gradient::LinearGradient",
       "kind": "struct",
       "file": "core/src/evaluation/functions/aggregation/linear_gradient.rs",
-      "line": 34,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_core::evaluation::functions::aggregation::max::Max",
-      "kind": "struct",
-      "file": "core/src/evaluation/functions/aggregation/max.rs",
-      "line": 40,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_core::evaluation::functions::aggregation::min::Min",
-      "kind": "struct",
-      "file": "core/src/evaluation/functions/aggregation/min.rs",
-      "line": 38,
+      "line": 31,
       "condition": "",
       "fields": []
     },
@@ -14640,7 +14657,7 @@
       "name": "drasi_core::evaluation::functions::aggregation::sum::Sum",
       "kind": "struct",
       "file": "core/src/evaluation/functions/aggregation/sum.rs",
-      "line": 34,
+      "line": 33,
       "condition": "",
       "fields": []
     },
@@ -14728,7 +14745,7 @@
       "name": "drasi_core::evaluation::functions::cypher_scalar::to_boolean::ToBooleanOrNull",
       "kind": "struct",
       "file": "core/src/evaluation/functions/cypher_scalar/to_boolean.rs",
-      "line": 67,
+      "line": 56,
       "condition": "",
       "fields": []
     },
@@ -14744,7 +14761,7 @@
       "name": "drasi_core::evaluation::functions::cypher_scalar::to_float::ToFloatOrNull",
       "kind": "struct",
       "file": "core/src/evaluation/functions/cypher_scalar/to_float.rs",
-      "line": 71,
+      "line": 59,
       "condition": "",
       "fields": []
     },
@@ -14760,7 +14777,7 @@
       "name": "drasi_core::evaluation::functions::cypher_scalar::to_integer::ToIntegerOrNull",
       "kind": "struct",
       "file": "core/src/evaluation/functions/cypher_scalar/to_integer.rs",
-      "line": 78,
+      "line": 67,
       "condition": "",
       "fields": []
     },
@@ -15026,14 +15043,14 @@
       "name": "drasi_core::evaluation::functions::list::reduce::Reduce",
       "kind": "struct",
       "file": "core/src/evaluation/functions/list/reduce.rs",
-      "line": 28,
+      "line": 26,
       "condition": "",
       "fields": [
         {
           "name": "evaluator",
           "declaration": "LazyLock < ExpressionEvaluator >",
           "variant": "",
-          "line": 29,
+          "line": 27,
           "condition": ""
         }
       ]
@@ -15050,7 +15067,7 @@
       "name": "drasi_core::evaluation::functions::metadata::ChangeDateTime",
       "kind": "struct",
       "file": "core/src/evaluation/functions/metadata.rs",
-      "line": 53,
+      "line": 47,
       "condition": "",
       "fields": []
     },
@@ -15063,26 +15080,26 @@
       "fields": []
     },
     {
+      "name": "drasi_core::evaluation::functions::numeric::Ceil",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/numeric/mod.rs",
+      "line": 30,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_core::evaluation::functions::numeric::Floor",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/numeric/mod.rs",
+      "line": 35,
+      "condition": "",
+      "fields": []
+    },
+    {
       "name": "drasi_core::evaluation::functions::numeric::abs::Abs",
       "kind": "struct",
       "file": "core/src/evaluation/functions/numeric/abs.rs",
-      "line": 23,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_core::evaluation::functions::numeric::ceil::Ceil",
-      "kind": "struct",
-      "file": "core/src/evaluation/functions/numeric/ceil.rs",
-      "line": 23,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_core::evaluation::functions::numeric::floor::Floor",
-      "kind": "struct",
-      "file": "core/src/evaluation/functions/numeric/floor.rs",
-      "line": 23,
+      "line": 22,
       "condition": "",
       "fields": []
     },
@@ -15090,7 +15107,7 @@
       "name": "drasi_core::evaluation::functions::numeric::numeric_round::Round",
       "kind": "struct",
       "file": "core/src/evaluation/functions/numeric/numeric_round.rs",
-      "line": 27,
+      "line": 26,
       "condition": "",
       "fields": []
     },
@@ -15098,7 +15115,7 @@
       "name": "drasi_core::evaluation::functions::numeric::random::Rand",
       "kind": "struct",
       "file": "core/src/evaluation/functions/numeric/random.rs",
-      "line": 24,
+      "line": 23,
       "condition": "",
       "fields": []
     },
@@ -15130,14 +15147,14 @@
       "name": "drasi_core::evaluation::functions::past::GetVersionsByTimeRange",
       "kind": "struct",
       "file": "core/src/evaluation/functions/past/mod.rs",
-      "line": 126,
+      "line": 107,
       "condition": "",
       "fields": [
         {
           "name": "archive_index",
           "declaration": "Arc < dyn ElementArchiveIndex >",
           "variant": "",
-          "line": 127,
+          "line": 108,
           "condition": ""
         }
       ]
@@ -15154,7 +15171,7 @@
       "name": "drasi_core::evaluation::functions::temporal_duration::temporal_duration::Between",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_duration/temporal_duration.rs",
-      "line": 224,
+      "line": 164,
       "condition": "",
       "fields": []
     },
@@ -15170,7 +15187,7 @@
       "name": "drasi_core::evaluation::functions::temporal_duration::temporal_duration::InDays",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_duration/temporal_duration.rs",
-      "line": 860,
+      "line": 743,
       "condition": "",
       "fields": []
     },
@@ -15178,7 +15195,7 @@
       "name": "drasi_core::evaluation::functions::temporal_duration::temporal_duration::InMonths",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_duration/temporal_duration.rs",
-      "line": 707,
+      "line": 596,
       "condition": "",
       "fields": []
     },
@@ -15186,7 +15203,7 @@
       "name": "drasi_core::evaluation::functions::temporal_duration::temporal_duration::InSeconds",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_duration/temporal_duration.rs",
-      "line": 908,
+      "line": 780,
       "condition": "",
       "fields": []
     },
@@ -15194,7 +15211,7 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::Clock",
       "kind": "enum",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 1316,
+      "line": 1083,
       "condition": "",
       "fields": []
     },
@@ -15202,21 +15219,21 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::ClockFunction",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 1330,
+      "line": 1097,
       "condition": "",
       "fields": [
         {
           "name": "clock",
           "declaration": "Clock",
           "variant": "",
-          "line": 1331,
+          "line": 1098,
           "condition": ""
         },
         {
           "name": "result",
           "declaration": "ClockResult",
           "variant": "",
-          "line": 1332,
+          "line": 1099,
           "condition": ""
         }
       ]
@@ -15225,7 +15242,7 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::ClockResult",
       "kind": "enum",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 1322,
+      "line": 1089,
       "condition": "",
       "fields": []
     },
@@ -15241,7 +15258,7 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::DateTime",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 523,
+      "line": 428,
       "condition": "",
       "fields": []
     },
@@ -15249,7 +15266,7 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::LocalDateTime",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 191,
+      "line": 161,
       "condition": "",
       "fields": []
     },
@@ -15257,7 +15274,7 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::LocalTime",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 114,
+      "line": 99,
       "condition": "",
       "fields": []
     },
@@ -15265,7 +15282,7 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::Time",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 354,
+      "line": 288,
       "condition": "",
       "fields": []
     },
@@ -15273,7 +15290,7 @@
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant::Truncate",
       "kind": "struct",
       "file": "core/src/evaluation/functions/temporal_instant/temporal_instant.rs",
-      "line": 978,
+      "line": 841,
       "condition": "",
       "fields": []
     },
@@ -15281,7 +15298,7 @@
       "name": "drasi_core::evaluation::functions::text::text::LTrim",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 106,
+      "line": 88,
       "condition": "",
       "fields": []
     },
@@ -15289,7 +15306,7 @@
       "name": "drasi_core::evaluation::functions::text::text::Left",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 195,
+      "line": 159,
       "condition": "",
       "fields": []
     },
@@ -15297,7 +15314,7 @@
       "name": "drasi_core::evaluation::functions::text::text::RTrim",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 134,
+      "line": 110,
       "condition": "",
       "fields": []
     },
@@ -15305,7 +15322,7 @@
       "name": "drasi_core::evaluation::functions::text::text::RandomUUID",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 658,
+      "line": 508,
       "condition": "",
       "fields": []
     },
@@ -15313,7 +15330,7 @@
       "name": "drasi_core::evaluation::functions::text::text::Replace",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 312,
+      "line": 242,
       "condition": "",
       "fields": []
     },
@@ -15321,7 +15338,7 @@
       "name": "drasi_core::evaluation::functions::text::text::Reverse",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 162,
+      "line": 132,
       "condition": "",
       "fields": []
     },
@@ -15329,7 +15346,7 @@
       "name": "drasi_core::evaluation::functions::text::text::Right",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 253,
+      "line": 200,
       "condition": "",
       "fields": []
     },
@@ -15337,7 +15354,7 @@
       "name": "drasi_core::evaluation::functions::text::text::Split",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 361,
+      "line": 283,
       "condition": "",
       "fields": []
     },
@@ -15345,7 +15362,7 @@
       "name": "drasi_core::evaluation::functions::text::text::Substring",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 434,
+      "line": 342,
       "condition": "",
       "fields": []
     },
@@ -15353,7 +15370,7 @@
       "name": "drasi_core::evaluation::functions::text::text::ToLower",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 50,
+      "line": 44,
       "condition": "",
       "fields": []
     },
@@ -15361,7 +15378,7 @@
       "name": "drasi_core::evaluation::functions::text::text::ToString",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 569,
+      "line": 435,
       "condition": "",
       "fields": []
     },
@@ -15369,7 +15386,7 @@
       "name": "drasi_core::evaluation::functions::text::text::ToStringOrNull",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 612,
+      "line": 470,
       "condition": "",
       "fields": []
     },
@@ -15385,23 +15402,47 @@
       "name": "drasi_core::evaluation::functions::text::text::Trim",
       "kind": "struct",
       "file": "core/src/evaluation/functions/text/text.rs",
-      "line": 78,
+      "line": 66,
       "condition": "",
       "fields": []
     },
     {
-      "name": "drasi_core::evaluation::functions::trigonometric::cos::Cos",
+      "name": "drasi_core::evaluation::functions::trigonometric::Cos",
       "kind": "struct",
-      "file": "core/src/evaluation/functions/trigonometric/cos.rs",
-      "line": 23,
+      "file": "core/src/evaluation/functions/trigonometric/mod.rs",
+      "line": 24,
       "condition": "",
       "fields": []
     },
     {
-      "name": "drasi_core::evaluation::functions::trigonometric::degrees::Degrees",
+      "name": "drasi_core::evaluation::functions::trigonometric::Degrees",
       "kind": "struct",
-      "file": "core/src/evaluation/functions/trigonometric/degrees.rs",
-      "line": 23,
+      "file": "core/src/evaluation/functions/trigonometric/mod.rs",
+      "line": 39,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_core::evaluation::functions::trigonometric::Radians",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/trigonometric/mod.rs",
+      "line": 44,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_core::evaluation::functions::trigonometric::Sin",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/trigonometric/mod.rs",
+      "line": 29,
+      "condition": "",
+      "fields": []
+    },
+    {
+      "name": "drasi_core::evaluation::functions::trigonometric::Tan",
+      "kind": "struct",
+      "file": "core/src/evaluation/functions/trigonometric/mod.rs",
+      "line": 34,
       "condition": "",
       "fields": []
     },
@@ -15409,30 +15450,6 @@
       "name": "drasi_core::evaluation::functions::trigonometric::pi::Pi",
       "kind": "struct",
       "file": "core/src/evaluation/functions/trigonometric/pi.rs",
-      "line": 23,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_core::evaluation::functions::trigonometric::radians::Radians",
-      "kind": "struct",
-      "file": "core/src/evaluation/functions/trigonometric/radians.rs",
-      "line": 23,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_core::evaluation::functions::trigonometric::sin::Sin",
-      "kind": "struct",
-      "file": "core/src/evaluation/functions/trigonometric/sin.rs",
-      "line": 23,
-      "condition": "",
-      "fields": []
-    },
-    {
-      "name": "drasi_core::evaluation::functions::trigonometric::tan::Tan",
-      "kind": "struct",
-      "file": "core/src/evaluation/functions/trigonometric/tan.rs",
       "line": 23,
       "condition": "",
       "fields": []
@@ -17517,42 +17534,42 @@
       "name": "drasi_core_types::evaluation::FunctionEvaluationError",
       "kind": "enum",
       "file": "core-types/src/evaluation/mod.rs",
-      "line": 63,
+      "line": 109,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "usize",
           "variant": "InvalidArgument",
-          "line": 65,
+          "line": 111,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "IndexError",
           "variant": "IndexError",
-          "line": 67,
+          "line": 113,
           "condition": ""
         },
         {
           "name": "expected",
           "declaration": "String",
           "variant": "InvalidFormat",
-          "line": 69,
+          "line": 115,
           "condition": ""
         },
         {
           "name": "expected",
           "declaration": "String",
           "variant": "InvalidType",
-          "line": 71,
+          "line": 117,
           "condition": ""
         },
         {
           "name": "0",
           "declaration": "Box < EvaluationError >",
           "variant": "EvaluationError",
-          "line": 72,
+          "line": 118,
           "condition": ""
         }
       ]
@@ -21145,42 +21162,42 @@
       "name": "drasi_lib::computation::instance::PendingComponents",
       "kind": "struct",
       "file": "lib/src/computation/instance.rs",
-      "line": 912,
+      "line": 933,
       "condition": "",
       "fields": [
         {
           "name": "value",
           "declaration": "tokio :: sync :: Mutex < Option < ComponentBatch > >",
           "variant": "",
-          "line": 913,
+          "line": 934,
           "condition": ""
         },
         {
           "name": "resources",
           "declaration": "Option < Arc < RejectedResources > >",
           "variant": "",
-          "line": 914,
+          "line": 935,
           "condition": ""
         },
         {
           "name": "control",
           "declaration": "Mutex < Option < GraphControl > >",
           "variant": "",
-          "line": 915,
+          "line": 936,
           "condition": ""
         },
         {
           "name": "done",
           "declaration": "AtomicBool",
           "variant": "",
-          "line": 916,
+          "line": 937,
           "condition": ""
         },
         {
           "name": "cleanup_started",
           "declaration": "AtomicBool",
           "variant": "",
-          "line": 917,
+          "line": 938,
           "condition": ""
         }
       ]
@@ -23143,42 +23160,42 @@
       "name": "drasi_lib::computation::v1::consumer_recovery::CheckpointedSink",
       "kind": "struct",
       "file": "lib/src/computation/v1/consumer_recovery.rs",
-      "line": 992,
+      "line": 983,
       "condition": "",
       "fields": [
         {
           "name": "inner",
           "declaration": "Box < dyn EnvelopeSink >",
           "variant": "",
-          "line": 994,
+          "line": 985,
           "condition": ""
         },
         {
           "name": "progress",
           "declaration": "Arc < dyn ConsumerProgressStore >",
           "variant": "",
-          "line": 995,
+          "line": 986,
           "condition": ""
         },
         {
           "name": "accept_skipped_resets",
           "declaration": "bool",
           "variant": "",
-          "line": 996,
+          "line": 987,
           "condition": ""
         },
         {
           "name": "checkpoint_failure",
           "declaration": "ConsumerRecoveryPolicy",
           "variant": "",
-          "line": 997,
+          "line": 988,
           "condition": ""
         },
         {
           "name": "uncommitted",
           "declaration": "Option < ConsumerCheckpoint >",
           "variant": "",
-          "line": 998,
+          "line": 989,
           "condition": ""
         }
       ]
@@ -23412,14 +23429,14 @@
       "name": "drasi_lib::computation::v1::consumer_recovery::QueryReplayFactory",
       "kind": "struct",
       "file": "lib/src/computation/v1/consumer_recovery.rs",
-      "line": 1329,
+      "line": 1320,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "super :: FactoryDescriptor",
           "variant": "",
-          "line": 1330,
+          "line": 1321,
           "condition": ""
         }
       ]
@@ -33670,14 +33687,14 @@
       "name": "drasi_lib::computation::v1::inspection::ComputationTopologyFactory",
       "kind": "struct",
       "file": "lib/src/computation/v1/inspection.rs",
-      "line": 699,
+      "line": 666,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "FactoryDescriptor",
           "variant": "",
-          "line": 700,
+          "line": 667,
           "condition": ""
         }
       ]
@@ -35400,14 +35417,14 @@
       "name": "drasi_lib::computation::v1::middleware::MiddlewareTransformerFactory",
       "kind": "struct",
       "file": "lib/src/computation/v1/middleware.rs",
-      "line": 731,
+      "line": 702,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "FactoryDescriptor",
           "variant": "",
-          "line": 736,
+          "line": 707,
           "condition": ""
         }
       ]
@@ -40161,14 +40178,14 @@
       "name": "drasi_lib::computation::v1::query_scheduling::QueryScheduledSourceFactory",
       "kind": "struct",
       "file": "lib/src/computation/v1/query_scheduling.rs",
-      "line": 351,
+      "line": 317,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "FactoryDescriptor",
           "variant": "",
-          "line": 352,
+          "line": 318,
           "condition": ""
         }
       ]
@@ -43393,24 +43410,24 @@
       ]
     },
     {
-      "name": "drasi_lib::computation::v1::transaction_transformer::<local@1109>::Configuration",
+      "name": "drasi_lib::computation::v1::transaction_transformer::<local@1080>::Configuration",
       "kind": "struct",
       "file": "lib/src/computation/v1/transaction_transformer.rs",
-      "line": 1109,
+      "line": 1080,
       "condition": "",
       "fields": [
         {
           "name": "middleware",
           "declaration": "Vec < drasi_core :: models :: SourceMiddlewareConfig >",
           "variant": "",
-          "line": 1112,
+          "line": 1083,
           "condition": ""
         },
         {
           "name": "pipeline",
           "declaration": "Vec < String >",
           "variant": "",
-          "line": 1113,
+          "line": 1084,
           "condition": ""
         }
       ]
@@ -43646,14 +43663,14 @@
       "name": "drasi_lib::computation::v1::transaction_transformer::TransactionTransformer",
       "kind": "struct",
       "file": "lib/src/computation/v1/transaction_transformer.rs",
-      "line": 779,
+      "line": 750,
       "condition": "",
       "fields": [
         {
           "name": "body",
           "declaration": "Box < LinearTransaction >",
           "variant": "",
-          "line": 782,
+          "line": 753,
           "condition": ""
         }
       ]
@@ -43706,14 +43723,14 @@
       "name": "drasi_lib::computation::v1::transaction_transformer::TransactionTransformerFactory",
       "kind": "struct",
       "file": "lib/src/computation/v1/transaction_transformer.rs",
-      "line": 916,
+      "line": 887,
       "condition": "",
       "fields": [
         {
           "name": "descriptor",
           "declaration": "FactoryDescriptor",
           "variant": "",
-          "line": 917,
+          "line": 888,
           "condition": ""
         }
       ]
@@ -43745,14 +43762,14 @@
       "name": "drasi_lib::computation::v1::transaction_transformer::TransactionalMiddlewareFactory",
       "kind": "struct",
       "file": "lib/src/computation/v1/transaction_transformer.rs",
-      "line": 1095,
+      "line": 1066,
       "condition": "",
       "fields": [
         {
           "name": "0",
           "declaration": "Arc < MiddlewareTypeRegistry >",
           "variant": "",
-          "line": 1095,
+          "line": 1066,
           "condition": ""
         }
       ]
@@ -50300,56 +50317,56 @@
       "name": "drasi_lib::test_support::ControlInner",
       "kind": "struct",
       "file": "lib/src/test_support.rs",
-      "line": 58,
+      "line": 63,
       "condition": "cfg (feature = \"test-support\")",
       "fields": [
         {
           "name": "now",
           "declaration": "AtomicU64",
           "variant": "",
-          "line": 59,
+          "line": 64,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "bound",
           "declaration": "AtomicBool",
           "variant": "",
-          "line": 60,
+          "line": 65,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "next_request",
           "declaration": "AtomicU64",
           "variant": "",
-          "line": 61,
+          "line": 66,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "operation",
           "declaration": "Arc < AsyncMutex < () > >",
           "variant": "",
-          "line": 62,
+          "line": 67,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "state",
           "declaration": "Mutex < ControlState >",
           "variant": "",
-          "line": 63,
+          "line": 68,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "queued",
           "declaration": "AtomicBool",
           "variant": "",
-          "line": 64,
+          "line": 69,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "changed",
           "declaration": "Notify",
           "variant": "",
-          "line": 65,
+          "line": 70,
           "condition": "cfg (feature = \"test-support\")"
         }
       ]
@@ -50358,28 +50375,28 @@
       "name": "drasi_lib::test_support::ControlState",
       "kind": "struct",
       "file": "lib/src/test_support.rs",
-      "line": 68,
+      "line": 73,
       "condition": "cfg (feature = \"test-support\")",
       "fields": [
         {
           "name": "endpoint",
           "declaration": "Option < mpsc :: Sender < u64 > >",
           "variant": "",
-          "line": 70,
+          "line": 75,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "pending",
           "declaration": "HashMap < u64 , PendingRequest >",
           "variant": "",
-          "line": 71,
+          "line": 76,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "failure",
           "declaration": "Option < Arc < GraphError > >",
           "variant": "",
-          "line": 72,
+          "line": 77,
           "condition": "cfg (feature = \"test-support\")"
         }
       ]
@@ -50388,42 +50405,42 @@
       "name": "drasi_lib::test_support::DrainReport",
       "kind": "struct",
       "file": "lib/src/test_support.rs",
-      "line": 29,
+      "line": 34,
       "condition": "cfg (feature = \"test-support\")",
       "fields": [
         {
           "name": "physical_time_ms",
           "declaration": "u64",
           "variant": "",
-          "line": 32,
+          "line": 37,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "output_sequence",
           "declaration": "u64",
           "variant": "",
-          "line": 34,
+          "line": 39,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "output_generation",
           "declaration": "u64",
           "variant": "",
-          "line": 40,
+          "line": 45,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "output_persistent",
           "declaration": "bool",
           "variant": "",
-          "line": 42,
+          "line": 47,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "publication",
           "declaration": "QueryPublicationMode",
           "variant": "",
-          "line": 44,
+          "line": 49,
           "condition": "cfg (feature = \"test-support\")"
         }
       ]
@@ -50432,21 +50449,21 @@
       "name": "drasi_lib::test_support::FailureObserver",
       "kind": "struct",
       "file": "lib/src/test_support.rs",
-      "line": 272,
+      "line": 277,
       "condition": "cfg (feature = \"test-support\")",
       "fields": [
         {
           "name": "control",
           "declaration": "Weak < ControlInner >",
           "variant": "",
-          "line": 273,
+          "line": 278,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "component",
           "declaration": "(ComponentId , ComponentGeneration)",
           "variant": "",
-          "line": 274,
+          "line": 279,
           "condition": "cfg (feature = \"test-support\")"
         }
       ]
@@ -50455,21 +50472,21 @@
       "name": "drasi_lib::test_support::PendingRequest",
       "kind": "struct",
       "file": "lib/src/test_support.rs",
-      "line": 267,
+      "line": 272,
       "condition": "cfg (feature = \"test-support\")",
       "fields": [
         {
           "name": "tx",
           "declaration": "oneshot :: Sender < Result < DrainReport > >",
           "variant": "",
-          "line": 268,
+          "line": 273,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "_operation",
           "declaration": "OwnedMutexGuard < () >",
           "variant": "",
-          "line": 269,
+          "line": 274,
           "condition": "cfg (feature = \"test-support\")"
         }
       ]
@@ -50478,14 +50495,14 @@
       "name": "drasi_lib::test_support::QueryTestControl",
       "kind": "struct",
       "file": "lib/src/test_support.rs",
-      "line": 48,
+      "line": 53,
       "condition": "cfg (feature = \"test-support\")",
       "fields": [
         {
           "name": "inner",
           "declaration": "Arc < ControlInner >",
           "variant": "",
-          "line": 55,
+          "line": 60,
           "condition": "cfg (feature = \"test-support\")"
         }
       ]
@@ -50494,28 +50511,28 @@
       "name": "drasi_lib::test_support::QueryTestSession",
       "kind": "struct",
       "file": "lib/src/test_support.rs",
-      "line": 321,
+      "line": 326,
       "condition": "cfg (feature = \"test-support\")",
       "fields": [
         {
           "name": "control",
           "declaration": "QueryTestControl",
           "variant": "",
-          "line": 322,
+          "line": 327,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "rx",
           "declaration": "mpsc :: Receiver < u64 >",
           "variant": "",
-          "line": 323,
+          "line": 328,
           "condition": "cfg (feature = \"test-support\")"
         },
         {
           "name": "active",
           "declaration": "Option < u64 >",
           "variant": "",
-          "line": 324,
+          "line": 329,
           "condition": "cfg (feature = \"test-support\")"
         }
       ]
@@ -52208,7 +52225,7 @@
       "variant": "Added",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 441,
+      "line": 453,
       "condition": ""
     },
     {
@@ -52218,7 +52235,7 @@
       "variant": "Deleted",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 452,
+      "line": 464,
       "condition": ""
     },
     {
@@ -52228,7 +52245,7 @@
       "variant": "Updated",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 446,
+      "line": 458,
       "condition": ""
     },
     {
@@ -52238,7 +52255,7 @@
       "variant": "Updated",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 445,
+      "line": 457,
       "condition": ""
     },
     {
@@ -52248,7 +52265,7 @@
       "variant": "Deleted",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 451,
+      "line": 463,
       "condition": ""
     },
     {
@@ -52258,7 +52275,7 @@
       "variant": "Updated",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 447,
+      "line": 459,
       "condition": ""
     },
     {
@@ -52268,7 +52285,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "shared strong",
-      "line": 482,
+      "line": 494,
       "condition": ""
     },
     {
@@ -52278,7 +52295,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 480,
+      "line": 492,
       "condition": ""
     },
     {
@@ -52288,7 +52305,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 481,
+      "line": 493,
       "condition": ""
     },
     {
@@ -52298,7 +52315,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 124,
+      "line": 136,
       "condition": ""
     },
     {
@@ -52308,7 +52325,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 128,
+      "line": 140,
       "condition": ""
     },
     {
@@ -52318,7 +52335,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 381,
+      "line": 393,
       "condition": ""
     },
     {
@@ -52328,7 +52345,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 380,
+      "line": 392,
       "condition": ""
     },
     {
@@ -52338,7 +52355,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 379,
+      "line": 391,
       "condition": ""
     },
     {
@@ -52348,7 +52365,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 120,
+      "line": 132,
       "condition": ""
     },
     {
@@ -52358,7 +52375,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 323,
+      "line": 335,
       "condition": ""
     },
     {
@@ -52368,7 +52385,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 322,
+      "line": 334,
       "condition": ""
     },
     {
@@ -52378,7 +52395,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 276,
+      "line": 288,
       "condition": ""
     },
     {
@@ -52388,7 +52405,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 277,
+      "line": 289,
       "condition": ""
     },
     {
@@ -52398,7 +52415,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 354,
+      "line": 366,
       "condition": ""
     },
     {
@@ -52408,7 +52425,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 353,
+      "line": 365,
       "condition": ""
     },
     {
@@ -52418,7 +52435,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 168,
+      "line": 180,
       "condition": ""
     },
     {
@@ -52428,7 +52445,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 169,
+      "line": 181,
       "condition": ""
     },
     {
@@ -52438,7 +52455,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 165,
+      "line": 177,
       "condition": ""
     },
     {
@@ -52448,7 +52465,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 166,
+      "line": 178,
       "condition": ""
     },
     {
@@ -52458,7 +52475,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 223,
+      "line": 235,
       "condition": ""
     },
     {
@@ -52468,7 +52485,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 225,
+      "line": 237,
       "condition": ""
     },
     {
@@ -60488,7 +60505,7 @@
       "variant": "Aggregating",
       "cardinality": "0..1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 53,
+      "line": 60,
       "condition": ""
     },
     {
@@ -60498,7 +60515,7 @@
       "variant": "ContextMutator",
       "cardinality": "0..1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 54,
+      "line": 61,
       "condition": ""
     },
     {
@@ -60508,7 +60525,7 @@
       "variant": "LazyScalar",
       "cardinality": "0..1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 52,
+      "line": 59,
       "condition": ""
     },
     {
@@ -60518,7 +60535,7 @@
       "variant": "Scalar",
       "cardinality": "0..1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 51,
+      "line": 58,
       "condition": ""
     },
     {
@@ -60528,7 +60545,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "shared strong / RwLock / HashMap entries / shared strong",
-      "line": 117,
+      "line": 124,
       "condition": ""
     },
     {
@@ -60538,7 +60555,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "shared strong / RwLock / HashMap entries",
-      "line": 117,
+      "line": 124,
       "condition": ""
     },
     {
@@ -60738,7 +60755,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 29,
+      "line": 27,
       "condition": ""
     },
     {
@@ -60758,7 +60775,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 127,
+      "line": 108,
       "condition": ""
     },
     {
@@ -60768,7 +60785,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1331,
+      "line": 1098,
       "condition": ""
     },
     {
@@ -60778,7 +60795,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1332,
+      "line": 1099,
       "condition": ""
     },
     {
@@ -62608,7 +62625,7 @@
       "variant": "EvaluationError",
       "cardinality": "0..1",
       "relationship": "owned box",
-      "line": 72,
+      "line": 118,
       "condition": ""
     },
     {
@@ -62618,7 +62635,7 @@
       "variant": "IndexError",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 67,
+      "line": 113,
       "condition": ""
     },
     {
@@ -62628,7 +62645,7 @@
       "variant": "InvalidFormat",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 69,
+      "line": 115,
       "condition": ""
     },
     {
@@ -62638,7 +62655,7 @@
       "variant": "InvalidType",
       "cardinality": "0..1",
       "relationship": "stored value",
-      "line": 71,
+      "line": 117,
       "condition": ""
     },
     {
@@ -65188,7 +65205,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Mutex / Option",
-      "line": 913,
+      "line": 934,
       "condition": ""
     },
     {
@@ -65198,7 +65215,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Mutex / Option",
-      "line": 915,
+      "line": 936,
       "condition": ""
     },
     {
@@ -65208,7 +65225,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
-      "line": 914,
+      "line": 935,
       "condition": ""
     },
     {
@@ -65218,7 +65235,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 917,
+      "line": 938,
       "condition": ""
     },
     {
@@ -65228,7 +65245,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 916,
+      "line": 937,
       "condition": ""
     },
     {
@@ -66638,7 +66655,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "owned box / trait object; concrete implementation erased",
-      "line": 994,
+      "line": 985,
       "condition": ""
     },
     {
@@ -66648,7 +66665,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option",
-      "line": 998,
+      "line": 989,
       "condition": ""
     },
     {
@@ -66658,7 +66675,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong / trait object; concrete implementation erased",
-      "line": 995,
+      "line": 986,
       "condition": ""
     },
     {
@@ -66668,7 +66685,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 997,
+      "line": 988,
       "condition": ""
     },
     {
@@ -66808,7 +66825,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 1330,
+      "line": 1321,
       "condition": ""
     },
     {
@@ -77848,7 +77865,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 700,
+      "line": 667,
       "condition": ""
     },
     {
@@ -79228,7 +79245,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 736,
+      "line": 707,
       "condition": ""
     },
     {
@@ -83328,7 +83345,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 352,
+      "line": 318,
       "condition": ""
     },
     {
@@ -85882,23 +85899,23 @@
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::v1::transaction_transformer::<local@1109>::Configuration",
+      "from": "drasi_lib::computation::v1::transaction_transformer::<local@1080>::Configuration",
       "to": "drasi_core_types::models::SourceMiddlewareConfig",
       "field": "middleware",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 1112,
+      "line": 1083,
       "condition": ""
     },
     {
-      "from": "drasi_lib::computation::v1::transaction_transformer::<local@1109>::Configuration",
+      "from": "drasi_lib::computation::v1::transaction_transformer::<local@1080>::Configuration",
       "to": "std::string::String",
       "field": "pipeline",
       "variant": "",
       "cardinality": "0..*",
       "relationship": "Vec entries",
-      "line": 1113,
+      "line": 1084,
       "condition": ""
     },
     {
@@ -86128,7 +86145,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "owned box",
-      "line": 782,
+      "line": 753,
       "condition": ""
     },
     {
@@ -86188,7 +86205,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 917,
+      "line": 888,
       "condition": ""
     },
     {
@@ -86218,7 +86235,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 1095,
+      "line": 1066,
       "condition": ""
     },
     {
@@ -91788,7 +91805,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "Mutex",
-      "line": 63,
+      "line": 68,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91798,7 +91815,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 60,
+      "line": 65,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91808,7 +91825,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 64,
+      "line": 69,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91818,7 +91835,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 61,
+      "line": 66,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91828,7 +91845,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 59,
+      "line": 64,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91838,7 +91855,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 65,
+      "line": 70,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91848,7 +91865,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "Option / shared strong",
-      "line": 72,
+      "line": 77,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91858,7 +91875,7 @@
       "variant": "",
       "cardinality": "0..*",
       "relationship": "HashMap entries",
-      "line": 71,
+      "line": 76,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91868,7 +91885,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 44,
+      "line": 49,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91878,7 +91895,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 274,
+      "line": 279,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91888,7 +91905,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 274,
+      "line": 279,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91898,7 +91915,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "weak live target",
-      "line": 273,
+      "line": 278,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91908,7 +91925,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::error::Result / Result alternative",
-      "line": 268,
+      "line": 273,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91918,7 +91935,7 @@
       "variant": "",
       "cardinality": "0..1",
       "relationship": "channel payload access (not exclusive ownership) / alias drasi_lib::error::Result / Result alternative",
-      "line": 268,
+      "line": 273,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91928,7 +91945,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 269,
+      "line": 274,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91938,7 +91955,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "shared strong",
-      "line": 55,
+      "line": 60,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -91948,7 +91965,7 @@
       "variant": "",
       "cardinality": "1",
       "relationship": "stored value",
-      "line": 322,
+      "line": 327,
       "condition": "cfg (feature = \"test-support\")"
     },
     {
@@ -92313,7 +92330,7 @@
     },
     {
       "name": "drasi_contracts::data",
-      "code_lines": 491,
+      "code_lines": 499,
       "types": 20,
       "files": [
         "components/contracts/src/data.rs"
@@ -92625,7 +92642,7 @@
     },
     {
       "name": "drasi_contracts::secret",
-      "code_lines": 17,
+      "code_lines": 30,
       "types": 1,
       "files": [
         "components/contracts/src/secret.rs"
@@ -92873,7 +92890,7 @@
     },
     {
       "name": "drasi_core::computation::query_adapter",
-      "code_lines": 451,
+      "code_lines": 407,
       "types": 3,
       "files": [
         "core/src/computation/query_adapter.rs"
@@ -92937,7 +92954,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions",
-      "code_lines": 130,
+      "code_lines": 134,
       "types": 6,
       "files": [
         "core/src/evaluation/functions/mod.rs"
@@ -92945,7 +92962,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::aggregation",
-      "code_lines": 47,
+      "code_lines": 45,
       "types": 2,
       "files": [
         "core/src/evaluation/functions/aggregation/mod.rs"
@@ -92953,7 +92970,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::aggregation::avg",
-      "code_lines": 246,
+      "code_lines": 178,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/aggregation/avg.rs"
@@ -92961,7 +92978,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::aggregation::collect",
-      "code_lines": 108,
+      "code_lines": 84,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/aggregation/collect.rs"
@@ -92969,15 +92986,23 @@
     },
     {
       "name": "drasi_core::evaluation::functions::aggregation::count",
-      "code_lines": 107,
+      "code_lines": 87,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/aggregation/count.rs"
       ]
     },
     {
+      "name": "drasi_core::evaluation::functions::aggregation::extremum",
+      "code_lines": 247,
+      "types": 3,
+      "files": [
+        "core/src/evaluation/functions/aggregation/extremum.rs"
+      ]
+    },
+    {
       "name": "drasi_core::evaluation::functions::aggregation::last",
-      "code_lines": 106,
+      "code_lines": 76,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/aggregation/last.rs"
@@ -92993,31 +93018,15 @@
     },
     {
       "name": "drasi_core::evaluation::functions::aggregation::linear_gradient",
-      "code_lines": 233,
+      "code_lines": 199,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/aggregation/linear_gradient.rs"
       ]
     },
     {
-      "name": "drasi_core::evaluation::functions::aggregation::max",
-      "code_lines": 527,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/aggregation/max.rs"
-      ]
-    },
-    {
-      "name": "drasi_core::evaluation::functions::aggregation::min",
-      "code_lines": 517,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/aggregation/min.rs"
-      ]
-    },
-    {
       "name": "drasi_core::evaluation::functions::aggregation::sum",
-      "code_lines": 271,
+      "code_lines": 140,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/aggregation/sum.rs"
@@ -93041,7 +93050,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::char_length",
-      "code_lines": 31,
+      "code_lines": 25,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/char_length.rs"
@@ -93057,7 +93066,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::head",
-      "code_lines": 36,
+      "code_lines": 30,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/head.rs"
@@ -93065,7 +93074,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::is_empty",
-      "code_lines": 33,
+      "code_lines": 27,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/is_empty.rs"
@@ -93073,7 +93082,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::last",
-      "code_lines": 36,
+      "code_lines": 30,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/last.rs"
@@ -93081,7 +93090,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::null_if",
-      "code_lines": 28,
+      "code_lines": 25,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/null_if.rs"
@@ -93089,7 +93098,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::size",
-      "code_lines": 32,
+      "code_lines": 26,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/size.rs"
@@ -93097,7 +93106,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::timestamp",
-      "code_lines": 40,
+      "code_lines": 34,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/timestamp.rs"
@@ -93105,7 +93114,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::to_boolean",
-      "code_lines": 87,
+      "code_lines": 68,
       "types": 2,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/to_boolean.rs"
@@ -93113,7 +93122,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::to_float",
-      "code_lines": 96,
+      "code_lines": 75,
       "types": 2,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/to_float.rs"
@@ -93121,7 +93130,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::cypher_scalar::to_integer",
-      "code_lines": 110,
+      "code_lines": 91,
       "types": 2,
       "files": [
         "core/src/evaluation/functions/cypher_scalar/to_integer.rs"
@@ -93137,7 +93146,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::drasi::max",
-      "code_lines": 53,
+      "code_lines": 47,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/drasi/max.rs"
@@ -93145,7 +93154,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::drasi::min",
-      "code_lines": 53,
+      "code_lines": 47,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/drasi/min.rs"
@@ -93153,7 +93162,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::drasi::stdevp",
-      "code_lines": 81,
+      "code_lines": 66,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/drasi/stdevp.rs"
@@ -93177,7 +93186,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::future_element",
-      "code_lines": 107,
+      "code_lines": 88,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/future_element.rs"
@@ -93185,7 +93194,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::previous_distinct_value",
-      "code_lines": 130,
+      "code_lines": 118,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/previous_distinct_value.rs"
@@ -93193,7 +93202,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::previous_value",
-      "code_lines": 128,
+      "code_lines": 116,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/previous_value.rs"
@@ -93201,7 +93210,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::sliding_window",
-      "code_lines": 194,
+      "code_lines": 176,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/sliding_window.rs"
@@ -93217,7 +93226,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::true_for",
-      "code_lines": 236,
+      "code_lines": 208,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/true_for.rs"
@@ -93225,7 +93234,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::true_later",
-      "code_lines": 101,
+      "code_lines": 82,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/true_later.rs"
@@ -93233,7 +93242,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::true_now_or_later",
-      "code_lines": 104,
+      "code_lines": 85,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/true_now_or_later.rs"
@@ -93241,7 +93250,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::future::true_until",
-      "code_lines": 131,
+      "code_lines": 112,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/future/true_until.rs"
@@ -93257,7 +93266,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::list::distinct",
-      "code_lines": 41,
+      "code_lines": 35,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/list/distinct.rs"
@@ -93265,7 +93274,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::list::index_of",
-      "code_lines": 38,
+      "code_lines": 32,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/list/index_of.rs"
@@ -93273,7 +93282,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::list::insert",
-      "code_lines": 54,
+      "code_lines": 41,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/list/insert.rs"
@@ -93281,7 +93290,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::list::range",
-      "code_lines": 117,
+      "code_lines": 74,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/list/range.rs"
@@ -93289,7 +93298,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::list::reduce",
-      "code_lines": 93,
+      "code_lines": 76,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/list/reduce.rs"
@@ -93297,7 +93306,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::list::tail",
-      "code_lines": 36,
+      "code_lines": 30,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/list/tail.rs"
@@ -93305,7 +93314,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::metadata",
-      "code_lines": 67,
+      "code_lines": 55,
       "types": 2,
       "files": [
         "core/src/evaluation/functions/metadata.rs"
@@ -93313,39 +93322,23 @@
     },
     {
       "name": "drasi_core::evaluation::functions::numeric",
-      "code_lines": 12,
-      "types": 0,
+      "code_lines": 17,
+      "types": 2,
       "files": [
         "core/src/evaluation/functions/numeric/mod.rs"
       ]
     },
     {
       "name": "drasi_core::evaluation::functions::numeric::abs",
-      "code_lines": 59,
+      "code_lines": 36,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/numeric/abs.rs"
       ]
     },
     {
-      "name": "drasi_core::evaluation::functions::numeric::ceil",
-      "code_lines": 69,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/numeric/ceil.rs"
-      ]
-    },
-    {
-      "name": "drasi_core::evaluation::functions::numeric::floor",
-      "code_lines": 71,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/numeric/floor.rs"
-      ]
-    },
-    {
       "name": "drasi_core::evaluation::functions::numeric::numeric_round",
-      "code_lines": 737,
+      "code_lines": 377,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/numeric/numeric_round.rs"
@@ -93353,7 +93346,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::numeric::random",
-      "code_lines": 35,
+      "code_lines": 26,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/numeric/random.rs"
@@ -93361,7 +93354,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::numeric::sign",
-      "code_lines": 73,
+      "code_lines": 50,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/numeric/sign.rs"
@@ -93369,7 +93362,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::past",
-      "code_lines": 228,
+      "code_lines": 174,
       "types": 3,
       "files": [
         "core/src/evaluation/functions/past/mod.rs"
@@ -93385,7 +93378,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::temporal_duration::temporal_duration",
-      "code_lines": 1090,
+      "code_lines": 916,
       "types": 5,
       "files": [
         "core/src/evaluation/functions/temporal_duration/temporal_duration.rs"
@@ -93401,7 +93394,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::temporal_instant::temporal_instant",
-      "code_lines": 2178,
+      "code_lines": 1930,
       "types": 9,
       "files": [
         "core/src/evaluation/functions/temporal_instant/temporal_instant.rs"
@@ -93417,7 +93410,7 @@
     },
     {
       "name": "drasi_core::evaluation::functions::text::text",
-      "code_lines": 628,
+      "code_lines": 475,
       "types": 14,
       "files": [
         "core/src/evaluation/functions/text/text.rs"
@@ -93425,58 +93418,26 @@
     },
     {
       "name": "drasi_core::evaluation::functions::trigonometric",
-      "code_lines": 12,
-      "types": 0,
+      "code_lines": 23,
+      "types": 5,
       "files": [
         "core/src/evaluation/functions/trigonometric/mod.rs"
       ]
     },
     {
-      "name": "drasi_core::evaluation::functions::trigonometric::cos",
-      "code_lines": 71,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/trigonometric/cos.rs"
-      ]
-    },
-    {
-      "name": "drasi_core::evaluation::functions::trigonometric::degrees",
-      "code_lines": 71,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/trigonometric/degrees.rs"
-      ]
-    },
-    {
       "name": "drasi_core::evaluation::functions::trigonometric::pi",
-      "code_lines": 25,
+      "code_lines": 22,
       "types": 1,
       "files": [
         "core/src/evaluation/functions/trigonometric/pi.rs"
       ]
     },
     {
-      "name": "drasi_core::evaluation::functions::trigonometric::radians",
-      "code_lines": 71,
-      "types": 1,
+      "name": "drasi_core::evaluation::functions::unary_float",
+      "code_lines": 49,
+      "types": 0,
       "files": [
-        "core/src/evaluation/functions/trigonometric/radians.rs"
-      ]
-    },
-    {
-      "name": "drasi_core::evaluation::functions::trigonometric::sin",
-      "code_lines": 71,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/trigonometric/sin.rs"
-      ]
-    },
-    {
-      "name": "drasi_core::evaluation::functions::trigonometric::tan",
-      "code_lines": 71,
-      "types": 1,
-      "files": [
-        "core/src/evaluation/functions/trigonometric/tan.rs"
+        "core/src/evaluation/functions/unary_float.rs"
       ]
     },
     {
@@ -93785,7 +93746,7 @@
     },
     {
       "name": "drasi_core_types::evaluation",
-      "code_lines": 158,
+      "code_lines": 197,
       "types": 3,
       "files": [
         "core-types/src/evaluation/mod.rs"
@@ -94153,7 +94114,7 @@
     },
     {
       "name": "drasi_lib::application::reaction",
-      "code_lines": 264,
+      "code_lines": 256,
       "types": 5,
       "files": [
         "lib/src/application/reaction.rs"
@@ -94265,7 +94226,7 @@
     },
     {
       "name": "drasi_lib::computation::instance",
-      "code_lines": 972,
+      "code_lines": 982,
       "types": 13,
       "files": [
         "lib/src/computation/instance.rs"
@@ -94305,7 +94266,7 @@
     },
     {
       "name": "drasi_lib::computation::runtime::graph_query",
-      "code_lines": 1243,
+      "code_lines": 1235,
       "types": 4,
       "files": [
         "lib/src/computation/runtime/graph_query.rs"
@@ -94425,7 +94386,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::consumer_recovery",
-      "code_lines": 1371,
+      "code_lines": 1362,
       "types": 15,
       "files": [
         "lib/src/computation/v1/consumer_recovery.rs"
@@ -94689,7 +94650,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::hooks",
-      "code_lines": 234,
+      "code_lines": 251,
       "types": 7,
       "files": [
         "lib/src/computation/v1/hooks.rs"
@@ -94697,7 +94658,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::inspection",
-      "code_lines": 732,
+      "code_lines": 703,
       "types": 8,
       "files": [
         "lib/src/computation/v1/inspection.rs"
@@ -94729,7 +94690,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::middleware",
-      "code_lines": 943,
+      "code_lines": 917,
       "types": 5,
       "files": [
         "lib/src/computation/v1/middleware.rs"
@@ -94969,7 +94930,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::query_scheduling",
-      "code_lines": 429,
+      "code_lines": 398,
       "types": 6,
       "files": [
         "lib/src/computation/v1/query_scheduling.rs"
@@ -95057,7 +95018,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::time_merge",
-      "code_lines": 957,
+      "code_lines": 931,
       "types": 13,
       "files": [
         "lib/src/computation/v1/time_merge.rs"
@@ -95097,7 +95058,7 @@
     },
     {
       "name": "drasi_lib::computation::v1::transaction_transformer",
-      "code_lines": 1026,
+      "code_lines": 1000,
       "types": 15,
       "files": [
         "lib/src/computation/v1/transaction_transformer.rs"
@@ -95193,7 +95154,7 @@
     },
     {
       "name": "drasi_lib::lib_core",
-      "code_lines": 591,
+      "code_lines": 603,
       "types": 3,
       "files": [
         "lib/src/lib_core.rs"
@@ -95289,7 +95250,7 @@
     },
     {
       "name": "drasi_lib::management::runtime",
-      "code_lines": 1983,
+      "code_lines": 1978,
       "types": 8,
       "files": [
         "lib/src/management/runtime.rs"
@@ -95505,7 +95466,7 @@
     },
     {
       "name": "drasi_lib::queries::traits",
-      "code_lines": 33,
+      "code_lines": 32,
       "types": 1,
       "files": [
         "lib/src/queries/traits.rs"
@@ -95537,10 +95498,18 @@
     },
     {
       "name": "drasi_lib::test_support",
-      "code_lines": 298,
+      "code_lines": 299,
       "types": 7,
       "files": [
         "lib/src/test_support.rs"
+      ]
+    },
+    {
+      "name": "drasi_lib::test_support::lifecycle_contexts",
+      "code_lines": 30,
+      "types": 0,
+      "files": [
+        "lib/src/test_support/lifecycle_contexts.rs"
       ]
     },
     {
