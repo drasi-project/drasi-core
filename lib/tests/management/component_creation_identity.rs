@@ -79,7 +79,7 @@ async fn graph_inspection_and_events_work_without_an_observer_source() -> anyhow
         drasi_core_types::ComponentName::try_new("purchases").expect("fixture component name"),
     )
     .await?;
-    let snapshot = core.get_graph().await?;
+    let snapshot = core.graph().await?;
     assert_eq!(snapshot.nodes.len(), 2);
     let node = snapshot
         .get_component_by_id(source.id())
@@ -124,7 +124,7 @@ async fn empty_instance_stays_live_without_implicit_components() -> anyhow::Resu
     assert!(core.list_sources().await?.is_empty());
     assert!(control.desired_snapshot().nodes.is_empty());
     assert!(core.snapshot_configuration().await?.sources.is_empty());
-    let snapshot = core.get_graph().await?;
+    let snapshot = core.graph().await?;
     assert_eq!(snapshot.nodes.len(), 1);
     assert_eq!(snapshot.nodes[0].kind, None);
     assert!(snapshot.edges.is_empty());

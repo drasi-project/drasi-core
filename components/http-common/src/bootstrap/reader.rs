@@ -572,7 +572,7 @@ fn should_include_change(
     element_type: &super::config::ElementType,
 ) -> bool {
     let metadata = match change {
-        response::MappedChange::Upsert { element, .. } => element.get_metadata(),
+        response::MappedChange::Upsert { element, .. } => element.metadata(),
         response::MappedChange::Delete { metadata } => metadata,
     };
 

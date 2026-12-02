@@ -76,7 +76,7 @@ pub(super) async fn transform(
             .with_context(|| format!("view mapping failed for input {}", input.reference))?;
         let mut owned = Vec::with_capacity(mapped.len());
         for element in mapped {
-            let output = element.get_reference().clone();
+            let output = element.reference().clone();
             let existing = match staged.get(&output) {
                 Some(emission) => emission.clone(),
                 None => committed(store, &mut previous, &output).await?,
@@ -192,7 +192,7 @@ pub(super) fn committed_outputs(
         .map(|(_, _, value)| {
             let emission: Emission = serde_json::from_str(&value)?;
             let element = Element::try_from(&emission.image)?;
-            Ok((element.get_reference().clone(), element))
+            Ok((element.reference().clone(), element))
         })
         .collect()
 }

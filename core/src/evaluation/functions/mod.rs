@@ -150,7 +150,7 @@ impl FunctionRegistry {
     }
 
     #[allow(clippy::unwrap_used)]
-    pub fn get_aggregating_function_names(&self) -> HashSet<String> {
+    pub fn aggregating_function_names(&self) -> HashSet<String> {
         let lock = self.functions.read().unwrap();
         lock.iter()
             .filter_map(|(name, function)| match function.as_ref() {
@@ -162,7 +162,7 @@ impl FunctionRegistry {
 }
 
 impl QueryConfiguration for FunctionRegistry {
-    fn get_aggregating_function_names(&self) -> HashSet<String> {
-        self.get_aggregating_function_names()
+    fn aggregating_function_names(&self) -> HashSet<String> {
+        self.aggregating_function_names()
     }
 }

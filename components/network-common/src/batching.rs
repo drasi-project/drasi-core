@@ -218,7 +218,7 @@ impl AdaptivePolicy {
 
     /// The host batching declaration for the current throughput tier.
     pub fn current(&self) -> ReactionBatching {
-        let (operations, delay) = self.config.parameters(self.monitor.get_throughput_level());
+        let (operations, delay) = self.config.parameters(self.monitor.throughput_level());
         ReactionBatching {
             max_inputs: self.config.max_batch_size.min(ReactionBatching::MAX_INPUTS),
             max_operations: operations,

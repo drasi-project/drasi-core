@@ -291,7 +291,7 @@ impl TransactionalTransformer for Arithmetic {
                 .get_element(&reference)
                 .await?
                 .expect("step element")
-                .get_reference(),
+                .reference(),
             &reference
         );
         let result = self.change(&input, count)?;
@@ -446,7 +446,7 @@ impl SessionControl for CountSession {
             self.counts.release_commit.notified().await;
         }
         if self.counts.fail_commit.swap(false, Ordering::AcqRel) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.commit().await?;
         if self.counts.wait_after_commit.swap(false, Ordering::AcqRel) {

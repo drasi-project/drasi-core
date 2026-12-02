@@ -161,12 +161,12 @@ async fn loaded_sensor_mesh_generates_through_the_lifecycle() -> Result<()> {
         assert!(matches!(change, SourceChange::Insert { .. }));
         let element = element(change)?;
         assert_eq!(
-            element.get_reference().element_id.as_ref(),
+            element.reference().element_id.as_ref(),
             format!("sensor_{index}")
         );
-        assert_eq!(element.get_reference().namespace.as_ref(), SOURCE_ID);
+        assert_eq!(element.reference().namespace.as_ref(), SOURCE_ID);
         assert!(matches!(
-            element.get_properties().get("temperature"),
+            element.properties().get("temperature"),
             Some(ElementValue::Float(_))
         ));
     }
@@ -256,7 +256,7 @@ async fn loaded_source_refuses_invalid_configuration_and_cancelled_start() -> Re
     source.start(&StartContext::new(scope("start"))).await?;
     let first = single_change(&next(&mut source).await?)?;
     assert_eq!(
-        element(&first)?.get_reference().element_id.as_ref(),
+        element(&first)?.reference().element_id.as_ref(),
         "counter_1"
     );
     source
@@ -326,18 +326,18 @@ async fn loaded_bootstrap_emits_ten_nodes_in_the_served_namespace() -> Result<()
     for (change, sequence) in changes.iter().zip(1i64..) {
         assert!(matches!(change, SourceChange::Insert { .. }));
         let element = element(change)?;
-        assert_eq!(element.get_reference().namespace.as_ref(), SOURCE_ID);
+        assert_eq!(element.reference().namespace.as_ref(), SOURCE_ID);
         assert_eq!(
-            element.get_reference().element_id.as_ref(),
+            element.reference().element_id.as_ref(),
             format!("bootstrap_{sequence}")
         );
-        assert_eq!(element.get_metadata().labels[0].as_ref(), "Bootstrap");
+        assert_eq!(element.metadata().labels[0].as_ref(), "Bootstrap");
         assert_eq!(
-            element.get_properties().get("value"),
+            element.properties().get("value"),
             Some(&ElementValue::Integer(sequence))
         );
         assert_eq!(
-            element.get_properties().get("name"),
+            element.properties().get("name"),
             Some(&ElementValue::String(
                 format!("bootstrap_{sequence}").into()
             ))

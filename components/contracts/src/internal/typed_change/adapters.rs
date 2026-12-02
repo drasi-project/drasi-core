@@ -167,7 +167,7 @@ pub(crate) fn source_change_to_envelope(
         SourceChange::Insert { element } => (
             vec![AddedRecord::new(
                 0,
-                RecordIdentity::GraphElement(element.get_reference().clone()),
+                RecordIdentity::GraphElement(element.reference().clone()),
                 RecordData::Graph(GraphRecord::Element(Arc::new(element))),
             )],
             vec![],
@@ -177,7 +177,7 @@ pub(crate) fn source_change_to_envelope(
             vec![],
             vec![UpdatedRecord::new(
                 0,
-                RecordIdentity::GraphElement(element.get_reference().clone()),
+                RecordIdentity::GraphElement(element.reference().clone()),
                 None,
                 RecordData::Graph(GraphRecord::Element(Arc::new(element))),
                 UpdateSemantics::Replace,
@@ -192,7 +192,7 @@ pub(crate) fn source_change_to_envelope(
             vec![],
             vec![UpdatedRecord::new(
                 0,
-                RecordIdentity::GraphElement(element.get_reference().clone()),
+                RecordIdentity::GraphElement(element.reference().clone()),
                 None,
                 RecordData::Graph(GraphRecord::Element(Arc::new(element))),
                 UpdateSemantics::Patch,
@@ -365,7 +365,7 @@ pub(crate) fn source_change_from_envelope_owned(
                 }
                 Some(RecordData::Graph(GraphRecord::Element(element))) => {
                     Ok(SourceChange::Delete {
-                        metadata: element.get_metadata().clone(),
+                        metadata: element.metadata().clone(),
                     })
                 }
                 _ => Err(ChangeAdapterError::InvalidGraphEnvelope),
@@ -431,7 +431,7 @@ fn source_change_from_change_set(
                 metadata: metadata.as_ref().clone(),
             }),
             Some(RecordData::Graph(GraphRecord::Element(element))) => Ok(SourceChange::Delete {
-                metadata: element.get_metadata().clone(),
+                metadata: element.metadata().clone(),
             }),
             _ => Err(ChangeAdapterError::InvalidGraphEnvelope),
         },

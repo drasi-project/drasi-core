@@ -300,7 +300,7 @@ impl RemoteComponent {
             operations: Mutex::new(Vec::new()),
         })
     }
-    fn table(&self) -> &abi::ComponentVTable {
+    fn table(&self) -> &abi::ComponentVtable {
         unsafe { &*self.raw.vtable }
     }
     fn inspect(&self) -> anyhow::Result<InstanceMetadata> {

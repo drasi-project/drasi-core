@@ -212,7 +212,7 @@ fn rows(snapshot: &Snapshot) -> Result<HashMap<ElementReference, Element>> {
         .values()
         .map(|record| {
             let element = Element::try_from(GraphChangeCodec::decode_element(record)?)?;
-            Ok((element.get_reference().clone(), element))
+            Ok((element.reference().clone(), element))
         })
         .collect()
 }
@@ -222,7 +222,7 @@ async fn assert_rows(view: &View, expected: &[Element]) -> Result<()> {
     let expected = expected
         .iter()
         .cloned()
-        .map(|element| (element.get_reference().clone(), element))
+        .map(|element| (element.reference().clone(), element))
         .collect::<HashMap<_, _>>();
     assert_eq!(rows(&snapshot)?, expected);
     assert_eq!(snapshot.cursor(), view.sequence);
@@ -313,7 +313,7 @@ async fn filter_retractions_retain_full_inputs_for_later_patches() -> Result<()>
     assert_eq!(
         retracted,
         vec![SourceChange::Delete {
-            metadata: projected("kept", 2, json!({})).get_metadata().clone(),
+            metadata: projected("kept", 2, json!({})).metadata().clone(),
         }]
     );
     assert_rows(&view, &[]).await?;
@@ -388,7 +388,7 @@ async fn one_to_many_removes_old_children_and_replaces_child_images() -> Result<
         changes,
         vec![
             SourceChange::Delete {
-                metadata: projected("a", 2, json!({})).get_metadata().clone()
+                metadata: projected("a", 2, json!({})).metadata().clone()
             },
             SourceChange::Replace {
                 element: projected("b", 2, json!({"value": 3}))
@@ -440,7 +440,7 @@ async fn changed_keys_retract_old_identity_and_identity_only_delete_needs_no_map
         .await?,
         vec![
             SourceChange::Delete {
-                metadata: projected("old", 2, json!({})).get_metadata().clone()
+                metadata: projected("old", 2, json!({})).metadata().clone()
             },
             SourceChange::Insert {
                 element: projected("new", 2, json!({"value": 8}))
@@ -473,7 +473,7 @@ async fn changed_keys_retract_old_identity_and_identity_only_delete_needs_no_map
     assert_eq!(
         GraphChangeCodec::decode_changes(&outputs[0].envelope)?,
         vec![SourceChange::Delete {
-            metadata: projected("new", 3, json!({})).get_metadata().clone()
+            metadata: projected("new", 3, json!({})).metadata().clone()
         }]
     );
     assert_rows(&view, &[]).await
@@ -570,7 +570,7 @@ async fn relationship_patches_use_the_shared_patch_contract_and_relabel_pipeline
         "pipeline": ["labels"]
     })).await?;
     let relation = |time, target: &str, properties: Value| Element::Relation {
-        metadata: row("edge", time, json!({})).get_metadata().clone(),
+        metadata: row("edge", time, json!({})).metadata().clone(),
         in_node: ElementReference::new("upstream", "parent"),
         out_node: ElementReference::new("downstream", target),
         properties: ElementPropertyMap::from(properties),
@@ -616,7 +616,7 @@ async fn full_kind_changes_delete_then_add_but_patch_kind_changes_fail() -> Resu
     )
     .await?;
     let relation = Element::Relation {
-        metadata: row("same", 2, json!({})).get_metadata().clone(),
+        metadata: row("same", 2, json!({})).metadata().clone(),
         in_node: ElementReference::new("source", "left"),
         out_node: ElementReference::new("source", "right"),
         properties: ElementPropertyMap::from(json!({"after": true})),
@@ -629,7 +629,7 @@ async fn full_kind_changes_delete_then_add_but_patch_kind_changes_fail() -> Resu
         .downcast_ref::<drasi_contracts::ElementPatchError>()
         .is_some());
     assert_rows(&view, std::slice::from_ref(&initial)).await?;
-    let mut metadata = initial.get_metadata().clone();
+    let mut metadata = initial.metadata().clone();
     metadata.effective_from = 2;
     assert_eq!(
         emit(
@@ -783,7 +783,7 @@ async fn one_batch_can_exchange_output_ownership_and_still_delete_the_correct_ch
     assert_eq!(
         emit(&mut view, &[deletion("a", 3)]).await?,
         vec![SourceChange::Delete {
-            metadata: projected("right", 3, json!({})).get_metadata().clone()
+            metadata: projected("right", 3, json!({})).metadata().clone()
         }]
     );
     assert_rows(&view, &[projected("left", 2, json!({"owner": "b"}))]).await
@@ -842,7 +842,7 @@ impl Mapper for ChangingMapper {
             .map(|suffix| {
                 projected(
                     &format!("actual-{call}-{suffix}"),
-                    element.get_effective_from(),
+                    element.effective_from(),
                     json!({"call": call}),
                 )
             })
@@ -871,8 +871,8 @@ async fn nondeterministic_mapping_is_never_rerun_to_recover_historical_outputs()
     .await?;
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(changed.len(), 4);
-    assert_eq!(changed[0].get_reference().element_id.as_ref(), "actual-1-a");
-    assert_eq!(changed[1].get_reference().element_id.as_ref(), "actual-1-b");
+    assert_eq!(changed[0].reference().element_id.as_ref(), "actual-1-a");
+    assert_eq!(changed[1].reference().element_id.as_ref(), "actual-1-b");
     assert_rows(
         &view,
         &[
@@ -892,14 +892,8 @@ async fn nondeterministic_mapping_is_never_rerun_to_recover_historical_outputs()
     .await?;
     assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(filtered.len(), 2);
-    assert_eq!(
-        filtered[0].get_reference().element_id.as_ref(),
-        "actual-2-a"
-    );
-    assert_eq!(
-        filtered[1].get_reference().element_id.as_ref(),
-        "actual-2-b"
-    );
+    assert_eq!(filtered[0].reference().element_id.as_ref(), "actual-2-a");
+    assert_eq!(filtered[1].reference().element_id.as_ref(), "actual-2-b");
     assert!(emit(&mut view, &[deletion("input", 4)]).await?.is_empty());
     assert_eq!(calls.load(Ordering::SeqCst), 3);
     emit(
@@ -912,8 +906,8 @@ async fn nondeterministic_mapping_is_never_rerun_to_recover_historical_outputs()
     let deleted = emit(&mut view, &[deletion("input", 6)]).await?;
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     assert_eq!(deleted.len(), 2);
-    assert_eq!(deleted[0].get_reference().element_id.as_ref(), "actual-4-a");
-    assert_eq!(deleted[1].get_reference().element_id.as_ref(), "actual-4-b");
+    assert_eq!(deleted[0].reference().element_id.as_ref(), "actual-4-a");
+    assert_eq!(deleted[1].reference().element_id.as_ref(), "actual-4-b");
     assert_rows(&view, &[]).await
 }
 
@@ -1150,7 +1144,7 @@ async fn canonical_output_comparison_preserves_float_bits_instead_of_element_equ
 
     let mut view = start(identity_configuration()).await?;
     let float_image = |bits| ElementImage::Node {
-        metadata: row("float", 1, json!({})).get_metadata().clone(),
+        metadata: row("float", 1, json!({})).metadata().clone(),
         properties: [("value".to_owned(), DataValue::Float(bits))].into(),
     };
     emit(
@@ -1241,7 +1235,7 @@ struct RejectingMapper;
 impl Mapper for RejectingMapper {
     async fn map(&self, element: Element) -> Result<Vec<Element>> {
         anyhow::ensure!(
-            element.get_reference().element_id.as_ref() != "reject",
+            element.reference().element_id.as_ref() != "reject",
             "injected mapping failure"
         );
         Ok(vec![element])
@@ -1277,7 +1271,7 @@ async fn mapping_failure_rolls_back_all_staged_inputs_and_output_associations() 
     assert_eq!(
         emit(&mut view, &[deletion("original", 3)]).await?,
         vec![SourceChange::Delete {
-            metadata: projected("recorded", 3, json!({})).get_metadata().clone(),
+            metadata: projected("recorded", 3, json!({})).metadata().clone(),
         }]
     );
     assert!(view

@@ -113,7 +113,7 @@ impl ThroughputMonitor {
         }
     }
 
-    pub fn get_throughput_level(&self) -> ThroughputLevel {
+    pub fn throughput_level(&self) -> ThroughputLevel {
         if self.events.is_empty() {
             return ThroughputLevel::Idle;
         }
@@ -152,7 +152,7 @@ mod tests {
         let mut monitor = ThroughputMonitor::new(Duration::from_secs(1));
 
         // Initially idle
-        assert_eq!(monitor.get_throughput_level(), ThroughputLevel::Idle);
+        assert_eq!(monitor.throughput_level(), ThroughputLevel::Idle);
 
         // Add some events
         monitor.record_batch(10);
@@ -160,6 +160,6 @@ mod tests {
         monitor.record_batch(10);
 
         // Should be low throughput (20 msgs in 1 sec window)
-        assert_eq!(monitor.get_throughput_level(), ThroughputLevel::Low);
+        assert_eq!(monitor.throughput_level(), ThroughputLevel::Low);
     }
 }

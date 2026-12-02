@@ -167,7 +167,7 @@ impl Extremum {
     }
 
     async fn head(&self, accumulator: &LazySortedSet) -> Result<Option<f64>, FunctionError> {
-        match accumulator.get_head().await {
+        match accumulator.head().await {
             Ok(head) => Ok(head.map(|head| self.sign * head)),
             Err(e) => Err(FunctionError::new(
                 self.name,

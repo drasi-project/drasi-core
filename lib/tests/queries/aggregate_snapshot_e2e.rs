@@ -799,7 +799,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
 
     handle
         .send(SourceChange::Delete {
-            metadata: zero.get_metadata().clone(),
+            metadata: zero.metadata().clone(),
         })
         .await?;
     // A subsequent real change is a processing barrier: no settling sleep or
@@ -829,7 +829,7 @@ async fn terminal_aggregate_public_notifications_skip_unchanged_zero() -> Result
     handle
         .send(SourceChange::Delete {
             metadata: node("terminal", "Position", "next", 4, json!({"value": 5}))
-                .get_metadata()
+                .metadata()
                 .clone(),
         })
         .await?;

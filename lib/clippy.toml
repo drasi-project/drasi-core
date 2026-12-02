@@ -27,3 +27,5 @@ pass-by-value-size-limit = 128
 
 # Additional strict rules for library code
 warn-on-all-wildcard-imports = true
+# Treat acronyms as one word in names (Rust API guidelines C-CASE).
+upper-case-acronyms-aggressive = true

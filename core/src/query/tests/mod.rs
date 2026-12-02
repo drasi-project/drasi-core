@@ -24,7 +24,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use drasi_query_ast::api::QueryParser;
 use drasi_query_cypher::CypherParser;
-use drasi_query_gql::GQLParser;
+use drasi_query_gql::GqlParser;
 
 use crate::{
     evaluation::{context::QueryPartEvaluationContext, functions::FunctionRegistry},
@@ -41,7 +41,7 @@ fn path_bound_parsers() -> [Arc<dyn QueryParser>; 2] {
     let registry = Arc::new(FunctionRegistry::new());
     [
         Arc::new(CypherParser::new(registry.clone())),
-        Arc::new(GQLParser::new(registry)),
+        Arc::new(GqlParser::new(registry)),
     ]
 }
 

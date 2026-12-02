@@ -213,7 +213,7 @@ impl LogMessage {
     pub fn key(&self) -> ComponentLogKey {
         ComponentLogKey::new(
             self.instance_id.clone(),
-            self.semantic_kind.clone(),
+            self.semantic_kind,
             self.component_id.clone(),
         )
     }
@@ -804,7 +804,7 @@ mod tests {
         ] {
             let key = ComponentLogKey::new(
                 "instance",
-                category.clone(),
+                category,
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000033")
                     .expect("fixture UUID"),
             );
@@ -832,10 +832,10 @@ mod tests {
             ComponentSemanticKind::Reaction,
             ComponentSemanticKind::Service,
         ];
-        for category in categories.clone() {
+        for category in categories {
             let key = ComponentLogKey::new(
                 "instance",
-                category.clone(),
+                category,
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000284")
                     .expect("fixture UUID"),
             );
@@ -847,7 +847,7 @@ mod tests {
                 "instance",
                 drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-000000000284")
                     .expect("fixture UUID"),
-                category.clone(),
+                category,
             )));
             let message = live.try_recv().unwrap();
             assert_eq!(message.semantic_kind, category);

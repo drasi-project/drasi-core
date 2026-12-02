@@ -128,7 +128,7 @@ impl ApplicationSource {
     }
 
     /// Volatile channel handle. Durable callers use their admission service.
-    pub fn get_handle(&self) -> Option<ApplicationSourceHandle> {
+    pub fn handle(&self) -> Option<ApplicationSourceHandle> {
         match &self.input {
             Input::Channel(input) => Some(input.handle.clone()),
             Input::Admission(_) => None,
@@ -231,7 +231,7 @@ impl EnvelopeSource for ApplicationSource {
             .checked_add(1)
             .context("application sequence exhausted")?;
         let timestamp =
-            chrono::DateTime::from_timestamp_millis(i64::try_from(change.get_transaction_time())?)
+            chrono::DateTime::from_timestamp_millis(i64::try_from(change.transaction_time())?)
                 .context("application event timestamp cannot be represented")?;
         let mut envelope = GraphChangeCodec::encode_changes(
             std::slice::from_ref(change),

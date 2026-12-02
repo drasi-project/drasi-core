@@ -144,7 +144,7 @@ pub(super) fn decode_rows(mut raw: Vec<CdcRow>, binding: [u8; 32]) -> Result<Vec
             }),
             CdcOperation::Delete => changes.push(Change {
                 change: SourceChange::Delete {
-                    metadata: element.get_metadata().clone(),
+                    metadata: element.metadata().clone(),
                 },
                 before: Some(element),
                 position: position(0),
@@ -156,7 +156,7 @@ pub(super) fn decode_rows(mut raw: Vec<CdcRow>, binding: [u8; 32]) -> Result<Vec
                     (lsn, seq, table, 4) == (next_lsn, next_seq, next_table, next_op),
                     "CDC update before/after images do not pair"
                 );
-                if element.get_metadata().reference == after.get_metadata().reference {
+                if element.metadata().reference == after.metadata().reference {
                     changes.push(Change {
                         change: SourceChange::Replace { element: after },
                         before: Some(element),
@@ -165,7 +165,7 @@ pub(super) fn decode_rows(mut raw: Vec<CdcRow>, binding: [u8; 32]) -> Result<Vec
                 } else {
                     changes.push(Change {
                         change: SourceChange::Delete {
-                            metadata: element.get_metadata().clone(),
+                            metadata: element.metadata().clone(),
                         },
                         before: Some(element),
                         position: position(0),
@@ -289,7 +289,7 @@ mod tests {
             matches!(&changes[0].change,SourceChange::Delete {metadata} if metadata.reference.element_id.as_ref()=="dbo.Items:1")
         );
         assert!(
-            matches!(&changes[1].change,SourceChange::Insert {element} if element.get_metadata().reference.element_id.as_ref()=="dbo.Items:2")
+            matches!(&changes[1].change,SourceChange::Insert {element} if element.metadata().reference.element_id.as_ref()=="dbo.Items:2")
         );
         assert_eq!(
             changes[0].position.compare(&changes[1].position)?,

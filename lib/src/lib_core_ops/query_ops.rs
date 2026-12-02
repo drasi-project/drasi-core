@@ -442,15 +442,15 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_query_events().await?;
+    /// let mut events = core.all_query_events().await?;
     /// while let Some(event) = events.next().await {
     ///     println!("{}: {:?}", event.component_id, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_query_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
-        self.inspection.get_all_query_events().await
+    pub async fn all_query_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
+        self.inspection.all_query_events().await
     }
 
     /// Subscribe to live logs for a query.

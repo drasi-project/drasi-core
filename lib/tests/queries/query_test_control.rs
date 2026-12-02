@@ -71,7 +71,7 @@ impl EnvelopeSource for Feed {
         };
         self.sequence += 1;
         let timestamp =
-            chrono::DateTime::from_timestamp_millis(change.get_transaction_time().try_into()?)
+            chrono::DateTime::from_timestamp_millis(change.transaction_time().try_into()?)
                 .context("fixture timestamp")?;
         Ok(Some(OutputEnvelope {
             execution_context: Default::default(),

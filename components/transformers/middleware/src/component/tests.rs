@@ -125,7 +125,7 @@ async fn every_change_in_an_envelope_runs_through_the_pipeline_in_order() -> Res
     let ids: Vec<_> = decoded(&outputs)?
         .iter()
         .map(|change| match change {
-            SourceChange::Insert { element } => element.get_reference().element_id.to_string(),
+            SourceChange::Insert { element } => element.reference().element_id.to_string(),
             other => panic!("unexpected {other:?}"),
         })
         .collect();
@@ -157,6 +157,6 @@ async fn a_failed_step_latches_until_the_component_is_reconstructed() -> Result<
     let [SourceChange::Insert { element }] = changes.as_slice() else {
         anyhow::bail!("expected one insert, got {changes:?}");
     };
-    assert_eq!(Value::from(&element.get_properties()["raw"]), json!("hi"));
+    assert_eq!(Value::from(&element.properties()["raw"]), json!("hi"));
     Ok(())
 }

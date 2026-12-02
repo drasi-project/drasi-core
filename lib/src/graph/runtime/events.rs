@@ -66,7 +66,7 @@ impl Events {
         self.history
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .get_all_events()
+            .all_events()
     }
 
     pub(super) fn subscribe(

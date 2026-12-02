@@ -786,7 +786,7 @@ impl PipelineBuilder {
                 query: config.query.clone(),
                 language: match config.query_language {
                     QueryLanguage::Cypher => GraphQueryLanguage::Cypher,
-                    QueryLanguage::GQL => GraphQueryLanguage::Gql,
+                    QueryLanguage::Gql => GraphQueryLanguage::Gql,
                 },
                 output_stream: stream.clone(),
                 outbox_capacity: std::num::NonZeroUsize::new(

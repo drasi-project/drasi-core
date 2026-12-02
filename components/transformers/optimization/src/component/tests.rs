@@ -120,10 +120,10 @@ async fn snapshot(optimization: &Optimization) -> Result<Snapshot> {
         .values()
         .map(|record| {
             let element = Element::try_from(GraphChangeCodec::decode_element(record)?)?;
-            let metadata = element.get_metadata();
+            let metadata = element.metadata();
             assert_eq!(&*metadata.reference.namespace, ID);
             let properties = element
-                .get_properties()
+                .properties()
                 .map_iter(|name, value| (name.to_string(), Value::from(value)))
                 .collect::<serde_json::Map<_, _>>();
             Ok((
@@ -279,7 +279,7 @@ async fn input_changes_retract_stale_solution_rows() -> Result<()> {
     assert_eq!(deleted, ["take/d"]);
     assert!(changes.iter().any(|change| matches!(
         change,
-        SourceChange::Insert { element } if &*element.get_reference().element_id == "take/c"
+        SourceChange::Insert { element } if &*element.reference().element_id == "take/c"
     )));
     let rows = snapshot(&optimization).await?;
     assert_eq!(taken(&rows), ["b", "c"]);

@@ -145,15 +145,15 @@ impl Engine {
 
     pub(crate) fn relevant(&self, element: &Element) -> bool {
         element
-            .get_metadata()
+            .metadata()
             .labels
             .iter()
             .any(|label| self.labels.contains(label.as_ref()))
     }
 
     fn sets_for(&self, element: &Element) -> Vec<usize> {
-        let labels = &element.get_metadata().labels;
-        let properties = element.get_properties();
+        let labels = &element.metadata().labels;
+        let properties = element.properties();
         self.config
             .sets
             .iter()
@@ -172,9 +172,9 @@ impl Engine {
 
     fn member(&self, set: usize, element: &Element) -> Result<(String, Member)> {
         let config = &self.config.sets[set];
-        let properties = element.get_properties();
+        let properties = element.properties();
         let key = match &config.key {
-            None => element.get_reference().element_id.to_string(),
+            None => element.reference().element_id.to_string(),
             Some(name) => match properties.get(name) {
                 Some(ElementValue::String(text)) if !text.is_empty() => text.to_string(),
                 Some(ElementValue::Integer(number)) => number.to_string(),
@@ -425,14 +425,14 @@ impl OutputKey {
 
 impl Record {
     fn restore(element: Element) -> Result<Self> {
-        let metadata = element.get_metadata();
+        let metadata = element.metadata();
         let [label] = &*metadata.labels else {
             bail!("a stored geometry record must have exactly one label");
         };
         Ok(Self {
             element_id: metadata.reference.element_id.clone(),
             label: label.clone(),
-            properties: element.get_properties().clone(),
+            properties: element.properties().clone(),
             effective_from: metadata.effective_from,
         })
     }
@@ -573,7 +573,7 @@ impl State {
                         let error = error.context(format!(
                             "invalid member of set '{}': element {}",
                             engine.config.sets[set].name,
-                            element.get_reference()
+                            element.reference()
                         ));
                         match engine.config.invalid_geometry {
                             InvalidGeometry::Fail => return Err(error),
@@ -771,7 +771,7 @@ impl State {
             .inputs()
             .await?
             .into_iter()
-            .map(|element| (ref_key(element.get_reference()), element))
+            .map(|element| (ref_key(element.reference()), element))
             .collect();
         state.retained = inputs.len();
         for (key, memberships) in
@@ -880,7 +880,7 @@ pub(crate) async fn transform<S: StateStore + ?Sized>(
         let metadata = match change {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
-            | SourceChange::Update { element, .. } => element.get_metadata(),
+            | SourceChange::Update { element, .. } => element.metadata(),
             SourceChange::Delete { metadata } => metadata,
             SourceChange::Future { .. } => {
                 bail!("geometry transforms do not accept scheduled notifications")

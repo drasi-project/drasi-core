@@ -185,7 +185,7 @@ fn summary(changes: &[SourceChange]) -> Vec<(&'static str, String)> {
                 SourceChange::Delete { .. } => "delete",
                 _ => "other",
             };
-            (kind, change.get_reference().element_id.to_string())
+            (kind, change.reference().element_id.to_string())
         })
         .collect()
 }

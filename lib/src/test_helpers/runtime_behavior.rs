@@ -210,10 +210,10 @@ async fn runtime_preserves_ordered_diffs_metadata_snapshots_and_outbox() {
                 element: person("one", "changed", 1002),
             },
             SourceChange::Delete {
-                metadata: person("two", "same", 1003).get_metadata().clone(),
+                metadata: person("two", "same", 1003).metadata().clone(),
             },
             SourceChange::Delete {
-                metadata: person("one", "changed", 1004).get_metadata().clone(),
+                metadata: person("one", "changed", 1004).metadata().clone(),
             },
         ];
         let mut emissions = Vec::new();

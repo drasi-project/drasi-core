@@ -45,7 +45,7 @@ impl crate::Extension for PluginOutputFollowV2 {
 #[derive(Clone, Copy)]
 pub struct OutputFollowProviderHandle {
     pub state: *mut c_void,
-    pub vtable: *const OutputFollowProviderVTable,
+    pub vtable: *const OutputFollowProviderVtable,
 }
 impl OutputFollowProviderHandle {
     pub const fn null() -> Self {
@@ -58,7 +58,7 @@ impl OutputFollowProviderHandle {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OutputFollowProviderVTable {
+pub struct OutputFollowProviderVtable {
     pub header: Header,
     /// Releases this handle. Leases already opened through it stay valid until
     /// their own release or retirement.
@@ -83,7 +83,7 @@ pub struct OutputFollowProviderVTable {
 #[derive(Clone, Copy)]
 pub struct OutputFollowLeaseHandle {
     pub state: *mut c_void,
-    pub vtable: *const OutputFollowLeaseVTable,
+    pub vtable: *const OutputFollowLeaseVtable,
 }
 impl OutputFollowLeaseHandle {
     pub const fn null() -> Self {
@@ -96,7 +96,7 @@ impl OutputFollowLeaseHandle {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OutputFollowLeaseVTable {
+pub struct OutputFollowLeaseVtable {
     pub header: Header,
     /// Synchronously ends the lease: its retention is released and every pending
     /// operation is cancelled or fails closed. Exactly once, on any thread.
@@ -121,14 +121,14 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginOutputFollowV2>(), 24 + pointer);
         assert_eq!(size_of::<OutputFollowProviderHandle>(), 2 * pointer);
-        assert_eq!(size_of::<OutputFollowProviderVTable>(), 16 + 2 * pointer);
+        assert_eq!(size_of::<OutputFollowProviderVtable>(), 16 + 2 * pointer);
         assert_eq!(size_of::<OutputFollowLeaseHandle>(), 2 * pointer);
-        assert_eq!(size_of::<OutputFollowLeaseVTable>(), 16 + 3 * pointer);
+        assert_eq!(size_of::<OutputFollowLeaseVtable>(), 16 + 3 * pointer);
         assert_eq!(
             size_of::<crate::output_reads::PluginOutputReadsV2>(),
             24 + pointer
         );
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);
     }

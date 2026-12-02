@@ -166,7 +166,7 @@ impl Decoder {
             .unwrap_or(target_prop_name);
 
         // Get the property value without cloning
-        match element.get_properties().get(target_prop_name) {
+        match element.properties().get(target_prop_name) {
             Some(ElementValue::String(s)) => {
                 let encoded_str = s.to_string();
 

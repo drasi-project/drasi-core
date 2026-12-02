@@ -42,7 +42,7 @@ async fn assert_instance_snapshot_status(
     view: &crate::component_graph::ComponentGraphView,
     expected: ComponentStatus,
 ) {
-    for snapshot in [core.get_graph().await.unwrap(), view.snapshot().await.unwrap()] {
+    for snapshot in [core.graph().await.unwrap(), view.snapshot().await.unwrap()] {
         assert_eq!(
             snapshot
                 .nodes
@@ -95,10 +95,7 @@ async fn instance_activation_deadline_is_configurable_and_round_trips() {
         .await
         .unwrap();
     assert_eq!(
-        core.get_current_config()
-            .await
-            .unwrap()
-            .activation_timeout_secs,
+        core.current_config().await.unwrap().activation_timeout_secs,
         Some(2)
     );
     let began = tokio::time::Instant::now();
@@ -142,7 +139,7 @@ async fn startup_total_deadline_preserves_accepted_work_and_configuration() {
         .build()
         .await
         .unwrap();
-    let config = core.get_current_config().await.unwrap();
+    let config = core.current_config().await.unwrap();
     assert_eq!(config.startup_timeout_secs, Some(2));
     assert_eq!(config.shutdown_timeout_secs, Some(3));
     assert_eq!(config.construction_timeout_secs, Some(4));
@@ -203,7 +200,7 @@ async fn stop_interrupts_startup(drop_caller: bool) {
         result = &mut starting => panic!("startup escaped its gate: {result:?}"),
     }
     assert!(core
-        .get_graph()
+        .graph()
         .await
         .unwrap()
         .get_component_by_id(&component_id_by_name(&core, "source"))

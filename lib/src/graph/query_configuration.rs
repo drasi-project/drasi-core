@@ -61,7 +61,7 @@ pub(crate) fn bootstrap_labels(
     }
     let language = match definition.language {
         super::GraphQueryLanguage::Cypher => crate::config::QueryLanguage::Cypher,
-        super::GraphQueryLanguage::Gql => crate::config::QueryLanguage::GQL,
+        super::GraphQueryLanguage::Gql => crate::config::QueryLanguage::Gql,
     };
     if crate::queries::LabelExtractor::matches_unlabeled(&definition.query, &language)? {
         return Ok(None);
@@ -101,7 +101,7 @@ pub(crate) fn query_configuration(
 ) -> anyhow::Result<crate::config::ResolvedQueryConfig> {
     let query_language = match definition.language {
         super::GraphQueryLanguage::Cypher => crate::config::QueryLanguage::Cypher,
-        super::GraphQueryLanguage::Gql => crate::config::QueryLanguage::GQL,
+        super::GraphQueryLanguage::Gql => crate::config::QueryLanguage::Gql,
     };
     let recovery_policy = Some(match recovery {
         super::QueryRecoveryPolicy::Strict => crate::RecoveryPolicy::Strict,

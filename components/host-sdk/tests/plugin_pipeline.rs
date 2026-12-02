@@ -919,7 +919,7 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         assert_eq!(envelope.system().sequence(), index as u64 + 1);
         assert_eq!(envelope.system().stream(), &stream("middleware/out"));
         assert_eq!(
-            row(envelope)?.get_metadata().labels.as_ref(),
+            row(envelope)?.metadata().labels.as_ref(),
             &[Arc::<str>::from("Projected")]
         );
         assert_eq!(
@@ -1464,7 +1464,7 @@ impl ElementIndex for FaultElements {
         element: &Element,
         slots: &Vec<usize>,
     ) -> std::result::Result<(), IndexError> {
-        if element.get_reference().element_id.as_ref() == "batches"
+        if element.reference().element_id.as_ref() == "batches"
             && self.gate.batch_writes.fetch_add(1, Ordering::AcqRel) == 1
         {
             self.gate.active.fetch_add(1, Ordering::AcqRel);

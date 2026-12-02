@@ -692,7 +692,7 @@ impl HostProcessingContext {
 /// across the boundary.
 pub fn index_error_to_failure(error: &IndexError) -> Failure {
     let (code, message) = match error {
-        IndexError::IOError => (index_error::IO, error.to_string()),
+        IndexError::IoError => (index_error::IO, error.to_string()),
         IndexError::NotSupported => (index_error::NOT_SUPPORTED, error.to_string()),
         IndexError::ArchiveNotEnabled => (index_error::ARCHIVE_NOT_ENABLED, error.to_string()),
         IndexError::CorruptedData => (index_error::CORRUPTED_DATA, error.to_string()),
@@ -709,7 +709,7 @@ pub fn index_error_to_failure(error: &IndexError) -> Failure {
 pub fn index_error_from_failure(error: &Failure) -> Option<IndexError> {
     let detail = || error.message.strip_prefix(':');
     match error.code {
-        index_error::IO => Some(IndexError::IOError),
+        index_error::IO => Some(IndexError::IoError),
         index_error::NOT_SUPPORTED => Some(IndexError::NotSupported),
         index_error::ARCHIVE_NOT_ENABLED => Some(IndexError::ArchiveNotEnabled),
         index_error::CORRUPTED_DATA => Some(IndexError::CorruptedData),
@@ -863,7 +863,7 @@ mod tests {
     #[test]
     fn index_failure_round_trips_error_categories() {
         let errors = [
-            IndexError::IOError,
+            IndexError::IoError,
             IndexError::NotSupported,
             IndexError::ArchiveNotEnabled,
             IndexError::CorruptedData,

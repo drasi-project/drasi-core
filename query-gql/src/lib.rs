@@ -821,17 +821,17 @@ fn scope_contains_identifier(scope: &[Expression], target_id: &str) -> bool {
     })
 }
 
-pub struct GQLParser {
+pub struct GqlParser {
     config: Arc<dyn QueryConfiguration>,
 }
 
-impl GQLParser {
+impl GqlParser {
     pub fn new(config: Arc<dyn QueryConfiguration>) -> Self {
-        GQLParser { config }
+        GqlParser { config }
     }
 }
 
-impl QueryParser for GQLParser {
+impl QueryParser for GqlParser {
     fn parse(&self, input: &str) -> Result<ast::Query, QueryParseError> {
         match parse(input, &*self.config) {
             Ok(query) => Ok(query),

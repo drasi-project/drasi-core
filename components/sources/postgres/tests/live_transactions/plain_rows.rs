@@ -673,8 +673,8 @@ async fn standalone_snapshot_needs_only_select_privileges_and_no_wal_or_slot() -
             .flatten()
             .collect::<Vec<_>>();
         assert_ne!(
-            changes[1].get_reference(),
-            changes[2].get_reference(),
+            changes[1].reference(),
+            changes[2].reference(),
             "keyless rows must not collapse"
         );
         let serialized = serde_json::to_value(&changes[0])?;

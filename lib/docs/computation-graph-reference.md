@@ -35,7 +35,7 @@ to recover membership or decide removals. Per-kind component operations and the
 manager-style accessors in `drasi_lib::managers` are graph-backed APIs, not a
 second execution engine.
 
-`DrasiLib::get_graph().await` returns the compatibility snapshot directly.
+`DrasiLib::graph().await` returns the compatibility snapshot directly.
 `component_graph()` provides a weak, read-only asynchronous view with no
 node/relationship mutation methods or runtime-instance storage.
 

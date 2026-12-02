@@ -250,8 +250,8 @@ impl ContinuousQuery {
         }
     }
 
-    pub fn get_query(&self) -> Arc<Query> {
-        self.evaluator.get_query()
+    pub fn query(&self) -> Arc<Query> {
+        self.evaluator.query()
     }
 }
 
@@ -264,7 +264,7 @@ impl Drop for ContinuousQuery {
 impl Debug for ContinuousQuery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ContinuousQuery")
-            .field("query", &self.evaluator.get_query())
+            .field("query", &self.evaluator.query())
             .finish()
     }
 }

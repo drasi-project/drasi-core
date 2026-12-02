@@ -274,7 +274,7 @@ async fn instance_lifecycle() {
     drasi.stop().await.expect("soft stop");
     loop {
         if drasi
-            .get_graph()
+            .graph()
             .await
             .unwrap()
             .nodes
@@ -501,11 +501,11 @@ async fn role_logs(instance_id: &str) {
         ("service", ComponentSemanticKind::Service),
     ];
     let mut receivers = Vec::new();
-    for (id, category) in categories.clone() {
+    for (id, category) in categories {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
         let component_id = core.component_by_name(&name).unwrap().id().clone();
         let (_, receiver) = core
-            .subscribe_component_logs_by_name(category.clone(), &name)
+            .subscribe_component_logs_by_name(category, &name)
             .await
             .unwrap();
         receivers.push((component_id, category, receiver));
@@ -573,7 +573,7 @@ async fn role_logs(instance_id: &str) {
     for (id, category) in categories {
         let name = drasi_core_types::ComponentName::try_new(id).expect("fixture component name");
         let (history, _) = core
-            .subscribe_component_logs_by_name(category.clone(), &name)
+            .subscribe_component_logs_by_name(category, &name)
             .await
             .unwrap();
         assert_eq!(history.len(), 1);

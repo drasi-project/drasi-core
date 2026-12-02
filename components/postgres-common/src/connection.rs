@@ -138,12 +138,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
                                  Please configure PostgreSQL to use scram-sha-256 in pg_hba.conf"
                             ));
                         }
-                        AuthenticationMessage::SASL(mechanisms) => {
+                        AuthenticationMessage::Sasl(mechanisms) => {
                             if mechanisms.contains(&"SCRAM-SHA-256".to_string()) {
                                 debug!("Server requested SCRAM-SHA-256 authentication");
                                 let mut scram_client = ScramClient::new(&user, password);
 
-                                // Send SASLInitialResponse
+                                // Send SaslInitialResponse
                                 let client_first = scram_client.client_first_message();
                                 self.send_sasl_initial_response("SCRAM-SHA-256", &client_first)
                                     .await?;
@@ -153,7 +153,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
                                     let sasl_msg = self.read_message().await?;
                                     match sasl_msg {
                                         BackendMessage::Authentication(
-                                            AuthenticationMessage::SASLContinue(data),
+                                            AuthenticationMessage::SaslContinue(data),
                                         ) => {
                                             let server_first = String::from_utf8_lossy(&data);
                                             scram_client
@@ -164,7 +164,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
                                             self.send_sasl_response(&client_final).await?;
                                         }
                                         BackendMessage::Authentication(
-                                            AuthenticationMessage::SASLFinal(data),
+                                            AuthenticationMessage::SaslFinal(data),
                                         ) => {
                                             let server_final = String::from_utf8_lossy(&data);
                                             scram_client.verify_server_final(&server_final)?;
@@ -478,7 +478,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
     }
 
     async fn send_sasl_initial_response(&mut self, mechanism: &str, response: &str) -> Result<()> {
-        self.send_message(FrontendMessage::SASLInitialResponse {
+        self.send_message(FrontendMessage::SaslInitialResponse {
             mechanism: mechanism.to_string(),
             data: response.as_bytes().to_vec(),
         })
@@ -486,7 +486,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ReplicationConnection<S> {
     }
 
     async fn send_sasl_response(&mut self, response: &str) -> Result<()> {
-        self.send_message(FrontendMessage::SASLResponse(response.as_bytes().to_vec()))
+        self.send_message(FrontendMessage::SaslResponse(response.as_bytes().to_vec()))
             .await
     }
 

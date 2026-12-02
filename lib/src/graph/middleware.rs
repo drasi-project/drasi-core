@@ -236,7 +236,7 @@ pub(super) async fn remember(
             } => {
                 change.validate()?;
                 let mut merged = element.clone();
-                if let Some(previous) = elements.get_element(element.get_reference()).await? {
+                if let Some(previous) = elements.get_element(element.reference()).await? {
                     anyhow::ensure!(
                         std::mem::discriminant(&merged) == std::mem::discriminant(previous.as_ref()),
                         "middleware update cannot change an existing node into a relationship or vice versa"

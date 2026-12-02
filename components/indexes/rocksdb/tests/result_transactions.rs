@@ -161,7 +161,7 @@ impl TransactionGroupMutation for GroupJournalAppend {
             )
             .await?;
         match self.outcome {
-            GroupAppendOutcome::Reject => Err(IndexError::IOError),
+            GroupAppendOutcome::Reject => Err(IndexError::IoError),
             GroupAppendOutcome::ExitBeforeCommit => std::process::exit(76),
             _ => Ok(()),
         }
@@ -516,7 +516,7 @@ async fn shared_group_journals_survive_processor_clear_without_cross_member_evic
                         .await?,
                     1
                 );
-                Err(IndexError::IOError.into())
+                Err(IndexError::IoError.into())
             })
             .await;
         assert!(failed.is_err());
@@ -691,7 +691,7 @@ async fn shared_group_scheduled_output_rolls_back_and_preserves_source_provenanc
         if reject {
             assert!(matches!(
                 result,
-                Err(QueryExecutionError::Index(IndexError::IOError))
+                Err(QueryExecutionError::Index(IndexError::IoError))
             ));
             assert!(!group.recovery_required());
             assert_empty_committed_output(&fixture).await;

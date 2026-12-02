@@ -30,18 +30,18 @@ impl InstantQueryClock {
 
     pub fn from_source_change(change: &SourceChange) -> InstantQueryClock {
         InstantQueryClock {
-            transaction_time: change.get_transaction_time(),
-            realtime: change.get_realtime(),
+            transaction_time: change.transaction_time(),
+            realtime: change.realtime(),
         }
     }
 }
 
 impl QueryClock for InstantQueryClock {
-    fn get_transaction_time(&self) -> u64 {
+    fn transaction_time(&self) -> u64 {
         self.transaction_time
     }
 
-    fn get_realtime(&self) -> u64 {
+    fn realtime(&self) -> u64 {
         self.realtime
     }
 }

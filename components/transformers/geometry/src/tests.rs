@@ -194,7 +194,7 @@ impl Harness {
             .values()
             .map(|record| record.element(engine.namespace()))
             .collect();
-        let key = |element: &Element| element.get_reference().element_id.clone();
+        let key = |element: &Element| element.reference().element_id.clone();
         records.sort_by_key(key);
         let mut sorted = published.clone();
         sorted.sort_by_key(key);
@@ -202,10 +202,10 @@ impl Harness {
         published
             .into_iter()
             .map(|element| {
-                let metadata = element.get_metadata();
+                let metadata = element.metadata();
                 Ok((
                     format!("{}:{}", metadata.labels[0], metadata.reference.element_id),
-                    Map::from(element.get_properties()),
+                    Map::from(element.properties()),
                 ))
             })
             .collect()
@@ -240,9 +240,9 @@ fn summary(changes: &[SourceChange]) -> Vec<(&'static str, String)> {
 }
 
 fn id_of(element: &Element) -> String {
-    match element.get_properties().get("id") {
+    match element.properties().get("id") {
         Some(drasi_core_types::models::ElementValue::String(id)) => id.to_string(),
-        _ => element.get_reference().element_id.to_string(),
+        _ => element.reference().element_id.to_string(),
     }
 }
 

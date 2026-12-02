@@ -49,7 +49,7 @@ pub struct TestRunArgs {
 pub enum IndexType {
     Memory,
     Redis,
-    RocksDB,
+    RocksDb,
 }
 
 impl FromStr for IndexType {
@@ -60,7 +60,7 @@ impl FromStr for IndexType {
             // "garnet" => Ok(IndexType::Garnet),
             "memory" => Ok(IndexType::Memory),
             "redis" => Ok(IndexType::Redis),
-            "rocksdb" => Ok(IndexType::RocksDB),
+            "rocksdb" => Ok(IndexType::RocksDb),
             _ => Err(format!("Unknown index type: {s}")),
         }
     }

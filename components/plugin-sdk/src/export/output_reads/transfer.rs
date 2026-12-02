@@ -268,8 +268,8 @@ impl Drop for RequestGuard {
     }
 }
 
-static VTABLE: abi::output_reads::OutputReadVTable = abi::output_reads::OutputReadVTable {
-    header: Header::new::<abi::output_reads::OutputReadVTable>(),
+static VTABLE: abi::output_reads::OutputReadVtable = abi::output_reads::OutputReadVtable {
+    header: Header::new::<abi::output_reads::OutputReadVtable>(),
     release: Some(release),
     request: Some(request),
     transfer: None,

@@ -21,10 +21,7 @@ fn snapshot_rows(changes: &[drasi_core::models::SourceChange]) -> Vec<(String, i
                     ElementValue::Integer(value) => *value,
                     _ => return None,
                 };
-                Some((
-                    element.get_metadata().reference.element_id.to_string(),
-                    value,
-                ))
+                Some((element.metadata().reference.element_id.to_string(), value))
             }
             _ => None,
         })

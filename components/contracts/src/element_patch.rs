@@ -187,9 +187,9 @@ impl ElementPatch {
             return Ok(patch);
         };
 
-        if base.get_reference() != self.reference() {
+        if base.reference() != self.reference() {
             return Err(ElementPatchError::ReferenceMismatch {
-                base: base.get_reference().clone(),
+                base: base.reference().clone(),
                 patch: self.reference().clone(),
             });
         }
@@ -205,7 +205,7 @@ impl ElementPatch {
 
         let mut properties = ElementPropertyMap::new();
         for (name, value) in base
-            .get_properties()
+            .properties()
             .map_iter(|name, value| (name.clone(), value.clone()))
         {
             if !self.remove.contains(&*name) {
@@ -213,7 +213,7 @@ impl ElementPatch {
             }
         }
         for (name, value) in patch
-            .get_properties()
+            .properties()
             .map_iter(|name, value| (name.clone(), value.clone()))
         {
             properties.insert(&name, value);
@@ -317,12 +317,12 @@ mod tests {
     }
 
     fn property<'a>(element: &'a Element, name: &str) -> Option<&'a ElementValue> {
-        element.get_properties().get(name)
+        element.properties().get(name)
     }
 
     fn property_names(element: &Element) -> Vec<String> {
         let mut names: Vec<String> = element
-            .get_properties()
+            .properties()
             .map_iter(|name, _| name.to_string())
             .collect();
         names.sort();
@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(property(&result, "keep"), Some(&ElementValue::Integer(1)));
         assert_eq!(property(&result, "change"), Some(&string("after")));
         assert_eq!(property(&result, "added"), Some(&ElementValue::Bool(true)));
-        let metadata = result.get_metadata();
+        let metadata = result.metadata();
         assert_eq!(
             metadata.labels.iter().map(|l| &**l).collect::<Vec<_>>(),
             ["New"]

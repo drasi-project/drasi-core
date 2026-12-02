@@ -28,7 +28,7 @@ impl SessionControl for FaultControl {
     }
     async fn commit(&self) -> std::result::Result<(), IndexError> {
         if self.boundary.outage.load(Ordering::Acquire) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         let hit = self.boundary.remaining.fetch_update(
             Ordering::AcqRel,
@@ -46,7 +46,7 @@ impl SessionControl for FaultControl {
             if self.boundary.cancel {
                 std::future::pending::<()>().await;
             }
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(())
     }

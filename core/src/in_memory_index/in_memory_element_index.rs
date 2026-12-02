@@ -87,7 +87,7 @@ impl InMemoryElementIndex {
         // HashSet is retained for every element that is ever deleted, leaking
         // memory proportional to total element churn. Callers that update a live
         // element (`set_element`) re-insert affinity via `set_slot_affinity`.
-        let affinity = match af_guard.remove(element.get_reference()) {
+        let affinity = match af_guard.remove(element.reference()) {
             Some(affinity) => affinity,
             // No recorded affinity means there is nothing to clear.
             None => return Ok(()),
@@ -142,7 +142,7 @@ impl InMemoryElementIndex {
         slots: &Vec<usize>,
     ) -> Result<(), IndexError> {
         let mut af_guard = self.slot_affinity.write().await;
-        let affinity = af_guard.entry(element.get_reference().clone()).or_default();
+        let affinity = af_guard.entry(element.reference().clone()).or_default();
 
         match element {
             Element::Node {
@@ -264,18 +264,16 @@ impl InMemoryElementIndex {
                                                         metadata: ElementMetadata {
                                                             reference: get_join_virtual_ref(
                                                                 qj,
-                                                                new_element.get_reference(),
+                                                                new_element.reference(),
                                                                 other,
                                                             ),
                                                             labels: Arc::from([Arc::from(
                                                                 qj.id.clone(),
                                                             )]),
                                                             effective_from: new_element
-                                                                .get_effective_from(),
+                                                                .effective_from(),
                                                         },
-                                                        in_node: new_element
-                                                            .get_reference()
-                                                            .clone(),
+                                                        in_node: new_element.reference().clone(),
                                                         out_node: other.clone(),
                                                         properties: ElementPropertyMap::new(),
                                                     };
@@ -285,18 +283,16 @@ impl InMemoryElementIndex {
                                                             reference: get_join_virtual_ref(
                                                                 qj,
                                                                 other,
-                                                                new_element.get_reference(),
+                                                                new_element.reference(),
                                                             ),
                                                             labels: Arc::from([Arc::from(
                                                                 qj.id.clone(),
                                                             )]),
                                                             effective_from: new_element
-                                                                .get_effective_from(),
+                                                                .effective_from(),
                                                         },
                                                         in_node: other.clone(),
-                                                        out_node: new_element
-                                                            .get_reference()
-                                                            .clone(),
+                                                        out_node: new_element.reference().clone(),
                                                         properties: ElementPropertyMap::new(),
                                                     };
 
@@ -312,7 +308,7 @@ impl InMemoryElementIndex {
                                     if let Some(old_element) = &old_element {
                                         for val_to_delete in values_to_delete {
                                             self.delete_source_join(
-                                                old_element.get_reference(),
+                                                old_element.reference(),
                                                 qj,
                                                 qjk,
                                                 val_to_delete,
@@ -357,13 +353,8 @@ impl InMemoryElementIndex {
 
                             match properties.get(&qjk.property) {
                                 Some(p) => {
-                                    self.delete_source_join(
-                                        old_element.get_reference(),
-                                        qj,
-                                        qjk,
-                                        p,
-                                    )
-                                    .await?;
+                                    self.delete_source_join(old_element.reference(), qj, qjk, p)
+                                        .await?;
                                 }
                                 None => continue,
                             }
@@ -557,7 +548,7 @@ impl ElementIndex for InMemoryElementIndex {
         let mut guard = self.elements.write().await;
 
         let new_element = Arc::new(element.clone());
-        let old_element = guard.insert(element.get_reference().clone(), new_element.clone());
+        let old_element = guard.insert(element.reference().clone(), new_element.clone());
 
         drop(guard);
 
@@ -572,7 +563,7 @@ impl ElementIndex for InMemoryElementIndex {
         if self.archive_enabled {
             let mut guard = self.element_archive.write().await;
             let archive = guard
-                .entry(new_element.get_reference().clone())
+                .entry(new_element.reference().clone())
                 .or_insert_with(ElementArchive::new);
 
             archive.insert(new_element.clone());
@@ -688,7 +679,7 @@ impl ElementArchive {
     }
 
     fn insert(&mut self, element: Arc<Element>) {
-        self.data.insert(element.get_effective_from(), element);
+        self.data.insert(element.effective_from(), element);
     }
 
     fn retrieve_previous_start_timestamp(
@@ -1518,19 +1509,19 @@ mod tests {
         ElementArchiveIndex::clear(&index).await.unwrap();
         assert_eq!(
             index
-                .get_element(element.get_reference())
+                .get_element(element.reference())
                 .await
                 .unwrap()
                 .as_deref(),
             Some(&element)
         );
         assert!(matches!(
-            index.get_element_as_at(element.get_reference(), 10).await,
+            index.get_element_as_at(element.reference(), 10).await,
             Err(IndexError::ArchiveNotEnabled)
         ));
         index.enable_archive();
         assert!(index
-            .get_element_as_at(element.get_reference(), 10)
+            .get_element_as_at(element.reference(), 10)
             .await
             .unwrap()
             .is_none());

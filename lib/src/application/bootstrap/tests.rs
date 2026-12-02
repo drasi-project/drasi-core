@@ -88,10 +88,7 @@ fn bootstrap_streams_stored_elements_instead_of_only_counting_them() {
         let edge = relation("edge", "KNOWS");
         provider.store_insert_event(one.clone()).await;
         provider.store_insert_event(edge.clone()).await;
-        assert_eq!(
-            provider.get_stored_events().await,
-            [one.clone(), edge.clone()]
-        );
+        assert_eq!(provider.stored_events().await, [one.clone(), edge.clone()]);
         assert_eq!(rows(&provider).await, [one, edge]);
         provider.stop().await.unwrap();
     });
@@ -178,7 +175,7 @@ fn existing_insert_storage_rule_does_not_accept_deletes_or_updates() {
                 metadata: metadata("one", "Person"),
             })
             .await;
-        assert!(provider.get_stored_events().await.is_empty());
+        assert!(provider.stored_events().await.is_empty());
         assert!(rows(&provider).await.is_empty());
     });
 }

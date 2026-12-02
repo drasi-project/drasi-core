@@ -596,7 +596,7 @@ async fn memory_file_bootstrap_and_rest() -> Result<()> {
                     == ["id", "value"],
                 "source configuration fields were exposed as data columns"
             );
-            let merged = core.get_graph_schema().await?;
+            let merged = core.graph_schema().await?;
             anyhow::ensure!(
                 merged
                     .nodes

@@ -149,7 +149,7 @@ impl ElementArchiveIndex for GarnetElementIndex {
             TimestampBound::Included(from) => from,
             TimestampBound::StartFromPrevious(from) => {
                 match self.get_element_as_at(element_ref, from).await {
-                    Ok(Some(element)) => element.get_effective_from(),
+                    Ok(Some(element)) => element.effective_from(),
                     Ok(None) => 0,
                     Err(_e) => return Err(IndexError::CorruptedData),
                 }

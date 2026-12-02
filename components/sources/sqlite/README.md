@@ -86,7 +86,7 @@ source or changes what the other subscribers receive.
 
 See [DESIGN.md](DESIGN.md#subscribers).
 
-`DrasiLib::get_source_schema` and `get_graph_schema` read the captured table
+`DrasiLib::get_source_schema` and `graph_schema` read the captured table
 schema through the source's schema reader while it runs.
 
 ## Qualification

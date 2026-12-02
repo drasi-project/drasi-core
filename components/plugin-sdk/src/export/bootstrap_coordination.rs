@@ -452,8 +452,8 @@ pub(super) unsafe fn source_lease(
     })
 }
 
-static VTABLE: BootstrapCoordinatorVTable = BootstrapCoordinatorVTable {
-    header: Header::new::<BootstrapCoordinatorVTable>(),
+static VTABLE: BootstrapCoordinatorVtable = BootstrapCoordinatorVtable {
+    header: Header::new::<BootstrapCoordinatorVtable>(),
     retain: Some(retain),
     release: Some(release),
     describe: Some(describe),

@@ -151,7 +151,7 @@ pub fn difference(
                 element: element(after)?,
             },
             (Some(before), None) => SourceChange::Delete {
-                metadata: element(before)?.get_metadata().clone(),
+                metadata: element(before)?.metadata().clone(),
             },
             (None, None) => unreachable!("key came from one of the two views"),
         });

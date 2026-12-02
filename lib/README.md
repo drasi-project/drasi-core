@@ -526,7 +526,7 @@ let results = core.get_query_results_by_id(&query_id).await?;
 let config: AssignedQueryConfig = core.get_query_config_by_name(&query).await?;
 
 // Export full DrasiLib configuration
-let config: DrasiLibConfig = core.get_current_config().await?;
+let config: DrasiLibConfig = core.current_config().await?;
 ```
 
 Aggregate snapshots use the engine's grouping identity even when a plain
@@ -621,7 +621,7 @@ Instance ("my-app")
 
 ```rust
 // Full graph snapshot (serializable to JSON via serde)
-let snapshot: GraphSnapshot = core.get_graph().await?;
+let snapshot: GraphSnapshot = core.graph().await?;
 let json = serde_json::to_string_pretty(&snapshot)?;
 
 let orders_db = ComponentName::try_new("orders-db")?;
@@ -1397,7 +1397,7 @@ queries:
       MATCH (s:Sensor)
       WHERE s.temperature > 75
       RETURN s.id, s.temperature, s.location
-    queryLanguage: Cypher
+    queryLanguage: cypher
     inputs:
       - sensors
     auto_start: true
@@ -1471,7 +1471,7 @@ selector. See the [ComputationGraph configuration reference](docs/computation-gr
 | `name` | `name` | `ComponentName` | **Required** |
 | `id` | `id` | `Option<ComponentId>` | Assigned by DrasiLib; a supplied UUID requires `allowExternalComponentIds` |
 | `query` | `query` | `String` | **Required** |
-| `query_language` | `queryLanguage` | `Cypher` or `GQL` | `Cypher` |
+| `query_language` | `queryLanguage` | `cypher` or `gql` | `cypher` |
 | `inputs` | `inputs` | `Vec<QueryInputConfig>` (a component name or `{component, port, nodes, relations, pipeline}`) | `[]` |
 | `result` | `result` | `QueryResultConfig` (`{label}`) | `{}` |
 | `middleware` | `middleware` | `Vec<SourceMiddlewareConfig>` | `[]` |

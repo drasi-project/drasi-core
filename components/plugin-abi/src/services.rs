@@ -4,7 +4,7 @@
 //! Host services bound to one construction. A factory declares the services it
 //! is constructed with once, in its manifest capabilities; the Host binds any
 //! subset of them together and passes them through the single
-//! [`FactoryVTable::create`] entry. All tables obey base ABI ownership.
+//! [`FactoryVtable::create`] entry. All tables obey base ABI ownership.
 
 use super::*;
 
@@ -93,9 +93,9 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<ServiceBindingsV1>(), 24 + 7 * pointer);
         assert_eq!(size_of::<SourceAdmissionV1>(), 16 + 6 * pointer);
-        assert_eq!(size_of::<PluginVTable>(), 16 + 3 * pointer);
-        assert_eq!(size_of::<FactoryVTable>(), 16 + 4 * pointer);
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<PluginVtable>(), 16 + 3 * pointer);
+        assert_eq!(size_of::<FactoryVtable>(), 16 + 4 * pointer);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         let none = ServiceBindingsV1::none();
         none.header.validate::<ServiceBindingsV1>().unwrap();
         assert!(

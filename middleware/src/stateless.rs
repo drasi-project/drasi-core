@@ -49,7 +49,7 @@ pub trait StatelessMiddlewareFactory: Send + Sync {
 pub fn stateless_middleware_factories() -> Vec<Arc<dyn StatelessMiddlewareFactory>> {
     vec![
         #[cfg(feature = "jq")]
-        Arc::new(crate::jq::JQFactory::new()),
+        Arc::new(crate::jq::JqFactory::new()),
         #[cfg(feature = "map")]
         Arc::new(crate::map::MapFactory::new()),
         #[cfg(feature = "relabel")]

@@ -111,7 +111,7 @@ fn get_props_from_change(change: &SourceChange) -> &ElementPropertyMap {
     match change {
         SourceChange::Insert { element }
         | SourceChange::Replace { element }
-        | SourceChange::Update { element, .. } => element.get_properties(),
+        | SourceChange::Update { element, .. } => element.properties(),
         _ => panic!("Expected Insert or Update change to get properties"),
     }
 }
@@ -370,7 +370,7 @@ mod process {
 
         // Original data should be unchanged - no new properties
         let original_props = match &source_change {
-            SourceChange::Insert { element } => element.get_properties(),
+            SourceChange::Insert { element } => element.properties(),
             _ => panic!("Expected Insert change"),
         };
 
@@ -726,7 +726,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Update { element, .. } => {
-                let props = element.get_properties();
+                let props = element.properties();
                 assert_eq!(
                     props.get("user_role"),
                     Some(&ElementValue::String("admin".into()))
@@ -1217,7 +1217,7 @@ mod canonical_mutation {
             panic!("an update stays one update");
         };
         assert_eq!(
-            element.get_properties().get("id"),
+            element.properties().get("id"),
             Some(&ElementValue::String("u1".into()))
         );
         assert_eq!(removed_properties, &BTreeSet::from(["gone".to_string()]));
@@ -1241,7 +1241,7 @@ mod canonical_mutation {
             panic!("a replacement stays a replacement");
         };
         assert_eq!(
-            element.get_properties().get("id"),
+            element.properties().get("id"),
             Some(&ElementValue::String("u1".into()))
         );
     }

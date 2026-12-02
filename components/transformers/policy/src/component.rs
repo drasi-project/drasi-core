@@ -47,8 +47,7 @@ fn key(reference: &ElementReference) -> Key {
 
 /// Labels and properties: the observable content of a decision row.
 fn same_row(left: &Element, right: &Element) -> bool {
-    left.get_metadata().labels == right.get_metadata().labels
-        && left.get_properties() == right.get_properties()
+    left.metadata().labels == right.metadata().labels && left.properties() == right.properties()
 }
 
 /// The change that moves the published row of `reference` to `desired`.
@@ -67,7 +66,7 @@ fn row_change(
             element: desired.clone(),
         }),
         (Some(published), None) => {
-            let mut metadata = published.get_metadata().clone();
+            let mut metadata = published.metadata().clone();
             metadata.effective_from = effective_from;
             Some(SourceChange::Delete { metadata })
         }
@@ -205,7 +204,7 @@ impl PolicyTransformer {
             let metadata = match &change {
                 SourceChange::Insert { element }
                 | SourceChange::Replace { element }
-                | SourceChange::Update { element, .. } => element.get_metadata(),
+                | SourceChange::Update { element, .. } => element.metadata(),
                 SourceChange::Delete { metadata } => metadata,
                 SourceChange::Future { .. } => {
                     bail!("policy transforms do not accept scheduled notifications")

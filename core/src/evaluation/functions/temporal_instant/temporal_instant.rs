@@ -1114,9 +1114,9 @@ impl ScalarFunction for ClockFunction {
         args: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         let timestamp = match self.clock {
-            Clock::RealTime => context.get_realtime(),
-            Clock::Statement => context.get_realtime(),
-            Clock::Transaction => context.get_transaction_time(),
+            Clock::RealTime => context.realtime(),
+            Clock::Statement => context.realtime(),
+            Clock::Transaction => context.transaction_time(),
         };
 
         if args.is_empty() {

@@ -399,7 +399,7 @@ async fn configured_keys() -> Result<()> {
                 let decode = |output: OutputEnvelope| decode(&output, mode, limits);
                 let inserted = decode(next(&mut source).await?)?;
                 assert_eq!(inserted.len(), 1);
-                let reference = inserted[0].get_reference().clone();
+                let reference = inserted[0].reference().clone();
                 let key: serde_json::Value = serde_json::from_str(
                     reference
                         .element_id
@@ -413,13 +413,13 @@ async fn configured_keys() -> Result<()> {
                 handle.execute("UPDATE items SET id=2").await?;
                 let updated = decode(next(&mut source).await?)?;
                 assert!(matches!(&updated[..],
-                    [SourceChange::Update { element, .. }] if element.get_reference() == &reference));
+                    [SourceChange::Update { element, .. }] if element.reference() == &reference));
                 handle.execute("UPDATE items SET code='second:key'").await?;
                 let changed = decode(next(&mut source).await?)?;
                 assert!(matches!(&changed[..], [
                     SourceChange::Delete { metadata },
                     SourceChange::Insert { element },
-                ] if metadata.reference == reference && element.get_reference() != &reference));
+                ] if metadata.reference == reference && element.reference() != &reference));
                 assert!(handle
                     .execute("UPDATE items SET code=NULL, value='lost'")
                     .await
@@ -470,10 +470,7 @@ async fn all_shadowed_rowid_aliases_require_explicit_keys() -> Result<()> {
         .await?;
     let changes = GraphChangeCodec::decode_changes(&next(&mut source).await?.envelope)?;
     assert_eq!(changes.len(), 1);
-    assert!(changes[0]
-        .get_reference()
-        .element_id
-        .starts_with("sqlite:v1:"));
+    assert!(changes[0].reference().element_id.starts_with("sqlite:v1:"));
     source.stop(&stop_ctx()).await?;
     Ok(())
 }
@@ -503,13 +500,13 @@ async fn keyless_rowids() -> Result<()> {
             let first = metadata.reference.clone();
             handle.execute("UPDATE items SET id=2,value='after'").await?;
             let updated = decode(next(&mut source).await?)?;
-            assert!(matches!(&updated[..], [SourceChange::Update { element, .. }] if element.get_reference() == &first));
+            assert!(matches!(&updated[..], [SourceChange::Update { element, .. }] if element.reference() == &first));
             handle.execute("UPDATE items SET oid=42").await?;
             let moved = decode(next(&mut source).await?)?;
             assert!(matches!(&moved[..], [
                 SourceChange::Delete { metadata },
                 SourceChange::Insert { element },
-            ] if metadata.reference == first && element.get_reference().element_id.as_ref() == "sqlite:rowid:v1:[\"items\",42]"));
+            ] if metadata.reference == first && element.reference().element_id.as_ref() == "sqlite:rowid:v1:[\"items\",42]"));
             handle.execute("DELETE FROM items").await?;
             let deleted = decode(next(&mut source).await?)?;
             assert!(matches!(&deleted[..], [SourceChange::Delete { metadata }]
@@ -941,7 +938,7 @@ async fn keys_cover_without_rowid_composites_blobs_and_cascades() -> Result<()> 
     assert_eq!(changes.len(), 8);
     let references: std::collections::BTreeSet<_> = changes[..4]
         .iter()
-        .map(|change| change.get_reference().element_id.to_string())
+        .map(|change| change.reference().element_id.to_string())
         .collect();
     assert_eq!(
         references.len(),

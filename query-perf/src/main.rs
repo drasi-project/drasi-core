@@ -90,7 +90,7 @@ async fn main() {
                 test_run_config.element_index_type,
                 test_run_config.result_index_type
             ),
-            (IndexType::RocksDB, IndexType::Redis) | (IndexType::Redis, IndexType::RocksDB)
+            (IndexType::RocksDb, IndexType::Redis) | (IndexType::Redis, IndexType::RocksDb)
         ) {
             panic!("Mixed persistent backends (RocksDB + Redis) are not supported — session transactions require a single backend");
         }
@@ -115,8 +115,8 @@ async fn main() {
         // Open shared RocksDB if either index type needs it (avoids LOCK conflict
         // from opening the same unified DB path twice)
         let (rocks_db, rocks_session_state, rocks_options) = if test_run_config.element_index_type
-            == IndexType::RocksDB
-            || test_run_config.result_index_type == IndexType::RocksDB
+            == IndexType::RocksDb
+            || test_run_config.result_index_type == IndexType::RocksDb
         {
             let options = RocksIndexOptions::new(false, false, RocksDbMemoryBudget::default());
             let path = match env::var("ROCKS_PATH") {
@@ -152,7 +152,7 @@ async fn main() {
 
                 builder.with_element_index(Arc::new(element_index))
             }
-            IndexType::RocksDB => {
+            IndexType::RocksDb => {
                 let db = rocks_db.clone().unwrap();
                 let session_state = rocks_session_state.clone().unwrap();
                 let options = rocks_options.clone().unwrap();
@@ -178,7 +178,7 @@ async fn main() {
 
                 builder.with_result_index(Arc::new(ari))
             }
-            IndexType::RocksDB => {
+            IndexType::RocksDb => {
                 let db = rocks_db.unwrap();
                 let session_state = rocks_session_state.clone().unwrap();
                 let options = rocks_options.unwrap();

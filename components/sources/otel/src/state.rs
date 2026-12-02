@@ -370,9 +370,9 @@ impl ProjectionState {
         let mut first: HashMap<&str, (bool, &ElementMetadata)> = HashMap::new();
         for change in discarded {
             let (in_graph, metadata) = match change {
-                SourceChange::Insert { element } => (false, element.get_metadata()),
+                SourceChange::Insert { element } => (false, element.metadata()),
                 SourceChange::Update { element, .. } | SourceChange::Replace { element } => {
-                    (true, element.get_metadata())
+                    (true, element.metadata())
                 }
                 SourceChange::Delete { metadata } => (true, metadata),
                 SourceChange::Future { .. } => continue,

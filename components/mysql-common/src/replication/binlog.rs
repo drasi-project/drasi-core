@@ -883,15 +883,15 @@ impl Binlog {
                                 element: map(after)?,
                             }],
                             (Some(before), None) => vec![SourceChange::Delete {
-                                metadata: map(before)?.get_metadata().clone(),
+                                metadata: map(before)?.metadata().clone(),
                             }],
                             (Some(before), Some(after)) => {
                                 let before = map(before)?;
                                 let after = map(after)?;
-                                if before.get_reference() != after.get_reference() {
+                                if before.reference() != after.reference() {
                                     vec![
                                         SourceChange::Delete {
-                                            metadata: before.get_metadata().clone(),
+                                            metadata: before.metadata().clone(),
                                         },
                                         SourceChange::Insert { element: after },
                                     ]

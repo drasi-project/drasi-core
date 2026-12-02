@@ -81,21 +81,21 @@ pub struct StoredRelation {
 }
 
 impl StoredElement {
-    pub fn get_reference(&self) -> &StoredElementReference {
+    pub fn reference(&self) -> &StoredElementReference {
         match self {
             StoredElement::Node(e) => &e.metadata.reference,
             StoredElement::Relation(e) => &e.metadata.reference,
         }
     }
 
-    pub fn get_effective_from(&self) -> u64 {
+    pub fn effective_from(&self) -> u64 {
         match self {
             StoredElement::Node(e) => e.metadata.effective_from,
             StoredElement::Relation(e) => e.metadata.effective_from,
         }
     }
 
-    pub fn get_metadata(&self) -> &StoredElementMetadata {
+    pub fn metadata(&self) -> &StoredElementMetadata {
         match self {
             StoredElement::Node(e) => &e.metadata,
             StoredElement::Relation(e) => &e.metadata,

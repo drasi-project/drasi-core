@@ -41,7 +41,7 @@ fn id(change: &Change) -> (String, &'static str) {
     (
         element
             .expect("element")
-            .get_metadata()
+            .metadata()
             .reference
             .element_id
             .to_string(),

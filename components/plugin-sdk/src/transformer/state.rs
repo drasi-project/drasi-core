@@ -96,7 +96,7 @@ where
         let metadata = match change {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
-            | SourceChange::Update { element, .. } => element.get_metadata(),
+            | SourceChange::Update { element, .. } => element.metadata(),
             SourceChange::Delete { metadata } => metadata,
             SourceChange::Future { .. } => {
                 anyhow::bail!("a scheduled notification is not an input image")
@@ -227,12 +227,12 @@ fn table_value(table: &str, element: &Element) -> Result<String> {
             Some(ElementValue::String(value)) => Ok(value.to_string()),
             _ => anyhow::bail!(
                 "private table entry {table}/{} is malformed",
-                element.get_reference().element_id
+                element.reference().element_id
             ),
         },
         Element::Relation { .. } => anyhow::bail!(
             "private table entry {table}/{} is malformed",
-            element.get_reference().element_id
+            element.reference().element_id
         ),
     }
 }
@@ -311,7 +311,7 @@ impl StateStore for HostState {
         let stream = context.open_slot(TABLE_SLOT).await?;
         let mut values = Vec::new();
         while let Some(element) = context.next_slot(stream).await? {
-            let reference = element.get_reference();
+            let reference = element.reference();
             if *reference.namespace == *namespace {
                 values.push((
                     reference.element_id.to_string(),
@@ -418,7 +418,7 @@ mod memory {
         async fn set_input(&self, element: &Element) -> Result<()> {
             self.with(|data| {
                 data.inputs
-                    .insert(element.get_reference().clone(), element.clone())
+                    .insert(element.reference().clone(), element.clone())
             });
             Ok(())
         }
@@ -606,7 +606,7 @@ mod tests {
         let state = MemoryState::default();
         let read = |element: &Element| {
             element
-                .get_metadata()
+                .metadata()
                 .labels
                 .iter()
                 .any(|label| &**label == "Read")

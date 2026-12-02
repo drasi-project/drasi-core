@@ -34,7 +34,7 @@ fn get_func_expr() -> ast::FunctionExpression {
 
 #[tokio::test]
 async fn test_random_uuid() {
-    let random_uuid = text::RandomUUID {};
+    let random_uuid = text::RandomUuid {};
     let binding = QueryVariables::new();
     let context =
         ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
@@ -58,7 +58,7 @@ async fn test_random_uuid() {
 
 #[tokio::test]
 async fn test_random_uuid_too_many_args() {
-    let random_uuid = text::RandomUUID {};
+    let random_uuid = text::RandomUuid {};
     let binding = QueryVariables::new();
     let context =
         ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));
@@ -78,7 +78,7 @@ async fn test_random_uuid_too_many_args() {
 
 #[tokio::test]
 async fn test_random_uuid_unique() {
-    let random_uuid = text::RandomUUID {};
+    let random_uuid = text::RandomUuid {};
     let binding = QueryVariables::new();
     let context =
         ExpressionEvaluationContext::new(&binding, Arc::new(InstantQueryClock::new(0, 0)));

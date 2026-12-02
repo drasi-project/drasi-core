@@ -1502,7 +1502,7 @@ queries:
   auto_start: true
   configuration:
     query: MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value
-    queryLanguage: Cypher
+    queryLanguage: cypher
     middleware: []
     inputs:
     - id: 00000000-0000-4000-8000-000000000001

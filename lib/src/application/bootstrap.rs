@@ -142,7 +142,7 @@ impl ApplicationBootstrapProvider {
     }
 
     /// Get all stored insert events (for testing or inspection)
-    pub async fn get_stored_events(&self) -> Vec<SourceChange> {
+    pub async fn stored_events(&self) -> Vec<SourceChange> {
         self.bootstrap_data.read().await.clone()
     }
 
@@ -198,7 +198,7 @@ impl ApplicationBootstrapProvider {
 #[async_trait]
 impl SubscriberBootstrapProvider for ApplicationBootstrapProvider {
     async fn snapshot(&self) -> Result<BootstrapSnapshot> {
-        let events = self.get_stored_events().await;
+        let events = self.stored_events().await;
         let stream = self.stream.clone();
         let node_labels = self.node_labels.clone();
         let relation_labels = self.relation_labels.clone();
@@ -211,7 +211,7 @@ impl SubscriberBootstrapProvider for ApplicationBootstrapProvider {
                     .checked_add(1)
                     .context("application bootstrap sequence exhausted")?;
                 let timestamp = chrono::DateTime::from_timestamp_millis(i64::try_from(
-                    change.get_transaction_time(),
+                    change.transaction_time(),
                 )?)
                 .context("application bootstrap timestamp cannot be represented")?;
                 Ok::<_, anyhow::Error>(GraphChangeCodec::encode_change(

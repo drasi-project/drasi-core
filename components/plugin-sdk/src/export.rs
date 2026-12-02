@@ -862,8 +862,8 @@ unsafe fn copy_input(input: BorrowedBytes) -> Result<Vec<u8>, Failure> {
     Ok(unsafe { transport::borrowed_bytes(input, abi::MAX_MESSAGE_BYTES)? }.to_vec())
 }
 
-static PLUGIN_VTABLE: abi::PluginVTable = abi::PluginVTable {
-    header: Header::new::<abi::PluginVTable>(),
+static PLUGIN_VTABLE: abi::PluginVtable = abi::PluginVtable {
+    header: Header::new::<abi::PluginVtable>(),
     release: Some(release_plugin),
     factory: Some(get_factory),
     validate_record: Some(validate_record),
@@ -1409,8 +1409,8 @@ unsafe extern "C" fn validate_record(state: *mut c_void, input: BorrowedBytes) -
     })
 }
 
-static FACTORY_VTABLE: abi::FactoryVTable = abi::FactoryVTable {
-    header: Header::new::<abi::FactoryVTable>(),
+static FACTORY_VTABLE: abi::FactoryVtable = abi::FactoryVtable {
+    header: Header::new::<abi::FactoryVtable>(),
     release: Some(release_factory),
     create: Some(create_component),
     assess: Some(update::assess),
@@ -1875,8 +1875,8 @@ unsafe extern "C" fn create_component(
     })
 }
 
-static COMPONENT_VTABLE: abi::ComponentVTable = abi::ComponentVTable {
-    header: Header::new::<abi::ComponentVTable>(),
+static COMPONENT_VTABLE: abi::ComponentVtable = abi::ComponentVtable {
+    header: Header::new::<abi::ComponentVtable>(),
     release: Some(release_component),
     inspect: Some(inspect_component),
     configuration: Some(configuration),

@@ -1182,7 +1182,7 @@ impl Query for GraphQuery {
     async fn status(&self) -> ComponentStatus {
         self.status_now()
     }
-    fn get_config(&self) -> &QueryConfig {
+    fn config(&self) -> &QueryConfig {
         &self.config
     }
     fn as_any(&self) -> &dyn std::any::Any {

@@ -750,7 +750,7 @@ async fn prepare(
     secrets: MemorySecrets,
 ) -> Result<ComponentBatch> {
     let resolver = Arc::new(host_resources(secrets).await?);
-    let instance = core.get_current_config().await?.id;
+    let instance = core.current_config().await?.id;
     let mut bindings = TopologyBindings {
         factories,
         ..Default::default()

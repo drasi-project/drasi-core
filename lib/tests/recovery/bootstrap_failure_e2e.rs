@@ -202,7 +202,7 @@ async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
         )
         .await
         .map_err(anyhow::Error::msg)?;
-    let mut config = old_query.get_config().clone().into_authoring();
+    let mut config = old_query.config().clone().into_authoring();
     config.query = "MATCH (p:Person) RETURN p".to_string();
     config.enable_bootstrap = false;
     config.id = None;
@@ -223,7 +223,7 @@ async fn recreating_a_failed_query_does_not_restart_it() -> Result<()> {
         .await
         .map_err(anyhow::Error::msg)?;
     assert!(!Arc::ptr_eq(&old_query, &new_query));
-    assert_eq!(new_query.get_config().query, config.query);
+    assert_eq!(new_query.config().query, config.query);
     assert_eq!(new_query.status().await, ComponentStatus::Added);
     assert_eq!(
         core.get_query_status_by_name(

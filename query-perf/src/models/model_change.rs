@@ -56,7 +56,7 @@ impl ModelChangeResult {
             _node_before: Some(node_before.clone()),
             node_after: None,
             _node_source_change: Some(SourceChange::Delete {
-                metadata: node_before.get_metadata().clone(),
+                metadata: node_before.metadata().clone(),
             }),
         }
     }

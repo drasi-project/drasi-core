@@ -630,7 +630,7 @@ impl Query {
             id: None,
             name,
             query: String::new(),
-            query_language: QueryLanguage::GQL,
+            query_language: QueryLanguage::Gql,
             inputs: Vec::new(),
             result: QueryResultConfig::default(),
             middleware: Vec::new(),
@@ -879,7 +879,7 @@ mod tests {
         .build()
         .unwrap();
 
-        assert_eq!(config.query_language, QueryLanguage::GQL);
+        assert_eq!(config.query_language, QueryLanguage::Gql);
     }
 
     #[test]
@@ -920,7 +920,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(core.get_config().id, "test-server");
+        assert_eq!(core.config().id, "test-server");
     }
 
     #[tokio::test]
@@ -1125,7 +1125,7 @@ mod tests {
             .build()
             .await
             .unwrap();
-        assert_eq!(core.get_config().id, "drasi-lib");
+        assert_eq!(core.config().id, "drasi-lib");
     }
 
     #[tokio::test]
@@ -1184,7 +1184,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            let expected = core.get_config().queries[0]
+            let expected = core.config().queries[0]
                 .clone()
                 .with_assigned_id(handle.id().clone());
             assert_eq!(assigned, expected);
@@ -1281,7 +1281,7 @@ mod tests {
             q.name,
             drasi_core_types::ComponentName::try_new("gql-q").expect("fixture component name")
         );
-        assert_eq!(q.query_language, QueryLanguage::GQL);
+        assert_eq!(q.query_language, QueryLanguage::Gql);
     }
 
     #[test]
@@ -1473,7 +1473,7 @@ mod tests {
             config.name,
             drasi_core_types::ComponentName::try_new("gql-full").expect("fixture component name")
         );
-        assert_eq!(config.query_language, QueryLanguage::GQL);
+        assert_eq!(config.query_language, QueryLanguage::Gql);
         assert_eq!(config.query, "MATCH (n) RETURN n");
         assert_eq!(config.inputs.len(), 1);
         // Verify defaults are preserved through build

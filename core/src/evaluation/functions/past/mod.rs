@@ -67,7 +67,7 @@ impl ScalarFunction for GetVersionByTimestamp {
         }
 
         let metadata = match &args[0] {
-            VariableValue::Element(e) => e.get_metadata(),
+            VariableValue::Element(e) => e.metadata(),
             _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
@@ -120,7 +120,7 @@ impl ScalarFunction for GetVersionsByTimeRange {
             return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         let metadata = match &args[0] {
-            VariableValue::Element(e) => e.get_metadata(),
+            VariableValue::Element(e) => e.metadata(),
             _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
@@ -185,12 +185,12 @@ impl ScalarFunction for GetVersionsByTimeRange {
                 Ok(e) => {
                     // if effective time is less than from and if retrieve_initial_value is true
                     //  then we need to update the effective time to be from
-                    if retrieve_initial_value && e.get_effective_from() < from {
-                        let mut metadata = e.get_metadata().clone();
+                    if retrieve_initial_value && e.effective_from() < from {
+                        let mut metadata = e.metadata().clone();
                         metadata.effective_from = from;
                         let _result_element = Element::Node {
                             metadata,
-                            properties: e.get_properties().clone(),
+                            properties: e.properties().clone(),
                         };
                         result.push(e.to_expression_variable())
                     } else {

@@ -223,11 +223,9 @@ async fn try_complete_solution(
     while let Some((slot_num, element)) = solution.slot_cursors.pop_front() {
         solution.mark_slot_solved(slot_num, element.clone());
 
-        if solution.get_solution_signature().is_some() {
+        if solution.solution_signature().is_some() {
             solution.clear_incomplete_optional_paths(&path);
-            let hash = solution
-                .get_solution_signature()
-                .expect("complete solution");
+            let hash = solution.solution_signature().expect("complete solution");
             cmd_tx
                 .send(SolutionStreamCommand::Complete((hash, solution)))
                 .unwrap();
@@ -455,7 +453,7 @@ fn excluded_element(element: &Element, excluded: Option<&ElementReference>) -> b
     let Some(excluded) = excluded else {
         return false;
     };
-    element.get_reference() == excluded
+    element.reference() == excluded
         || matches!(element, Element::Relation { in_node, out_node, .. } if in_node == excluded || out_node == excluded)
 }
 

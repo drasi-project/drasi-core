@@ -165,7 +165,7 @@ impl Drop for CoordinatorReleaseGuard {
 
 unsafe fn coordinator_table(
     raw: BootstrapCoordinatorHandle,
-) -> anyhow::Result<BootstrapCoordinatorVTable> {
+) -> anyhow::Result<BootstrapCoordinatorVtable> {
     let table = *unsafe { checked_table(raw.vtable)? };
     anyhow::ensure!(
         !raw.state.is_null()

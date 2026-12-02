@@ -84,7 +84,7 @@ impl GarnetQueryConfig {
         )
     }
 
-    pub fn get_element_index(&self) -> Arc<dyn ElementIndex> {
+    pub fn element_index(&self) -> Arc<dyn ElementIndex> {
         self.element_index.lock().unwrap().clone().unwrap()
     }
 }
@@ -242,7 +242,7 @@ mod building_comfort {
     async fn building_comfort_use_case() {
         let test_config = GarnetQueryConfig::new(false).await;
         building_comfort::building_comfort_use_case(&test_config).await;
-        let element_index = test_config.get_element_index();
+        let element_index = test_config.element_index();
         element_index.clear().await.unwrap();
         println!("Element Index Cleared");
     }
@@ -292,7 +292,7 @@ mod building_comfort {
     // async fn building_comfort_use_case_with_cache() {
     //     let test_config = GarnetQueryConfig::new(true);
     //     building_comfort::building_comfort_use_case(&test_config).await;
-    //     let element_index = test_config.get_element_index();
+    //     let element_index = test_config.element_index();
     //     element_index.clear().await.unwrap();
     // }
 }

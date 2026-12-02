@@ -27,11 +27,11 @@ pub enum FrontendMessage {
     CopyData(Vec<u8>),
     CopyDone,
     // SASL authentication
-    SASLInitialResponse {
+    SaslInitialResponse {
         mechanism: String,
         data: Vec<u8>,
     },
-    SASLResponse(Vec<u8>),
+    SaslResponse(Vec<u8>),
     // Replication specific
     StandbyStatusUpdate {
         write_lsn: u64,
@@ -114,7 +114,7 @@ impl FrontendMessage {
                 buf.put_u32(4);
             }
 
-            FrontendMessage::SASLInitialResponse { mechanism, data } => {
+            FrontendMessage::SaslInitialResponse { mechanism, data } => {
                 buf.put_u8(b'p');
                 let mut msg_buf = BytesMut::new();
                 msg_buf.put_slice(mechanism.as_bytes());
@@ -125,7 +125,7 @@ impl FrontendMessage {
                 buf.put_slice(&msg_buf);
             }
 
-            FrontendMessage::SASLResponse(data) => {
+            FrontendMessage::SaslResponse(data) => {
                 buf.put_u8(b'p');
                 buf.put_u32((4 + data.len()) as u32);
                 buf.put_slice(data);
@@ -184,9 +184,9 @@ pub enum AuthenticationMessage {
     Ok,
     CleartextPassword,
     MD5Password([u8; 4]),
-    SASL(Vec<String>),
-    SASLContinue(Vec<u8>),
-    SASLFinal(Vec<u8>),
+    Sasl(Vec<String>),
+    SaslContinue(Vec<u8>),
+    SaslFinal(Vec<u8>),
 }
 
 #[derive(Debug)]
@@ -292,23 +292,23 @@ fn parse_authentication(body: &[u8]) -> Result<BackendMessage> {
         10 => {
             if body.len() > 4 {
                 let mechanisms = parse_sasl_mechanisms(&body[4..])?;
-                AuthenticationMessage::SASL(mechanisms)
+                AuthenticationMessage::Sasl(mechanisms)
             } else {
-                AuthenticationMessage::SASL(vec![])
+                AuthenticationMessage::Sasl(vec![])
             }
         }
         11 => {
             if body.len() > 4 {
-                AuthenticationMessage::SASLContinue(body[4..].to_vec())
+                AuthenticationMessage::SaslContinue(body[4..].to_vec())
             } else {
-                AuthenticationMessage::SASLContinue(vec![])
+                AuthenticationMessage::SaslContinue(vec![])
             }
         }
         12 => {
             if body.len() > 4 {
-                AuthenticationMessage::SASLFinal(body[4..].to_vec())
+                AuthenticationMessage::SaslFinal(body[4..].to_vec())
             } else {
-                AuthenticationMessage::SASLFinal(vec![])
+                AuthenticationMessage::SaslFinal(vec![])
             }
         }
         _ => return Err(anyhow!("Unsupported authentication type: {auth_type}")),

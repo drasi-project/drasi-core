@@ -221,15 +221,15 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_reaction_events().await?;
+    /// let mut events = core.all_reaction_events().await?;
     /// while let Some(event) = events.next().await {
     ///     println!("{}: {:?}", event.component_id, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_reaction_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
-        self.inspection.get_all_reaction_events().await
+    pub async fn all_reaction_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
+        self.inspection.all_reaction_events().await
     }
 
     /// Get all lifecycle events across all components (sources, queries, reactions) as an async stream.
@@ -241,15 +241,15 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_events().await?;
+    /// let mut events = core.all_events().await?;
     /// while let Some(event) = events.next().await {
-    ///     println!("{} ({:?}): {:?}", event.component_id, event.component_type, event.status);
+    ///     println!("{} ({:?}): {:?}", event.component_id, event.semantic_kind, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
-        self.inspection.get_all_events().await
+    pub async fn all_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
+        self.inspection.all_events().await
     }
 
     /// Subscribe to live logs for a reaction.

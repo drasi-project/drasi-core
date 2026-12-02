@@ -96,13 +96,13 @@ impl SourceChange {
             removed_properties,
         } = self
         {
-            let properties = element.get_properties();
+            let properties = element.properties();
             if let Some(property) = removed_properties
                 .iter()
                 .find(|name| properties.contains_key(name))
             {
                 return Err(SourceChangeError::ConflictingProperty {
-                    element: element.get_reference().clone(),
+                    element: element.reference().clone(),
                     property: property.clone(),
                 });
             }
@@ -110,31 +110,31 @@ impl SourceChange {
         Ok(())
     }
 
-    pub fn get_reference(&self) -> &ElementReference {
+    pub fn reference(&self) -> &ElementReference {
         match self {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
-            | SourceChange::Update { element, .. } => element.get_reference(),
+            | SourceChange::Update { element, .. } => element.reference(),
             SourceChange::Delete { metadata } => &metadata.reference,
             SourceChange::Future { future_ref } => &future_ref.element_ref,
         }
     }
 
-    pub fn get_transaction_time(&self) -> ElementTimestamp {
+    pub fn transaction_time(&self) -> ElementTimestamp {
         match self {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
-            | SourceChange::Update { element, .. } => element.get_effective_from(),
+            | SourceChange::Update { element, .. } => element.effective_from(),
             SourceChange::Delete { metadata } => metadata.effective_from,
             SourceChange::Future { future_ref } => future_ref.original_time,
         }
     }
 
-    pub fn get_realtime(&self) -> ElementTimestamp {
+    pub fn realtime(&self) -> ElementTimestamp {
         match self {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
-            | SourceChange::Update { element, .. } => element.get_effective_from(),
+            | SourceChange::Update { element, .. } => element.effective_from(),
             SourceChange::Delete { metadata } => metadata.effective_from,
             SourceChange::Future { future_ref } => future_ref.due_time,
         }
@@ -285,7 +285,7 @@ mod serde_roundtrip_tests {
                 element: node(rich_properties())
             }
         );
-        assert_eq!(replace.get_transaction_time(), 1_771_000_000_000);
+        assert_eq!(replace.transaction_time(), 1_771_000_000_000);
     }
 
     #[test]

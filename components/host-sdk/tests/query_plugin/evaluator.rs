@@ -230,7 +230,7 @@ async fn reused_across_bootstrap_live_and_restart() -> Result<()> {
             (
                 3,
                 SourceChange::Delete {
-                    metadata: live_item(12, 3).get_metadata().clone(),
+                    metadata: live_item(12, 3).metadata().clone(),
                 },
                 42.0,
                 30.0,

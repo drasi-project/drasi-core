@@ -119,13 +119,13 @@ impl QueryPartEvaluator {
             ) => {
                 observed.before_clock =
                     Arc::new(InstantQueryClock::new(transaction_time, realtime));
-                if observed.is_future_reprocess && realtime > observed.after_clock.get_realtime() {
+                if observed.is_future_reprocess && realtime > observed.after_clock.realtime() {
                     observed.after_clock = observed.before_clock.clone();
                 }
                 if unchanged
                     && observed.is_future_reprocess
-                    && transaction_time == observed.after_clock.get_transaction_time()
-                    && realtime == observed.after_clock.get_realtime()
+                    && transaction_time == observed.after_clock.transaction_time()
+                    && realtime == observed.after_clock.realtime()
                 {
                     return Ok(vec![QueryPartEvaluationContext::Noop]);
                 }
@@ -152,7 +152,7 @@ impl QueryPartEvaluator {
                     after_key.clone(),
                     transaction_owner,
                     Some(ValueAccumulator::TimeMarker {
-                        timestamp: observed.after_clock.get_transaction_time(),
+                        timestamp: observed.after_clock.transaction_time(),
                     }),
                 )
                 .await?;
@@ -161,7 +161,7 @@ impl QueryPartEvaluator {
                     after_key,
                     realtime_owner,
                     Some(ValueAccumulator::TimeMarker {
-                        timestamp: observed.after_clock.get_realtime(),
+                        timestamp: observed.after_clock.realtime(),
                     }),
                 )
                 .await?;

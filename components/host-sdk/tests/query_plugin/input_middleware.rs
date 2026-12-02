@@ -93,7 +93,7 @@ async fn relabels_scope_and_aliases() -> Result<()> {
                 element: foreign_item("one", 2, 2),
             },
             SourceChange::Delete {
-                metadata: foreign_item("one", 2, 3).get_metadata().clone(),
+                metadata: foreign_item("one", 2, 3).metadata().clone(),
             },
         ]
         .into_iter()

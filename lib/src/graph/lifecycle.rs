@@ -349,7 +349,7 @@ fn index_failure_disposition(
 ) -> Option<FailureDisposition> {
     use drasi_core::interface::IndexError;
     match error {
-        IndexError::IOError | IndexError::ConnectionFailed(_) => {
+        IndexError::IoError | IndexError::ConnectionFailed(_) => {
             Some(FailureDisposition::Retryable)
         }
         IndexError::Other(_) => None,
@@ -1139,7 +1139,7 @@ mod tests {
         for disposition in [FailureDisposition::Retryable, FailureDisposition::Terminal] {
             let source = anyhow::Error::new(ComponentOperationError::new(
                 disposition,
-                drasi_core::interface::IndexError::IOError,
+                drasi_core::interface::IndexError::IoError,
             ))
             .context("operation");
             let error = GraphError::Component {
@@ -1172,7 +1172,7 @@ mod tests {
         };
         for evaluation in [false, true] {
             for (cause, expected) in [
-                (IndexError::IOError, FailureDisposition::Retryable),
+                (IndexError::IoError, FailureDisposition::Retryable),
                 (IndexError::CorruptedData, FailureDisposition::Terminal),
                 (IndexError::NotSupported, FailureDisposition::Terminal),
             ] {
@@ -1199,17 +1199,17 @@ mod tests {
         use drasi_core::{graph::QueryExecutionError, interface::IndexError};
         let errors = [
             anyhow::Error::new(QueryExecutionError::Rollback {
-                failure: Box::new(QueryExecutionError::Index(IndexError::IOError)),
-                rollback: IndexError::IOError,
+                failure: Box::new(QueryExecutionError::Index(IndexError::IoError)),
+                rollback: IndexError::IoError,
             }),
             anyhow::Error::new(super::super::PipeError::AcceptanceUnknown {
-                source: IndexError::IOError.into(),
+                source: IndexError::IoError.into(),
             }),
             anyhow::Error::new(GraphError::Cleanup {
                 primary: Some(Box::new(GraphError::Component {
                     component: crate::test_helpers::component_id(46),
                     operation: "process",
-                    source: IndexError::IOError.into(),
+                    source: IndexError::IoError.into(),
                 })),
                 errors: vec![GraphError::Topology {
                     reason: "corrupt ownership".into(),
@@ -1229,10 +1229,10 @@ mod tests {
     fn uncertain_pipe_effects_and_mixed_cleanup_failures_are_terminal() {
         for pipe in [
             super::super::PipeError::AcceptanceUnknown {
-                source: drasi_core::interface::IndexError::IOError.into(),
+                source: drasi_core::interface::IndexError::IoError.into(),
             },
             super::super::PipeError::AcknowledgementUnknown {
-                source: drasi_core::interface::IndexError::IOError.into(),
+                source: drasi_core::interface::IndexError::IoError.into(),
             },
             super::super::PipeError::PositionUnavailable {
                 requested: 4,

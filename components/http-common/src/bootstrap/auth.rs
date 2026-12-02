@@ -54,12 +54,12 @@ pub enum ResolvedAuth {
         password: String,
     },
     OAuth2 {
-        token_provider: Arc<OAuth2TokenProvider>,
+        token_provider: Arc<Oauth2TokenProvider>,
     },
 }
 
 /// OAuth2 token provider with caching.
-pub struct OAuth2TokenProvider {
+pub struct Oauth2TokenProvider {
     token_url: String,
     client_id: String,
     client_secret: String,
@@ -77,13 +77,13 @@ struct CachedToken {
 }
 
 #[derive(Deserialize)]
-struct OAuth2TokenResponse {
+struct Oauth2TokenResponse {
     access_token: String,
     #[serde(default)]
     expires_in: Option<u64>,
 }
 
-impl OAuth2TokenProvider {
+impl Oauth2TokenProvider {
     pub fn new(
         token_url: String,
         client_id: String,
@@ -104,7 +104,7 @@ impl OAuth2TokenProvider {
     }
 
     /// Get a valid access token, refreshing if expired.
-    pub async fn get_token(&self) -> Result<String> {
+    pub async fn token(&self) -> Result<String> {
         // Check cache first under read lock
         {
             let cache = self.cached_token.read().await;
@@ -169,7 +169,7 @@ impl OAuth2TokenProvider {
                 status.is_success(),
                 "OAuth2 token request returned {status}"
             );
-            let token_response: OAuth2TokenResponse =
+            let token_response: Oauth2TokenResponse =
                 serde_json::from_slice(&body).context("Failed to parse OAuth2 token response")?;
             anyhow::ensure!(
                 !token_response.access_token.is_empty(),
@@ -195,7 +195,7 @@ impl OAuth2TokenProvider {
             ));
         }
 
-        let token_response: OAuth2TokenResponse = response
+        let token_response: Oauth2TokenResponse = response
             .json()
             .await
             .context("Failed to parse OAuth2 token response")?;
@@ -204,7 +204,7 @@ impl OAuth2TokenProvider {
     }
 }
 
-fn cached_token(response: OAuth2TokenResponse) -> Result<CachedToken> {
+fn cached_token(response: Oauth2TokenResponse) -> Result<CachedToken> {
     let expires_in = response.expires_in.unwrap_or(3600);
     let expires_at = Instant::now()
         .checked_add(Duration::from_secs(expires_in.saturating_sub(60)))
@@ -269,13 +269,13 @@ fn resolve_auth_inner(
                 .map(|password| password.expose().to_owned())
                 .unwrap_or_default(),
         },
-        AuthConfig::OAuth2ClientCredentials {
+        AuthConfig::Oauth2ClientCredentials {
             token_url,
             client_id,
             client_secret,
             scopes,
         } => {
-            let mut provider = OAuth2TokenProvider::new(
+            let mut provider = Oauth2TokenProvider::new(
                 token_url.clone(),
                 client_id.clone(),
                 client_secret.expose().to_owned(),
@@ -313,7 +313,7 @@ pub async fn apply_auth(
         }
         ResolvedAuth::OAuth2 { token_provider } => {
             let token = token_provider
-                .get_token()
+                .token()
                 .await
                 .context("Failed to get OAuth2 token")?;
             Ok(builder.bearer_auth(token))
@@ -361,7 +361,7 @@ mod tests {
             .build()
             .expect("client");
 
-        let provider = OAuth2TokenProvider::new(
+        let provider = Oauth2TokenProvider::new(
             token_url,
             "client-id".to_string(),
             "client-secret".to_string(),
@@ -370,7 +370,7 @@ mod tests {
         );
 
         // First call fetches from server
-        let token1 = provider.get_token().await.unwrap();
+        let token1 = provider.token().await.unwrap();
         assert_eq!(token1, "test-token-123");
         assert_eq!(
             request_count.load(std::sync::atomic::Ordering::SeqCst),
@@ -379,7 +379,7 @@ mod tests {
         );
 
         // Second call should return cached token (no additional request)
-        let token2 = provider.get_token().await.unwrap();
+        let token2 = provider.token().await.unwrap();
         assert_eq!(token2, "test-token-123");
         assert_eq!(
             request_count.load(std::sync::atomic::Ordering::SeqCst),
@@ -422,7 +422,7 @@ mod tests {
             .build()
             .expect("client");
 
-        let provider = OAuth2TokenProvider::new(
+        let provider = Oauth2TokenProvider::new(
             token_url,
             "client-id".to_string(),
             "client-secret".to_string(),
@@ -431,11 +431,11 @@ mod tests {
         );
 
         // First call — token expires immediately (1s - 60s safety = already expired)
-        let token1 = provider.get_token().await.unwrap();
+        let token1 = provider.token().await.unwrap();
         assert_eq!(token1, "token-1");
 
         // Second call should refresh since token is already expired
-        let token2 = provider.get_token().await.unwrap();
+        let token2 = provider.token().await.unwrap();
         assert_eq!(token2, "token-2");
         assert_eq!(
             request_count.load(std::sync::atomic::Ordering::SeqCst),
@@ -466,7 +466,7 @@ mod tests {
             .build()
             .expect("client");
 
-        let provider = OAuth2TokenProvider::new(
+        let provider = Oauth2TokenProvider::new(
             token_url,
             "client-id".to_string(),
             "client-secret".to_string(),
@@ -474,7 +474,7 @@ mod tests {
             client,
         );
 
-        let err = provider.get_token().await.unwrap_err();
+        let err = provider.token().await.unwrap_err();
         let err_msg = format!("{err}");
         assert!(
             err_msg.contains("truncated"),

@@ -192,8 +192,8 @@ impl DrasiLib {
     }
 
     /// Get the merged graph schema across all registered sources and queries.
-    pub async fn get_graph_schema(&self) -> Result<GraphSchema> {
-        self.inspection.get_graph_schema().await
+    pub async fn graph_schema(&self) -> Result<GraphSchema> {
+        self.inspection.graph_schema().await
     }
 
     /// Get lifecycle events for a specific source as an async stream.
@@ -238,15 +238,15 @@ impl DrasiLib {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_source_events().await?;
+    /// let mut events = core.all_source_events().await?;
     /// while let Some(event) = events.next().await {
     ///     println!("{}: {:?}", event.component_id, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_source_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
-        self.inspection.get_all_source_events().await
+    pub async fn all_source_events(&self) -> Result<impl Stream<Item = ComponentEvent>> {
+        self.inspection.all_source_events().await
     }
 
     /// Subscribe to live logs for a source.

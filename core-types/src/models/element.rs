@@ -133,21 +133,21 @@ pub enum Element {
 }
 
 impl Element {
-    pub fn get_reference(&self) -> &ElementReference {
+    pub fn reference(&self) -> &ElementReference {
         match self {
             Element::Node { metadata, .. } => &metadata.reference,
             Element::Relation { metadata, .. } => &metadata.reference,
         }
     }
 
-    pub fn get_effective_from(&self) -> ElementTimestamp {
+    pub fn effective_from(&self) -> ElementTimestamp {
         match self {
             Element::Node { metadata, .. } => metadata.effective_from,
             Element::Relation { metadata, .. } => metadata.effective_from,
         }
     }
 
-    pub fn get_metadata(&self) -> &ElementMetadata {
+    pub fn metadata(&self) -> &ElementMetadata {
         match self {
             Element::Node { metadata, .. } => metadata,
             Element::Relation { metadata, .. } => metadata,
@@ -162,7 +162,7 @@ impl Element {
         &props[name]
     }
 
-    pub fn get_properties(&self) -> &ElementPropertyMap {
+    pub fn properties(&self) -> &ElementPropertyMap {
         match self {
             Element::Node { properties, .. } => properties,
             Element::Relation { properties, .. } => properties,

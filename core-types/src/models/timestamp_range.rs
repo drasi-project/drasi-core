@@ -43,7 +43,7 @@ impl<T> TimestampBound<T> {
         }
     }
 
-    pub fn get_timestamp(&self) -> &T {
+    pub fn timestamp(&self) -> &T {
         match self {
             TimestampBound::StartFromPrevious(t) => t,
             TimestampBound::Included(t) => t,

@@ -461,7 +461,7 @@ async fn drain(source: &mut TopologySource) -> Vec<SourceChange> {
 
 fn apply(elements: &mut BTreeMap<String, Element>, changes: &[SourceChange]) {
     for change in changes {
-        let id = change.get_reference().element_id.to_string();
+        let id = change.reference().element_id.to_string();
         match change {
             SourceChange::Insert { element } | SourceChange::Update { element, .. } => {
                 elements.insert(id, element.clone());
@@ -476,7 +476,7 @@ fn apply(elements: &mut BTreeMap<String, Element>, changes: &[SourceChange]) {
 
 fn has_label(element: &Element, label: &str) -> bool {
     element
-        .get_metadata()
+        .metadata()
         .labels
         .iter()
         .any(|value| value.as_ref() == label)
@@ -974,10 +974,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
                 "toPort",
                 "configuration",
             ] {
-                assert!(
-                    node.get_properties().get(absent).is_none(),
-                    "invented {absent}"
-                );
+                assert!(node.properties().get(absent).is_none(), "invented {absent}");
             }
             for (label, kind, start, end) in [
                 (
@@ -1003,7 +1000,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
                         if in_node.element_id.as_ref() == start.key() && out_node.element_id.as_ref() == end.key())
                 }).collect();
                 assert_eq!(links.len(), 1);
-                assert!(links[0].get_properties().get("port").is_none());
+                assert!(links[0].properties().get("port").is_none());
                 assert_eq!(
                     links[0].get_property("representation"),
                     &ElementValue::String(Arc::from("hostSubscription"))
@@ -1015,7 +1012,7 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             &ElementValue::String(Arc::from("graphProvider"))
         );
         assert!(elements[&provider_pipe_id.key()]
-            .get_properties()
+            .properties()
             .get("capabilities")
             .is_some());
         assert_eq!(label_count(&elements, "Pipe"), 3);
@@ -1041,9 +1038,9 @@ async fn source_query_reaction_subscriptions_are_first_class_pipe_nodes() {
             .expect("reorder subscriptions");
         let changes = drain(&mut source).await;
         assert!(
-            !changes.iter().any(
-                |change| subscription_keys.contains(change.get_reference().element_id.as_ref())
-            ),
+            !changes
+                .iter()
+                .any(|change| subscription_keys.contains(change.reference().element_id.as_ref())),
             "subscription identity does not depend on declaration order"
         );
         apply(&mut elements, &changes);
@@ -1866,7 +1863,7 @@ async fn internal_subscription_adjacency_is_not_a_pipe() {
         assert!(
             !changes
                 .iter()
-                .any(|change| keys.contains(change.get_reference().element_id.as_ref())),
+                .any(|change| keys.contains(change.reference().element_id.as_ref())),
             "adjacency keys and properties are independent of declaration order"
         );
         apply(&mut elements, &changes);
@@ -2190,7 +2187,7 @@ async fn plugin_versions_group_dependents_and_remove_the_last_derived_node() {
                 &ElementValue::Integer((remaining + 1) as i64)
             );
             assert!(changes.iter().any(|change| matches!(
-                change, SourceChange::Update { element, .. } if element.get_reference().element_id.as_ref() == family_id.key()
+                change, SourceChange::Update { element, .. } if element.reference().element_id.as_ref() == family_id.key()
             )));
             if remaining == 0 {
                 assert!(!topology.nodes.contains_key(&plugin_id));
@@ -2493,7 +2490,7 @@ async fn pipe_nodes_survive_unbinding_and_keep_missing_endpoint_declarations() {
         }));
         let changes = drain(&mut source).await;
         assert!(changes.iter().any(|change| matches!(
-            change, SourceChange::Update { element, .. } if element.get_reference().element_id.as_ref() == pipe_id.key()
+            change, SourceChange::Update { element, .. } if element.reference().element_id.as_ref() == pipe_id.key()
         )));
         assert!(!changes.iter().any(|change| matches!(
             change, SourceChange::Delete { metadata } if metadata.reference.element_id.as_ref() == pipe_id.key()

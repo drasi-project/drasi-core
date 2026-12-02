@@ -193,7 +193,7 @@ impl Transactions {
                     let before = self
                         .element(relation_id, &old)?
                         .context("old row mapping")?;
-                    if before.get_reference() != element.get_reference() {
+                    if before.reference() != element.reference() {
                         let relation =
                             self.decoder.get_relation(relation_id).context("relation")?;
                         for (index, value) in new_tuple.iter_mut().enumerate() {
@@ -211,7 +211,7 @@ impl Transactions {
                             .context("new row mapping")?;
                         return Ok(Some(changes(
                             SourceChange::Delete {
-                                metadata: before.get_metadata().clone(),
+                                metadata: before.metadata().clone(),
                             },
                             Some(SourceChange::Insert { element }),
                             bytes,
@@ -230,7 +230,7 @@ impl Transactions {
                 if let Some(element) = self.element(relation_id, &old_tuple)? {
                     return Ok(Some(changes(
                         SourceChange::Delete {
-                            metadata: element.get_metadata().clone(),
+                            metadata: element.metadata().clone(),
                         },
                         None,
                         bytes,

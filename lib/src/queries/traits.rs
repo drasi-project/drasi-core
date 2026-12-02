@@ -38,7 +38,7 @@ pub trait Query: Send + Sync {
     /// an already stopped query.
     async fn stop(&self) -> Result<()>;
     async fn status(&self) -> ComponentStatus;
-    fn get_config(&self) -> &QueryConfig;
+    fn config(&self) -> &QueryConfig;
     fn as_any(&self) -> &dyn std::any::Any;
 
     /// Number of actual active subscription forwarders, not configured sources.
@@ -93,7 +93,7 @@ mod tests {
         async fn status(&self) -> ComponentStatus {
             ComponentStatus::Stopped
         }
-        fn get_config(&self) -> &QueryConfig {
+        fn config(&self) -> &QueryConfig {
             &self.0
         }
         fn as_any(&self) -> &dyn std::any::Any {

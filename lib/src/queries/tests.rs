@@ -82,7 +82,7 @@ mod manager_tests {
             id: None,
             name: id,
             query: "MATCH (n:Person) RETURN n.name".to_string(),
-            query_language: QueryLanguage::GQL,
+            query_language: QueryLanguage::Gql,
             middleware: vec![],
             inputs: sources
                 .into_iter()

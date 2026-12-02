@@ -292,8 +292,8 @@ unsafe extern "C" fn open(
     })
 }
 
-static READER: OutputSnapshotVTable = OutputSnapshotVTable {
-    header: abi::Header::new::<OutputSnapshotVTable>(),
+static READER: OutputSnapshotVtable = OutputSnapshotVtable {
+    header: abi::Header::new::<OutputSnapshotVtable>(),
     release: Some(release_reader),
     request: Some(request),
 };

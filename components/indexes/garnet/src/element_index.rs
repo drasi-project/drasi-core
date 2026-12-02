@@ -337,7 +337,7 @@ impl GarnetElementIndex {
                                                     old.properties.get(&qjk.property)
                                                 {
                                                     self.delete_source_join(
-                                                        old_element.get_reference(),
+                                                        old_element.reference(),
                                                         qj,
                                                         qjk,
                                                         old_value,
@@ -408,7 +408,7 @@ impl GarnetElementIndex {
                             match n.properties.get(&qjk.property) {
                                 Some(value) => {
                                     self.delete_source_join(
-                                        old_element.get_reference(),
+                                        old_element.reference(),
                                         qj,
                                         qjk,
                                         value,
@@ -488,7 +488,7 @@ impl GarnetElementIndex {
         let container = StoredElementContainer::new(element);
         let element_as_redis_args = container.to_redis_args();
         let element = container.element.ok_or(IndexError::CorruptedData)?;
-        let eref = element.get_reference();
+        let eref = element.reference();
 
         let element_key = self.key_formatter.get_stored_element_key(eref);
         let element_ref_string = self.key_formatter.get_stored_element_ref_string(eref);
@@ -597,7 +597,7 @@ impl GarnetElementIndex {
         self.update_source_joins(&element).await?;
 
         if self.archive_enabled {
-            self.insert_archive(element.get_metadata(), &element_as_redis_args)
+            self.insert_archive(element.metadata(), &element_as_redis_args)
                 .await?;
         }
 

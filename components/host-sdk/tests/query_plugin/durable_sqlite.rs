@@ -630,7 +630,7 @@ async fn library_read_api() -> Result<()> {
             .query_manager()
             .get_query_instance_by_name(&component_name()?)
             .await?;
-        assert_eq!(query.get_config().query, TEXT);
+        assert_eq!(query.config().query, TEXT);
         assert!(!query.is_volatile());
         let initial = query.fetch_snapshot().await?;
         assert_eq!(initial.as_of_sequence, 0);

@@ -919,8 +919,8 @@ mod tests {
         abi::Status::ok()
     }
 
-    static VTABLE: ext::OutputReadVTable = ext::OutputReadVTable {
-        header: abi::Header::new::<ext::OutputReadVTable>(),
+    static VTABLE: ext::OutputReadVtable = ext::OutputReadVtable {
+        header: abi::Header::new::<ext::OutputReadVtable>(),
         release: Some(fake_release),
         request: Some(fake_request),
         transfer: None,

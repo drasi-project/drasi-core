@@ -153,7 +153,7 @@ async fn joins_rows() -> Result<()> {
             ),
             (
                 SourceChange::Delete {
-                    metadata: node("customers", "2", json!({}), 7).get_metadata().clone(),
+                    metadata: node("customers", "2", json!({}), 7).metadata().clone(),
                 },
                 expected(&[]),
             ),
@@ -165,7 +165,7 @@ async fn joins_rows() -> Result<()> {
             ),
             (
                 SourceChange::Delete {
-                    metadata: node("orders", "10", json!({}), 9).get_metadata().clone(),
+                    metadata: node("orders", "10", json!({}), 9).metadata().clone(),
                 },
                 expected(&[(20, 200, "Cam")]),
             ),

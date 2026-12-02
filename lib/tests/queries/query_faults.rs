@@ -107,7 +107,7 @@ impl SessionControl for Session {
     }
     async fn commit(&self) -> Result<(), IndexError> {
         if self.fault.take(Fault::Commit) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.commit().await?;
         if self.fault.take(Fault::CommittedThenWait) {
@@ -158,7 +158,7 @@ impl CheckpointStore for Checkpoints {
             None
         };
         if fault.is_some_and(|point| self.fault.take(point)) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.stage_checkpoint(key, sequence, position).await
     }
@@ -188,7 +188,7 @@ impl CheckpointStore for Checkpoints {
         sequence: u64,
     ) -> Result<(), IndexError> {
         if self.fault.take(Fault::ResultSequence) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.stage_result_sequence(id, sequence).await
     }
@@ -229,13 +229,13 @@ impl LiveResultsWriter for Live {
         rows: &[RowMutation<'_>],
     ) -> Result<(), IndexError> {
         if self.fault.take(Fault::LiveRows) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.apply_mutations(id, rows).await
     }
     async fn read_snapshot(&self, id: &ComponentId) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
         if self.fault.take(Fault::ReadLiveRows) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.read_snapshot(id).await
     }
@@ -246,7 +246,7 @@ impl LiveResultsWriter for Live {
         limits: OutboxPageLimits,
     ) -> Result<Vec<(u64, Vec<u8>)>, IndexError> {
         if self.fault.take(Fault::ReadLiveRows) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.read_page(id, after, limits).await
     }
@@ -291,14 +291,14 @@ impl FutureQueue for SchedulingQueue {
             )
             .await?;
         if self.fault.take(Fault::SchedulePush) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(result)
     }
     async fn remove(&self, position: usize, signature: u64) -> Result<(), IndexError> {
         self.inner.remove(position, signature).await?;
         if self.fault.take(Fault::ScheduleRemove) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(())
     }
@@ -309,7 +309,7 @@ impl FutureQueue for SchedulingQueue {
                 result.is_some(),
                 "fault must follow an actual scheduled pop"
             );
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(result)
     }

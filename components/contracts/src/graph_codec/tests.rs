@@ -126,7 +126,7 @@ fn node(id: &str, at: u64, entries: Vec<(&str, ElementValue)>) -> Element {
 
 fn property_names(element: &Element) -> Vec<String> {
     let mut names: Vec<String> = element
-        .get_properties()
+        .properties()
         .map_iter(|name, _| name.to_string())
         .collect();
     names.sort();
@@ -563,16 +563,13 @@ fn patch_roundtrip_distinguishes_set_null_removed_and_omitted() {
         ["added", "change", "keep", "nulled"]
     );
     assert_eq!(
-        result.get_properties().get("keep"),
+        result.properties().get("keep"),
         Some(&ElementValue::Integer(1))
     );
-    assert_eq!(result.get_properties().get("change"), Some(&text("after")));
-    assert_eq!(
-        result.get_properties().get("nulled"),
-        Some(&ElementValue::Null)
-    );
-    assert_eq!(result.get_properties().get("gone"), None);
-    assert_eq!(result.get_metadata().effective_from, 20);
+    assert_eq!(result.properties().get("change"), Some(&text("after")));
+    assert_eq!(result.properties().get("nulled"), Some(&ElementValue::Null));
+    assert_eq!(result.properties().get("gone"), None);
+    assert_eq!(result.metadata().effective_from, 20);
 
     let without_base = decoded.apply_to(None).unwrap();
     assert_eq!(property_names(&without_base), ["added", "change", "nulled"]);
@@ -1126,7 +1123,7 @@ fn update_carries_set_null_and_removed_properties_through_both_codecs() {
         else {
             panic!("expected one update with removals");
         };
-        assert!(element.get_properties().get("gone").is_none());
+        assert!(element.properties().get("gone").is_none());
         assert_eq!(
             removed_properties.iter().collect::<Vec<_>>(),
             ["gone"].iter().collect::<Vec<_>>()

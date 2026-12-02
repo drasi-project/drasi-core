@@ -36,7 +36,7 @@ fn transaction_ids(envelope: &OutputEnvelope, settings: &MySqlConfig) -> Result<
         SourceTransactionCodec::decode(&envelope.envelope, settings.transactions)?
             .into_changes()
             .iter()
-            .map(|change| change.get_reference().element_id.to_string())
+            .map(|change| change.reference().element_id.to_string())
             .collect(),
     )
 }
@@ -262,7 +262,7 @@ async fn ddl_on_unselected_tables_is_ignored_and_key_changes_fence() -> Result<(
         anyhow::bail!("expected an insert, got {row:?}");
     };
     assert_eq!(
-        element.get_properties().get("note"),
+        element.properties().get("note"),
         Some(&drasi_core::models::ElementValue::String("note".into()))
     );
     let checkpoint = owner.snapshot().checkpoints.clone();

@@ -997,8 +997,8 @@ unsafe fn instance<'a>(state: *mut c_void) -> Result<&'a Arc<Instance>, Failure>
     }
     Ok(unsafe { &*state.cast::<Arc<Instance>>() })
 }
-static VTABLE: BootstrapVTable = BootstrapVTable {
-    header: abi::Header::new::<BootstrapVTable>(),
+static VTABLE: BootstrapVtable = BootstrapVtable {
+    header: abi::Header::new::<BootstrapVtable>(),
     release: Some(release),
     begin: Some(begin),
     cancel_snapshot: Some(cancel),

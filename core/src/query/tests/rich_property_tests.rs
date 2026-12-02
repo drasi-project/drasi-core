@@ -107,7 +107,7 @@ async fn query_preserves_rich_properties_through_add_update_and_remove() {
     assert_eq!(encoded(after), encoded(&values));
     let changes = query
         .process_source_change(SourceChange::Delete {
-            metadata: element("row-1", &values, 30).get_metadata().clone(),
+            metadata: element("row-1", &values, 30).metadata().clone(),
         })
         .await
         .unwrap();
@@ -156,7 +156,7 @@ async fn equal_rich_values_keep_distinct_result_identities() {
     assert_ne!(identities[0], identities[1]);
     let changes = query
         .process_source_change(SourceChange::Delete {
-            metadata: element("row-1", &values, 20).get_metadata().clone(),
+            metadata: element("row-1", &values, 20).metadata().clone(),
         })
         .await
         .unwrap();
@@ -167,7 +167,7 @@ async fn equal_rich_values_keep_distinct_result_identities() {
     ));
     let changes = query
         .process_source_change(SourceChange::Delete {
-            metadata: element("row-2", &values, 20).get_metadata().clone(),
+            metadata: element("row-2", &values, 20).metadata().clone(),
         })
         .await
         .unwrap();

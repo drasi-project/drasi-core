@@ -498,7 +498,7 @@ mod canonical_mutation {
         };
         assert!(removed_properties.is_empty());
         assert_eq!(
-            element.get_properties().get("speed"),
+            element.properties().get("speed"),
             Some(&drasi_core_types::models::ElementValue::Null)
         );
 

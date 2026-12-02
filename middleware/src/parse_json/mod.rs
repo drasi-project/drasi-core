@@ -215,7 +215,7 @@ impl ParseJson {
             .unwrap_or(target_prop_name);
 
         // Single lookup of property - store the value if found
-        let json_string = match element.get_properties().get(target_prop_name) {
+        let json_string = match element.properties().get(target_prop_name) {
             Some(ElementValue::String(s)) => s.as_ref(),
             Some(other_value) => {
                 let type_name = Self::get_element_value_type_name(other_value);

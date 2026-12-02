@@ -198,7 +198,7 @@ pub(crate) enum GraphRecord {
 impl GraphRecord {
     fn reference(&self) -> &ElementReference {
         match self {
-            Self::Element(element) => element.get_reference(),
+            Self::Element(element) => element.reference(),
             Self::Metadata(metadata) => &metadata.reference,
             Self::Future(future) => &future.element_ref,
         }

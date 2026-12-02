@@ -177,7 +177,7 @@ async fn graph_snapshots_and_events_follow_the_controller_without_a_mutable_shad
             .unwrap()
             .iter()
             .any(|event| { event.status == ComponentStatus::Running }));
-        assert!(!view.get_all_events().await.unwrap().is_empty());
+        assert!(!view.all_events().await.unwrap().is_empty());
         assert!(core
             .remove_source_by_name(
                 &drasi_core_types::ComponentName::try_new("source")
@@ -254,7 +254,7 @@ async fn read_only_graph_handles_do_not_keep_the_runtime_alive() {
         )
         .await
         .is_err());
-    assert!(view.get_all_events().await.is_err());
+    assert!(view.all_events().await.is_err());
     assert!(clone.subscribe().is_err());
     assert!(view.inspector().is_err());
 }

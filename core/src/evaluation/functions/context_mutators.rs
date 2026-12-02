@@ -29,7 +29,7 @@ impl ContextMutatorFunction for RetainHistory {
         _expression: &ast::FunctionExpression,
     ) -> Result<ExpressionEvaluationContext<'a>, FunctionError> {
         let mut new_context = context.clone();
-        match new_context.get_side_effects() {
+        match new_context.side_effects() {
             SideEffects::RevertForUpdate => new_context.set_side_effects(SideEffects::Snapshot),
             SideEffects::RevertForDelete => new_context.set_side_effects(SideEffects::Snapshot),
             _ => {}

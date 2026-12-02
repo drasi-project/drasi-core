@@ -63,12 +63,12 @@ impl ScalarFunction for TrueFor {
 
         let result_owner = ResultOwner::Function(expression.position_in_query);
 
-        let anchor_element = match context.get_anchor_element() {
+        let anchor_element = match context.anchor_element() {
             Some(anchor) => anchor,
             None => return Ok(VariableValue::Null),
         };
 
-        let anchor_ref = anchor_element.get_reference().clone();
+        let anchor_ref = anchor_element.reference().clone();
 
         let condition = match &args[0] {
             VariableValue::Bool(b) => b,
@@ -86,7 +86,7 @@ impl ScalarFunction for TrueFor {
             _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
-        let input_signature = context.get_input_grouping_hash();
+        let input_signature = context.input_grouping_hash();
 
         let expression_evaluator = match self.expression_evaluator.upgrade() {
             Some(evaluator) => evaluator,
@@ -107,7 +107,7 @@ impl ScalarFunction for TrueFor {
         };
 
         if !*condition {
-            if let SideEffects::Apply = context.get_side_effects() {
+            if let SideEffects::Apply = context.side_effects() {
                 match self
                     .result_index
                     .set(result_key.clone(), result_owner, None)
@@ -143,7 +143,7 @@ impl ScalarFunction for TrueFor {
             Ok(Some(ValueAccumulator::TimeMarker {
                 timestamp: since_timestamp,
             })) => {
-                if let SideEffects::RevertForDelete = context.get_side_effects() {
+                if let SideEffects::RevertForDelete = context.side_effects() {
                     match self
                         .result_index
                         .set(result_key.clone(), result_owner, None)
@@ -162,14 +162,14 @@ impl ScalarFunction for TrueFor {
                 since_timestamp + duration.num_milliseconds() as u64
             }
             Ok(None) => {
-                if let SideEffects::Apply = context.get_side_effects() {
+                if let SideEffects::Apply = context.side_effects() {
                     match self
                         .result_index
                         .set(
                             result_key.clone(),
                             result_owner,
                             Some(ValueAccumulator::TimeMarker {
-                                timestamp: context.get_transaction_time(),
+                                timestamp: context.transaction_time(),
                             }),
                         )
                         .await
@@ -184,7 +184,7 @@ impl ScalarFunction for TrueFor {
                     }
                 }
 
-                context.get_transaction_time() + duration.num_milliseconds() as u64
+                context.transaction_time() + duration.num_milliseconds() as u64
             }
             Ok(_) => return Err(FunctionError::corrupt_data(&expression.name)),
             Err(e) => {
@@ -195,8 +195,8 @@ impl ScalarFunction for TrueFor {
             }
         };
 
-        if due_time <= context.get_realtime() {
-            if let SideEffects::Apply = context.get_side_effects() {
+        if due_time <= context.realtime() {
+            if let SideEffects::Apply = context.side_effects() {
                 match self
                     .future_queue
                     .remove(expression.position_in_query, input_signature)
@@ -214,7 +214,7 @@ impl ScalarFunction for TrueFor {
             return Ok(VariableValue::Bool(*condition));
         }
 
-        if let SideEffects::Apply = context.get_side_effects() {
+        if let SideEffects::Apply = context.side_effects() {
             match self
                 .future_queue
                 .push(
@@ -222,7 +222,7 @@ impl ScalarFunction for TrueFor {
                     expression.position_in_query,
                     input_signature,
                     &anchor_ref,
-                    context.get_transaction_time(),
+                    context.transaction_time(),
                     due_time,
                 )
                 .await

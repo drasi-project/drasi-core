@@ -140,7 +140,7 @@ impl<'a> ExpressionEvaluationContext<'a> {
         self.side_effects = directive;
     }
 
-    pub fn get_side_effects(&self) -> &SideEffects {
+    pub fn side_effects(&self) -> &SideEffects {
         &self.side_effects
     }
 
@@ -148,31 +148,31 @@ impl<'a> ExpressionEvaluationContext<'a> {
         self.output_grouping_key = Some(grouping_key);
     }
 
-    pub fn get_output_grouping_key(&self) -> Option<&Vec<ast::Expression>> {
+    pub fn output_grouping_key(&self) -> Option<&Vec<ast::Expression>> {
         self.output_grouping_key
     }
 
-    pub fn get_transaction_time(&self) -> ElementTimestamp {
-        self.clock.get_transaction_time()
+    pub fn transaction_time(&self) -> ElementTimestamp {
+        self.clock.transaction_time()
     }
 
-    pub fn get_realtime(&self) -> ElementTimestamp {
-        self.clock.get_realtime()
+    pub fn realtime(&self) -> ElementTimestamp {
+        self.clock.realtime()
     }
 
-    pub fn get_clock(&self) -> Arc<dyn QueryClock> {
+    pub fn clock(&self) -> Arc<dyn QueryClock> {
         self.clock.clone()
     }
 
-    pub fn get_solution_signature(&self) -> Option<SolutionSignature> {
+    pub fn solution_signature(&self) -> Option<SolutionSignature> {
         self.solution_signature
     }
 
-    pub fn get_anchor_element(&self) -> Option<Arc<Element>> {
+    pub fn anchor_element(&self) -> Option<Arc<Element>> {
         self.anchor_element.clone()
     }
 
-    pub fn get_input_grouping_hash(&self) -> u64 {
+    pub fn input_grouping_hash(&self) -> u64 {
         self.input_grouping_hash
     }
 }

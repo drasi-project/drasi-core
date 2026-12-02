@@ -36,7 +36,7 @@ pub(crate) fn derive_removes_output(
     if !removed.contains(target) {
         return false;
     }
-    if output != target && !element.get_properties().contains_key(output) {
+    if output != target && !element.properties().contains_key(output) {
         removed.insert(output.to_string());
     }
     true
@@ -49,7 +49,7 @@ pub(crate) fn derived_property_is_set(
     removed: &mut std::collections::BTreeSet<String>,
     output: &str,
 ) {
-    if element.get_properties().contains_key(output) {
+    if element.properties().contains_key(output) {
         removed.remove(output);
     }
 }

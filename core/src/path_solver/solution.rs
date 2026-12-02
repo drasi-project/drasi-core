@@ -65,7 +65,7 @@ impl MatchPathSolution {
                 slot_num.hash(&mut hasher);
                 match value {
                     Some(value) => {
-                        let elem_ref = value.get_reference();
+                        let elem_ref = value.reference();
                         elem_ref.namespace.hash(&mut hasher);
                         elem_ref.element_id.hash(&mut hasher);
                     }
@@ -87,7 +87,7 @@ impl MatchPathSolution {
         self.solved_slots.contains_key(&slot_num)
     }
 
-    pub fn get_solution_signature(&self) -> Option<SolutionSignature> {
+    pub fn solution_signature(&self) -> Option<SolutionSignature> {
         self.solution_signature
     }
 
@@ -121,8 +121,7 @@ impl MatchPathSolution {
                 previous,
                 self.solved_slots.get(slot).and_then(Option::as_ref),
             ) {
-                (Some(previous), Some(current))
-                    if previous.get_reference() == current.get_reference() => {}
+                (Some(previous), Some(current)) if previous.reference() == current.reference() => {}
                 (None, None) => {}
                 (None, Some(_)) if match_path.slots[*slot].optional => extended = true,
                 _ => return false,

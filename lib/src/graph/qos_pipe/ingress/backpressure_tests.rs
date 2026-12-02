@@ -40,7 +40,7 @@ impl SessionControl for GatedSession {
         }
         self.inner.commit().await?;
         if mode == 2 {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(())
     }

@@ -109,7 +109,7 @@ fn graph(
         ComponentId::try_new("8e4daf7b-2ea0-555a-8546-199f53b070f1")?,
         admission.clone(),
     )?;
-    assert!(source.get_handle().is_none());
+    assert!(source.handle().is_none());
     assert_eq!(source.configuration()?["durable"], true);
     let output = source.output();
     let journal = ResourceId::try_new("journal")?;
@@ -194,7 +194,7 @@ async fn receive(receiver: &mut mpsc::Receiver<ChangeEnvelope>, id: &str) -> Res
         .context("application delivery closed")?;
     assert_eq!(
         GraphChangeCodec::decode_changes(&envelope)?[0]
-            .get_reference()
+            .reference()
             .element_id
             .as_ref(),
         id

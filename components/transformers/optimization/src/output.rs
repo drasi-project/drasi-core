@@ -250,7 +250,7 @@ pub(crate) fn diff(
             .get(id)
             .is_some_and(|_| previous.namespace == namespace);
         if !kept {
-            let mut metadata = previous.element.get_metadata().clone();
+            let mut metadata = previous.element.metadata().clone();
             metadata.effective_from = effective_from;
             deletes.push(SourceChange::Delete { metadata });
         }
@@ -270,7 +270,7 @@ pub(crate) fn diff(
                         element: element.clone(),
                     },
                     Some(previous) => {
-                        let mut metadata = previous.element.get_metadata().clone();
+                        let mut metadata = previous.element.metadata().clone();
                         metadata.effective_from = effective_from;
                         deletes.push(SourceChange::Delete { metadata });
                         SourceChange::Insert {

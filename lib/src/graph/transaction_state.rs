@@ -464,7 +464,7 @@ mod tests {
         context.put_element(&relation).await.unwrap();
         assert_eq!(
             *context
-                .get_element(relation.get_reference())
+                .get_element(relation.reference())
                 .await
                 .unwrap()
                 .unwrap(),
@@ -475,7 +475,7 @@ mod tests {
             context.put_element(&element).await.unwrap();
             assert_eq!(
                 *context
-                    .get_element(element.get_reference())
+                    .get_element(element.reference())
                     .await
                     .unwrap()
                     .unwrap(),
@@ -493,7 +493,7 @@ mod tests {
             .is_some());
         assert_eq!(
             *context
-                .get_element(relation.get_reference())
+                .get_element(relation.reference())
                 .await
                 .unwrap()
                 .unwrap(),

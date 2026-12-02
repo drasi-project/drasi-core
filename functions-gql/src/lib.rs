@@ -23,11 +23,11 @@ mod tests;
 mod gql_scalar;
 use gql_scalar::Cast;
 
-pub trait GQLFunctionSet {
+pub trait GqlFunctionSet {
     fn with_gql_function_set(self) -> Arc<FunctionRegistry>;
 }
 
-impl GQLFunctionSet for Arc<FunctionRegistry> {
+impl GqlFunctionSet for Arc<FunctionRegistry> {
     fn with_gql_function_set(self) -> Arc<FunctionRegistry> {
         register_default_gql_functions(&self);
         self
@@ -52,8 +52,8 @@ fn register_text_functions(registry: &FunctionRegistry) {
     registry.register_function("upper", Function::Scalar(Arc::new(ToUpper {})));
     registry.register_function("lower", Function::Scalar(Arc::new(ToLower {})));
     registry.register_function("trim", Function::Scalar(Arc::new(Trim {})));
-    registry.register_function("ltrim", Function::Scalar(Arc::new(LTrim {})));
-    registry.register_function("rtrim", Function::Scalar(Arc::new(RTrim {})));
+    registry.register_function("ltrim", Function::Scalar(Arc::new(Ltrim {})));
+    registry.register_function("rtrim", Function::Scalar(Arc::new(Rtrim {})));
     registry.register_function("reverse", Function::Scalar(Arc::new(Reverse {})));
     registry.register_function("left", Function::Scalar(Arc::new(Left {})));
     registry.register_function("right", Function::Scalar(Arc::new(Right {})));

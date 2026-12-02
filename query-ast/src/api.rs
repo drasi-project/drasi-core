@@ -27,7 +27,7 @@ pub trait QueryParser: Send + Sync {
 }
 
 pub trait QueryConfiguration: Send + Sync {
-    fn get_aggregating_function_names(&self) -> HashSet<String>;
+    fn aggregating_function_names(&self) -> HashSet<String>;
 }
 
 /// Splits RETURN expressions into a projection: an item list, or grouping
@@ -67,7 +67,7 @@ pub fn contains_aggregating_function(
     config: &dyn QueryConfiguration,
 ) -> bool {
     let stack = &mut vec![expression];
-    let aggr_funcs = config.get_aggregating_function_names();
+    let aggr_funcs = config.aggregating_function_names();
 
     while let Some(expr) = stack.pop() {
         if let Expression::FunctionExpression(ref function) = expr {

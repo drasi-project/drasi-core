@@ -382,17 +382,17 @@ macro_rules! handle {
         }
     };
 }
-handle!(PluginHandle, PluginVTable);
-handle!(FactoryHandle, FactoryVTable);
-handle!(ComponentHandle, ComponentVTable);
-handle!(OperationHandle, OperationVTable);
+handle!(PluginHandle, PluginVtable);
+handle!(FactoryHandle, FactoryVtable);
+handle!(ComponentHandle, ComponentVtable);
+handle!(OperationHandle, OperationVtable);
 
 pub type MetadataFn = unsafe extern "C" fn() -> *const Metadata;
 /// On failure, out must remain null. On success, out owns one reference.
 pub type EntryFn = unsafe extern "C" fn(out: *mut PluginHandle) -> Status;
 
 #[repr(C)]
-pub struct PluginVTable {
+pub struct PluginVtable {
     pub header: Header,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     pub factory: Option<unsafe extern "C" fn(*mut c_void, u32, *mut FactoryHandle) -> Status>,
@@ -401,7 +401,7 @@ pub struct PluginVTable {
 }
 
 #[repr(C)]
-pub struct FactoryVTable {
+pub struct FactoryVtable {
     pub header: Header,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     /// The single configuration-only constructor. No I/O, activation, workers
@@ -431,7 +431,7 @@ pub struct FactoryVTable {
 }
 
 #[repr(C)]
-pub struct ComponentVTable {
+pub struct ComponentVtable {
     pub header: Header,
     /// Final reference release only. The owner must first await DISPOSE; this
     /// synchronous function cannot substitute for or acknowledge async cleanup.
@@ -531,7 +531,7 @@ pub struct PollResult {
 }
 
 #[repr(C)]
-pub struct OperationVTable {
+pub struct OperationVtable {
     pub header: Header,
     /// Borrow wake for this call; retain any copy stored in a future/I/O resource.
     /// READY transfers its reply once. Further polls must report an error.
@@ -617,18 +617,18 @@ mod tests {
         assert_eq!(offset_of!(Metadata, header), 0);
         assert_eq!(offset_of!(Metadata, target), 16);
         assert_eq!(size_of::<Metadata>(), 16 + 4 * p);
-        assert_eq!(size_of::<PluginVTable>(), 16 + 3 * p);
-        assert_eq!(size_of::<FactoryVTable>(), 16 + 4 * p);
-        assert_eq!(offset_of!(FactoryVTable, assess), 16 + 2 * p);
-        assert_eq!(offset_of!(FactoryVTable, describe), 16 + 3 * p);
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * p);
-        assert_eq!(size_of::<OperationVTable>(), 16 + 3 * p);
+        assert_eq!(size_of::<PluginVtable>(), 16 + 3 * p);
+        assert_eq!(size_of::<FactoryVtable>(), 16 + 4 * p);
+        assert_eq!(offset_of!(FactoryVtable, assess), 16 + 2 * p);
+        assert_eq!(offset_of!(FactoryVtable, describe), 16 + 3 * p);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * p);
+        assert_eq!(size_of::<OperationVtable>(), 16 + 3 * p);
         assert_eq!(size_of::<Wake>(), 16 + 4 * p);
         assert_eq!(size_of::<Control>(), 16 + 4 * p);
         assert_eq!(size_of::<Transaction>(), 16 + 4 * p);
-        assert_eq!(offset_of!(OperationVTable, poll), 16);
-        assert_eq!(offset_of!(OperationVTable, cancel), 16 + p);
-        assert_eq!(offset_of!(OperationVTable, release), 16 + 2 * p);
+        assert_eq!(offset_of!(OperationVtable, poll), 16);
+        assert_eq!(offset_of!(OperationVtable, cancel), 16 + p);
+        assert_eq!(offset_of!(OperationVtable, release), 16 + 2 * p);
         assert_eq!(size_of::<Option<MetadataFn>>(), p);
         assert_eq!(size_of::<Option<EntryFn>>(), p);
         assert_eq!(align_of::<OwnedBytes>(), align_of::<usize>());
@@ -636,8 +636,8 @@ mod tests {
 
     #[test]
     fn rejects_other_families_majors_newer_minors_and_truncated_tables() {
-        let good = Header::new::<ComponentVTable>();
-        good.validate::<ComponentVTable>().unwrap();
+        let good = Header::new::<ComponentVtable>();
+        good.validate::<ComponentVtable>().unwrap();
         for bad in [
             Header { magic: 0, ..good },
             Header {
@@ -662,7 +662,7 @@ mod tests {
                 ..good
             },
         ] {
-            assert!(bad.validate::<ComponentVTable>().is_err());
+            assert!(bad.validate::<ComponentVtable>().is_err());
         }
     }
 

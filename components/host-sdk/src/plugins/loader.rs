@@ -803,7 +803,7 @@ impl PluginOwner {
         );
         Ok(Self { raw })
     }
-    fn table(&self) -> &abi::PluginVTable {
+    fn table(&self) -> &abi::PluginVtable {
         unsafe { &*self.raw.vtable }
     }
 }

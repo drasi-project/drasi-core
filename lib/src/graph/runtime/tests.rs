@@ -277,7 +277,7 @@ async fn graph_registry_is_authoritative_for_owned_components() {
             .as_id(),
         Some(&source_id)
     );
-    assert_eq!(core.get_current_config().await.unwrap().queries.len(), 1);
+    assert_eq!(core.current_config().await.unwrap().queries.len(), 1);
     core.get_query_output_metrics_by_id(&query_id)
         .await
         .unwrap();
@@ -374,8 +374,8 @@ async fn public_operations_share_the_single_graph_runtime() {
     )
     .await
     .unwrap();
-    core.get_graph_schema().await.unwrap();
-    core.get_current_config().await.unwrap();
+    core.graph_schema().await.unwrap();
+    core.current_config().await.unwrap();
     core.snapshot_configuration().await.unwrap();
     core.get_query_output_metrics_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
@@ -433,26 +433,22 @@ async fn public_operations_share_the_single_graph_runtime() {
     .unwrap()
     .collect::<Vec<_>>()
     .await;
-    core.get_all_source_events()
+    core.all_source_events()
         .await
         .unwrap()
         .collect::<Vec<_>>()
         .await;
-    core.get_all_query_events()
+    core.all_query_events()
         .await
         .unwrap()
         .collect::<Vec<_>>()
         .await;
-    core.get_all_reaction_events()
+    core.all_reaction_events()
         .await
         .unwrap()
         .collect::<Vec<_>>()
         .await;
-    core.get_all_events()
-        .await
-        .unwrap()
-        .collect::<Vec<_>>()
-        .await;
+    core.all_events().await.unwrap().collect::<Vec<_>>().await;
     core.start_query_by_name(
         &drasi_core_types::ComponentName::try_new("query").expect("fixture component name"),
     )
@@ -565,7 +561,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
     .wait_created()
     .await
     .unwrap();
-    let mut snapshot = core.get_graph().await.expect("graph snapshot");
+    let mut snapshot = core.graph().await.expect("graph snapshot");
     snapshot.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_helpers::component_id(999)),
         name: Some(crate::ComponentName::try_new("phantom").expect("fixture component name")),
@@ -617,7 +613,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
         .queries
         .is_empty());
     assert!(!core
-        .get_graph()
+        .graph()
         .await
         .expect("graph snapshot")
         .contains_by_name(
@@ -630,7 +626,7 @@ async fn detached_snapshot_status_and_membership_cannot_change_public_inspection
 async fn detached_snapshot_cannot_veto_a_graph_addition() {
     let core = builder().build().await.unwrap();
     let runtime = core.graph_runtime.as_ref();
-    let mut detached = core.get_graph().await.expect("graph snapshot");
+    let mut detached = core.graph().await.expect("graph snapshot");
     detached.nodes.push(crate::component_graph::ComponentNode {
         id: GraphEntityId::Component(crate::test_helpers::component_id(998)),
         name: Some(crate::ComponentName::try_new("source").expect("fixture component name")),
@@ -645,7 +641,7 @@ async fn detached_snapshot_cannot_veto_a_graph_addition() {
     handle.wait_created().await.unwrap();
     assert_eq!(source_control.initializations.load(Ordering::Acquire), 1);
     assert_eq!(
-        core.get_graph()
+        core.graph()
             .await
             .unwrap()
             .get_component_by_id(&component_id_by_name(&core, "source"))
@@ -723,7 +719,7 @@ async fn graph_activation_policy_controls_default_startup_and_configuration_read
             .unwrap()
             .auto_start
     );
-    assert!(!core.get_current_config().await.unwrap().queries[0].auto_start);
+    assert!(!core.current_config().await.unwrap().queries[0].auto_start);
     let snapshot = core.snapshot_configuration().await.unwrap();
     assert!(
         !snapshot
@@ -1516,7 +1512,7 @@ async fn missing_dependencies_wait_and_are_created_when_available() {
     )
     .await;
     assert!(!core
-        .get_graph()
+        .graph()
         .await
         .expect("graph snapshot")
         .contains_by_name(

@@ -137,7 +137,7 @@ mod schema_tests {
         let json = json!({
             "name": "test-query",
             "query": "MATCH (n) RETURN n",
-            "queryLanguage": "Cypher",
+            "queryLanguage": "cypher",
             "inputs": [
                 {"component": "source1", "pipeline": []}
             ]
@@ -153,14 +153,14 @@ mod schema_tests {
         let json = json!({
             "name": "test-query",
             "query": "MATCH (n:Person) RETURN n.name",
-            "queryLanguage": "GQL",
+            "queryLanguage": "gql",
             "inputs": [
                 {"component": "source1", "pipeline": []}
             ]
         });
 
         let config: QueryConfig = serde_json::from_value(json).unwrap();
-        assert_eq!(config.query_language, QueryLanguage::GQL);
+        assert_eq!(config.query_language, QueryLanguage::Gql);
     }
 
     #[test]

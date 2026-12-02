@@ -127,7 +127,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Insert { element } => {
-                let metadata = element.get_metadata();
+                let metadata = element.metadata();
                 assert_eq!(metadata.labels.len(), 2);
                 assert!(metadata.labels.contains(&Arc::from("User")));
                 assert!(metadata.labels.contains(&Arc::from("Employee")));
@@ -156,7 +156,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Insert { element } => {
-                let metadata = element.get_metadata();
+                let metadata = element.metadata();
                 assert_eq!(metadata.labels.len(), 2);
                 assert!(metadata.labels.contains(&Arc::from("NewLabel")));
                 assert!(metadata.labels.contains(&Arc::from("UnchangedLabel")));
@@ -187,7 +187,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Insert { element } => {
-                let metadata = element.get_metadata();
+                let metadata = element.metadata();
                 assert_eq!(metadata.labels.len(), 2);
                 assert!(metadata.labels.contains(&Arc::from("ExistingLabel")));
                 assert!(metadata.labels.contains(&Arc::from("AnotherLabel")));
@@ -219,7 +219,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Insert { element } => {
-                let metadata = element.get_metadata();
+                let metadata = element.metadata();
                 assert_eq!(metadata.labels.len(), 4);
                 assert!(metadata.labels.contains(&Arc::from("User")));
                 assert!(metadata.labels.contains(&Arc::from("Organization")));
@@ -253,7 +253,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Update { element, .. } => {
-                let metadata = element.get_metadata();
+                let metadata = element.metadata();
                 assert_eq!(metadata.labels.len(), 1);
                 assert!(metadata.labels.contains(&Arc::from("FinalLabel")));
                 assert!(!metadata.labels.contains(&Arc::from("TempLabel")));
@@ -284,7 +284,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Insert { element } => {
-                let metadata = element.get_metadata();
+                let metadata = element.metadata();
                 assert_eq!(metadata.labels.len(), 2);
                 assert!(metadata.labels.contains(&Arc::from("CONNECTED_TO")));
                 assert!(metadata.labels.contains(&Arc::from("SOCIAL_LINK")));
@@ -364,7 +364,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Insert { element } => {
-                let props = element.get_properties();
+                let props = element.properties();
                 assert_eq!(
                     props.get("name"),
                     Some(&ElementValue::String("Test Node".into()))
@@ -527,11 +527,8 @@ mod canonical_mutation {
             removed_properties.iter().collect::<Vec<_>>(),
             [&"gone".to_string()]
         );
-        assert!(element.get_metadata().labels.contains(&Arc::from("User")));
-        assert_eq!(
-            element.get_properties().get("kept"),
-            Some(&ElementValue::Null)
-        );
+        assert!(element.metadata().labels.contains(&Arc::from("User")));
+        assert_eq!(element.properties().get("kept"), Some(&ElementValue::Null));
     }
 
     #[tokio::test]
@@ -548,6 +545,6 @@ mod canonical_mutation {
         let [SourceChange::Replace { element }] = result.as_slice() else {
             panic!("a replacement must not become an insert");
         };
-        assert!(element.get_metadata().labels.contains(&Arc::from("User")));
+        assert!(element.metadata().labels.contains(&Arc::from("User")));
     }
 }

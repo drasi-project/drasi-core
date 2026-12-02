@@ -80,7 +80,7 @@ pub struct BootstrapStateV1 {
 #[derive(Clone, Copy)]
 pub struct BootstrapHandle {
     pub state: *mut c_void,
-    pub vtable: *const BootstrapVTable,
+    pub vtable: *const BootstrapVtable,
 }
 impl BootstrapHandle {
     pub const fn null() -> Self {
@@ -93,7 +93,7 @@ impl BootstrapHandle {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct BootstrapVTable {
+pub struct BootstrapVtable {
     pub header: Header,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     pub begin: Option<
@@ -121,8 +121,8 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginBootstrapV1>(), 24 + 3 * pointer);
         assert_eq!(size_of::<BootstrapHandle>(), 2 * pointer);
-        assert_eq!(size_of::<BootstrapVTable>(), 16 + 3 * pointer);
-        assert_eq!(size_of::<crate::ComponentVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<BootstrapVtable>(), 16 + 3 * pointer);
+        assert_eq!(size_of::<crate::ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<crate::Transaction>(), 16 + 4 * pointer);
         assert_eq!(crate::ABI_VERSION, "0.1.0");
         assert_eq!(crate::WIRE_VERSION, 1);

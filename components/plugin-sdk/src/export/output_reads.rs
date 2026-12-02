@@ -36,8 +36,8 @@ pub(super) static EXTENSION: abi::output_reads::PluginOutputReadsV2 =
         open: Some(open),
     };
 
-static HANDLE_VTABLE: abi::output_reads::OutputReadVTable = abi::output_reads::OutputReadVTable {
-    header: Header::new::<abi::output_reads::OutputReadVTable>(),
+static HANDLE_VTABLE: abi::output_reads::OutputReadVtable = abi::output_reads::OutputReadVtable {
+    header: Header::new::<abi::output_reads::OutputReadVtable>(),
     release: Some(release_handle),
     request: Some(request),
     transfer: Some(transfer::open),

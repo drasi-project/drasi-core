@@ -284,7 +284,7 @@ async fn snapshot_rows_use_database_clock_before_boundary_not_host_wall_clock() 
             assert_eq!(envelopes.len(), 1);
             let changes = GraphChangeCodec::decode_changes(&envelopes[0])?;
             assert_eq!(changes.len(), 1);
-            assert_eq!(changes[0].get_transaction_time(), 123);
+            assert_eq!(changes[0].transaction_time(), 123);
             let watermarks = provider.complete_snapshot().await?;
             assert_eq!(watermarks[0].sequence, 16, "the LSN is not the timestamp");
             let completed: Handover = serde_json::from_slice(

@@ -257,7 +257,7 @@ impl TransactionalComponent for Arithmetic {
                     element,
                     removed_properties,
                 } => {
-                    if let Some(previous) = context.get_element(element.get_reference()).await? {
+                    if let Some(previous) = context.get_element(element.reference()).await? {
                         anyhow::ensure!(
                             std::mem::discriminant(element)
                                 == std::mem::discriminant(previous.as_ref()),
@@ -364,8 +364,8 @@ mod tests {
             .unwrap();
         assert_eq!(value, None);
         assert_eq!(removed, BTreeSet::from(["value".to_string()]));
-        assert!(!element.get_properties().contains_key("batch_count"));
-        assert!(!element.get_properties().contains_key("value"));
+        assert!(!element.properties().contains_key("batch_count"));
+        assert!(!element.properties().contains_key("value"));
     }
 
     #[test]

@@ -119,7 +119,7 @@ impl QueryManager {
         Ok(self.runtime.component_events(id).await)
     }
 
-    pub async fn get_all_events(&self) -> Vec<ComponentEvent> {
+    pub async fn all_events(&self) -> Vec<ComponentEvent> {
         self.runtime
             .events(Some(ComponentSemanticKind::Query))
             .await

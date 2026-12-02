@@ -189,7 +189,7 @@ async fn snapshot_rows(policy: &PolicyTransformer) -> Result<HashMap<ElementRefe
         .values()
         .map(|record| {
             let element = Element::try_from(GraphChangeCodec::decode_element(record)?)?;
-            Ok((element.get_reference().clone(), element))
+            Ok((element.reference().clone(), element))
         })
         .collect()
 }
@@ -325,9 +325,9 @@ async fn decisions_follow_inserts_patches_replaces_and_deletes() -> Result<()> {
     assert_eq!(changes.len(), 2);
     let a = element(&changes[0]);
     assert!(matches!(changes[0], SourceChange::Insert { .. }));
-    assert_eq!(a.get_reference(), &ElementReference::new("source", "a"));
-    assert_eq!(&*a.get_metadata().labels, &[Arc::from("PolicyDecision")]);
-    assert_eq!(a.get_effective_from(), 1);
+    assert_eq!(a.reference(), &ElementReference::new("source", "a"));
+    assert_eq!(&*a.metadata().labels, &[Arc::from("PolicyDecision")]);
+    assert_eq!(a.effective_from(), 1);
     assert_eq!(property(a, "big"), json!(false));
     assert_eq!(property(a, "n"), json!(5));
     assert_eq!(property(a, "policy_status"), json!("decided"));
@@ -366,7 +366,7 @@ async fn decisions_follow_inserts_patches_replaces_and_deletes() -> Result<()> {
     .await?;
     assert!(matches!(changes[..], [SourceChange::Replace { .. }]));
     assert_eq!(property(element(&changes[0]), "big"), json!(true));
-    assert_eq!(element(&changes[0]).get_effective_from(), 3);
+    assert_eq!(element(&changes[0]).effective_from(), 3);
 
     // Removing the input property makes the input selector omit `n`, so the rule is undefined.
     let changes = emit(
@@ -728,9 +728,9 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
     assert_eq!(changes.len(), 1);
     let c = element(&changes[0]);
     assert!(matches!(changes[0], SourceChange::Replace { .. }));
-    assert_eq!(c.get_reference(), &ElementReference::new("source", "c"));
+    assert_eq!(c.reference(), &ElementReference::new("source", "c"));
     assert_eq!(property(c, "big"), json!(false));
-    assert_eq!(c.get_effective_from(), 3);
+    assert_eq!(c.effective_from(), 3);
     assert_eq!(
         property(
             &snapshot_rows(&policy).await?[&ElementReference::new("source", "c")],
@@ -748,7 +748,7 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
     policy.resume(&contexts::resume()).await?;
     let changes = emit(&mut policy, &[insert(item("a", 4, 5))]).await?;
     assert_eq!(
-        &*element(&changes[0]).get_metadata().labels,
+        &*element(&changes[0]).metadata().labels,
         &[Arc::from("Big")]
     );
     assert_eq!(policy.pending.len(), 2);
@@ -756,7 +756,7 @@ async fn managed_updates_reevaluate_and_continue_with_changed_decisions_only() -
     assert_eq!(changes.len(), 2);
     assert!(changes
         .iter()
-        .all(|change| element(change).get_effective_from() == 4));
+        .all(|change| element(change).effective_from() == 4));
 
     // A failing re-evaluation under onError: fail leaves the transformer unchanged.
     policy.pause(&contexts::pause()).await?;
@@ -931,7 +931,7 @@ fn by_id(changes: &[SourceChange]) -> HashMap<String, Element> {
         .iter()
         .map(|change| {
             let element = element(change).clone();
-            (element.get_reference().element_id.to_string(), element)
+            (element.reference().element_id.to_string(), element)
         })
         .collect()
 }
@@ -962,7 +962,7 @@ async fn gpu_lab_placement_policy_runs_from_configuration() -> Result<()> {
     let expect = |id: &str, allowed: bool, reasons: Value| {
         let decision = &decisions[id];
         assert_eq!(
-            &*decision.get_metadata().labels,
+            &*decision.metadata().labels,
             &[Arc::from("PlacementEligibility")],
             "{id}"
         );

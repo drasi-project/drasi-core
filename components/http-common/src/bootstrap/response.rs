@@ -297,7 +297,7 @@ mod tests {
             panic!("upsert");
         };
         assert_eq!(
-            element.get_properties().get("big"),
+            element.properties().get("big"),
             Some(&ElementValue::from(&json!(u64::MAX)))
         );
     }

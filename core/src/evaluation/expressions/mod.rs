@@ -1490,7 +1490,7 @@ impl ExpressionEvaluator {
 
                 match subject {
                     VariableValue::Element(n) => {
-                        VariableValue::Bool(n.get_metadata().labels.contains(&label))
+                        VariableValue::Bool(n.metadata().labels.contains(&label))
                     }
                     _ => VariableValue::Bool(false),
                 }
@@ -1638,7 +1638,7 @@ impl ExpressionEvaluator {
                     for arg in &expression.args {
                         values.push(self.evaluate_expression(context, arg).await?);
                     }
-                    let grouping_keys = Arc::new(match context.get_output_grouping_key() {
+                    let grouping_keys = Arc::new(match context.output_grouping_key() {
                         Some(group_expressions) => {
                             let mut grouping_keys = Vec::new();
                             for group_expression in group_expressions {
@@ -1675,7 +1675,7 @@ impl ExpressionEvaluator {
                         }
                     };
 
-                    let result = match context.get_side_effects() {
+                    let result = match context.side_effects() {
                         SideEffects::Apply => aggregate
                             .apply(context, values, &mut accumulator)
                             .await
@@ -1690,7 +1690,7 @@ impl ExpressionEvaluator {
                             .map_err(EvaluationError::FunctionError)?,
                     };
 
-                    //println!("{:?} {}{} : {:?}", context.get_side_effects(), expression.name, expression.position_in_query, result);
+                    //println!("{:?} {}{} : {:?}", context.side_effects(), expression.name, expression.position_in_query, result);
 
                     match accumulator {
                         super::functions::aggregation::Accumulator::Value(va) => {
@@ -1854,7 +1854,7 @@ impl ExpressionEvaluator {
                         variables
                             .insert(expression.item_identifier.to_string().into(), item.clone());
                         let local_context =
-                            ExpressionEvaluationContext::new(&variables, context.get_clock());
+                            ExpressionEvaluationContext::new(&variables, context.clock());
                         if !self.evaluate_predicate(&local_context, filter).await? {
                             continue;
                         }
@@ -1864,7 +1864,7 @@ impl ExpressionEvaluator {
                         variables
                             .insert(expression.item_identifier.to_string().into(), item.clone());
                         let local_context =
-                            ExpressionEvaluationContext::new(&variables, context.get_clock());
+                            ExpressionEvaluationContext::new(&variables, context.clock());
                         let item_result = self
                             .evaluate_expression(&local_context, map_expression)
                             .await?;
@@ -1903,7 +1903,7 @@ impl ExpressionEvaluator {
                         variables
                             .insert(expression.item_identifier.to_string().into(), item.clone());
                         let local_context =
-                            ExpressionEvaluationContext::new(&variables, context.get_clock());
+                            ExpressionEvaluationContext::new(&variables, context.clock());
 
                         if !self.evaluate_predicate(&local_context, filter).await? {
                             continue;
@@ -1914,7 +1914,7 @@ impl ExpressionEvaluator {
                         variables
                             .insert(expression.item_identifier.to_string().into(), item.clone());
                         let local_context =
-                            ExpressionEvaluationContext::new(&variables, context.get_clock());
+                            ExpressionEvaluationContext::new(&variables, context.clock());
                         result = self
                             .evaluate_expression(&local_context, map_expression)
                             .await?;
@@ -1935,7 +1935,7 @@ impl ExpressionEvaluator {
         &self,
         context: &ExpressionEvaluationContext<'_>,
     ) -> Result<ResultKey, EvaluationError> {
-        let result_key = match context.get_output_grouping_key() {
+        let result_key = match context.output_grouping_key() {
             Some(group_expressions) => {
                 let mut grouping_vals = Vec::new();
                 let mut context = context.clone();
@@ -1945,7 +1945,7 @@ impl ExpressionEvaluator {
                 }
                 ResultKey::GroupBy(Arc::new(grouping_vals))
             }
-            None => ResultKey::InputHash(context.get_input_grouping_hash()),
+            None => ResultKey::InputHash(context.input_grouping_hash()),
         };
         Ok(result_key)
     }

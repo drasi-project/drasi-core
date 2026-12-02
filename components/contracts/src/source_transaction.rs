@@ -195,7 +195,7 @@ fn validate_change(
     if matches!(change, SourceChange::Future { .. }) {
         return Err(SourceTransactionError::ScheduledChange);
     }
-    if change.get_reference().namespace.as_ref() != source.as_str() {
+    if change.reference().namespace.as_ref() != source.as_str() {
         return Err(SourceTransactionError::MixedSources);
     }
     change.validate()?;

@@ -185,7 +185,7 @@ impl ComponentEventHistory {
     /// Get all events across all components.
     ///
     /// Returns events sorted by timestamp (oldest first).
-    pub fn get_all_events(&self) -> Vec<ComponentEvent> {
+    pub fn all_events(&self) -> Vec<ComponentEvent> {
         let mut all_events: Vec<ComponentEvent> = self
             .channels
             .values()
@@ -383,7 +383,7 @@ mod tests {
             None,
         ));
 
-        let all_events = history.get_all_events();
+        let all_events = history.all_events();
         assert_eq!(all_events.len(), 3);
     }
 

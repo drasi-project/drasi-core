@@ -82,7 +82,7 @@ fn construction_validates_identity_and_real_channel_capacity() {
 fn shared_handles_preserve_nodes_relations_properties_and_source_identity() {
     both_runtimes(|| async {
         let (mut source, handle) = source(8);
-        let clone = source.get_handle().unwrap();
+        let clone = source.handle().unwrap();
         assert_eq!(
             clone.source_id(),
             &drasi_core::ComponentId::try_new("64ae0536-16da-5306-9137-453be5793209")
@@ -121,7 +121,7 @@ fn shared_handles_preserve_nodes_relations_properties_and_source_identity() {
             assert_eq!(progress.sequence(), expected);
             let changes = GraphChangeCodec::decode_changes(&envelope).unwrap();
             assert_eq!(changes.len(), 1);
-            assert_eq!(changes[0].get_reference().namespace.as_ref(), SOURCE_ID);
+            assert_eq!(changes[0].reference().namespace.as_ref(), SOURCE_ID);
             match (&changes[0], expected) {
                 (
                     SourceChange::Insert {
@@ -229,7 +229,7 @@ fn queued_input_and_backpressure_survive_stop_restart_and_cancelled_reads() {
         assert_eq!(second.system().sequence(), 2);
         assert_eq!(
             GraphChangeCodec::decode_changes(&second).unwrap()[0]
-                .get_reference()
+                .reference()
                 .element_id
                 .as_ref(),
             "second"
@@ -391,7 +391,7 @@ fn the_graph_polls_application_input_without_an_adapter_or_processing_task() {
                     .unwrap();
                 let changes = receiver.recv().await.unwrap();
                 assert_eq!(changes.len(), 1);
-                assert_eq!(changes[0].get_reference().element_id.as_ref(), "one");
+                assert_eq!(changes[0].reference().element_id.as_ref(), "one");
                 assert_eq!(control.observed().components.len(), 2);
                 control.cancel();
             })

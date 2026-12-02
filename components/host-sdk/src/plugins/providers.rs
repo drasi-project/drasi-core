@@ -12,7 +12,7 @@ use drasi_lib::graph::{
 };
 use drasi_plugin_abi::{
     self as abi,
-    providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVTable},
+    providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVtable},
 };
 use drasi_plugin_sdk::{
     metadata::{ProviderCategory, ProviderFactoryMetadata},
@@ -221,7 +221,7 @@ pub(crate) fn classify(error: anyhow::Error, retryable: bool) -> anyhow::Error {
 
 struct ProviderOwner {
     handle: ProviderHandle,
-    vtable: ProviderVTable,
+    vtable: ProviderVtable,
     _plugin: Arc<PluginOwner>,
 }
 // Provider operations may begin concurrently from any thread.

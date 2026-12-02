@@ -116,9 +116,9 @@ impl SourceMiddleware for Unwind {
     ) -> Result<Vec<SourceChange>, MiddlewareError> {
         let metadata = match &source_change {
             SourceChange::Insert { element } | SourceChange::Replace { element } => {
-                element.get_metadata()
+                element.metadata()
             }
-            SourceChange::Update { element, .. } => element.get_metadata(),
+            SourceChange::Update { element, .. } => element.metadata(),
             SourceChange::Delete { metadata } => metadata,
             SourceChange::Future { .. } => return Ok(vec![source_change]),
         };
@@ -142,7 +142,7 @@ impl SourceMiddleware for Unwind {
             .collect();
         if let Some(old) = &old_parent {
             labels.extend(
-                old.get_metadata()
+                old.metadata()
                     .labels
                     .iter()
                     .filter(|label| !metadata.labels.contains(label))
@@ -291,7 +291,7 @@ impl SourceMiddleware for Unwind {
                                 });
                                 if let Some(rel) = relation {
                                     item_source_changes.push(SourceChange::Delete {
-                                        metadata: rel.get_metadata().clone(),
+                                        metadata: rel.metadata().clone(),
                                     });
                                 }
                             }

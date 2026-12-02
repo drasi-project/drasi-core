@@ -24,13 +24,13 @@ use drasi_query_ast::{
     ast::{MatchClause, QueryPart},
 };
 use drasi_query_cypher::CypherParser;
-use drasi_query_gql::GQLParser;
+use drasi_query_gql::GqlParser;
 
 /// Default configuration for label extraction
 struct DefaultQueryConfig;
 
 impl QueryConfiguration for DefaultQueryConfig {
-    fn get_aggregating_function_names(&self) -> HashSet<String> {
+    fn aggregating_function_names(&self) -> HashSet<String> {
         let mut set = HashSet::new();
         set.insert("count".into());
         set.insert("sum".into());
@@ -54,7 +54,7 @@ impl LabelExtractor {
         let config = Arc::new(DefaultQueryConfig);
         let parser: Arc<dyn QueryParser> = match query_language {
             QueryLanguage::Cypher => Arc::new(CypherParser::new(config)),
-            QueryLanguage::GQL => Arc::new(GQLParser::new(config)),
+            QueryLanguage::Gql => Arc::new(GqlParser::new(config)),
         };
 
         // Parse the query using drasi-core's parser
@@ -84,7 +84,7 @@ impl LabelExtractor {
         let config = Arc::new(DefaultQueryConfig);
         let parser: Arc<dyn QueryParser> = match query_language {
             QueryLanguage::Cypher => Arc::new(CypherParser::new(config)),
-            QueryLanguage::GQL => Arc::new(GQLParser::new(config)),
+            QueryLanguage::Gql => Arc::new(GqlParser::new(config)),
         };
         let parsed_query = parser.parse(query_str)?;
         Ok(parsed_query.parts.iter().any(|part| {

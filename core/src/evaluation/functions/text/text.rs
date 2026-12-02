@@ -86,10 +86,10 @@ impl ScalarFunction for Trim {
 }
 
 #[derive(Debug)]
-pub struct LTrim {}
+pub struct Ltrim {}
 
 #[async_trait]
-impl ScalarFunction for LTrim {
+impl ScalarFunction for Ltrim {
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,
@@ -108,10 +108,10 @@ impl ScalarFunction for LTrim {
 }
 
 #[derive(Debug)]
-pub struct RTrim {}
+pub struct Rtrim {}
 
 #[async_trait]
-impl ScalarFunction for RTrim {
+impl ScalarFunction for Rtrim {
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,
@@ -506,10 +506,10 @@ impl ScalarFunction for ToStringOrNull {
 }
 
 #[derive(Debug)]
-pub struct RandomUUID {}
+pub struct RandomUuid {}
 
 #[async_trait]
-impl ScalarFunction for RandomUUID {
+impl ScalarFunction for RandomUuid {
     async fn call(
         &self,
         _context: &ExpressionEvaluationContext,

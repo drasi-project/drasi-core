@@ -1115,10 +1115,10 @@ async fn two_producer_graph(
             decoded(output),
             [mutation(
                 node(
-                    &element.get_reference().namespace,
-                    &element.get_reference().element_id,
+                    &element.reference().namespace,
+                    &element.reference().element_id,
                     expected_label,
-                    element.get_effective_from(),
+                    element.effective_from(),
                     json!({"value": expected_value(*value)}),
                 ),
                 update,
@@ -1795,7 +1795,7 @@ mod unwind {
                 time,
             ),
             in_node: ElementReference::new("database", "parent"),
-            out_node: child(id, time, 0).get_reference().clone(),
+            out_node: child(id, time, 0).reference().clone(),
             properties: ElementPropertyMap::new(),
         }
     }
@@ -1813,8 +1813,8 @@ mod unwind {
         // Unwind's child groups come from a HashMap; only each child/relation pair is ordered.
         for pair in actual[..actual.len() - 1].chunks_exact(2) {
             assert_eq!(
-                pair[1].get_reference().element_id.as_ref(),
-                format!("{}$rel", pair[0].get_reference().element_id)
+                pair[1].reference().element_id.as_ref(),
+                format!("{}$rel", pair[0].reference().element_id)
             );
         }
     }
@@ -1884,10 +1884,10 @@ mod unwind {
             &decoded(&updated),
             vec![
                 SourceChange::Delete {
-                    metadata: child("a", 200, 0).get_metadata().clone(),
+                    metadata: child("a", 200, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("a", 200).get_metadata().clone(),
+                    metadata: relation("a", 200).metadata().clone(),
                 },
                 SourceChange::Update {
                     removed_properties: Default::default(),
@@ -1919,10 +1919,10 @@ mod unwind {
             &decoded(&deleted),
             vec![
                 SourceChange::Delete {
-                    metadata: child("b", 300, 0).get_metadata().clone(),
+                    metadata: child("b", 300, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("b", 300).get_metadata().clone(),
+                    metadata: relation("b", 300).metadata().clone(),
                 },
                 deletion,
             ],
@@ -2015,10 +2015,10 @@ mod unwind {
             &changes[5..10],
             vec![
                 SourceChange::Delete {
-                    metadata: child("a", 200, 0).get_metadata().clone(),
+                    metadata: child("a", 200, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("a", 200).get_metadata().clone(),
+                    metadata: relation("a", 200).metadata().clone(),
                 },
                 SourceChange::Update {
                     removed_properties: Default::default(),
@@ -2035,10 +2035,10 @@ mod unwind {
             &changes[10..],
             vec![
                 SourceChange::Delete {
-                    metadata: child("b", 300, 0).get_metadata().clone(),
+                    metadata: child("b", 300, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("b", 300).get_metadata().clone(),
+                    metadata: relation("b", 300).metadata().clone(),
                 },
                 delete,
             ],
@@ -2119,10 +2119,10 @@ mod unwind {
             decoded(&replaced),
             [
                 SourceChange::Delete {
-                    metadata: child("a", 200, 0).get_metadata().clone(),
+                    metadata: child("a", 200, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("a", 200).get_metadata().clone(),
+                    metadata: relation("a", 200).metadata().clone(),
                 },
                 SourceChange::replace(replacement),
             ],
@@ -2171,10 +2171,10 @@ mod unwind {
             &decoded(&updated),
             vec![
                 SourceChange::Delete {
-                    metadata: child("a", 200, 0).get_metadata().clone(),
+                    metadata: child("a", 200, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("a", 200).get_metadata().clone(),
+                    metadata: relation("a", 200).metadata().clone(),
                 },
                 removal,
             ],
@@ -2230,10 +2230,10 @@ mod unwind {
             decoded(&updated),
             [
                 SourceChange::Delete {
-                    metadata: child("a", 200, 0).get_metadata().clone(),
+                    metadata: child("a", 200, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("a", 200).get_metadata().clone(),
+                    metadata: relation("a", 200).metadata().clone(),
                 },
                 update,
             ],
@@ -2248,10 +2248,10 @@ mod unwind {
             decoded(&deleted),
             [
                 SourceChange::Delete {
-                    metadata: child("a", 300, 0).get_metadata().clone(),
+                    metadata: child("a", 300, 0).metadata().clone(),
                 },
                 SourceChange::Delete {
-                    metadata: relation("a", 300).get_metadata().clone(),
+                    metadata: relation("a", 300).metadata().clone(),
                 },
                 delete,
             ]
@@ -2340,7 +2340,7 @@ mod unwind {
         let first_items = json!([{"id": "a", "value": 10}]);
         let next_items = json!([{"id": "b", "value": 20}]);
         let delete = |element: Element| SourceChange::Delete {
-            metadata: element.get_metadata().clone(),
+            metadata: element.metadata().clone(),
         };
         let cases = [
             (
@@ -2485,7 +2485,7 @@ async fn ordered_decoder_parse_json_promote_relabel_chain_uses_configured_names(
         }]
     );
     assert_eq!(
-        decoded(&input)[0].get_reference(),
+        decoded(&input)[0].reference(),
         &ElementReference::new("database", "item")
     );
     subject

@@ -45,7 +45,7 @@ evaluator, query parsers or legacy plugin SDK.
    dependency (for example `admission` or `processing`): output identity and
    replay, each input's `InputDelivery`, and dependency requirements. No I/O
    or construction. The Host forwards the answer unchanged (ABI
-   `FactoryVTable::describe`) and the graph compares descriptions when it binds
+   `FactoryVtable::describe`) and the graph compares descriptions when it binds
    edges and resources. `DescribeRequest` helpers cover the common cases
    (`source_description`, `volatile_transformer`, `unkeyed_reaction`, `delivery_reaction`).
    A delivery reaction must declare its keyed inputs; one that offers `atLeastOnce`
@@ -482,7 +482,7 @@ Host services its components are constructed with:
 | `credentials` | on-demand identity-resource credentials | `ServiceBindings::credentials` | optional |
 
 The Host binds any subset of the declared services to one construction and
-passes them all through the single ABI create entry (`FactoryVTable::create`
+passes them all through the single ABI create entry (`FactoryVtable::create`
 with a `ServiceBindingsV1` table); `Factory::create` receives them together.
 The SDK refuses an undeclared binding and a missing required one, and derives
 every ABI answer from the declaration: there are no per-service probes or

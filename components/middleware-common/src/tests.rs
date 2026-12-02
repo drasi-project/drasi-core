@@ -33,7 +33,7 @@ fn node(id: &str, label: &str, properties: Value) -> Element {
 
 fn labels(element: &Element) -> Vec<String> {
     element
-        .get_metadata()
+        .metadata()
         .labels
         .iter()
         .map(ToString::to_string)
@@ -41,7 +41,7 @@ fn labels(element: &Element) -> Vec<String> {
 }
 
 fn property(element: &Element, name: &str) -> Value {
-    Value::from(&element.get_properties()[name])
+    Value::from(&element.properties()[name])
 }
 
 /// A minimal valid declaration for every declared kind.

@@ -313,7 +313,7 @@ impl sdk::PluginTransformer for Delay {
                 let [SourceChange::Insert { element }] = changes.as_slice() else {
                     anyhow::bail!("delay fixture accepts one input element");
                 };
-                let key = element.get_reference().element_id.to_string();
+                let key = element.reference().element_id.to_string();
                 let action = match element.get_property("action") {
                     ElementValue::String(action) => action.as_ref(),
                     _ => "request",
@@ -325,7 +325,7 @@ impl sdk::PluginTransformer for Delay {
                             &previous.context("missing cancellation target")?.token,
                         )
                         .await?;
-                    context.delete_element(element.get_reference()).await?;
+                    context.delete_element(element.reference()).await?;
                 } else {
                     let request = ScheduledRequest {
                         key,

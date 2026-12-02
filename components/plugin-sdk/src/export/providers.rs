@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::{
-    abi::providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVTable, VERSION},
+    abi::providers::{operation, PluginProvidersV1, ProviderHandle, ProviderVtable, VERSION},
     identity::IdentityProvider,
     metadata::ProviderFactoryMetadata,
     providers::{ProviderCreateRequest, ProviderError, ProviderFactory},
@@ -24,8 +24,8 @@ pub(super) static EXTENSION: PluginProvidersV1 = PluginProvidersV1 {
     create: Some(create),
 };
 
-static PROVIDER_VTABLE: ProviderVTable = ProviderVTable {
-    header: Header::new::<ProviderVTable>(),
+static PROVIDER_VTABLE: ProviderVtable = ProviderVtable {
+    header: Header::new::<ProviderVtable>(),
     release: Some(release),
     begin: Some(begin),
 };

@@ -58,7 +58,7 @@ pub struct BootstrapProgressV1 {
 #[derive(Clone, Copy)]
 pub struct BootstrapCoordinatorHandle {
     pub state: *mut c_void,
-    pub vtable: *const BootstrapCoordinatorVTable,
+    pub vtable: *const BootstrapCoordinatorVtable,
 }
 
 impl BootstrapCoordinatorHandle {
@@ -72,7 +72,7 @@ impl BootstrapCoordinatorHandle {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct BootstrapCoordinatorVTable {
+pub struct BootstrapCoordinatorVtable {
     pub header: Header,
     pub retain: Option<unsafe extern "C" fn(*mut c_void)>,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -115,9 +115,9 @@ mod tests {
         assert_eq!(size_of::<PluginBootstrapCoordinationV1>(), 24 + 3 * pointer);
         assert_eq!(size_of::<BootstrapCoordinatorHandle>(), 2 * pointer);
         assert_eq!(size_of::<BootstrapProgressV1>(), 16 + pointer);
-        assert_eq!(size_of::<BootstrapCoordinatorVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<BootstrapCoordinatorVtable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<SourceBootstrapV1>(), 16 + 5 * pointer);
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
     }
 }

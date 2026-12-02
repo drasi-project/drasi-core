@@ -97,7 +97,7 @@ fn get_props_from_change(change: &SourceChange) -> &ElementPropertyMap {
     match change {
         SourceChange::Insert { element }
         | SourceChange::Replace { element }
-        | SourceChange::Update { element, .. } => element.get_properties(),
+        | SourceChange::Update { element, .. } => element.properties(),
         SourceChange::Delete { .. } | SourceChange::Future { .. } => {
             panic!("Cannot get properties from Delete or Future change")
         }

@@ -42,7 +42,7 @@ pub fn source_middleware_factories(
 ) -> Vec<std::sync::Arc<dyn drasi_core_types::interface::SourceMiddlewareFactory>> {
     vec![
         #[cfg(feature = "jq")]
-        std::sync::Arc::new(jq::JQFactory::new()),
+        std::sync::Arc::new(jq::JqFactory::new()),
         #[cfg(feature = "map")]
         std::sync::Arc::new(map::MapFactory::new()),
         #[cfg(feature = "unwind")]

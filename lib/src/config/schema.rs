@@ -123,7 +123,7 @@ pub enum DispatchMode {
 /// queries:
 ///   - name: active_orders
 ///     query: "MATCH (o:Order) WHERE o.status = 'active' RETURN o"
-///     queryLanguage: Cypher  # Optional, this is the default
+///     queryLanguage: cypher  # Optional, this is the default
 ///     inputs: [orders_db]
 /// ```
 ///
@@ -136,7 +136,7 @@ pub enum DispatchMode {
 ///       MATCH (u:User)
 ///       WHERE u.status = 'active'
 ///       RETURN u.id, u.name, u.email
-///     queryLanguage: GQL
+///     queryLanguage: gql
 ///     inputs: [users_db]
 /// ```
 ///
@@ -145,10 +145,11 @@ pub enum DispatchMode {
 /// **Unsupported Clauses**: ORDER BY, LIMIT, and SKIP clauses are not supported in continuous
 /// queries as they conflict with incremental result computation.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
 pub enum QueryLanguage {
     #[default]
     Cypher,
-    GQL,
+    Gql,
 }
 
 /// Root configuration for drasi-lib
@@ -333,7 +334,7 @@ impl Default for DrasiLibConfig {
 /// queries:
 ///   - name: active_orders
 ///     query: "MATCH (o:Order) WHERE o.status = 'active' RETURN o"
-///     queryLanguage: Cypher  # Optional, this is default
+///     queryLanguage: cypher  # Optional, this is default
 ///     inputs:
 ///       - orders_db
 ///     auto_start: true
@@ -395,7 +396,7 @@ impl Default for DrasiLibConfig {
 ///       MATCH (u:User)
 ///       WHERE u.status = 'active'
 ///       RETURN u.id, u.name, u.email
-///     queryLanguage: GQL
+///     queryLanguage: gql
 ///     inputs:
 ///       - users_db
 /// ```

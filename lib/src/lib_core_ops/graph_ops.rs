@@ -45,14 +45,14 @@ impl DrasiLib {
     /// ```no_run
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let snapshot = core.get_graph().await?;
+    /// let snapshot = core.graph().await?;
     /// println!("Instance: {}", snapshot.instance_id);
     /// println!("Components: {}", snapshot.nodes.len());
     /// println!("Relationships: {}", snapshot.edges.len());
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_graph(&self) -> Result<GraphSnapshot> {
+    pub async fn graph(&self) -> Result<GraphSnapshot> {
         Ok(self.component_graph().snapshot().await?)
     }
 
@@ -83,7 +83,7 @@ impl DrasiLib {
     /// Get dependent components for an immutable component UUID.
     pub async fn get_dependents_by_id(&self, id: &ComponentId) -> Result<Vec<ComponentNode>> {
         Ok(self
-            .get_graph()
+            .graph()
             .await?
             .get_dependents_by_id(id)
             .into_iter()
@@ -121,7 +121,7 @@ impl DrasiLib {
     /// Get dependency components for an immutable component UUID.
     pub async fn get_dependencies_by_id(&self, id: &ComponentId) -> Result<Vec<ComponentNode>> {
         Ok(self
-            .get_graph()
+            .graph()
             .await?
             .get_dependencies_by_id(id)
             .into_iter()
@@ -185,7 +185,7 @@ mod tests {
     use crate::{DrasiLib, Query};
 
     // ========================================================================
-    // get_graph
+    // graph
     // ========================================================================
 
     #[tokio::test]
@@ -198,7 +198,7 @@ mod tests {
             .unwrap();
 
         core.start().await.unwrap();
-        let snapshot = core.get_graph().await.expect("graph snapshot");
+        let snapshot = core.graph().await.expect("graph snapshot");
 
         assert_eq!(snapshot.instance_id, "empty-graph");
         // Instance root must be present
@@ -244,7 +244,7 @@ mod tests {
             .await
             .unwrap();
 
-        let snapshot = core.get_graph().await.expect("graph snapshot");
+        let snapshot = core.graph().await.expect("graph snapshot");
 
         assert_eq!(snapshot.instance_id, "graph-test");
         // instance + source + query

@@ -38,7 +38,7 @@ mod tests {
             query: config.query.clone(),
             language: match config.query_language {
                 QueryLanguage::Cypher => GraphQueryLanguage::Cypher,
-                QueryLanguage::GQL => GraphQueryLanguage::Gql,
+                QueryLanguage::Gql => GraphQueryLanguage::Gql,
             },
             // Query identity is separate from its unchanged output binding.
             output_stream: StreamId::try_new("output").unwrap(),
@@ -101,7 +101,7 @@ mod tests {
     fn different_query_language_different_hash() {
         let a = base();
         let mut b = base();
-        b.query_language = QueryLanguage::GQL;
+        b.query_language = QueryLanguage::Gql;
         assert_ne!(compute_config_hash(&a), compute_config_hash(&b));
     }
 

@@ -134,7 +134,7 @@ pub enum AuthConfig {
     },
     /// OAuth2 Client Credentials flow.
     #[serde(rename = "oauth2ClientCredentials")]
-    OAuth2ClientCredentials {
+    Oauth2ClientCredentials {
         /// Token endpoint URL.
         token_url: String,
         /// The client ID.
@@ -541,13 +541,13 @@ mod tests {
 
         let config: AuthConfig = serde_json::from_str(json).unwrap();
         match config {
-            AuthConfig::OAuth2ClientCredentials {
+            AuthConfig::Oauth2ClientCredentials {
                 token_url, scopes, ..
             } => {
                 assert_eq!(token_url, "https://auth.example.com/token");
                 assert_eq!(scopes, vec!["read", "write"]);
             }
-            _ => panic!("Expected OAuth2ClientCredentials"),
+            _ => panic!("Expected Oauth2ClientCredentials"),
         }
     }
 

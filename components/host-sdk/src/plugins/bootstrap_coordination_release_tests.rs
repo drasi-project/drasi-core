@@ -66,11 +66,11 @@ unsafe extern "C" fn stop(context: *mut c_void, out: *mut abi::OperationHandle) 
     unsafe { (*raw.vtable).stop.unwrap()(raw.state, out) }
 }
 
-fn tables() -> &'static [BootstrapCoordinatorVTable; 6] {
-    static TABLES: OnceLock<[BootstrapCoordinatorVTable; 6]> = OnceLock::new();
+fn tables() -> &'static [BootstrapCoordinatorVtable; 6] {
+    static TABLES: OnceLock<[BootstrapCoordinatorVtable; 6]> = OnceLock::new();
     TABLES.get_or_init(|| {
-        let complete = BootstrapCoordinatorVTable {
-            header: abi::Header::new::<BootstrapCoordinatorVTable>(),
+        let complete = BootstrapCoordinatorVtable {
+            header: abi::Header::new::<BootstrapCoordinatorVtable>(),
             retain: Some(retain),
             release: Some(release),
             describe: Some(describe),
@@ -79,23 +79,23 @@ fn tables() -> &'static [BootstrapCoordinatorVTable; 6] {
         };
         [
             complete,
-            BootstrapCoordinatorVTable {
+            BootstrapCoordinatorVtable {
                 retain: None,
                 ..complete
             },
-            BootstrapCoordinatorVTable {
+            BootstrapCoordinatorVtable {
                 describe: None,
                 ..complete
             },
-            BootstrapCoordinatorVTable {
+            BootstrapCoordinatorVtable {
                 open: None,
                 ..complete
             },
-            BootstrapCoordinatorVTable {
+            BootstrapCoordinatorVtable {
                 stop: None,
                 ..complete
             },
-            BootstrapCoordinatorVTable {
+            BootstrapCoordinatorVtable {
                 describe: Some(invalid_description),
                 ..complete
             },

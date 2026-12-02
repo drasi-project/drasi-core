@@ -103,7 +103,7 @@ impl OutboxWriter for PagedOutbox {
                     gate.entered.notify_one();
                     gate.resume.notified().await;
                     if gate.fail.load(Ordering::SeqCst) {
-                        return Err(IndexError::IOError);
+                        return Err(IndexError::IoError);
                     }
                 }
                 Ok(page)
@@ -443,7 +443,7 @@ impl OutboxWriter for FailSecondJournalAppend {
             let mut staged = self.staged.lock().expect("staged journal writes");
             staged.push(key.to_owned());
             if staged.len() == 2 {
-                return Err(IndexError::IOError);
+                return Err(IndexError::IoError);
             }
         }
         Ok(removed)

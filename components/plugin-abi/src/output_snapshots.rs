@@ -32,7 +32,7 @@ pub struct OutputSnapshotsV1 {
 #[derive(Clone, Copy)]
 pub struct OutputSnapshotHandle {
     pub state: *mut c_void,
-    pub vtable: *const OutputSnapshotVTable,
+    pub vtable: *const OutputSnapshotVtable,
 }
 impl OutputSnapshotHandle {
     pub const fn null() -> Self {
@@ -45,7 +45,7 @@ impl OutputSnapshotHandle {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OutputSnapshotVTable {
+pub struct OutputSnapshotVtable {
     pub header: Header,
     /// Cancels pending operations and releases this reader's ownership.
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -66,8 +66,8 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<OutputSnapshotsV1>(), 16 + 4 * pointer);
         assert_eq!(size_of::<OutputSnapshotHandle>(), 2 * pointer);
-        assert_eq!(size_of::<OutputSnapshotVTable>(), 16 + 2 * pointer);
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<OutputSnapshotVtable>(), 16 + 2 * pointer);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);
     }

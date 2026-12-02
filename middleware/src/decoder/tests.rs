@@ -107,7 +107,7 @@ fn get_props_from_change(change: &SourceChange) -> &ElementPropertyMap {
     match change {
         SourceChange::Insert { element }
         | SourceChange::Replace { element }
-        | SourceChange::Update { element, .. } => element.get_properties(),
+        | SourceChange::Update { element, .. } => element.properties(),
         _ => panic!("Expected Insert or Update change to get properties"),
     }
 }
@@ -664,7 +664,7 @@ mod process {
         assert_eq!(result.len(), 1);
         match &result[0] {
             SourceChange::Update { element, .. } => {
-                let props = element.get_properties();
+                let props = element.properties();
                 assert_eq!(
                     props.get("encoded_value"),
                     Some(&ElementValue::String("Updated!".into()))
@@ -1305,7 +1305,7 @@ mod canonical_mutation {
             panic!("a replacement stays a replacement");
         };
         assert_eq!(
-            element.get_properties().get("data"),
+            element.properties().get("data"),
             Some(&ElementValue::String("hi".into()))
         );
     }

@@ -256,7 +256,7 @@ async fn middleware_chain(materialized: bool, late_connection: bool) -> Result<(
         let delete = |id, seq| {
             input(
                 SourceChange::Delete {
-                    metadata: item_with_id(id, 0, seq).get_metadata().clone(),
+                    metadata: item_with_id(id, 0, seq).metadata().clone(),
                 },
                 seq,
             )

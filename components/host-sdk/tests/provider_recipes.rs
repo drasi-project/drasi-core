@@ -640,7 +640,7 @@ async fn rocksdb_index_recipes_by_kind_recover_and_are_protected() -> Result<()>
         session.begin().await?;
         if restart {
             assert!(
-                index.get_element(element.get_reference()).await?.is_some(),
+                index.get_element(element.reference()).await?.is_some(),
                 "durable indexes recover their data"
             );
         } else {

@@ -724,7 +724,7 @@ impl Harness {
                 &mut factory,
             ))?;
             (*plugin.vtable).release.unwrap()(plugin.state);
-            (*factory.vtable).header.validate::<abi::FactoryVTable>()?;
+            (*factory.vtable).header.validate::<abi::FactoryVtable>()?;
         }
         Ok(Self {
             exported,

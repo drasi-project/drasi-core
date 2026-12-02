@@ -484,9 +484,7 @@ async fn receive_volatile(
                 return Some(ready);
             }
             batch.pending.push_back(receiver.recv().await?);
-            let (target, wait) = batch
-                .config
-                .parameters(batch.monitor.get_throughput_level());
+            let (target, wait) = batch.config.parameters(batch.monitor.throughput_level());
             batch.target = target;
             let deadline = Instant::now() + wait;
             batch.deadline = Some(deadline);

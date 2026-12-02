@@ -15,10 +15,10 @@ use drasi_core::{
     models::SourceMiddlewareConfig, query::QueryBuilder,
 };
 use drasi_functions_cypher::CypherFunctionSet;
-use drasi_functions_gql::GQLFunctionSet;
+use drasi_functions_gql::GqlFunctionSet;
 use drasi_query_ast::api::QueryParser;
 use drasi_query_cypher::CypherParser;
-use drasi_query_gql::GQLParser;
+use drasi_query_gql::GqlParser;
 
 pub fn validate_middleware_configs<'a>(
     configs: &'a [SourceMiddlewareConfig],
@@ -104,7 +104,7 @@ pub fn parser(language: GraphQueryLanguage) -> (Arc<dyn QueryParser>, Arc<Functi
         }
         GraphQueryLanguage::Gql => {
             let functions = Arc::new(FunctionRegistry::new()).with_gql_function_set();
-            (Arc::new(GQLParser::new(functions.clone())), functions)
+            (Arc::new(GqlParser::new(functions.clone())), functions)
         }
     }
 }

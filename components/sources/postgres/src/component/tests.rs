@@ -269,7 +269,7 @@ async fn whole_transaction_mapping_is_stable_and_never_publishes_a_prefix() -> R
         let transaction = SourceTransactionCodec::decode(&output.envelope, limits)?;
         let changes = transaction.into_changes();
         assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].get_transaction_time(), 946_684_801_000);
+        assert_eq!(changes[0].transaction_time(), 946_684_801_000);
         payloads.push(serde_json::to_vec(&changes)?);
     }
     assert_eq!(payloads[0], payloads[1]);

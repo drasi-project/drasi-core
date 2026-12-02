@@ -182,7 +182,7 @@ impl Ingress {
         // No receiving-side clock or volatile producer identity participates in
         // the retry digest. The client event's effective timestamp is preserved.
         let timestamp = chrono::DateTime::from_timestamp_millis(
-            i64::try_from(change.get_transaction_time()).map_err(invalid)?,
+            i64::try_from(change.transaction_time()).map_err(invalid)?,
         )
         .ok_or_else(|| invalid("event timestamp is out of range"))?;
         GraphChangeCodec::encode_change(
@@ -367,7 +367,7 @@ impl Ingress {
             .first()
             .map(|first| {
                 chrono::DateTime::from_timestamp_millis(
-                    i64::try_from(first.get_transaction_time()).map_err(invalid)?,
+                    i64::try_from(first.transaction_time()).map_err(invalid)?,
                 )
                 .ok_or_else(|| invalid("event timestamp is out of range"))
             })

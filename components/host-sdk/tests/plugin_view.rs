@@ -80,9 +80,7 @@ fn node(id: &str, label: &str, time: u64, properties: Value) -> Element {
 
 fn relation(target: &str, time: u64) -> Element {
     Element::Relation {
-        metadata: node("edge", "ViewEdge", time, json!({}))
-            .get_metadata()
-            .clone(),
+        metadata: node("edge", "ViewEdge", time, json!({})).metadata().clone(),
         in_node: ElementReference::new("source", "parent"),
         out_node: ElementReference::new("source", target),
         properties: ElementPropertyMap::from(json!({"weight": 3})),
@@ -273,9 +271,7 @@ async fn loaded_view_case() -> Result<()> {
     assert_eq!(
         patched[0],
         SourceChange::Delete {
-            metadata: node("child-a", "ViewNode", 2, json!({}))
-                .get_metadata()
-                .clone(),
+            metadata: node("child-a", "ViewNode", 2, json!({})).metadata().clone(),
         }
     );
     assert!(patched.contains(&SourceChange::Insert {
@@ -312,7 +308,7 @@ async fn loaded_view_case() -> Result<()> {
     for mut element in next_rows {
         element.update_effective_time(3);
         assert!(deleted.contains(&SourceChange::Delete {
-            metadata: element.get_metadata().clone(),
+            metadata: element.metadata().clone(),
         }));
     }
     let empty = snapshots.snapshot().await?;

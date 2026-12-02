@@ -21,7 +21,7 @@ use crate::channels::*;
 use crate::component_graph::ComponentGraphView;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::error::DrasiError;
-use crate::inspection::InspectionAPI;
+use crate::inspection::InspectionApi;
 use crate::observability::ComponentLogRegistry;
 use crate::queries::QueryManager;
 use crate::state_guard::StateGuard;
@@ -197,7 +197,7 @@ pub struct DrasiLib {
     pub(crate) is_shutdown: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) state_guard: StateGuard,
     // Inspection API for querying server state
-    pub(crate) inspection: InspectionAPI,
+    pub(crate) inspection: InspectionApi,
     // Middleware registry for source middleware
     pub(crate) middleware_registry: Arc<MiddlewareTypeRegistry>,
     // Component log registry for live log streaming
@@ -280,7 +280,7 @@ impl DrasiLib {
         let state_guard = StateGuard::new();
 
         let inspection =
-            InspectionAPI::new(graph_runtime.clone(), state_guard.clone(), config.clone());
+            InspectionApi::new(graph_runtime.clone(), state_guard.clone(), config.clone());
 
         Self {
             config,
@@ -975,13 +975,13 @@ impl DrasiLib {
     /// ```no_run
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let config = core.get_current_config().await?;
+    /// let config = core.current_config().await?;
     /// println!("Server has {} queries", config.queries.len());
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_current_config(&self) -> crate::error::Result<DrasiLibConfig> {
-        self.inspection.get_current_config().await
+    pub async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
+        self.inspection.current_config().await
     }
 
     /// Capture a point-in-time configuration snapshot of all components.
@@ -1101,7 +1101,7 @@ impl DrasiLib {
     /// initialization (via builder, config file, or config string).
     ///
     /// For a current snapshot of the configuration including runtime additions, use
-    /// [`get_current_config()`](Self::get_current_config) instead.
+    /// [`current_config()`](Self::current_config) instead.
     ///
     /// # Thread Safety
     ///
@@ -1117,13 +1117,13 @@ impl DrasiLib {
     ///     .build()
     ///     .await?;
     ///
-    /// let config = core.get_config();
+    /// let config = core.config();
     /// println!("Server ID: {}", config.id);
     /// println!("Number of queries: {}", config.queries.len());
     /// # Ok(())
     /// # }
     /// ```
-    pub fn get_config(&self) -> &RuntimeConfig {
+    pub fn config(&self) -> &RuntimeConfig {
         &self.config
     }
 }
@@ -1202,7 +1202,7 @@ mod tests {
             .await
             .expect("Failed to build");
 
-        let config = core.get_config();
+        let config = core.config();
         assert_eq!(config.id, "config-test");
     }
 

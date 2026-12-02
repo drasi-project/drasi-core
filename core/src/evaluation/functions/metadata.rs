@@ -36,9 +36,9 @@ impl ScalarFunction for ElementId {
             return Err(FunctionError::invalid_argument_count(&expression.name));
         }
         match &args[0] {
-            VariableValue::Element(e) => Ok(VariableValue::String(
-                e.get_reference().element_id.to_string(),
-            )),
+            VariableValue::Element(e) => {
+                Ok(VariableValue::String(e.reference().element_id.to_string()))
+            }
             _ => Err(FunctionError::invalid_argument(&expression.name, 0)),
         }
     }
@@ -60,7 +60,7 @@ impl ScalarFunction for ChangeDateTime {
         }
         match &args[0] {
             VariableValue::Element(e) => {
-                let ts = e.get_effective_from();
+                let ts = e.effective_from();
                 debug_assert!(
                     validate_effective_from(ts).is_ok(),
                     "effective_from value {ts} appears to be in the wrong unit (expected milliseconds)",

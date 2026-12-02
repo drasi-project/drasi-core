@@ -81,18 +81,18 @@ thread_local! {
     static JQ_CACHE: RefCell<HashMap<String, RefCell<JqProgram>>> = RefCell::new(HashMap::new());
 }
 
-pub struct JQ {
+pub struct Jq {
     mappings: HashMap<String, SourceMappedOperations>,
 }
 
-impl JQ {
+impl Jq {
     fn new(mappings: HashMap<String, SourceMappedOperations>) -> Self {
         Self { mappings }
     }
 }
 
 #[async_trait]
-impl SourceMiddleware for JQ {
+impl SourceMiddleware for Jq {
     async fn process(
         &self,
         source_change: SourceChange,
@@ -103,7 +103,7 @@ impl SourceMiddleware for JQ {
 }
 
 #[async_trait]
-impl StatelessMiddleware for JQ {
+impl StatelessMiddleware for Jq {
     async fn apply(
         &self,
         source_change: SourceChange,
@@ -114,7 +114,7 @@ impl StatelessMiddleware for JQ {
         let metadata = match &source_change {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
-            | SourceChange::Update { element, .. } => element.get_metadata(),
+            | SourceChange::Update { element, .. } => element.metadata(),
             SourceChange::Delete { metadata } => metadata,
             SourceChange::Future { .. } => return Ok(vec![source_change]),
         };
@@ -340,7 +340,7 @@ impl StatelessMiddleware for JQ {
                         }),
                         MapOperation::Update => results.push(SourceChange::update(new_element)),
                         MapOperation::Delete => results.push(SourceChange::Delete {
-                            metadata: new_element.get_metadata().clone(),
+                            metadata: new_element.metadata().clone(),
                         }),
                     }
                 }
@@ -350,21 +350,21 @@ impl StatelessMiddleware for JQ {
     }
 }
 
-pub struct JQFactory {}
+pub struct JqFactory {}
 
-impl Default for JQFactory {
+impl Default for JqFactory {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl JQFactory {
+impl JqFactory {
     pub fn new() -> Self {
-        JQFactory {}
+        JqFactory {}
     }
 }
 
-impl SourceMiddlewareFactory for JQFactory {
+impl SourceMiddlewareFactory for JqFactory {
     fn name(&self) -> String {
         "jq".to_string()
     }
@@ -378,7 +378,7 @@ impl SourceMiddlewareFactory for JQFactory {
     }
 }
 
-impl StatelessMiddlewareFactory for JQFactory {
+impl StatelessMiddlewareFactory for JqFactory {
     fn kind(&self) -> &'static str {
         "jq"
     }
@@ -392,9 +392,9 @@ impl StatelessMiddlewareFactory for JQFactory {
     }
 }
 
-impl JQFactory {
+impl JqFactory {
     /// Builds the middleware from its declaration.
-    pub fn build(&self, config: &SourceMiddlewareConfig) -> Result<JQ, MiddlewareSetupError> {
+    pub fn build(&self, config: &SourceMiddlewareConfig) -> Result<Jq, MiddlewareSetupError> {
         let cfg = Value::Object(config.config.clone());
         let mappings = match serde_json::from_value(cfg) {
             Ok(mappings) => mappings,
@@ -411,7 +411,7 @@ impl JQFactory {
             mappings
         );
 
-        Ok(JQ::new(mappings))
+        Ok(Jq::new(mappings))
     }
 }
 
@@ -421,7 +421,7 @@ fn run_jq(query: &str, input: &str) -> Result<String, MiddlewareError> {
 
         if !cache.contains_key(query) {
             let program = jq_rs::compile(query).map_err(|e| {
-                MiddlewareError::SourceChangeError(format!("JQ compilation error: {e}"))
+                MiddlewareError::SourceChangeError(format!("Jq compilation error: {e}"))
             })?;
             cache.insert(query.to_string(), RefCell::new(program));
         }
@@ -432,7 +432,7 @@ fn run_jq(query: &str, input: &str) -> Result<String, MiddlewareError> {
         let mut program = program_cell.borrow_mut();
         program
             .run(input)
-            .map_err(|e| MiddlewareError::SourceChangeError(format!("JQ execution error: {e}")))
+            .map_err(|e| MiddlewareError::SourceChangeError(format!("Jq execution error: {e}")))
     })
 }
 

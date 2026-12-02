@@ -169,7 +169,7 @@ async fn owned_source_emits_complete_transactions_and_fast_changes() -> Result<(
     assert!(changes
         .iter()
         .all(|change| matches!(change, SourceChange::Insert { .. })));
-    let old = changes[0].get_reference().clone();
+    let old = changes[0].reference().clone();
     admin
         .execute("UPDATE items SET id=X'AA00' WHERE id=X'00FF'")
         .await?;
@@ -181,7 +181,7 @@ async fn owned_source_emits_complete_transactions_and_fast_changes() -> Result<(
     assert_eq!(changes.len(), 2);
     assert!(matches!(&changes[0], SourceChange::Delete { metadata } if metadata.reference == old));
     assert!(matches!(&changes[1], SourceChange::Insert { .. }));
-    assert_ne!(changes[1].get_reference(), &old);
+    assert_ne!(changes[1].reference(), &old);
     source.stop(&lifecycle_ctx::stop()).await?;
     source.start(&lifecycle_ctx::start()).await?;
     admin.execute("DELETE FROM items").await?;
@@ -556,10 +556,10 @@ async fn column_types_preserve_values_and_unsupported_types_fail_before_streamin
                 &cursor.columns,
                 row,
                 &["id".into()],
-                element.get_metadata().effective_from,
+                element.metadata().effective_from,
                 database.settings.max_protocol_bytes.get(),
             )?;
-    assert_eq!(initial.get_reference(), element.get_reference());
+    assert_eq!(initial.reference(), element.reference());
     for column in &cursor.columns {
         let name = std::str::from_utf8(column.name_ref())?;
         assert_eq!(

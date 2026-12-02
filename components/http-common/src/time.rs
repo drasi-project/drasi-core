@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// # Returns
 ///
 /// Returns the duration in milliseconds, or an error if system time is before Unix epoch.
-pub fn get_system_time_millis() -> Result<u64> {
+pub fn system_time_millis() -> Result<u64> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .context("System time is before Unix epoch (January 1, 1970)")
@@ -35,13 +35,13 @@ pub fn get_system_time_millis() -> Result<u64> {
 mod tests {
     use super::*;
 
-    /// Validates that get_system_time_millis produces a value in the
+    /// Validates that system_time_millis produces a value in the
     /// correct millisecond range, not nanoseconds or seconds.
     #[test]
     fn test_millis_timestamp_in_valid_range() {
         use drasi_core_types::models::validate_effective_from;
 
-        let ts = get_system_time_millis().unwrap();
+        let ts = system_time_millis().unwrap();
         assert!(
             validate_effective_from(ts).is_ok(),
             "HTTP source timestamp ({ts}) should be in millisecond range"

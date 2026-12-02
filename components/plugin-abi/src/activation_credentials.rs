@@ -59,11 +59,11 @@ mod tests {
             24 + size_of::<usize>()
         );
         assert_eq!(
-            size_of::<crate::ComponentVTable>(),
+            size_of::<crate::ComponentVtable>(),
             16 + 5 * size_of::<usize>()
         );
         assert_eq!(
-            size_of::<crate::FactoryVTable>(),
+            size_of::<crate::FactoryVtable>(),
             16 + 4 * size_of::<usize>()
         );
         assert_eq!(crate::ABI_VERSION, "0.1.0");

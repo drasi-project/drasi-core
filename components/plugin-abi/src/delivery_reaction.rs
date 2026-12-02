@@ -53,7 +53,7 @@ mod tests {
     fn delivery_reaction_extension_preserves_frozen_tables() {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginDeliveryReactionV1>(), 24 + 3 * pointer);
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(size_of::<Transaction>(), 16 + 4 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);

@@ -341,7 +341,7 @@ fn rows(changes: &[ChangeEnvelope]) -> Result<Vec<(i64, String)>> {
             let drasi_core_types::models::SourceChange::Insert { element } = change else {
                 anyhow::bail!("a snapshot holds only inserts");
             };
-            let properties = element.get_properties();
+            let properties = element.properties();
             let id = match properties.get("id") {
                 Some(ElementValue::Integer(id)) => *id,
                 other => anyhow::bail!("row id {other:?}"),

@@ -229,10 +229,10 @@ async fn standalone_postgres_reads_pin_rows_without_replication_or_a_subscriber(
                     anyhow::bail!("expected a plain row addition");
                 };
                 assert_eq!(
-                    element.get_reference().namespace.as_ref(),
+                    element.reference().namespace.as_ref(),
                     id("stocks").as_str()
                 );
-                let properties = element.get_properties();
+                let properties = element.properties();
                 let (Some(ElementValue::Integer(key)), Some(ElementValue::Integer(value))) =
                     (properties.get("id"), properties.get("value"))
                 else {

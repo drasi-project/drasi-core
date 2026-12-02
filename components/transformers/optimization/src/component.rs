@@ -67,13 +67,13 @@ fn refused(reason: impl std::fmt::Display) -> ApplyError {
 }
 
 fn record(element: &Element) -> Record {
-    let metadata = element.get_metadata();
+    let metadata = element.metadata();
     Record {
         namespace: metadata.reference.namespace.clone(),
         id: metadata.reference.element_id.clone(),
         labels: metadata.labels.to_vec(),
         properties: element
-            .get_properties()
+            .properties()
             .map_iter(|name, value| (name.to_string(), serde_json::Value::from(value)))
             .collect(),
     }
@@ -303,7 +303,7 @@ impl Optimization {
             change.validate()?;
             match change {
                 SourceChange::Insert { element } | SourceChange::Replace { element } => {
-                    let metadata = element.get_metadata();
+                    let metadata = element.metadata();
                     clock = clock.max(metadata.effective_from);
                     staged.insert(metadata.reference.clone(), Some(element));
                 }
@@ -311,7 +311,7 @@ impl Optimization {
                     element,
                     removed_properties,
                 } => {
-                    let metadata = element.get_metadata();
+                    let metadata = element.metadata();
                     clock = clock.max(metadata.effective_from);
                     let reference = metadata.reference.clone();
                     let base = match staged.get(&reference) {

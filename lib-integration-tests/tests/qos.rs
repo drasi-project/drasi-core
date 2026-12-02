@@ -1098,7 +1098,7 @@ impl drasi_core::interface::SessionControl for LoseCommitResponse {
                 gate.resume.notified().await;
             }
             if self.gate.is_none() {
-                return Err(drasi_core::interface::IndexError::IOError);
+                return Err(drasi_core::interface::IndexError::IoError);
             }
         }
         Ok(())

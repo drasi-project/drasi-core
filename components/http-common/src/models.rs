@@ -78,10 +78,10 @@ pub fn convert_http_to_source_change(
 
     // Get timestamp or use current time in milliseconds
     // Note: HTTP API accepts timestamps in nanoseconds, we convert to milliseconds
-    let get_timestamp = |ts: Option<u64>| -> u64 {
+    let timestamp_or_now = |ts: Option<u64>| -> u64 {
         ts.map(|nanos| nanos / 1_000_000) // Convert nanoseconds to milliseconds
             .unwrap_or_else(|| {
-                crate::time::get_system_time_millis().unwrap_or_else(|e| {
+                crate::time::system_time_millis().unwrap_or_else(|e| {
                     log::warn!("Failed to get system time for HTTP event: {e}, using fallback");
                     chrono::Utc::now().timestamp_millis() as u64
                 })
@@ -90,11 +90,13 @@ pub fn convert_http_to_source_change(
 
     match http_change {
         HttpSourceChange::Insert { element, timestamp } => {
-            let element = create_element_from_http(element, source_id, get_timestamp(*timestamp))?;
+            let element =
+                create_element_from_http(element, source_id, timestamp_or_now(*timestamp))?;
             Ok(SourceChange::Insert { element })
         }
         HttpSourceChange::Update { element, timestamp } => {
-            let element = create_element_from_http(element, source_id, get_timestamp(*timestamp))?;
+            let element =
+                create_element_from_http(element, source_id, timestamp_or_now(*timestamp))?;
             Ok(SourceChange::update(element))
         }
         HttpSourceChange::Delete {
@@ -113,7 +115,7 @@ pub fn convert_http_to_source_change(
                         .map(|l| l.iter().map(|s| Arc::from(s.as_str())).collect::<Vec<_>>())
                         .unwrap_or_default(),
                 ),
-                effective_from: get_timestamp(*timestamp),
+                effective_from: timestamp_or_now(*timestamp),
             };
             Ok(SourceChange::Delete { metadata })
         }
@@ -231,9 +233,9 @@ mod tests {
             panic!("insert");
         };
         let big = drasi_core_types::models::ElementValue::from(&serde_json::json!(u64::MAX));
-        assert_eq!(element.get_properties().get("big"), Some(&big));
+        assert_eq!(element.properties().get("big"), Some(&big));
         assert_eq!(
-            element.get_properties().get("nested"),
+            element.properties().get("nested"),
             Some(&drasi_core_types::models::ElementValue::List(vec![big]))
         );
     }
@@ -382,7 +384,7 @@ mod tests {
 
         match source_change {
             drasi_core_types::models::SourceChange::Insert { element } => {
-                let ef = element.get_effective_from();
+                let ef = element.effective_from();
                 assert!(
                     validate_effective_from(ef).is_ok(),
                     "HTTP effective_from ({ef}) should be in millisecond range after conversion from nanos"
@@ -404,7 +406,7 @@ mod tests {
 
         match source_change {
             drasi_core_types::models::SourceChange::Insert { element } => {
-                let ef = element.get_effective_from();
+                let ef = element.effective_from();
                 assert!(
                     validate_effective_from(ef).is_ok(),
                     "HTTP auto-generated effective_from ({ef}) should be in millisecond range"

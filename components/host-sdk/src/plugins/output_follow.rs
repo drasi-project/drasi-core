@@ -301,8 +301,8 @@ mod tests {
         abi::Status::ok()
     }
 
-    static VTABLE: ext::OutputFollowLeaseVTable = ext::OutputFollowLeaseVTable {
-        header: abi::Header::new::<ext::OutputFollowLeaseVTable>(),
+    static VTABLE: ext::OutputFollowLeaseVtable = ext::OutputFollowLeaseVtable {
+        header: abi::Header::new::<ext::OutputFollowLeaseVtable>(),
         release: Some(fake_release),
         next: Some(fake_next),
         snapshot_page: None,

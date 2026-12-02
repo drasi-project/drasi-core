@@ -26,7 +26,7 @@ mod process {
     };
     use serde_json::json;
 
-    use crate::jq::JQFactory;
+    use crate::jq::JqFactory;
 
     #[tokio::test]
     async fn unmappable_removal_patch_skips_only_the_update_rule() {
@@ -39,7 +39,7 @@ mod process {
                 ]
             }
         });
-        let subject = JQFactory::new()
+        let subject = JqFactory::new()
             .create(&SourceMiddlewareConfig {
                 name: "events".into(),
                 kind: "jq".into(),
@@ -71,7 +71,7 @@ mod process {
 
     #[tokio::test]
     async fn malformed_patch_is_not_treated_as_an_ignored_event() {
-        let subject = JQFactory::new()
+        let subject = JqFactory::new()
             .create(&SourceMiddlewareConfig {
                 name: "events".into(),
                 kind: "jq".into(),
@@ -97,7 +97,7 @@ mod process {
 
     #[tokio::test]
     pub async fn map_insert_to_update() {
-        let factory = JQFactory::new();
+        let factory = JqFactory::new();
         let config = json!({
             "Telemetry": {
                 "insert": [{
@@ -180,7 +180,7 @@ mod process {
 
     #[tokio::test]
     pub async fn map_insert_to_multiple() {
-        let factory = JQFactory::new();
+        let factory = JqFactory::new();
         let config = json!({
             "Telemetry": {
                 "insert": [
@@ -285,7 +285,7 @@ mod process {
 
     #[tokio::test]
     pub async fn conditional_map() {
-        let factory = JQFactory::new();
+        let factory = JqFactory::new();
         let config = json!({
             "Telemetry": {
                 "insert": [{

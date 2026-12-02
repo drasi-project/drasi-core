@@ -412,7 +412,7 @@ impl ContinuousQueryTransformer {
                     (
                         crate::config::QueryLanguage::Cypher,
                         GraphQueryLanguage::Cypher
-                    ) | (crate::config::QueryLanguage::GQL, GraphQueryLanguage::Gql)
+                    ) | (crate::config::QueryLanguage::Gql, GraphQueryLanguage::Gql)
                 )
                 && serde_json::to_value(QueryExecutionSettings::from_configuration(
                     &configuration

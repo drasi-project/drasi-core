@@ -318,7 +318,7 @@ form to address an ID explicitly.
 
 | Rust builder method | Serialized `QueryConfig` field | Default / behaviour |
 |---|---|---|
-| `Query::cypher(name)` / `Query::gql(name)` | `name`, `queryLanguage` | Name required; default language `Cypher`, alternative `GQL` |
+| `Query::cypher(name)` / `Query::gql(name)` | `name`, `queryLanguage` | Name required; default language `cypher`, alternative `gql` |
 | `with_id(id)` | `id` | Omit for a new Core-assigned UUID; a supplied new UUID requires external-ID opt-in |
 | `query(text)` | `query` | Required query text |
 | `from_input(name)` | `inputs[].component` (or the bare `inputs[]` name) | Ordered list of upstream names; position determines input rank |
@@ -382,7 +382,7 @@ The corresponding library query configuration is:
 ```yaml
 name: order-names
 query: "MATCH (o:Order) RETURN o.name AS name"
-queryLanguage: Cypher
+queryLanguage: cypher
 inputs:
   - primary
   - secondary

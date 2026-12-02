@@ -143,7 +143,7 @@ impl QueryEvaluator {
         &self.element_index
     }
 
-    pub fn get_query(&self) -> Arc<Query> {
+    pub fn query(&self) -> Arc<Query> {
         self.query.clone()
     }
 
@@ -159,7 +159,7 @@ impl QueryEvaluator {
                 change
                     .validate()
                     .map_err(EvaluationError::InvalidSourceChange)?;
-                (element.get_metadata(), Some(element))
+                (element.metadata(), Some(element))
             }
             SourceChange::Delete { metadata } => (metadata, None),
             SourceChange::Future { .. } => {
@@ -198,7 +198,7 @@ impl QueryEvaluator {
         }
         let latest = current
             .as_ref()
-            .map(|element| element.get_effective_from())
+            .map(|element| element.effective_from())
             .or(tombstone);
         if latest.is_some_and(|timestamp| validate_effective_from(timestamp).is_err()) {
             return Err(IndexError::CorruptedData.into());
@@ -387,9 +387,9 @@ impl QueryEvaluator {
             | SourceChange::Replace { mut element }
             | SourceChange::Update { mut element, .. } => {
                 let previous = if let Some(prev_version) = current {
-                    let prev_timestamp = prev_version.get_effective_from();
+                    let prev_timestamp = prev_version.effective_from();
                     let before_clock =
-                        Arc::new(InstantQueryClock::new(prev_timestamp, clock.get_realtime()));
+                        Arc::new(InstantQueryClock::new(prev_timestamp, clock.realtime()));
                     let affinity_slots = self
                         .get_slots_with_affinity(
                             base_variables,
@@ -449,7 +449,7 @@ impl QueryEvaluator {
                         self.resolve_required_anchors(
                             &newly_affected,
                             slot,
-                            Some(element.get_reference()),
+                            Some(element.reference()),
                         )
                         .await?,
                     );
@@ -465,9 +465,9 @@ impl QueryEvaluator {
             }
             SourceChange::Delete { metadata } => {
                 if let Some(element) = current {
-                    let prev_timestamp = element.get_effective_from();
+                    let prev_timestamp = element.effective_from();
                     let before_clock =
-                        Arc::new(InstantQueryClock::new(prev_timestamp, clock.get_realtime()));
+                        Arc::new(InstantQueryClock::new(prev_timestamp, clock.realtime()));
                     let affinity_slots = self
                         .get_slots_with_affinity(
                             base_variables,
@@ -514,7 +514,7 @@ impl QueryEvaluator {
                     .get_element(&future_ref.element_ref)
                     .await?
                 {
-                    let prev_timestamp = element.get_effective_from();
+                    let prev_timestamp = element.effective_from();
                     if prev_timestamp >= future_ref.due_time {
                         // element already processed with due time expired, don't duplicate
                         return Ok(result);
@@ -568,9 +568,7 @@ impl QueryEvaluator {
                                 .anchor_element
                                 .as_ref()
                                 .or(result.before_anchor_element.as_ref())
-                                .is_some_and(|anchor| {
-                                    anchor.get_reference() == element.get_reference()
-                                })
+                                .is_some_and(|anchor| anchor.reference() == element.reference())
                         }) => {}
                 Some(after_sol) => result.changes.push((
                     *sig,
@@ -612,7 +610,7 @@ impl QueryEvaluator {
         solutions
             .values()
             .filter_map(|solution| solution.solved_slots.get(&slot).and_then(Option::as_ref))
-            .map(|element| element.get_reference().clone())
+            .map(|element| element.reference().clone())
             .collect()
     }
 
@@ -701,7 +699,7 @@ impl QueryEvaluator {
         element_spec: &SlotElementSpec,
         element: Arc<Element>,
     ) -> Result<bool, EvaluationError> {
-        let metadata = element.get_metadata();
+        let metadata = element.metadata();
         let mut label_match = element_spec.labels.is_empty();
 
         for label in &element_spec.labels {
@@ -842,7 +840,7 @@ impl QueryEvaluator {
     ) -> Result<Vec<SourceChange>, MiddlewareError> {
         let key = match input_scope {
             Some(scope) => SourcePipelineKey::Component(scope.clone()),
-            None => SourcePipelineKey::Namespace(change.get_reference().namespace.clone()),
+            None => SourcePipelineKey::Namespace(change.reference().namespace.clone()),
         };
         let mut source_changes = vec![change];
 

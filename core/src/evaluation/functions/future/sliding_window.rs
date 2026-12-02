@@ -94,15 +94,15 @@ impl LazyScalarFunction for SlidingWindow {
             _ => return Err(FunctionError::invalid_argument(&expression.name, 0)),
         };
 
-        let input_signature = context.get_input_grouping_hash();
-        let due_time = context.get_transaction_time() + (window_size.num_milliseconds() as u64);
-        let expired = context.get_realtime() >= due_time;
+        let input_signature = context.input_grouping_hash();
+        let due_time = context.transaction_time() + (window_size.num_milliseconds() as u64);
+        let expired = context.realtime() >= due_time;
 
-        if let Some(anchor_element) = context.get_anchor_element() {
-            let result_key = ResultKey::Element(anchor_element.get_reference().clone());
+        if let Some(anchor_element) = context.anchor_element() {
+            let result_key = ResultKey::Element(anchor_element.reference().clone());
 
             #[allow(clippy::single_match)]
-            match context.get_side_effects() {
+            match context.side_effects() {
                 SideEffects::Apply => {
                     if expired {
                         match self
@@ -136,7 +136,7 @@ impl LazyScalarFunction for SlidingWindow {
                             )),
                         };
                     }
-                    let anchor_ref = anchor_element.get_reference().clone();
+                    let anchor_ref = anchor_element.reference().clone();
                     match self
                         .future_queue
                         .push(
@@ -144,7 +144,7 @@ impl LazyScalarFunction for SlidingWindow {
                             expression.position_in_query,
                             input_signature,
                             &anchor_ref,
-                            context.get_transaction_time(),
+                            context.transaction_time(),
                             due_time,
                         )
                         .await

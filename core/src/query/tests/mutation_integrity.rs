@@ -258,7 +258,7 @@ async fn stale_mutations_preserve_rows_and_do_not_stop_later_input() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(stored.get_effective_from(), 30);
+    assert_eq!(stored.effective_from(), 30);
     assert_eq!(
         stored.get_property("value"),
         &crate::models::ElementValue::from(&json!(3))
@@ -494,11 +494,11 @@ async fn update_removes_only_the_named_property_and_keeps_omitted_ones() {
     assert_row(before, 1, "keep");
     assert_row(after, 2, VariableValue::Null);
     let element = stored(&subject).await.unwrap();
-    let properties = element.get_properties();
+    let properties = element.properties();
     assert!(!properties.contains_key("note"));
     assert_eq!(properties.get("key"), Some(&text("a/one")));
     assert_eq!(properties.get("value"), Some(&int(2)));
-    assert_eq!(element.get_effective_from(), 20);
+    assert_eq!(element.effective_from(), 20);
 
     // Omitting a property is not a removal: the earlier value is kept.
     subject
@@ -508,7 +508,7 @@ async fn update_removes_only_the_named_property_and_keeps_omitted_ones() {
         .await;
     subject.apply(patch(40, json!({"value":3}), &[])).await;
     assert_eq!(
-        stored(&subject).await.unwrap().get_properties().get("note"),
+        stored(&subject).await.unwrap().properties().get("note"),
         Some(&text("again"))
     );
     assert_row(subject.rows.values().next().unwrap(), 3, "again");
@@ -525,11 +525,11 @@ async fn update_setting_null_stores_null_instead_of_removing_the_property() {
     subject.apply(patch(20, json!({"note":null}), &[])).await;
     let element = stored(&subject).await.unwrap();
     assert_eq!(
-        element.get_properties().get("note"),
+        element.properties().get("note"),
         Some(&crate::models::ElementValue::Null)
     );
-    assert!(element.get_properties().contains_key("note"));
-    assert_eq!(element.get_properties().get("value"), Some(&int(1)));
+    assert!(element.properties().contains_key("note"));
+    assert_eq!(element.properties().get("value"), Some(&int(1)));
     assert_row(
         subject.rows.values().next().unwrap(),
         1,
@@ -548,8 +548,8 @@ async fn update_without_a_base_creates_the_element_and_ignores_absent_removals()
         [QueryPartEvaluationContext::Adding { .. }]
     ));
     let element = stored(&subject).await.unwrap();
-    assert!(!element.get_properties().contains_key("note"));
-    assert_eq!(element.get_properties().get("value"), Some(&int(5)));
+    assert!(!element.properties().contains_key("note"));
+    assert_eq!(element.properties().get("value"), Some(&int(5)));
     assert_row(
         subject.rows.values().next().unwrap(),
         5,
@@ -770,8 +770,8 @@ async fn input_scope_selects_the_pipeline_without_changing_foreign_element_ident
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(stored.get_reference(), &reference);
-    assert_eq!(stored.get_effective_from(), 10);
+    assert_eq!(stored.reference(), &reference);
+    assert_eq!(stored.effective_from(), 10);
     assert!(subject
         .store
         .elements
@@ -871,8 +871,8 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
         .await
         .unwrap();
     let current = stored().await;
-    assert_eq!(current.get_effective_from(), 50);
-    let properties = current.get_properties();
+    assert_eq!(current.effective_from(), 50);
+    let properties = current.properties();
     assert_eq!(properties.get("value"), Some(&int(2)));
     assert_eq!(properties.get("note"), Some(&text("keep")));
     assert_eq!(properties.get("tag"), Some(&text("ran")));
@@ -888,8 +888,8 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
         .await
         .unwrap();
     let current = stored().await;
-    let properties = current.get_properties();
-    assert_eq!(current.get_effective_from(), 40);
+    let properties = current.properties();
+    assert_eq!(current.effective_from(), 40);
     assert_eq!(properties.get("value"), Some(&int(3)));
     assert_eq!(properties.get("tag"), Some(&text("ran")));
     assert!(properties.get("note").is_none());
@@ -906,6 +906,6 @@ async fn input_scope_preserves_replace_removals_and_producer_sequence_ordering()
         )
         .await
         .unwrap();
-    assert_eq!(stored().await.get_effective_from(), 40);
+    assert_eq!(stored().await.effective_from(), 40);
     query.shutdown().await.unwrap();
 }

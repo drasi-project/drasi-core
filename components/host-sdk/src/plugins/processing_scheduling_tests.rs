@@ -131,7 +131,7 @@ async fn commit_visibility() -> anyhow::Result<()> {
     service
         .run(move |context| async move {
             context.cancel_scheduled_work(&replacement.token).await?;
-            context.delete_element(element().get_reference()).await?;
+            context.delete_element(element().reference()).await?;
             Ok(())
         })
         .await?;
@@ -146,10 +146,7 @@ async fn commit_visibility() -> anyhow::Result<()> {
     assert_eq!(scheduling.next_deadline().await?, None);
     service
         .run(|context| async move {
-            assert!(context
-                .get_element(element().get_reference())
-                .await?
-                .is_none());
+            assert!(context.get_element(element().reference()).await?.is_none());
             assert!(context.scheduled_work("one").await?.is_none());
             Ok(())
         })
@@ -194,10 +191,7 @@ async fn rollback_and_completion() -> anyhow::Result<()> {
     binding.open().await?;
     let committed: ScheduledWork = service
         .run(|context| async move {
-            assert!(context
-                .get_element(element().get_reference())
-                .await?
-                .is_none());
+            assert!(context.get_element(element().reference()).await?.is_none());
             assert!(context.scheduled_work("one").await?.is_none());
             Ok(context.request_scheduled_work(request("one", 1000)).await?)
         })
@@ -232,10 +226,7 @@ async fn rollback_and_completion() -> anyhow::Result<()> {
     let token = committed.token.clone();
     service
         .run(move |context| async move {
-            assert!(context
-                .get_element(element().get_reference())
-                .await?
-                .is_none());
+            assert!(context.get_element(element().reference()).await?.is_none());
             let claimed = context
                 .claim_due_scheduled_work()
                 .await?
@@ -253,10 +244,7 @@ async fn rollback_and_completion() -> anyhow::Result<()> {
     service
         .run(|context| async move {
             assert!(context.claim_due_scheduled_work().await?.is_none());
-            assert!(context
-                .get_element(element().get_reference())
-                .await?
-                .is_some());
+            assert!(context.get_element(element().reference()).await?.is_some());
             assert_eq!(
                 context
                     .read_checkpoint("completed")
@@ -360,10 +348,7 @@ async fn cancelled_operation() -> anyhow::Result<()> {
     assert_eq!(scheduling.next_deadline().await?, None);
     service
         .run(|context| async move {
-            assert!(context
-                .get_element(element().get_reference())
-                .await?
-                .is_none());
+            assert!(context.get_element(element().reference()).await?.is_none());
             assert!(context.scheduled_work("one").await?.is_none());
             Ok(())
         })

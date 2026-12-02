@@ -112,7 +112,7 @@ impl ScalarFunction for PreviousValue {
         };
         let [last_value, value_before_last] = prev_values;
 
-        match context.get_side_effects() {
+        match context.side_effects() {
             SideEffects::Apply => {
                 let result = state_codec::decode(&last_value).map_err(codec_error)?;
                 match self

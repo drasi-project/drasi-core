@@ -58,7 +58,7 @@ impl LazySortedSet {
         }
     }
 
-    pub async fn get_head(&self) -> Result<Option<f64>, IndexError> {
+    pub async fn head(&self) -> Result<Option<f64>, IndexError> {
         let mut storage_cursor = self.store.get_next(self.set_id, None).await?;
 
         for (val, entry) in &self.change_log {

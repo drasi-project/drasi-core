@@ -591,8 +591,8 @@ fn export_owned_operation(
     }
 }
 
-static OPERATION_VTABLE: abi::OperationVTable = abi::OperationVTable {
-    header: Header::new::<abi::OperationVTable>(),
+static OPERATION_VTABLE: abi::OperationVtable = abi::OperationVtable {
+    header: Header::new::<abi::OperationVtable>(),
     poll: Some(poll_operation),
     cancel: Some(cancel_operation),
     release: Some(release_operation),
@@ -801,7 +801,7 @@ impl OperationFuture {
 #[derive(Clone)]
 pub struct OperationCancellation {
     state: *mut std::ffi::c_void,
-    vtable: *const abi::OperationVTable,
+    vtable: *const abi::OperationVtable,
     active: std::sync::Weak<AtomicBool>,
     calls: std::sync::Weak<Mutex<()>>,
 }
@@ -935,8 +935,8 @@ mod tests {
             drop(unsafe { Box::from_raw(state.cast::<Arc<Probe>>()) });
         }
 
-        static TABLE: abi::OperationVTable = abi::OperationVTable {
-            header: Header::new::<abi::OperationVTable>(),
+        static TABLE: abi::OperationVtable = abi::OperationVtable {
+            header: Header::new::<abi::OperationVtable>(),
             poll: Some(poll),
             cancel: Some(cancel),
             release: Some(release),

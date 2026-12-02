@@ -83,7 +83,7 @@ impl SourceManager {
         Ok(self.runtime.component_events(id).await)
     }
 
-    pub async fn get_all_events(&self) -> Vec<ComponentEvent> {
+    pub async fn all_events(&self) -> Vec<ComponentEvent> {
         self.runtime
             .events(Some(ComponentSemanticKind::Source))
             .await
@@ -210,7 +210,7 @@ impl ReactionManager {
         Ok(self.runtime.component_events(id).await)
     }
 
-    pub async fn get_all_events(&self) -> Vec<ComponentEvent> {
+    pub async fn all_events(&self) -> Vec<ComponentEvent> {
         self.runtime
             .events(Some(ComponentSemanticKind::Reaction))
             .await

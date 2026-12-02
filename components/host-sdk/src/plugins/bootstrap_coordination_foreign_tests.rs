@@ -103,7 +103,7 @@ unsafe extern "C" fn subscribe_single(
     unsafe { tap.raw.subscribe.unwrap()(tap.raw.context, out) }
 }
 
-static ORIGINAL: OnceLock<BootstrapCoordinatorVTable> = OnceLock::new();
+static ORIGINAL: OnceLock<BootstrapCoordinatorVtable> = OnceLock::new();
 static BAD_STOP: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "C" fn malformed_stop(
@@ -172,19 +172,19 @@ unsafe extern "C" fn create(
             ORIGINAL.get_or_init(|| *(*out).vtable);
         }
         if input_value.configuration.get("describeMismatch").is_some() {
-            static CHANGED: OnceLock<BootstrapCoordinatorVTable> = OnceLock::new();
+            static CHANGED: OnceLock<BootstrapCoordinatorVtable> = OnceLock::new();
             unsafe {
-                (*out).vtable = CHANGED.get_or_init(|| BootstrapCoordinatorVTable {
+                (*out).vtable = CHANGED.get_or_init(|| BootstrapCoordinatorVtable {
                     describe: Some(changed_description),
                     ..*ORIGINAL.get().unwrap()
                 });
             }
         }
         if input_value.configuration["badStop"] == true {
-            static CHANGED: OnceLock<BootstrapCoordinatorVTable> = OnceLock::new();
+            static CHANGED: OnceLock<BootstrapCoordinatorVtable> = OnceLock::new();
             BAD_STOP.store(true, Ordering::SeqCst);
             unsafe {
-                (*out).vtable = CHANGED.get_or_init(|| BootstrapCoordinatorVTable {
+                (*out).vtable = CHANGED.get_or_init(|| BootstrapCoordinatorVtable {
                     stop: Some(malformed_stop),
                     ..*ORIGINAL.get().unwrap()
                 });

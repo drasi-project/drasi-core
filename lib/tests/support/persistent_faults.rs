@@ -61,7 +61,7 @@ impl SessionControl for FaultSession {
             self.fault.mode.swap(0, Ordering::SeqCst)
         };
         if mode == 1 {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         if mode == 4 {
             self.fault.committed.notify_one();
@@ -69,7 +69,7 @@ impl SessionControl for FaultSession {
         }
         self.inner.commit().await?;
         if mode == 2 {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         if mode == 3 {
             self.fault.committed.notify_one();

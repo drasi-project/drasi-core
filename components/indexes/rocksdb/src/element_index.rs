@@ -516,7 +516,7 @@ fn set_element_internal(
     element: StoredElement,
     slot_affinity: &Vec<usize>,
 ) -> Result<(), IndexError> {
-    let eref = element.get_reference();
+    let eref = element.reference();
     let key_hash = hash_stored_element_ref(eref);
     let element_cf = context
         .db
@@ -636,7 +636,7 @@ fn set_element_internal(
             txn,
             key_hash,
             &encoded_element,
-            element.get_effective_from(),
+            element.effective_from(),
         )?;
     }
 
@@ -735,7 +735,7 @@ fn update_source_joins(
                                                 delete_source_join(
                                                     context.clone(),
                                                     txn,
-                                                    old_element.get_reference(),
+                                                    old_element.reference(),
                                                     qj,
                                                     qjk,
                                                     old_value,
@@ -828,7 +828,7 @@ fn delete_source_joins(
                                 delete_source_join(
                                     context.clone(),
                                     txn,
-                                    old_element.get_reference(),
+                                    old_element.reference(),
                                     qj,
                                     qjk,
                                     value,

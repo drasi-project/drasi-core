@@ -380,7 +380,7 @@ async fn indexed_processing_exposes_slots_joins_archive_and_future_queue() -> an
     service
         .run(|context| async move {
             let value = element("indexed");
-            let reference = value.get_reference();
+            let reference = value.reference();
             context.set_joins(&[]).await?;
             context.set_element(&value, &[1]).await?;
             assert_eq!(

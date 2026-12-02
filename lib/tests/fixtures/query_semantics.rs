@@ -61,7 +61,7 @@ impl Case {
             query: config.query.clone(),
             language: match config.query_language {
                 QueryLanguage::Cypher => GraphQueryLanguage::Cypher,
-                QueryLanguage::GQL => GraphQueryLanguage::Gql,
+                QueryLanguage::Gql => GraphQueryLanguage::Gql,
             },
             output_stream: StreamId::try_new("joined/out")?,
             outbox_capacity: NonZeroUsize::new(8).expect("positive retention"),
@@ -188,7 +188,7 @@ fn delete(source: &str, sequence: u64) -> Result<InputEnvelope> {
         source,
         SourceChange::Delete {
             metadata: node(source, "unused", json!({}), sequence)
-                .get_metadata()
+                .metadata()
                 .clone(),
         },
         sequence,
@@ -201,7 +201,7 @@ pub fn disconnected(language: GraphQueryLanguage) -> Result<Case> {
         .build()?;
     config.query_language = match language {
         GraphQueryLanguage::Cypher => QueryLanguage::Cypher,
-        GraphQueryLanguage::Gql => QueryLanguage::GQL,
+        GraphQueryLanguage::Gql => QueryLanguage::Gql,
     };
     Ok(Case {
         id: ComponentId::generate(),

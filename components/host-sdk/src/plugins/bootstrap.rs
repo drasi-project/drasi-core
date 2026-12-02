@@ -370,7 +370,7 @@ impl Remote {
         }
     }
 
-    fn table(&self) -> &BootstrapVTable {
+    fn table(&self) -> &BootstrapVtable {
         unsafe { &*self.raw.vtable }
     }
     fn begin(

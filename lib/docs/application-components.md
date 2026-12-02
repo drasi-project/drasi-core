@@ -94,7 +94,7 @@ definite rejection such as `Busy` permits a new submission attempt.
 
 Receipts prove input acceptance for the channel's configured failure scope, not
 query completion or an application's external side effect. Durable callers use
-the admission service; `get_handle()` returns `None` in this mode.
+the admission service; `handle()` returns `None` in this mode.
 
 Live graph removal does not bypass queued-work drain. An attempted removal with
 unhandled input retains the nodes, journal and subscriber obligations; drain the
@@ -251,7 +251,7 @@ this data. The application must update or rebuild its snapshot data deliberately
 | `with_node_labels(labels)` | Include nodes matching any listed label; empty includes all nodes |
 | `with_relation_labels(labels)` | Include relations matching any listed label; empty includes all relations |
 | `store_insert_event(change)` | Append an insert; other change variants are not stored by this helper |
-| `get_stored_events()` | Copy the currently stored changes |
+| `stored_events()` | Copy the currently stored changes |
 | `clear_stored_events()` | Clear the application's provider data for later snapshots |
 
 The shared vector can contain insert, update and delete changes. Inserts and

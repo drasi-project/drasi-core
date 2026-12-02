@@ -34,7 +34,7 @@ fn exhausted_delivery_budget_cannot_be_reset_by_graph_failure_classification() {
         .expect("valid delivery batch");
     let error = anyhow::Error::new(DeliveryError::Handling {
         id: batch.item(0).expect("operation").id,
-        source: drasi_core::interface::IndexError::IOError.into(),
+        source: drasi_core::interface::IndexError::IoError.into(),
     })
     .context("consumer");
     assert_eq!(
@@ -538,7 +538,7 @@ impl SessionControl for CommitFailure {
             if self.exit {
                 std::process::exit(82);
             }
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.commit().await
     }

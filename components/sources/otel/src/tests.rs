@@ -198,7 +198,7 @@ fn kinds(changes: &[SourceChange]) -> Vec<(&'static str, String)> {
                 SourceChange::Delete { .. } => "delete",
                 _ => "other",
             };
-            (kind, change.get_reference().element_id.to_string())
+            (kind, change.reference().element_id.to_string())
         })
         .collect()
 }
@@ -449,7 +449,7 @@ async fn grpc_exports_of_every_signal_reach_next_in_order() -> Result<()> {
     // Elements are namespaced by the component UUID.
     assert!(changes
         .iter()
-        .all(|change| change.get_reference().namespace.as_ref() == ID));
+        .all(|change| change.reference().namespace.as_ref() == ID));
     source.stop(&contexts::stop(StopMode::Drain)).await?;
     Ok(())
 }

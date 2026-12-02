@@ -66,7 +66,7 @@ fn element_id(change: &SourceChange) -> String {
         SourceChange::Delete { metadata } => metadata.reference.element_id.to_string(),
         _ => element_of(change)
             .expect("element change")
-            .get_reference()
+            .reference()
             .element_id
             .to_string(),
     }
@@ -77,14 +77,14 @@ fn label(change: &SourceChange) -> String {
         SourceChange::Delete { metadata } => metadata.labels[0].to_string(),
         _ => element_of(change)
             .expect("element change")
-            .get_metadata()
+            .metadata()
             .labels[0]
             .to_string(),
     }
 }
 
 fn property(change: &SourceChange, name: &str) -> Option<ElementValue> {
-    element_of(change)?.get_properties().get(name).cloned()
+    element_of(change)?.properties().get(name).cloned()
 }
 
 async fn started(source: &mut MockSource) -> anyhow::Result<()> {
@@ -201,8 +201,8 @@ fn counter_and_generic_insert_numbered_nodes_with_a_timestamp() {
             Some(ElementValue::String(at.timestamp.clone()))
         );
         let element = element_of(&change).expect("node");
-        assert_eq!(element.get_metadata().effective_from, at.millis);
-        assert_eq!(element.get_reference().namespace.as_ref(), "src");
+        assert_eq!(element.metadata().effective_from, at.millis);
+        assert_eq!(element.reference().namespace.as_ref(), "src");
     }
     let mut generic = Generator::new(DataType::Generic {}, "src");
     let [change] = generic.tick(&mut rng, &at).try_into().expect("one change");
@@ -716,7 +716,7 @@ async fn bootstrap_emits_ten_deterministic_nodes_in_the_served_namespace() -> an
         assert!(matches!(change, SourceChange::Insert { .. }));
         let element = element_of(change).context("node")?;
         assert_eq!(
-            element.get_reference().namespace.as_ref(),
+            element.reference().namespace.as_ref(),
             served()?.source.as_str()
         );
         assert_eq!(element_id(change), format!("bootstrap_{sequence}"));

@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(size_of::<ScheduledProcessingV1>(), 24 + 5 * pointer);
         assert_eq!(size_of::<ProcessingWorkV1>(), 16 + 4 * pointer);
         assert_eq!(size_of::<OutputProcessingWorkV1>(), 24 + 4 * pointer);
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
     }
 }

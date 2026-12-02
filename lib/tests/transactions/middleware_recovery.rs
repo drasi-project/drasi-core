@@ -140,7 +140,7 @@ impl SourceMiddleware for Probe {
         _: &dyn ElementIndex,
     ) -> Result<Vec<SourceChange>, MiddlewareError> {
         self.0.calls.fetch_add(1, Ordering::SeqCst);
-        if change.get_reference().element_id.as_ref() == "bad" {
+        if change.reference().element_id.as_ref() == "bad" {
             match self.0.mode.load(Ordering::SeqCst) {
                 1 => return Err(MiddlewareError::SourceChangeError("injected".into())),
                 2 => {
@@ -585,9 +585,7 @@ async fn unwind_reopen_and_lost_ack_replay_remove_children_without_rerunning_pip
             .is_empty());
         middleware.delivery_completed(&duplicate).await.unwrap();
         let deletion = SourceChange::Delete {
-            metadata: parent("source", "parent", 3, json!([]))
-                .get_metadata()
-                .clone(),
+            metadata: parent("source", "parent", 3, json!([])).metadata().clone(),
         };
         let output = middleware
             .transform(input(event("source", 3, 2, deletion, raw)))
@@ -1176,9 +1174,7 @@ async fn nested_unwind_and_patch_properties_survive_reconstruction() {
             3,
             3,
             SourceChange::Delete {
-                metadata: parent("source", "parent", 3, json!([]))
-                    .get_metadata()
-                    .clone(),
+                metadata: parent("source", "parent", 3, json!([])).metadata().clone(),
             },
             true,
         )))
@@ -1303,11 +1299,11 @@ impl SessionControl for Session {
     }
     async fn commit(&self) -> Result<(), IndexError> {
         if self.injection.take(Fault::Commit) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         self.inner.commit().await?;
         if self.injection.take(Fault::CommitAcknowledgement) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         if self.injection.take(Fault::CommittedThenWait) {
             self.injection.committed.notify_one();
@@ -1334,7 +1330,7 @@ impl ElementIndex for Elements {
     async fn set_element(&self, element: &Element, slots: &Vec<usize>) -> Result<(), IndexError> {
         self.inner.set_element(element, slots).await?;
         if self.injection.take(Fault::Element) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(())
     }
@@ -1401,7 +1397,7 @@ impl CheckpointStore for Checkpoints {
             None
         };
         if point.is_some_and(|point| self.injection.take(point)) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(())
     }
@@ -1462,7 +1458,7 @@ impl OutboxWriter for Outbox {
             .append_and_trim(key, sequence, bytes, retain)
             .await?;
         if self.injection.take(Fault::Outbox) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         Ok(result)
     }
@@ -2352,9 +2348,7 @@ async fn declared_graph_confirms_wakeup_continuation_and_live_fanout_only_after_
         |component: &str, port: &str| Endpoint::new(id(component), PortId::try_new(port).unwrap());
     let release = Arc::new(tokio::sync::Notify::new());
     let deletion = SourceChange::Delete {
-        metadata: parent("source", "parent", 3, json!([]))
-            .get_metadata()
-            .clone(),
+        metadata: parent("source", "parent", 3, json!([])).metadata().clone(),
     };
     let mut builder = Graph::builder(GRAPH)
         .fixture_source(Box::new(GatedSource {

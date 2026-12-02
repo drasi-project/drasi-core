@@ -63,10 +63,10 @@ impl ScalarFunction for FutureElement {
             _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
-        let group_signature = context.get_input_grouping_hash();
+        let group_signature = context.input_grouping_hash();
 
-        if due_time <= context.get_realtime() {
-            if let SideEffects::Apply = context.get_side_effects() {
+        if due_time <= context.realtime() {
+            if let SideEffects::Apply = context.side_effects() {
                 match self
                     .future_queue
                     .remove(expression.position_in_query, group_signature)
@@ -84,15 +84,15 @@ impl ScalarFunction for FutureElement {
             return Ok(args[0].clone());
         }
 
-        if let SideEffects::Apply = context.get_side_effects() {
+        if let SideEffects::Apply = context.side_effects() {
             match self
                 .future_queue
                 .push(
                     PushType::Always,
                     expression.position_in_query,
                     group_signature,
-                    element.get_reference(),
-                    context.get_transaction_time(),
+                    element.reference(),
+                    context.transaction_time(),
                     due_time,
                 )
                 .await

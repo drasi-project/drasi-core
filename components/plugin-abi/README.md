@@ -47,7 +47,7 @@ Native code is trusted in-process code, not a memory or security sandbox.
 
 ## Lifecycle and update management
 
-Mutable operations use `ComponentVTable::begin` and producer-owned,
+Mutable operations use `ComponentVtable::begin` and producer-owned,
 caller-polled operation handles. Lifecycle operations carry a bounded named
 MessagePack `LifecycleRequest { version: 1, operation_id, component_id,
 generation, deadline_ms?, required?, credentials?, stop_mode?, dispose?, update? }`.
@@ -80,7 +80,7 @@ For a factory bound to activation credentials, an `erase` DISPOSE also carries
 `credentials`, resolved anew for that attempt, because erasing may need the
 external system even when the object never started in this process.
 
-`FactoryVTable::assess` is the pure factory planner:
+`FactoryVtable::assess` is the pure factory planner:
 `unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply`. Its input is JSON
 `UpdateRequest { current: CreateRequest, proposed: CreateRequest }`; success
 returns a JSON `Assessment`, either `{"outcome": "unsupported", "reason"}` or
@@ -135,7 +135,7 @@ An extension table a declared service needs (recovery, delivery reaction, batchi
 bootstrap coordination, activation credentials) must be present then, or the
 library is refused before its entry runs.
 
-`FactoryVTable::create` is the single constructor. Its non-null
+`FactoryVtable::create` is the single constructor. Its non-null
 `services::ServiceBindingsV1` table carries every Host service bound to this
 construction: `admission`, `source_progress`,
 `output_snapshots`, `processing` (a `ScheduledProcessingV1` prefix when

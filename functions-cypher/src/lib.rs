@@ -49,8 +49,8 @@ fn register_text_functions(registry: &FunctionRegistry) {
     registry.register_function("toUpper", Function::Scalar(Arc::new(ToUpper {})));
     registry.register_function("toLower", Function::Scalar(Arc::new(ToLower {})));
     registry.register_function("trim", Function::Scalar(Arc::new(Trim {})));
-    registry.register_function("ltrim", Function::Scalar(Arc::new(LTrim {})));
-    registry.register_function("rtrim", Function::Scalar(Arc::new(RTrim {})));
+    registry.register_function("ltrim", Function::Scalar(Arc::new(Ltrim {})));
+    registry.register_function("rtrim", Function::Scalar(Arc::new(Rtrim {})));
     registry.register_function("reverse", Function::Scalar(Arc::new(Reverse {})));
     registry.register_function("left", Function::Scalar(Arc::new(Left {})));
     registry.register_function("right", Function::Scalar(Arc::new(Right {})));
@@ -62,7 +62,7 @@ fn register_text_functions(registry: &FunctionRegistry) {
         "toStringOrNull",
         Function::Scalar(Arc::new(ToStringOrNull {})),
     );
-    registry.register_function("randomUUID", Function::Scalar(Arc::new(RandomUUID {})));
+    registry.register_function("randomUUID", Function::Scalar(Arc::new(RandomUuid {})));
 }
 
 fn register_numeric_functions(registry: &FunctionRegistry) {

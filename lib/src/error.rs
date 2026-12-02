@@ -23,7 +23,7 @@
 //!
 //! | Layer | Error Type | When to Use |
 //! |-------|-----------|-------------|
-//! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`, `*_ops` modules, `InspectionAPI` |
+//! | **Public API** | `crate::error::Result<T>` / `DrasiError` | Methods on `DrasiLib`, `*_ops` modules, `InspectionApi` |
 //! | **Internal modules** | `anyhow::Result<T>` | Lifecycle, managers, component_graph — use `.context()` for rich chains |
 //! | **Component traits** | `anyhow::Result<T>` | `Transformer`, `EnvelopeReaction`, `SubscriberBootstrapProvider` methods |
 //!
@@ -39,7 +39,7 @@
 //!
 //! ## Rules
 //!
-//! - **Public API methods** (on `DrasiLib`, the `*_ops` modules, `InspectionAPI`) must return
+//! - **Public API methods** (on `DrasiLib`, the `*_ops` modules, `InspectionApi`) must return
 //!   `crate::error::Result<T>` with `DrasiError` variants
 //! - **Internal modules** should use `anyhow::Result` with `.context("what failed")`
 //! - **Plugin trait implementations** should use `anyhow::Result` with `.context()`

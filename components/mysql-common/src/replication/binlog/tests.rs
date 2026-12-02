@@ -184,10 +184,7 @@ async fn transaction_commit_time_not_statement_seconds_orders_snapshot_handover(
         let SourceChange::Insert { element } = &changes[0] else {
             anyhow::bail!("expected inserted row");
         };
-        assert_eq!(
-            element.get_metadata().effective_from,
-            committed_micros / 1000
-        );
+        assert_eq!(element.metadata().effective_from, committed_micros / 1000);
         assert_eq!(
             outputs[0].envelope.system().timestamp(),
             DateTime::from_timestamp_micros(committed_micros.try_into()?),

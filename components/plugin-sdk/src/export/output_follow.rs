@@ -38,16 +38,16 @@ pub(super) static EXTENSION: abi::output_follow::PluginOutputFollowV2 =
         open: Some(open),
     };
 
-static PROVIDER_VTABLE: abi::output_follow::OutputFollowProviderVTable =
-    abi::output_follow::OutputFollowProviderVTable {
-        header: Header::new::<abi::output_follow::OutputFollowProviderVTable>(),
+static PROVIDER_VTABLE: abi::output_follow::OutputFollowProviderVtable =
+    abi::output_follow::OutputFollowProviderVtable {
+        header: Header::new::<abi::output_follow::OutputFollowProviderVtable>(),
         release: Some(release_provider),
         begin: Some(begin),
     };
 
-static LEASE_VTABLE: abi::output_follow::OutputFollowLeaseVTable =
-    abi::output_follow::OutputFollowLeaseVTable {
-        header: Header::new::<abi::output_follow::OutputFollowLeaseVTable>(),
+static LEASE_VTABLE: abi::output_follow::OutputFollowLeaseVtable =
+    abi::output_follow::OutputFollowLeaseVtable {
+        header: Header::new::<abi::output_follow::OutputFollowLeaseVtable>(),
         release: Some(release_lease),
         next: Some(next),
         snapshot_page: Some(snapshot_page),

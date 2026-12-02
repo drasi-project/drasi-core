@@ -320,8 +320,8 @@ mod tests {
 
     #[test]
     fn malformed_linked_provider_releases_transferred_ownership() {
-        static INCOMPLETE: abi::bootstrap::BootstrapVTable = abi::bootstrap::BootstrapVTable {
-            header: abi::Header::new::<abi::bootstrap::BootstrapVTable>(),
+        static INCOMPLETE: abi::bootstrap::BootstrapVtable = abi::bootstrap::BootstrapVtable {
+            header: abi::Header::new::<abi::bootstrap::BootstrapVtable>(),
             release: Some(release_provider),
             begin: None,
             cancel_snapshot: None,

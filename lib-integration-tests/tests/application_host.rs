@@ -1167,7 +1167,7 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
                         return Ok::<_, anyhow::Error>(())
                     }
                     drasi_lib::channels::ComponentStatus::Error => {
-                        anyhow::bail!("resolved query failed: {:?}", app.core.get_graph().await)
+                        anyhow::bail!("resolved query failed: {:?}", app.core.graph().await)
                     }
                     _ => tokio::task::yield_now().await,
                 }
@@ -1309,7 +1309,7 @@ async fn bootstrap_survives_query_replacement() -> Result<()> {
         let SourceChange::Insert { element: temporary } = person("temporary", "Temporary") else {
             unreachable!("person fixture is an insertion");
         };
-        let metadata = temporary.get_metadata().clone();
+        let metadata = temporary.metadata().clone();
         app.input.send_batch(vec![
             SourceChange::update(element),
             SourceChange::Insert { element: temporary },

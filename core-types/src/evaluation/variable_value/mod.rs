@@ -342,7 +342,7 @@ impl VariableValue {
     /// never rounded through `f64`. Elements use their stable reference.
     pub fn hash_for_groupby<H: Hasher>(&self, state: &mut H) {
         match self {
-            VariableValue::Element(element) => element.get_reference().hash(state),
+            VariableValue::Element(element) => element.reference().hash(state),
             VariableValue::Integer(value) => {
                 std::mem::discriminant(self).hash(state);
                 value.hash_for_groupby(state);
@@ -379,7 +379,7 @@ impl VariableValue {
     pub fn eq_for_groupby(&self, other: &Self) -> bool {
         match (self, other) {
             (VariableValue::Element(left), VariableValue::Element(right)) => {
-                left.get_reference() == right.get_reference()
+                left.reference() == right.reference()
             }
             (VariableValue::Integer(integer), VariableValue::Float(float))
             | (VariableValue::Float(float), VariableValue::Integer(integer)) => {

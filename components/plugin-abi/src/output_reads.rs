@@ -56,7 +56,7 @@ impl crate::Extension for PluginOutputReadsV2 {
 #[derive(Clone, Copy)]
 pub struct OutputReadHandle {
     pub state: *mut c_void,
-    pub vtable: *const OutputReadVTable,
+    pub vtable: *const OutputReadVtable,
 }
 impl OutputReadHandle {
     pub const fn null() -> Self {
@@ -69,7 +69,7 @@ impl OutputReadHandle {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OutputReadVTable {
+pub struct OutputReadVtable {
     pub header: Header,
     /// Cancels this handle's pending operations and releases its ownership. The
     /// owning component's cleanup does not release it; the holder must.
@@ -144,9 +144,9 @@ mod tests {
         let pointer = size_of::<usize>();
         assert_eq!(size_of::<PluginOutputReadsV2>(), 24 + pointer);
         assert_eq!(size_of::<OutputReadHandle>(), 2 * pointer);
-        assert_eq!(size_of::<OutputReadVTable>(), 16 + 3 * pointer);
-        assert_eq!(size_of::<ComponentVTable>(), 16 + 5 * pointer);
-        assert_eq!(size_of::<OperationVTable>(), 16 + 3 * pointer);
+        assert_eq!(size_of::<OutputReadVtable>(), 16 + 3 * pointer);
+        assert_eq!(size_of::<ComponentVtable>(), 16 + 5 * pointer);
+        assert_eq!(size_of::<OperationVtable>(), 16 + 3 * pointer);
         assert_eq!(ABI_VERSION, "0.1.0");
         assert_eq!(WIRE_VERSION, 1);
     }

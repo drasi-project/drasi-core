@@ -131,7 +131,7 @@ async fn run_query() -> Result<()> {
             element: item(2, 2),
         },
         SourceChange::Delete {
-            metadata: item(2, 3).get_metadata().clone(),
+            metadata: item(2, 3).metadata().clone(),
         },
     ];
     for (index, change) in changes.into_iter().enumerate() {
@@ -300,7 +300,7 @@ async fn separately_loaded_query_reuses_host_indexes_after_recreation() -> Resul
     let output = query
         .transform(input(
             SourceChange::Delete {
-                metadata: item(2, 3).get_metadata().clone(),
+                metadata: item(2, 3).metadata().clone(),
             },
             3,
         )?)
@@ -524,7 +524,7 @@ async fn separately_loaded_min_query_reuses_sorted_index() -> Result<()> {
     let output = query
         .transform(input(
             SourceChange::Delete {
-                metadata: item(1, 3).get_metadata().clone(),
+                metadata: item(1, 3).metadata().clone(),
             },
             3,
         )?)

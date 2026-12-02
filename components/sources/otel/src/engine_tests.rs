@@ -82,11 +82,7 @@ fn summary(changes: &[(u64, SourceChange)]) -> Vec<(u64, &'static str, String)> 
                 SourceChange::Delete { .. } => "delete",
                 _ => "other",
             };
-            (
-                *sequence,
-                kind,
-                change.get_reference().element_id.to_string(),
-            )
+            (*sequence, kind, change.reference().element_id.to_string())
         })
         .collect()
 }

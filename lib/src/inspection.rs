@@ -50,13 +50,13 @@ fn classify_component_error(
 /// This module provides all inspection/listing methods for sources, queries, and reactions,
 /// separated from the main server core lifecycle management.
 #[derive(Clone)]
-pub struct InspectionAPI {
+pub struct InspectionApi {
     state_guard: StateGuard,
     config: Arc<RuntimeConfig>,
     runtime: Arc<Runtime>,
 }
 
-impl InspectionAPI {
+impl InspectionApi {
     pub(crate) fn new(
         runtime: Arc<Runtime>,
         state_guard: StateGuard,
@@ -151,7 +151,7 @@ impl InspectionAPI {
     }
 
     /// Get the merged graph schema across all registered sources and queries.
-    pub async fn get_graph_schema(&self) -> crate::error::Result<crate::schema::GraphSchema> {
+    pub async fn graph_schema(&self) -> crate::error::Result<crate::schema::GraphSchema> {
         self.state_guard.require_initialized()?;
         Ok(self.runtime.graph_schema().await?)
     }
@@ -294,7 +294,7 @@ impl InspectionAPI {
         self.runtime
             .query_configuration(id)
             .await
-            .map_err(|error| classify_component_error(error, "query", id, "get_config"))
+            .map_err(|error| classify_component_error(error, "query", id, "config"))
     }
 
     // ============================================================================
@@ -381,12 +381,12 @@ impl InspectionAPI {
     /// ```no_run
     /// # use drasi_lib::DrasiLib;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let config = core.get_current_config().await?;
+    /// let config = core.current_config().await?;
     /// println!("Server has {} queries", config.queries.len());
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_current_config(&self) -> crate::error::Result<DrasiLibConfig> {
+    pub async fn current_config(&self) -> crate::error::Result<DrasiLibConfig> {
         self.state_guard.require_initialized()?;
 
         Ok(DrasiLibConfig {
@@ -496,14 +496,14 @@ impl InspectionAPI {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_source_events().await?;
+    /// let mut events = core.all_source_events().await?;
     /// while let Some(event) = events.next().await {
     ///     println!("{}: {:?}", event.component_id, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_source_events(
+    pub async fn all_source_events(
         &self,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
@@ -523,14 +523,14 @@ impl InspectionAPI {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_query_events().await?;
+    /// let mut events = core.all_query_events().await?;
     /// while let Some(event) = events.next().await {
     ///     println!("{}: {:?}", event.component_id, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_query_events(
+    pub async fn all_query_events(
         &self,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
@@ -550,14 +550,14 @@ impl InspectionAPI {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_reaction_events().await?;
+    /// let mut events = core.all_reaction_events().await?;
     /// while let Some(event) = events.next().await {
     ///     println!("{}: {:?}", event.component_id, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_reaction_events(
+    pub async fn all_reaction_events(
         &self,
     ) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
@@ -577,14 +577,14 @@ impl InspectionAPI {
     /// # use drasi_lib::DrasiLib;
     /// # use futures::StreamExt;
     /// # async fn example(core: &DrasiLib) -> Result<(), Box<dyn std::error::Error>> {
-    /// let mut events = core.get_all_events().await?;
+    /// let mut events = core.all_events().await?;
     /// while let Some(event) = events.next().await {
-    ///     println!("{} ({:?}): {:?}", event.component_id, event.component_type, event.status);
+    ///     println!("{} ({:?}): {:?}", event.component_id, event.semantic_kind, event.status);
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn get_all_events(&self) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
+    pub async fn all_events(&self) -> crate::error::Result<impl Stream<Item = ComponentEvent>> {
         self.state_guard.require_initialized()?;
         Ok(stream::iter(self.runtime.events(None).await))
     }
@@ -1006,13 +1006,13 @@ mod tests {
     }
 
     // ========================================================================
-    // get_current_config
+    // current_config
     // ========================================================================
 
     #[tokio::test]
     async fn get_current_config_returns_snapshot() {
         let core = build_with_source_and_query().await;
-        let config = core.get_current_config().await.unwrap();
+        let config = core.current_config().await.unwrap();
         assert_eq!(config.id, "test");
         assert_eq!(config.queries.len(), 1);
         assert_eq!(
@@ -1035,7 +1035,7 @@ mod tests {
     #[tokio::test]
     async fn get_current_config_empty_queries() {
         let core = build_and_start().await;
-        let config = core.get_current_config().await.unwrap();
+        let config = core.current_config().await.unwrap();
         assert_eq!(config.id, "test");
         assert!(config.queries.is_empty());
     }

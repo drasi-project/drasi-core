@@ -47,8 +47,8 @@ impl ScalarFunction for TrueNowOrLater {
             return Err(FunctionError::invalid_argument_count(&expression.name));
         }
 
-        let anchor_ref = match context.get_anchor_element() {
-            Some(anchor) => anchor.get_reference().clone(),
+        let anchor_ref = match context.anchor_element() {
+            Some(anchor) => anchor.reference().clone(),
             None => {
                 return Ok(VariableValue::Null);
             }
@@ -77,13 +77,13 @@ impl ScalarFunction for TrueNowOrLater {
             _ => return Err(FunctionError::invalid_argument(&expression.name, 1)),
         };
 
-        let group_signature = context.get_input_grouping_hash();
+        let group_signature = context.input_grouping_hash();
 
-        if due_time <= context.get_realtime() {
+        if due_time <= context.realtime() {
             return Ok(VariableValue::Bool(*condition));
         }
 
-        if let SideEffects::Apply = context.get_side_effects() {
+        if let SideEffects::Apply = context.side_effects() {
             match self
                 .future_queue
                 .push(
@@ -91,7 +91,7 @@ impl ScalarFunction for TrueNowOrLater {
                     expression.position_in_query,
                     group_signature,
                     &anchor_ref,
-                    context.get_transaction_time(),
+                    context.transaction_time(),
                     due_time,
                 )
                 .await

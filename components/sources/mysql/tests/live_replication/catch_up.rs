@@ -41,7 +41,7 @@ fn changed(
         SourceTransactionCodec::decode(envelope, settings.transactions)?
             .into_changes()
             .iter()
-            .map(|change| change.get_reference().element_id.to_string())
+            .map(|change| change.reference().element_id.to_string())
             .collect(),
     )
 }
@@ -85,7 +85,7 @@ fn inserted(
             .into_changes()
             .iter()
             .filter_map(|change| match change {
-                SourceChange::Insert { element } => match element.get_properties().get("id") {
+                SourceChange::Insert { element } => match element.properties().get("id") {
                     Some(drasi_core::models::ElementValue::Integer(id)) => Some(*id),
                     _ => None,
                 },

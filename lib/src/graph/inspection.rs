@@ -628,7 +628,7 @@ impl EnvelopeSource for TopologySource {
                         .previous
                         .get(&id)
                         .ok_or_else(|| anyhow::anyhow!("missing topology deletion"))?;
-                    let mut metadata = old.get_metadata().clone();
+                    let mut metadata = old.metadata().clone();
                     metadata.effective_from = effective_from;
                     SourceChange::Delete { metadata }
                 };

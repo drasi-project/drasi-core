@@ -875,7 +875,7 @@ impl SubscriberBootstrapProvider for PausedBootstrap {
                             timestamps
                                 .lock()
                                 .map_err(|_| anyhow::anyhow!("snapshot observations poisoned"))?
-                                .push(change.get_transaction_time());
+                                .push(change.transaction_time());
                         }
                         Result::<_>::Ok(envelope)
                     })
@@ -1068,7 +1068,7 @@ async fn bootstrap_commits_exact_snapshot_before_concurrent_wal() -> Result<()> 
         .context("snapshot timestamps")?;
     let earliest_live = changes
         .iter()
-        .map(|change| change.get_transaction_time())
+        .map(|change| change.transaction_time())
         .min()
         .context("live transaction timestamp")?;
     assert!(

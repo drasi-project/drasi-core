@@ -74,10 +74,10 @@ impl ElementIndex for CachedElementIndex {
             .await?;
 
         let mut element_cache = self.element_cache.write().await;
-        element_cache.put(element.get_reference().clone(), Arc::new(element.clone()));
+        element_cache.put(element.reference().clone(), Arc::new(element.clone()));
 
         let mut slot_cache = self.slot_cache.write().await;
-        slot_cache.remove(element.get_reference());
+        slot_cache.remove(element.reference());
 
         let mut inbound_cache = self.inbound_cache.write().await;
         inbound_cache.purge();
@@ -181,7 +181,7 @@ impl ElementIndex for CachedElementIndex {
                     while let Some(element) = element_stream.next().await {
                         match element {
                             Ok(element) => {
-                                elements.push(element.get_reference().clone());
+                                elements.push(element.reference().clone());
                                 yield Ok(element);
                             },
                             Err(err) => {
@@ -233,7 +233,7 @@ impl ElementIndex for CachedElementIndex {
                     while let Some(element) = element_stream.next().await {
                         match element {
                             Ok(element) => {
-                                elements.push(element.get_reference().clone());
+                                elements.push(element.reference().clone());
                                 yield Ok(element);
                             },
                             Err(err) => {

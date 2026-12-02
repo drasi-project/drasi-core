@@ -944,7 +944,7 @@ mod durable {
         async fn commit(&self) -> std::result::Result<(), IndexError> {
             self.0.commit().await?;
             if self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == self.2 {
-                Err(IndexError::IOError)
+                Err(IndexError::IoError)
             } else {
                 Ok(())
             }
@@ -1140,7 +1140,7 @@ mod durable {
 
         fn fail(&self, fault: Fault) -> Result<(), IndexError> {
             if self.take(fault) {
-                Err(IndexError::IOError)
+                Err(IndexError::IoError)
             } else {
                 Ok(())
             }
@@ -1248,7 +1248,7 @@ mod durable {
                 .fail_rollback
                 .swap(false, std::sync::atomic::Ordering::AcqRel)
             {
-                return Err(IndexError::IOError);
+                return Err(IndexError::IoError);
             }
             self.original.indexes().session_control.rollback()
         }

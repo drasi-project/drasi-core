@@ -32,7 +32,7 @@ impl ScalarFunction for ClockProbe {
         _: Vec<VariableValue>,
     ) -> Result<VariableValue, FunctionError> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(VariableValue::Integer(context.get_realtime().into()))
+        Ok(VariableValue::Integer(context.realtime().into()))
     }
 }
 

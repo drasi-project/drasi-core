@@ -62,7 +62,7 @@ async fn collect(provider: &SqliteBootstrapProvider) -> Result<Vec<SourceChange>
 }
 
 fn label(change: &SourceChange) -> String {
-    node(change).get_metadata().labels[0].to_string()
+    node(change).metadata().labels[0].to_string()
 }
 
 #[test]
@@ -154,14 +154,14 @@ async fn file_snapshots_filter_tables_preserve_types_and_typed_keys() -> Result<
     assert_eq!(rows, expected);
     let identities: Vec<_> = changes
         .iter()
-        .map(|change| &node(change).get_metadata().reference)
+        .map(|change| &node(change).metadata().reference)
         .collect();
     assert_ne!(
         identities[0], identities[1],
         "BLOB and TEXT keys cannot collide"
     );
     for change in &changes {
-        let metadata = node(change).get_metadata();
+        let metadata = node(change).metadata();
         assert_eq!(metadata.reference.namespace.as_ref(), SOURCE_ID);
         assert!(metadata.reference.element_id.starts_with("sqlite:v1:"));
         assert_eq!(&*metadata.labels, [Arc::<str>::from("items")]);
@@ -200,7 +200,7 @@ async fn explicit_keys_and_shadowed_physical_rowids_use_the_shared_mapper() -> R
         .find(|change| properties(change)["value"] == "one")
         .context("custom row")?;
     assert_eq!(
-        node(custom).get_metadata().reference.element_id.as_ref(),
+        node(custom).metadata().reference.element_id.as_ref(),
         "sqlite:v1:[\"items\",{\"code\":[\"text\",\"custom:key\"]}]"
     );
     let keyless = changes
@@ -208,7 +208,7 @@ async fn explicit_keys_and_shadowed_physical_rowids_use_the_shared_mapper() -> R
         .find(|change| properties(change)["value"] == "two")
         .context("keyless row")?;
     assert_eq!(
-        node(keyless).get_metadata().reference.element_id.as_ref(),
+        node(keyless).metadata().reference.element_id.as_ref(),
         "sqlite:rowid:v1:[\"keyless\",-7]"
     );
     assert_eq!(

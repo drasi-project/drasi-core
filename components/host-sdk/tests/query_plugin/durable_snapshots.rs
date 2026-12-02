@@ -93,7 +93,7 @@ async fn indexed_snapshot_exit_child() -> Result<()> {
     let output = query
         .transform(input(
             SourceChange::Delete {
-                metadata: node(2, json!(2), 3).get_metadata().clone(),
+                metadata: node(2, json!(2), 3).metadata().clone(),
             },
             3,
         )?)

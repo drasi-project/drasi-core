@@ -35,7 +35,7 @@ impl DrasiLib {
     /// replacement, lifecycle changes and output resets.
     ///
     /// These values do not prove delivery or completion of scheduled work.
-    pub fn get_query_progress_metrics(
+    pub fn query_progress_metrics(
         &self,
     ) -> Result<Vec<crate::metrics::QueryProgressMetricsSnapshot>> {
         self.state_guard.require_initialized()?;
@@ -45,7 +45,7 @@ impl DrasiLib {
                 crate::DrasiError::operation_failed(
                     "instance",
                     crate::error::OperationSubject::Instance(self.config.id.clone()),
-                    "get_query_progress_metrics",
+                    "query_progress_metrics",
                     error.to_string(),
                 )
                 .with_cause(error)

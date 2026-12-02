@@ -344,7 +344,7 @@ async fn discovery() {
             None
         );
     }
-    let graph = bounded(core.get_graph_schema()).await.unwrap();
+    let graph = bounded(core.graph_schema()).await.unwrap();
     assert!(graph.nodes["Plugin"].sources.contains(
         &drasi_core_types::ComponentId::try_new("00000000-0000-0000-0000-0000000001d2")
             .expect("fixture UUID")
@@ -366,7 +366,7 @@ async fn discovery() {
     .unwrap_err()
     .downcast_ref::<SchemaReadFailure>()
     .is_some());
-    assert!(bounded(core.get_graph_schema())
+    assert!(bounded(core.graph_schema())
         .await
         .unwrap_err()
         .downcast_ref::<SchemaReadFailure>()
@@ -546,7 +546,7 @@ async fn aggregate_fences_earlier_reads() {
     .await;
     let read = tokio::spawn({
         let core = fixture.core.clone();
-        async move { core.get_graph_schema().await }
+        async move { core.graph_schema().await }
     });
     bounded(probe.entered.notified()).await;
     assert_eq!(fixture.probe.calls.load(Ordering::Acquire), 1);
@@ -1072,7 +1072,7 @@ async fn fresh_schema_reads_join_real_deferred_construction() {
             let public = core.get_source_schema_by_name(&name);
             let manager = core.source_manager();
             let managed = manager.get_source_schema_by_name(&name);
-            let aggregate = core.get_graph_schema();
+            let aggregate = core.graph_schema();
             tokio::pin!(public, managed, aggregate);
             let early_public = match futures::poll!(&mut public) {
                 std::task::Poll::Ready(result) => Some(result),
@@ -1560,7 +1560,7 @@ async fn graph_schema_merges_source_and_query_context() {
         .await
         .unwrap();
 
-    let schema = bounded(core.get_graph_schema()).await.unwrap();
+    let schema = bounded(core.graph_schema()).await.unwrap();
     let sensor = &schema.nodes["Sensor"];
     assert!(sensor.sources.contains(source.id()));
     assert!(sensor.queried_by.contains(query.id()));

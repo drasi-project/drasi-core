@@ -78,7 +78,7 @@ async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> 
             );
             let first = changes(next(&mut source).await?, kind)?;
             assert!(matches!(&first[..], [SourceChange::Insert { .. }]));
-            let identity = first[0].get_reference().clone();
+            let identity = first[0].reference().clone();
             assert_eq!(
                 client
                     .get(format!("{base}/api/tables/items/1"))
@@ -98,7 +98,7 @@ async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> 
                 StatusCode::OK
             );
             assert!(matches!(&changes(next(&mut source).await?, kind)?[..],
-                [SourceChange::Update { element, .. }] if element.get_reference() == &identity));
+                [SourceChange::Update { element, .. }] if element.reference() == &identity));
             assert_eq!(
                 client
                     .delete(format!("{base}/api/tables/items/1"))
@@ -167,7 +167,7 @@ async fn rest_crud_batches_and_rowids_use_the_source_connection() -> Result<()> 
                 StatusCode::OK
             );
             assert!(changes(next(&mut source).await?, kind)?[0]
-                .get_reference()
+                .reference()
                 .element_id
                 .starts_with("sqlite:rowid:v1:"));
             assert_eq!(

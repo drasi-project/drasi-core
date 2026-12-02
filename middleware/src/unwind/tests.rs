@@ -888,7 +888,7 @@ mod canonical_mutation {
                 SourceChange::Update {
                     element,
                     removed_properties,
-                } if element.get_reference().element_id.as_ref() == CHILD => {
+                } if element.reference().element_id.as_ref() == CHILD => {
                     Some(removed_properties.clone())
                 }
                 _ => None,
@@ -916,7 +916,7 @@ mod canonical_mutation {
         assert!(result.iter().any(|change| matches!(
             change,
             SourceChange::Replace { element }
-                if element.get_reference().element_id.as_ref()
+                if element.reference().element_id.as_ref()
                     == "$unwind-$.status.containerStatuses[*]-p1-c2"
         )));
         assert_eq!(result.last(), Some(&SourceChange::replace(replacement)));

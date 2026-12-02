@@ -114,7 +114,7 @@ impl ScalarFunction for PreviousDistinctValue {
                 }
             };
 
-        match context.get_side_effects() {
+        match context.side_effects() {
             SideEffects::Apply => {
                 if current_value != before_value {
                     prev_unique = before_value;

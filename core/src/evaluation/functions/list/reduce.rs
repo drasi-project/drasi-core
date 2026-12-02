@@ -75,7 +75,7 @@ impl LazyScalarFunction for Reduce {
         let mut query_variables = context.clone_variables(); //Retrieve the query variables from the global context
         query_variables.insert(accumulator_name.to_string().into(), accumulator);
 
-        let context = ExpressionEvaluationContext::new(&query_variables, context.get_clock());
+        let context = ExpressionEvaluationContext::new(&query_variables, context.clock());
         let result = match self
             .evaluator
             .reduce_iterator_expression(&context, iterator, accumulator_name)

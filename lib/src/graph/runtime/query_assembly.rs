@@ -785,7 +785,7 @@ impl Runtime {
                     "query": config.query,
                     "language": match config.query_language {
                         crate::config::QueryLanguage::Cypher => "cypher",
-                        crate::config::QueryLanguage::GQL => "gql",
+                        crate::config::QueryLanguage::Gql => "gql",
                     },
                     "stream": format!("{}/out", config.id),
                     "outbox_capacity": config.outbox_capacity.clamp(1, 1_000_000),

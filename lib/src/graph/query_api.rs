@@ -330,7 +330,7 @@ impl QueryApi {
             query: config.query.clone(),
             language: match config.query_language {
                 crate::config::QueryLanguage::Cypher => super::GraphQueryLanguage::Cypher,
-                crate::config::QueryLanguage::GQL => super::GraphQueryLanguage::Gql,
+                crate::config::QueryLanguage::Gql => super::GraphQueryLanguage::Gql,
             },
             output_stream: description.output_stream.clone(),
             outbox_capacity: description.outbox_capacity,

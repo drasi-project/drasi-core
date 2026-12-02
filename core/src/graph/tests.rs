@@ -158,7 +158,7 @@ mod observation_tests {
                 return std::future::pending().await;
             }
             if self.fail {
-                Err(IndexError::IOError)
+                Err(IndexError::IoError)
             } else {
                 Ok(())
             }
@@ -485,7 +485,7 @@ async fn rollback_failure_retains_both_errors_and_fences_the_query() {
         }
 
         fn rollback(&self) -> std::result::Result<(), IndexError> {
-            Err(IndexError::IOError)
+            Err(IndexError::IoError)
         }
     }
 
@@ -513,7 +513,7 @@ async fn rollback_failure_retains_both_errors_and_fences_the_query() {
         *failure,
         QueryExecutionError::Index(IndexError::CorruptedData)
     ));
-    assert_eq!(rollback, IndexError::IOError);
+    assert_eq!(rollback, IndexError::IoError);
     assert!(query.recovery_required());
 }
 
@@ -814,11 +814,11 @@ async fn resource_transaction_rolls_back_before_an_atomic_retry_without_an_evalu
     let session = Arc::new(RecordingSession::default());
     let transaction = Transaction::try_new(transaction_resources(session.clone())).unwrap();
     let result: Result<()> = transaction
-        .run(async { Err(IndexError::IOError.into()) })
+        .run(async { Err(IndexError::IoError.into()) })
         .await;
     assert!(matches!(
         result,
-        Err(QueryExecutionError::Index(IndexError::IOError))
+        Err(QueryExecutionError::Index(IndexError::IoError))
     ));
     assert!(!transaction.recovery_required());
     assert_eq!(transaction.run(async { Ok(42) }).await.unwrap(), 42);
@@ -1026,7 +1026,7 @@ async fn transaction_group_atomic_rejection_does_not_fence_healthy_members() {
     let processor = Transaction::try_new(group.processor_indexes().unwrap()).unwrap();
     let journal = group.journal_transaction("output").unwrap();
     let result: Result<()> = processor
-        .run(async { Err(IndexError::IOError.into()) })
+        .run(async { Err(IndexError::IoError.into()) })
         .await;
     assert!(result.is_err());
     assert!(!group.recovery_required());
@@ -1122,7 +1122,7 @@ impl TransactionGroupMutation for GroupMutationProbe {
         context.require_member(&target).map_err(IndexError::other)?;
         self.session.0.lock().unwrap().push("stage");
         if matches!(self.mode, GroupMutationMode::Reject) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         if matches!(self.mode, GroupMutationMode::PauseStaging) {
             self.gate.entered.notify_one();
@@ -1133,7 +1133,7 @@ impl TransactionGroupMutation for GroupMutationProbe {
 
     async fn committed(&mut self) -> std::result::Result<(), IndexError> {
         if matches!(self.mode, GroupMutationMode::FailCompletion) {
-            return Err(IndexError::IOError);
+            return Err(IndexError::IoError);
         }
         if matches!(self.mode, GroupMutationMode::PauseCompletion) {
             self.gate.entered.notify_one();

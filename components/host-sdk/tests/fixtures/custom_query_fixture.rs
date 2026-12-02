@@ -46,7 +46,7 @@ impl Marker {
                 "injected middleware failure".into(),
             ));
         }
-        let previous = index.get_element(&element.get_metadata().reference).await?;
+        let previous = index.get_element(&element.metadata().reference).await?;
         let count = match previous.as_deref() {
             Some(Element::Node { properties, .. } | Element::Relation { properties, .. }) => {
                 match properties.get("visits") {

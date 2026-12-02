@@ -41,7 +41,7 @@ use std::{error::Error, fmt::Display};
 
 #[derive(Debug)]
 pub enum IndexError {
-    IOError,
+    IoError,
     NotSupported,
     /// A temporal read was attempted on an index whose archive is not enabled.
     ArchiveNotEnabled,
@@ -54,7 +54,7 @@ pub enum IndexError {
 impl PartialEq for IndexError {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (IndexError::IOError, IndexError::IOError) => true,
+            (IndexError::IoError, IndexError::IoError) => true,
             (IndexError::NotSupported, IndexError::NotSupported) => true,
             (IndexError::ArchiveNotEnabled, IndexError::ArchiveNotEnabled) => true,
             (IndexError::CorruptedData, IndexError::CorruptedData) => true,

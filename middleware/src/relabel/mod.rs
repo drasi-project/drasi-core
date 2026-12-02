@@ -43,7 +43,7 @@ impl RelabelMiddleware {
     }
 
     fn relabel_element(&self, element: Element) -> Element {
-        let metadata = element.get_metadata();
+        let metadata = element.metadata();
         let new_labels: Vec<Arc<str>> = metadata
             .labels
             .iter()

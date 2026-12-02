@@ -42,7 +42,7 @@ impl Live {
     pub(crate) fn selects(&self, element: &Element) -> bool {
         self.config.labels.is_empty()
             || element
-                .get_metadata()
+                .metadata()
                 .labels
                 .iter()
                 .any(|label| self.config.labels.iter().any(|wanted| **wanted == **label))
@@ -51,7 +51,7 @@ impl Live {
     /// Evaluates the policy for one retained input. Errors are returned only
     /// when `onError` is `fail`; otherwise they become error decisions.
     pub(crate) fn decide(&self, element: &Element, effective_from: u64) -> Result<Element> {
-        let reference = element.get_reference();
+        let reference = element.reference();
         let document = element_document(element);
         let (input, outcome) = match self.templates.input.resolve(&document) {
             Some(input) => {
@@ -86,7 +86,7 @@ impl Live {
         let mut properties = ElementPropertyMap::new();
         if self.config.copy_input_properties {
             for (name, value) in element
-                .get_properties()
+                .properties()
                 .map_iter(|name, value| (name, value))
                 .filter(|(name, _)| !RESERVED.contains(&&***name))
             {
@@ -137,12 +137,12 @@ fn reference_document(reference: &ElementReference) -> Value {
 
 /// The document `input` selectors read. Date-times become ISO-8601 strings.
 pub(crate) fn element_document(element: &Element) -> Value {
-    let metadata = element.get_metadata();
+    let metadata = element.metadata();
     let mut document = json!({
         "id": &*metadata.reference.element_id,
         "namespace": &*metadata.reference.namespace,
         "labels": metadata.labels.iter().map(|label| &**label).collect::<Vec<_>>(),
-        "properties": properties_json(element.get_properties()),
+        "properties": properties_json(element.properties()),
     });
     let members = document.as_object_mut().expect("object literal");
     match element {

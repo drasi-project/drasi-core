@@ -88,7 +88,7 @@ fn a_first_observation_inserts_and_a_later_one_updates() {
     assert_eq!(state.count(ElementCategory::Service), 1);
     assert_eq!(state.len(), 1);
     // Changes carry the component namespace.
-    assert_eq!(first[0].get_reference().namespace.as_ref(), NS);
+    assert_eq!(first[0].reference().namespace.as_ref(), NS);
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn services_are_stamped_registered_at_only_on_insert() {
     ));
     let registered = |change: &SourceChange| match change {
         SourceChange::Insert { element } | SourceChange::Update { element, .. } => {
-            element.get_properties().get("registeredAt").cloned()
+            element.properties().get("registeredAt").cloned()
         }
         _ => None,
     };
@@ -267,7 +267,7 @@ fn ttls_expire_from_receipt_and_refreshing_postpones_them() {
     assert_eq!(due.len(), 1);
     assert_eq!(
         delete_change(NS, &due[0], 6_000)
-            .get_reference()
+            .reference()
             .element_id
             .as_ref(),
         "log:b"

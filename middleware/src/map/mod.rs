@@ -133,7 +133,7 @@ impl Map {
         let metadata = match &source_change {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
-            | SourceChange::Update { element, .. } => element.get_metadata(),
+            | SourceChange::Update { element, .. } => element.metadata(),
             SourceChange::Delete { metadata } => metadata,
             SourceChange::Future { .. } => return Ok(vec![source_change]),
         };
@@ -304,7 +304,7 @@ impl Map {
                         }),
                         MapOperation::Update => results.push(SourceChange::update(new_element)),
                         MapOperation::Delete => results.push(SourceChange::Delete {
-                            metadata: new_element.get_metadata().clone(),
+                            metadata: new_element.metadata().clone(),
                         }),
                     }
                 }

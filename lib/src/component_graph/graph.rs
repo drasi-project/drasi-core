@@ -68,7 +68,7 @@ impl ComponentGraphView {
         Ok(self.runtime()?.component_events(id).await)
     }
 
-    pub async fn get_all_events(&self) -> anyhow::Result<Vec<ComponentEvent>> {
+    pub async fn all_events(&self) -> anyhow::Result<Vec<ComponentEvent>> {
         Ok(self.runtime()?.events(None).await)
     }
 

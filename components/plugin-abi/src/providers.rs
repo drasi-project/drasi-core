@@ -87,7 +87,7 @@ impl crate::Extension for PluginProvidersV1 {
 #[repr(C)]
 pub struct ProviderHandle {
     pub state: *mut c_void,
-    pub vtable: *const ProviderVTable,
+    pub vtable: *const ProviderVtable,
 }
 impl ProviderHandle {
     pub const fn null() -> Self {
@@ -100,7 +100,7 @@ impl ProviderHandle {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct ProviderVTable {
+pub struct ProviderVtable {
     pub header: Header,
     /// Final reference release. The owner first awaits CLOSE if OPEN ran.
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -123,10 +123,10 @@ mod tests {
         assert_eq!(offset_of!(PluginProvidersV1, factories), 24);
         assert_eq!(offset_of!(PluginProvidersV1, create), 24 + 2 * p);
         assert_eq!(size_of::<ProviderHandle>(), 2 * p);
-        assert_eq!(size_of::<ProviderVTable>(), 16 + 2 * p);
-        assert_eq!(offset_of!(ProviderVTable, begin), 16 + p);
-        Header::new::<ProviderVTable>()
-            .validate::<ProviderVTable>()
+        assert_eq!(size_of::<ProviderVtable>(), 16 + 2 * p);
+        assert_eq!(offset_of!(ProviderVtable, begin), 16 + p);
+        Header::new::<ProviderVtable>()
+            .validate::<ProviderVtable>()
             .unwrap();
         assert_eq!(crate::ABI_VERSION, "0.1.0");
     }

@@ -190,12 +190,12 @@ impl Capture {
         match (old, new) {
             (None, Some(element)) => self.push(SourceChange::Insert { element })?,
             (Some(before), None) => self.push(SourceChange::Delete {
-                metadata: before.get_metadata().clone(),
+                metadata: before.metadata().clone(),
             })?,
             (Some(before), Some(after)) => {
-                if before.get_reference() != after.get_reference() {
+                if before.reference() != after.reference() {
                     self.push(SourceChange::Delete {
-                        metadata: before.get_metadata().clone(),
+                        metadata: before.metadata().clone(),
                     })?;
                     self.push(SourceChange::Insert { element: after })?;
                 } else {

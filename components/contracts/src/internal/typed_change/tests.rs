@@ -1082,7 +1082,7 @@ fn all_noop_query_results_do_not_create_an_envelope() {
 #[test]
 fn returned_elements_project_to_element_json_not_debug_text() {
     let node = element(ElementPropertyMap::from(json!({ "name": "Alice" })), 1_000);
-    let metadata = node.get_metadata().clone();
+    let metadata = node.metadata().clone();
     let reference = metadata.reference.clone();
     let json = query_variables_to_json(&variables(&[
         ("n", VariableValue::Element(Arc::new(node))),

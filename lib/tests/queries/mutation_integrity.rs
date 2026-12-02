@@ -351,13 +351,13 @@ async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
                     metadata: metadata("a", "one", 30),
                 }],
                 Some(&transaction),
-                |_| async { Err(IndexError::IOError) },
+                |_| async { Err(IndexError::IoError) },
             )
             .await
             .unwrap_err();
         assert!(matches!(
             failure,
-            QueryExecutionError::Index(IndexError::IOError)
+            QueryExecutionError::Index(IndexError::IoError)
         ));
         query.shutdown().await.unwrap();
     }
@@ -384,13 +384,13 @@ async fn deletion_and_recreation_frontiers_share_the_real_index_transaction() {
                     element: node("a", "one", 40, 4),
                 }],
                 Some(&transaction),
-                |_| async { Err(IndexError::IOError) },
+                |_| async { Err(IndexError::IoError) },
             )
             .await
             .unwrap_err();
         assert!(matches!(
             failure,
-            QueryExecutionError::Index(IndexError::IOError)
+            QueryExecutionError::Index(IndexError::IoError)
         ));
         query.shutdown().await.unwrap();
     }

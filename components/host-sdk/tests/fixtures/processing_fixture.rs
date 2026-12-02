@@ -140,12 +140,12 @@ impl sdk::PluginTransformer for Transformer {
             .run(move |context| async move {
                 context.set_element(&element, &[0]).await?;
                 anyhow::ensure!(
-                    context.get_element(element.get_reference()).await? == Some(element.clone()),
+                    context.get_element(element.reference()).await? == Some(element.clone()),
                     "read-your-writes was not preserved"
                 );
                 anyhow::ensure!(
                     context
-                        .get_slot_element(0, element.get_reference())
+                        .get_slot_element(0, element.reference())
                         .await?
                         .is_some(),
                     "slot membership was not preserved"
