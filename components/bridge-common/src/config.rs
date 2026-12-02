@@ -3,6 +3,7 @@
 
 use std::{num::NonZeroUsize, path::Component, sync::Arc, time::Duration};
 
+use drasi_contracts::reconnect::BackoffPolicy;
 use drasi_contracts::{
     BinaryEnvelopeCodec, ComponentDescriptor, ComponentId, ComponentRole, GraphChangeCodec,
     PipeCapability, PipeRequirements, PortDescriptor, PortDirection, PortId, Schema,
@@ -182,9 +183,19 @@ pub struct Limits {
     pub max_annotations: usize,
     pub queue_capacity: usize,
     pub timeout_ms: u64,
+    /// Sender attempts per input, including the first.
     pub retry_attempts: usize,
+    /// Ceiling of the sender's first retry delay; it doubles per retry, with
+    /// equal jitter, up to [`MAX_RETRY_DELAY`].
     pub retry_delay_ms: u64,
+    /// Total time from the sender's first attempt after which no retry starts.
+    pub retry_budget_ms: u64,
 }
+
+/// Largest delay ceiling between the sender's attempts.
+pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(5);
+/// Upper bound on `retryBudgetMs`.
+pub const MAX_RETRY_BUDGET_MS: u64 = 3_600_000;
 
 impl Default for Limits {
     fn default() -> Self {
@@ -199,6 +210,7 @@ impl Default for Limits {
             timeout_ms: 5_000,
             retry_attempts: 3,
             retry_delay_ms: 50,
+            retry_budget_ms: 120_000,
         }
     }
 }
@@ -216,6 +228,7 @@ impl Limits {
             || !(1..=60_000).contains(&self.timeout_ms)
             || !(1..=16).contains(&self.retry_attempts)
             || self.retry_delay_ms > 5_000
+            || !(1..=MAX_RETRY_BUDGET_MS).contains(&self.retry_budget_ms)
         {
             return Err(BridgeError::invalid(
                 "bridge limits exceed supported bounds",
@@ -226,6 +239,20 @@ impl Limits {
 
     pub fn timeout(&self) -> Duration {
         Duration::from_millis(self.timeout_ms)
+    }
+
+    /// The sender's retry pacing: the shared backoff
+    /// (`drasi_contracts::reconnect`) from `retryDelayMs`, bounded by
+    /// `retryAttempts` and `retryBudgetMs`.
+    pub fn retry_policy(&self) -> BackoffPolicy {
+        BackoffPolicy {
+            initial: Duration::from_millis(self.retry_delay_ms),
+            max: MAX_RETRY_DELAY,
+            budget: Duration::from_millis(self.retry_budget_ms),
+            max_attempts: Some(
+                u32::try_from(self.retry_attempts.saturating_sub(1)).unwrap_or(u32::MAX),
+            ),
+        }
     }
 
     pub(crate) fn envelope_limit(&self) -> NonZeroUsize {

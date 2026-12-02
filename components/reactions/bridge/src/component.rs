@@ -221,14 +221,17 @@ impl PluginSink for BridgeSink {
             &self.codec,
             &bytes,
         )?;
-        let mut last_error = BridgeError::new(ErrorCode::Closed, "bridge has not connected");
-        for attempt in 0..self.config.limits.retry_attempts {
+        // Dropping this future (an aborting Stop or the host's deadline)
+        // ends a retry wait at once; a draining Stop waits at most for the
+        // rest of the retry budget.
+        let mut retry = self.config.limits.retry_policy().start();
+        loop {
             let (Some(state), Some(client)) = (self.state.as_ref(), self.client.as_mut()) else {
                 anyhow::bail!("bridge sink is not started");
             };
             let expected = state.session().cloned();
             let welcome = client.connect(expected.as_ref()).await;
-            let result: drasi_bridge_common::Result<()> = match welcome {
+            let error = match welcome {
                 Ok(welcome) => {
                     self.check_receiver_state(&welcome)?;
                     let (Some(state), Some(client)) = (self.state.as_mut(), self.client.as_mut())
@@ -259,31 +262,20 @@ impl PluginSink for BridgeSink {
                             state.complete(receipt).await?;
                             return Ok(());
                         }
-                        Err(error) => Err(error),
+                        Err(error) => error,
                     }
                 }
-                Err(error) => Err(error),
+                Err(error) => error,
             };
-            if let Err(error) = result {
-                let retryable = error.retryable();
-                last_error = error;
-                // Unknown/partial I/O can only reconnect with the saved mapping.
-                // Even Busy reopens, fencing any delayed old-connection bytes.
-                if let Some(client) = self.client.as_mut() {
-                    client.invalidate().await;
-                }
-                if !retryable {
-                    return Err(delivery_failure(last_error));
-                }
+            // Unknown/partial I/O can only reconnect with the saved mapping.
+            // Even Busy reopens, fencing any delayed old-connection bytes.
+            if let Some(client) = self.client.as_mut() {
+                client.invalidate().await;
             }
-            if attempt + 1 < self.config.limits.retry_attempts {
-                tokio::time::sleep(std::time::Duration::from_millis(
-                    self.config.limits.retry_delay_ms,
-                ))
-                .await;
+            if !error.retryable() || !retry.wait().await {
+                return Err(delivery_failure(error));
             }
         }
-        Err(delivery_failure(last_error))
     }
 }
 
