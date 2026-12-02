@@ -55,26 +55,6 @@ pub fn role_category(role: ResourceRole) -> Option<ProviderCategory> {
     }
 }
 
-/// Read the providers extension table of a library.
-pub(super) unsafe fn read_table(
-    entry: Option<*const PluginProvidersV1>,
-) -> anyhow::Result<Option<PluginProvidersV1>> {
-    entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::providers::VERSION
-                    && table.reserved == 0
-                    && table.factories.is_some()
-                    && table.validate.is_some()
-                    && table.create.is_some(),
-                "incompatible or incomplete providers extension"
-            );
-            Ok(table)
-        })
-        .transpose()
-}
-
 /// The validated provider factories a loaded library publishes.
 pub(super) fn read_factories(
     table: PluginProvidersV1,
@@ -667,8 +647,16 @@ mod tests {
             validate: Some(validate),
             create: Some(create),
         };
-        assert!(unsafe { read_table(None) }.unwrap().is_none());
-        assert!(unsafe { read_table(Some(&valid)) }.unwrap().is_some());
+        assert!(
+            unsafe { super::super::loader::read_extension::<PluginProvidersV1>(None) }
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            unsafe { super::super::loader::read_extension(Some(&valid)) }
+                .unwrap()
+                .is_some()
+        );
         for fault in 0..6 {
             let mut invalid = valid;
             match fault {
@@ -679,7 +667,10 @@ mod tests {
                 4 => invalid.validate = None,
                 _ => invalid.create = None,
             }
-            assert!(unsafe { read_table(Some(&invalid)) }.is_err(), "{fault}");
+            assert!(
+                unsafe { super::super::loader::read_extension(Some(&invalid)) }.is_err(),
+                "{fault}"
+            );
         }
     }
 

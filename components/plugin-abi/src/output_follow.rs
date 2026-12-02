@@ -13,8 +13,6 @@
 use crate::*;
 
 pub const VERSION: u32 = 2;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_output_follow_v2\0";
-pub type OutputFollowFn = unsafe extern "C" fn() -> *const PluginOutputFollowV2;
 
 /// Leases that may exist at once across one component's providers.
 pub const MAX_LEASES: usize = 16;
@@ -34,6 +32,13 @@ pub struct PluginOutputFollowV2 {
     pub open: Option<
         unsafe extern "C" fn(*mut c_void, BorrowedBytes, *mut OutputFollowProviderHandle) -> Status,
     >,
+}
+
+impl crate::Extension for PluginOutputFollowV2 {
+    const NAME: &'static str = "output-follow";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION && self.reserved == 0 && self.open.is_some()
+    }
 }
 
 #[repr(C)]

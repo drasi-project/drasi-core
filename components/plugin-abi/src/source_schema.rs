@@ -7,9 +7,7 @@
 use crate::*;
 
 pub const VERSION: u32 = 1;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_source_schema_v1\0";
 pub const MAX_SCHEMA_BYTES: usize = 1024 * 1024;
-pub type SourceSchemaFn = unsafe extern "C" fn() -> *const PluginSourceSchemaV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -22,6 +20,16 @@ pub struct PluginSourceSchemaV1 {
     /// Returns bounded MessagePack Option<SourceSchema>. Lifecycle changes fence
     /// the result; unsupported and retired reads are explicit errors.
     pub begin: Option<unsafe extern "C" fn(*mut c_void, *mut OperationHandle) -> Status>,
+}
+
+impl crate::Extension for PluginSourceSchemaV1 {
+    const NAME: &'static str = "source-schema";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.reserved == 0
+            && self.supported.is_some()
+            && self.begin.is_some()
+    }
 }
 
 #[cfg(test)]

@@ -11,8 +11,6 @@
 use crate::*;
 
 pub const VERSION: u32 = 2;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_output_reads_v2\0";
-pub type OutputReadsFn = unsafe extern "C" fn() -> *const PluginOutputReadsV2;
 
 /// One encoded reply or transfer page. Transfers do not impose this limit on
 /// the complete snapshot/history, but every individual record/envelope must fit.
@@ -45,6 +43,13 @@ pub struct PluginOutputReadsV2 {
     pub open: Option<
         unsafe extern "C" fn(*mut c_void, BorrowedBytes, u32, *mut OutputReadHandle) -> Status,
     >,
+}
+
+impl crate::Extension for PluginOutputReadsV2 {
+    const NAME: &'static str = "output-reads";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION && self.reserved == 0 && self.open.is_some()
+    }
 }
 
 #[repr(C)]

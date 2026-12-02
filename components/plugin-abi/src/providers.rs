@@ -25,11 +25,9 @@
 use crate::{BorrowedBytes, Header, OperationHandle, Reply, Status};
 use std::{ffi::c_void, ptr};
 
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_providers_v1\0";
 pub const VERSION: u32 = 1;
 /// Upper bound of a MessagePack creation request (resolved configuration).
 pub const MAX_CREATE_BYTES: usize = crate::MAX_METADATA_BYTES;
-pub type ProvidersFn = unsafe extern "C" fn() -> *const PluginProvidersV1;
 
 /// Provider categories that cross this extension.
 pub mod category {
@@ -73,6 +71,17 @@ pub struct PluginProvidersV1 {
     pub create: Option<
         unsafe extern "C" fn(*mut c_void, u32, BorrowedBytes, *mut ProviderHandle) -> Status,
     >,
+}
+
+impl crate::Extension for PluginProvidersV1 {
+    const NAME: &'static str = "providers";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.reserved == 0
+            && self.factories.is_some()
+            && self.validate.is_some()
+            && self.create.is_some()
+    }
 }
 
 #[repr(C)]

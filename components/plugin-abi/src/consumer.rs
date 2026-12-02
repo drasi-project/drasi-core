@@ -7,12 +7,10 @@
 
 use super::*;
 
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_consumer_v1\0";
 pub const VERSION: u32 = 1;
 pub const BEGIN_BATCH: u32 = 1;
 pub const HANDLE: u32 = 2;
 pub const MAX_CONTROL_BYTES: usize = 4096;
-pub type ConsumerFn = unsafe extern "C" fn() -> *const PluginConsumerV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -33,6 +31,17 @@ pub struct PluginConsumerV1 {
     /// Revokes only the named batch. Returns BUSY while an operation is active.
     /// Dropping a batch does not acknowledge input.
     pub end_batch: Option<unsafe extern "C" fn(*mut c_void, u64) -> Status>,
+}
+
+impl crate::Extension for PluginConsumerV1 {
+    const NAME: &'static str = "consumer";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.reserved == 0
+            && self.inspect.is_some()
+            && self.begin.is_some()
+            && self.end_batch.is_some()
+    }
 }
 
 #[cfg(test)]

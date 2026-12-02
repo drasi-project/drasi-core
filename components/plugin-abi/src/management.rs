@@ -19,8 +19,6 @@
 use crate::*;
 
 pub const VERSION: u32 = 1;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_management_v1\0";
-pub type ManagementFn = unsafe extern "C" fn() -> *const PluginManagementV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -34,6 +32,16 @@ pub struct PluginManagementV1 {
     /// operation handle; on failure it remains null.
     pub apply:
         Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes, *mut OperationHandle) -> Status>,
+}
+
+impl crate::Extension for PluginManagementV1 {
+    const NAME: &'static str = "management";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.reserved == 0
+            && self.assess.is_some()
+            && self.apply.is_some()
+    }
 }
 
 #[cfg(test)]

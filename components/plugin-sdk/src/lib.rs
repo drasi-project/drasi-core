@@ -154,187 +154,7 @@ macro_rules! export_computation_plugin {
             }))
             .unwrap_or(std::ptr::null())
         }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_configuration_v1(
-        ) -> *const $crate::abi::configuration::ConfigurationMetadataV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.configuration(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_info_v1(
-        ) -> *const $crate::abi::info::PluginInfoV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.info(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_telemetry_v1(
-        ) -> *const $crate::abi::telemetry::PluginTelemetryV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.telemetry(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_telemetry_v2(
-        ) -> *const $crate::abi::telemetry::PluginTelemetryV2 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Err(error) = $crate::telemetry_bridge::initialize_plugin_logging() {
-                    // Logging itself failed to start, so standard error is the only channel.
-                    eprintln!("telemetry initialization failed: {error}");
-                    return std::ptr::null();
-                }
-                match __drasi_computation_export() {
-                    Ok(export) => export.telemetry_v2(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_batching_v1(
-        ) -> *const $crate::abi::batching::PluginBatchingV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.batching(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_recovery_v1(
-        ) -> *const $crate::abi::recovery::PluginRecoveryV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.recovery(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_position_policy_v1(
-        ) -> *const $crate::abi::position_policy::PluginPositionPolicyV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.position_policy(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_activation_credentials_v1(
-        ) -> *const $crate::abi::activation_credentials::PluginActivationCredentialsV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.activation_credentials(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_source_schema_v1(
-        ) -> *const $crate::abi::source_schema::PluginSourceSchemaV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.source_schema(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_output_reads_v2(
-        ) -> *const $crate::abi::output_reads::PluginOutputReadsV2 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.output_reads(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_management_v1(
-        ) -> *const $crate::abi::management::PluginManagementV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.management(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_output_follow_v2(
-        ) -> *const $crate::abi::output_follow::PluginOutputFollowV2 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.output_follow(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_bootstrap_coordination_v1(
-        ) -> *const $crate::abi::bootstrap_coordination::PluginBootstrapCoordinationV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.bootstrap_coordination(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_bootstrap_v1(
-        ) -> *const $crate::abi::bootstrap::PluginBootstrapV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.bootstrap(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_providers_v1(
-        ) -> *const $crate::abi::providers::PluginProvidersV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.providers(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_consumer_v1(
-        ) -> *const $crate::abi::consumer::PluginConsumerV1 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.consumer(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
+        $crate::abi::extensions!($crate::__export_extensions);
         #[no_mangle]
         pub unsafe extern "C" fn drasi_computation_plugin_logging_v1(
             table: *const $crate::abi::logging::HostLoggerV1,
@@ -353,23 +173,36 @@ macro_rules! export_computation_plugin {
                 Err(error) => Err($crate::transport::Failure::failed(error.clone())),
             })
         }
+    };
+}
+
+/// The exported entry point of every optional extension `abi::extensions!`
+/// lists; telemetry V2 first starts the plugin's own logging.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __export_extensions {
+    () => {};
+    (telemetry_v2: $symbol:ident => $table:ty $(, $($rest:tt)*)?) => {
+        $crate::__export_extensions!(@entry telemetry_v2 $symbol $table {
+            if let Err(error) = $crate::telemetry_bridge::initialize_plugin_logging() {
+                // Logging itself failed to start, so standard error is the only channel.
+                eprintln!("telemetry initialization failed: {error}");
+                return std::ptr::null();
+            }
+        });
+        $crate::__export_extensions!($($($rest)*)?);
+    };
+    ($name:ident: $symbol:ident => $table:ty $(, $($rest:tt)*)?) => {
+        $crate::__export_extensions!(@entry $name $symbol $table {});
+        $crate::__export_extensions!($($($rest)*)?);
+    };
+    (@entry $name:ident $symbol:ident $table:ty { $($prelude:tt)* }) => {
         #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_telemetry_v3(
-        ) -> *const $crate::abi::telemetry::PluginTelemetryV3 {
+        pub extern "C" fn $symbol() -> *const $table {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                $($prelude)*
                 match __drasi_computation_export() {
-                    Ok(export) => export.telemetry_v3(),
-                    Err(_) => std::ptr::null(),
-                }
-            }))
-            .unwrap_or(std::ptr::null())
-        }
-        #[no_mangle]
-        pub extern "C" fn drasi_computation_plugin_telemetry_v4(
-        ) -> *const $crate::abi::telemetry::PluginTelemetryV4 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                match __drasi_computation_export() {
-                    Ok(export) => export.telemetry_v4(),
+                    Ok(export) => export.$name(),
                     Err(_) => std::ptr::null(),
                 }
             }))

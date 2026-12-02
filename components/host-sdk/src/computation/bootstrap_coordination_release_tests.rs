@@ -162,7 +162,7 @@ async fn bootstrap_coordination_releases_transferred_owner_exactly_once_on_rejec
             entry,
             crate::computation::EntryPoints {
                 recovery: Some(recovery),
-                coordination: Some(extension),
+                bootstrap_coordination: Some(extension),
                 ..Default::default()
             },
         )?

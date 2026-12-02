@@ -8,12 +8,10 @@ use std::ffi::c_void;
 
 pub const VERSION: u32 = 1;
 pub const CONTEXT: u32 = 1;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_telemetry_v1\0";
 pub const MAX_CONTEXTS: usize = 65_536;
 /// Negotiated context-bearing admission, distinct from the frozen ADMIT payload.
 pub const ADMIT: u32 = 0x10001;
 
-pub type TelemetryFn = unsafe extern "C" fn() -> *const PluginTelemetryV1;
 pub type Begin = unsafe extern "C" fn(
     *mut c_void,
     u32,
@@ -33,13 +31,22 @@ pub struct PluginTelemetryV1 {
     pub begin_consumer: Option<Begin>,
 }
 
+impl crate::Extension for PluginTelemetryV1 {
+    const NAME: &'static str = "telemetry context";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.capabilities == CONTEXT
+            && self.reserved == 0
+            && self.begin.is_some()
+            && self.begin_consumer.is_some()
+    }
+}
+
 pub const VERSION_V2: u32 = 2;
-pub const SYMBOL_V2: &[u8] = b"drasi_computation_plugin_telemetry_v2\0";
 pub const SPANS: u32 = 2;
 pub const LOGS: u32 = 4;
 pub const METRICS: u32 = 8;
 pub const ALL: u32 = CONTEXT | SPANS | LOGS | METRICS;
-pub type TelemetryFnV2 = unsafe extern "C" fn() -> *const PluginTelemetryV2;
 pub type ScopedCall = unsafe extern "C" fn(*mut c_void) -> Status;
 pub type WithScope =
     unsafe extern "C" fn(*const HostTelemetryV2, BorrowedBytes, ScopedCall, *mut c_void) -> Status;
@@ -61,6 +68,19 @@ pub struct PluginTelemetryV2 {
     pub with_scope: Option<WithScope>,
 }
 
+impl crate::Extension for PluginTelemetryV2 {
+    const NAME: &'static str = "shared telemetry";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION_V2
+            && self.capabilities & !ALL == 0
+            && self.capabilities & CONTEXT != 0
+            && self.reserved == 0
+            && self.begin.is_some()
+            && self.begin_consumer.is_some()
+            && self.with_scope.is_some()
+    }
+}
+
 /// The plugin retains `context` before the borrowing call returns. Only the
 /// host dereferences it; callbacks may run concurrently until the last release.
 #[repr(C)]
@@ -80,9 +100,7 @@ pub struct HostTelemetryV2 {
 }
 
 pub const VERSION_V3: u32 = 3;
-pub const SYMBOL_V3: &[u8] = b"drasi_computation_plugin_telemetry_v3\0";
 pub const HANDLED_TIMING: u32 = 16;
-pub type TelemetryFnV3 = unsafe extern "C" fn() -> *const PluginTelemetryV3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -131,10 +149,18 @@ pub struct PluginTelemetryV3 {
     pub begin: Option<BeginTiming>,
 }
 
+impl crate::Extension for PluginTelemetryV3 {
+    const NAME: &'static str = "telemetry V3";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION_V3
+            && self.capabilities == (CONTEXT | HANDLED_TIMING)
+            && self.reserved == 0
+            && self.begin.is_some()
+    }
+}
+
 pub const VERSION_V4: u32 = 4;
-pub const SYMBOL_V4: &[u8] = b"drasi_computation_plugin_telemetry_v4\0";
 pub const QUERY_OBSERVATIONS: u32 = 32;
-pub type TelemetryFnV4 = unsafe extern "C" fn() -> *const PluginTelemetryV4;
 
 /// Host-issued, binding/generation-specific identity. Never a pointer.
 #[repr(C)]
@@ -184,6 +210,17 @@ pub struct PluginTelemetryV4 {
     pub reserved: u64,
     pub supports_factory: Option<SupportsQueryFactory>,
     pub with_scope: Option<WithQueryScope>,
+}
+
+impl crate::Extension for PluginTelemetryV4 {
+    const NAME: &'static str = "telemetry V4 query observation";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION_V4
+            && self.capabilities == (CONTEXT | QUERY_OBSERVATIONS)
+            && self.reserved == 0
+            && self.supports_factory.is_some()
+            && self.with_scope.is_some()
+    }
 }
 
 #[cfg(test)]

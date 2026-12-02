@@ -6,12 +6,10 @@
 
 use super::*;
 
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_recovery_v1\0";
 pub const VERSION: u32 = 1;
 pub const MAX_PROGRESS_BYTES: usize = 1024 * 1024;
 pub const MAX_PROGRESS_ENTRIES: usize = 4096;
 pub const MAX_SUBSCRIPTIONS: usize = 16;
-pub type RecoveryFn = unsafe extern "C" fn() -> *const PluginRecoveryV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -21,6 +19,13 @@ pub struct PluginRecoveryV1 {
     pub reserved: u32,
     /// Immutable instance declaration, not proof of a host transaction owner.
     pub inspect: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
+}
+
+impl crate::Extension for PluginRecoveryV1 {
+    const NAME: &'static str = "recovery";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION && self.reserved == 0 && self.inspect.is_some()
+    }
 }
 
 /// Borrowed host capability. Retain before storing. Synchronous reads are

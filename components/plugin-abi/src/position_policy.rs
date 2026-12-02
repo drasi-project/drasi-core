@@ -7,12 +7,10 @@
 
 use super::*;
 
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_position_policy_v1\0";
 pub const VERSION: u32 = 1;
 /// Bound of an `inspect` declaration reply.
 pub const MAX_DECLARATION_BYTES: usize = 1024 * 1024;
 pub const MAX_POSITION_BYTES: usize = 65_536;
-pub type PositionPolicyFn = unsafe extern "C" fn() -> *const PluginPositionPolicyV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -25,6 +23,16 @@ pub struct PluginPositionPolicyV1 {
     /// Borrowed immutable policy, or a null table when none was declared.
     pub position_policy:
         Option<unsafe extern "C" fn(*mut c_void, *mut InputPositionPolicyV1) -> Status>,
+}
+
+impl crate::Extension for PluginPositionPolicyV1 {
+    const NAME: &'static str = "position policy";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.reserved == 0
+            && self.inspect.is_some()
+            && self.position_policy.is_some()
+    }
 }
 
 /// Producer-owned immutable comparator, captured at construction. Retain before

@@ -60,26 +60,7 @@ impl PluginLibrary {
             Self::from_exports(
                 || exported.metadata(),
                 |out| exported.entry(out),
-                Extensions {
-                    recovery: Some(exported.recovery()),
-                    bootstrap: Some(exported.bootstrap()),
-                    consumer: Some(exported.consumer()),
-                    configuration: Some(exported.configuration()),
-                    info: Some(exported.info()),
-                    batching: Some(exported.batching()),
-                    position_policy: Some(exported.position_policy()),
-                    source_schema: Some(exported.source_schema()),
-                    coordination: Some(exported.bootstrap_coordination()),
-                    activation_credentials: Some(exported.activation_credentials()),
-                    output_reads: Some(exported.output_reads()),
-                    output_follow: Some(exported.output_follow()),
-                    management: Some(exported.management()),
-                    telemetry: Some(exported.telemetry()),
-                    telemetry_v2: Some(exported.telemetry_v2()),
-                    telemetry_v3: Some(exported.telemetry_v3()),
-                    telemetry_v4: Some(exported.telemetry_v4()),
-                    providers: Some(exported.providers()),
-                },
+                Extensions::exported(&exported),
             )?
         };
         let mut plugin = Arc::into_inner(plugin).expect("a new plugin has one owner");
@@ -229,26 +210,11 @@ impl PluginLibrary {
         extensions: Extensions,
     ) -> anyhow::Result<Arc<Self>> {
         let manifest = unsafe { read_metadata(metadata())? };
-        let management = unsafe { read_management(extensions.management, &manifest)? };
-        let output_reads = unsafe { read_output_reads(extensions.output_reads, &manifest)? };
-        let output_follow = unsafe { read_output_follow(extensions.output_follow, &manifest)? };
-        let mut configurations =
-            unsafe { read_configuration(extensions.configuration, &manifest)? };
-        let info = unsafe { read_info(extensions.info)? };
-        let batching = unsafe { read_batching(extensions.batching, &manifest)? };
-        let position_policy = unsafe { read_position_policy(extensions.position_policy)? };
-        let source_schema = unsafe { read_source_schema(extensions.source_schema)? };
-        let coordination =
-            unsafe { read_bootstrap_coordination(extensions.coordination, &manifest)? };
-        let telemetry = unsafe { read_telemetry(extensions.telemetry)? };
-        let telemetry_v2 = unsafe { read_telemetry_v2(extensions.telemetry_v2)? };
-        let telemetry_v3 = unsafe { read_telemetry_v3(extensions.telemetry_v3)? };
-        let telemetry_v4 = unsafe { read_telemetry_v4(extensions.telemetry_v4)? };
-        anyhow::ensure!(
-            telemetry_v4.is_none() || telemetry_v2.is_some(),
-            "telemetry V4 requires the shared telemetry V2 extension"
-        );
-        let telemetry = telemetry.or_else(|| {
+        let tables = unsafe { extensions.read(&manifest)? };
+        let mut configurations = unsafe { read_configuration(tables.configuration, &manifest)? };
+        let info = unsafe { read_info(tables.info)? };
+        let telemetry_v2 = tables.telemetry_v2;
+        let telemetry = tables.telemetry.or_else(|| {
             telemetry_v2.map(|extension| abi::telemetry::PluginTelemetryV1 {
                 header: abi::Header::new::<abi::telemetry::PluginTelemetryV1>(),
                 version: abi::telemetry::VERSION,
@@ -258,16 +224,12 @@ impl PluginLibrary {
                 begin_consumer: extension.begin_consumer,
             })
         });
-        let activation_credentials =
-            unsafe { read_activation_credentials(extensions.activation_credentials, &manifest)? };
-        let consumer = unsafe { read_consumer(extensions.consumer, &manifest)? };
-        let bootstrap = unsafe { read_bootstrap(extensions.bootstrap)? };
-        let recovery = unsafe { read_recovery(extensions.recovery, &manifest)? };
-        let providers = unsafe { super::providers::read_table(extensions.providers)? };
+        let coordination = tables.bootstrap_coordination;
         let mut handle = abi::PluginHandle::null();
         entry(&mut handle)?;
         let plugin = Arc::new(unsafe { PluginOwner::new(handle)? });
-        let providers = providers
+        let providers = tables
+            .providers
             .map(|table| super::providers::read_factories(table, &plugin, &manifest.plugin))
             .transpose()?
             .unwrap_or_default();
@@ -306,28 +268,29 @@ impl PluginLibrary {
                     codec.clone(),
                     schemas.clone(),
                     super::factory::FactoryExtensions {
-                        recovery: recovery.filter(|_| services.source_progress),
-                        position_policy,
-                        consumer: consumer.filter(|_| services.consumer.is_some()),
-                        batching: batching.filter(|_| services.sink_batching),
+                        recovery: tables.recovery.filter(|_| services.source_progress),
+                        position_policy: tables.position_policy,
+                        consumer: tables.consumer.filter(|_| services.consumer.is_some()),
+                        batching: tables.batching.filter(|_| services.sink_batching),
                         coordination: coordination.filter(|_| services.bootstrap_coordination),
-                        activation_credentials: activation_credentials
+                        activation_credentials: tables
+                            .activation_credentials
                             .filter(|_| services.activation_credentials),
-                        source_schema,
-                        output_reads,
-                        output_follow,
-                        management,
+                        source_schema: tables.source_schema,
+                        output_reads: tables.output_reads,
+                        output_follow: tables.output_follow,
+                        management: tables.management,
                     },
                 )?
                 .with_telemetry(telemetry)
                 .with_telemetry_v2(telemetry_v2)
-                .with_telemetry_v3(telemetry_v3)
-                .with_telemetry_v4(telemetry_v4)?
+                .with_telemetry_v3(tables.telemetry_v3)
+                .with_telemetry_v4(tables.telemetry_v4)?
                 .with_configuration_details(configurations.remove(&metadata.implementation))
             }));
         }
         let mut bootstrap_factories = Vec::new();
-        if let Some(extension) = bootstrap {
+        if let Some(extension) = tables.bootstrap {
             use drasi_plugin_sdk::bootstrap;
             let bytes = unsafe {
                 drasi_plugin_sdk::transport::take_reply(extension.factories.expect("validated")(
@@ -390,78 +353,147 @@ impl PluginLibrary {
     }
 }
 
-/// Optional extension entry points of an explicitly hosted plugin library.
-#[derive(Default, Clone, Copy)]
-pub struct EntryPoints {
-    pub recovery: Option<abi::recovery::RecoveryFn>,
-    pub bootstrap: Option<abi::bootstrap::BootstrapFn>,
-    pub consumer: Option<abi::consumer::ConsumerFn>,
-    pub configuration: Option<abi::configuration::ConfigurationFn>,
-    pub info: Option<abi::info::InfoFn>,
-    pub batching: Option<abi::batching::BatchingFn>,
-    pub position_policy: Option<abi::position_policy::PositionPolicyFn>,
-    pub source_schema: Option<abi::source_schema::SourceSchemaFn>,
-    pub coordination: Option<abi::bootstrap_coordination::BootstrapCoordinationFn>,
-    pub activation_credentials: Option<abi::activation_credentials::Entry>,
-    pub output_reads: Option<abi::output_reads::OutputReadsFn>,
-    pub output_follow: Option<abi::output_follow::OutputFollowFn>,
-    pub management: Option<abi::management::ManagementFn>,
-    pub telemetry: Option<abi::telemetry::TelemetryFn>,
-    pub telemetry_v2: Option<abi::telemetry::TelemetryFnV2>,
-    pub telemetry_v3: Option<abi::telemetry::TelemetryFnV3>,
-    pub telemetry_v4: Option<abi::telemetry::TelemetryFnV4>,
-    pub providers: Option<abi::providers::ProvidersFn>,
-}
+macro_rules! extension_tables {
+    ($($name:ident: $symbol:ident => $table:ty),* $(,)?) => {
+        /// Optional extension entry points of an explicitly hosted plugin library.
+        #[derive(Default, Clone, Copy)]
+        pub struct EntryPoints {
+            $(pub $name: Option<abi::ExtensionFn<$table>>,)*
+        }
 
-impl EntryPoints {
-    unsafe fn resolve(self) -> Extensions {
-        unsafe {
-            Extensions {
-                recovery: self.recovery.map(|entry| entry()),
-                bootstrap: self.bootstrap.map(|entry| entry()),
-                consumer: self.consumer.map(|entry| entry()),
-                configuration: self.configuration.map(|entry| entry()),
-                info: self.info.map(|entry| entry()),
-                batching: self.batching.map(|entry| entry()),
-                position_policy: self.position_policy.map(|entry| entry()),
-                source_schema: self.source_schema.map(|entry| entry()),
-                coordination: self.coordination.map(|entry| entry()),
-                activation_credentials: self.activation_credentials.map(|entry| entry()),
-                output_reads: self.output_reads.map(|entry| entry()),
-                output_follow: self.output_follow.map(|entry| entry()),
-                management: self.management.map(|entry| entry()),
-                telemetry: self.telemetry.map(|entry| entry()),
-                telemetry_v2: self.telemetry_v2.map(|entry| entry()),
-                telemetry_v3: self.telemetry_v3.map(|entry| entry()),
-                telemetry_v4: self.telemetry_v4.map(|entry| entry()),
-                providers: self.providers.map(|entry| entry()),
+        impl EntryPoints {
+            /// The entry points `library` exports.
+            fn exported_by(library: &Library) -> Self {
+                Self {
+                    $($name: unsafe {
+                        library.get::<abi::ExtensionFn<$table>>(
+                            concat!(stringify!($symbol), "\0").as_bytes(),
+                        )
+                    }
+                    .ok()
+                    .map(|symbol| *symbol),)*
+                }
+            }
+
+            fn is_empty(&self) -> bool {
+                true $(&& self.$name.is_none())*
+            }
+
+            unsafe fn resolve(self) -> Extensions {
+                Extensions {
+                    $($name: self.$name.map(|entry| unsafe { entry() }),)*
+                }
             }
         }
+
+        /// The extension tables a library exported, before validation.
+        #[derive(Default)]
+        struct Extensions {
+            $($name: Option<*const $table>,)*
+        }
+
+        impl Extensions {
+            fn exported(export: &drasi_plugin_sdk::ExportedPlugin) -> Self {
+                Self {
+                    $($name: Some(export.$name()),)*
+                }
+            }
+
+            /// Validate every exported table and require the tables the
+            /// manifest's declared services need, before any plugin entry.
+            unsafe fn read(self, manifest: &PluginMetadata) -> anyhow::Result<Tables> {
+                let tables = Tables {
+                    $($name: unsafe { read_extension(self.$name)? },)*
+                };
+                tables.require_declared(manifest)?;
+                Ok(tables)
+            }
+        }
+
+        /// The validated extension tables.
+        struct Tables {
+            $($name: Option<$table>,)*
+        }
+    };
+}
+abi::extensions!(extension_tables);
+
+impl Tables {
+    fn require_declared(&self, manifest: &PluginMetadata) -> anyhow::Result<()> {
+        let declared = |declares: fn(&drasi_plugin_sdk::Capabilities) -> bool| {
+            manifest
+                .factories
+                .iter()
+                .any(|factory| declares(&factory.capabilities))
+        };
+        anyhow::ensure!(
+            self.telemetry_v4.is_none() || self.telemetry_v2.is_some(),
+            "telemetry V4 requires the shared telemetry V2 extension"
+        );
+        for (exported, declares, refusal) in [
+            (
+                self.management.is_some(),
+                declared(|capabilities| capabilities.management),
+                "factory declares management without the negotiated extension",
+            ),
+            (
+                self.output_reads.is_some(),
+                declared(|capabilities| capabilities.declares_output_reads()),
+                "factory declares output reads without the negotiated extension",
+            ),
+            (
+                self.output_follow.is_some(),
+                declared(|capabilities| capabilities.declares_output_follows()),
+                "factory declares output follows without the negotiated extension",
+            ),
+            (
+                self.batching.is_some(),
+                declared(|capabilities| capabilities.services.sink_batching),
+                "factory declares Host-owned batching without its extension",
+            ),
+            (
+                self.bootstrap_coordination.is_some(),
+                declared(|capabilities| capabilities.services.bootstrap_coordination),
+                "factory declares bootstrap coordination without its extension",
+            ),
+            (
+                self.activation_credentials.is_some(),
+                declared(|capabilities| capabilities.services.activation_credentials),
+                "factory declares activation credentials without its extension",
+            ),
+            (
+                self.consumer.is_some(),
+                declared(|capabilities| capabilities.services.consumer.is_some()),
+                "factory declares a Host-owned consumer without its extension",
+            ),
+            (
+                self.recovery.is_some(),
+                declared(|capabilities| capabilities.services.source_progress),
+                "factory declares source progress without its extension",
+            ),
+        ] {
+            anyhow::ensure!(exported || !declares, "{refusal}");
+        }
+        Ok(())
     }
 }
 
-/// The extension tables a library exported, before validation.
-#[derive(Default)]
-struct Extensions {
-    recovery: Option<*const abi::recovery::PluginRecoveryV1>,
-    bootstrap: Option<*const abi::bootstrap::PluginBootstrapV1>,
-    consumer: Option<*const abi::consumer::PluginConsumerV1>,
-    configuration: Option<*const abi::configuration::ConfigurationMetadataV1>,
-    info: Option<*const abi::info::PluginInfoV1>,
-    batching: Option<*const abi::batching::PluginBatchingV1>,
-    position_policy: Option<*const abi::position_policy::PluginPositionPolicyV1>,
-    source_schema: Option<*const abi::source_schema::PluginSourceSchemaV1>,
-    coordination: Option<*const abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
-    activation_credentials:
-        Option<*const abi::activation_credentials::PluginActivationCredentialsV1>,
-    output_reads: Option<*const abi::output_reads::PluginOutputReadsV2>,
-    output_follow: Option<*const abi::output_follow::PluginOutputFollowV2>,
-    management: Option<*const abi::management::PluginManagementV1>,
-    telemetry: Option<*const abi::telemetry::PluginTelemetryV1>,
-    telemetry_v2: Option<*const abi::telemetry::PluginTelemetryV2>,
-    telemetry_v3: Option<*const abi::telemetry::PluginTelemetryV3>,
-    telemetry_v4: Option<*const abi::telemetry::PluginTelemetryV4>,
-    providers: Option<*const abi::providers::PluginProvidersV1>,
+/// Validate an exported extension table; `None` when it is not exported.
+pub(super) unsafe fn read_extension<T: abi::Extension>(
+    entry: Option<*const T>,
+) -> anyhow::Result<Option<T>> {
+    entry
+        .map(|entry| {
+            let table = *unsafe { checked_table(entry) }
+                .with_context(|| format!("invalid {} extension", T::NAME))?;
+            anyhow::ensure!(
+                table.is_well_formed(),
+                "incompatible or incomplete {} extension",
+                T::NAME
+            );
+            Ok(table)
+        })
+        .transpose()
 }
 
 /// Load a plugin library. Accepted and rejected native candidates are pinned once
@@ -484,106 +516,17 @@ pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<PluginLibra
 pub(crate) fn try_load_library(
     library: Arc<Library>,
 ) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
-    let activation_credentials = unsafe {
-        library.get::<abi::activation_credentials::Entry>(abi::activation_credentials::SYMBOL)
-    }
-    .ok()
-    .map(|symbol| *symbol);
+    let extensions = EntryPoints::exported_by(&library);
     let metadata = unsafe { library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
     let entry = unsafe { library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
-    let recovery = unsafe { library.get::<abi::recovery::RecoveryFn>(abi::recovery::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let bootstrap = unsafe { library.get::<abi::bootstrap::BootstrapFn>(abi::bootstrap::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let consumer = unsafe { library.get::<abi::consumer::ConsumerFn>(abi::consumer::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let configuration =
-        unsafe { library.get::<abi::configuration::ConfigurationFn>(abi::configuration::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let info = unsafe { library.get::<abi::info::InfoFn>(abi::info::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let batching = unsafe { library.get::<abi::batching::BatchingFn>(abi::batching::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let position_policy = unsafe {
-        library.get::<abi::position_policy::PositionPolicyFn>(abi::position_policy::SYMBOL)
-    }
-    .ok()
-    .map(|symbol| *symbol);
-    let source_schema =
-        unsafe { library.get::<abi::source_schema::SourceSchemaFn>(abi::source_schema::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let coordination = unsafe {
-        library.get::<abi::bootstrap_coordination::BootstrapCoordinationFn>(
-            abi::bootstrap_coordination::SYMBOL,
-        )
-    }
-    .ok()
-    .map(|symbol| *symbol);
-    let output_reads =
-        unsafe { library.get::<abi::output_reads::OutputReadsFn>(abi::output_reads::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let output_follow =
-        unsafe { library.get::<abi::output_follow::OutputFollowFn>(abi::output_follow::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let telemetry = unsafe { library.get::<abi::telemetry::TelemetryFn>(abi::telemetry::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let telemetry_v2 =
-        unsafe { library.get::<abi::telemetry::TelemetryFnV2>(abi::telemetry::SYMBOL_V2) }
-            .ok()
-            .map(|symbol| *symbol);
-    let telemetry_v3 =
-        unsafe { library.get::<abi::telemetry::TelemetryFnV3>(abi::telemetry::SYMBOL_V3) }
-            .ok()
-            .map(|symbol| *symbol);
-    let telemetry_v4 =
-        unsafe { library.get::<abi::telemetry::TelemetryFnV4>(abi::telemetry::SYMBOL_V4) }
-            .ok()
-            .map(|symbol| *symbol);
-    let management =
-        unsafe { library.get::<abi::management::ManagementFn>(abi::management::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
     let logging = unsafe { library.get::<abi::logging::InstallFn>(abi::logging::SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
-    let providers = unsafe { library.get::<abi::providers::ProvidersFn>(abi::providers::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    if metadata.is_none()
-        && entry.is_none()
-        && providers.is_none()
-        && recovery.is_none()
-        && bootstrap.is_none()
-        && consumer.is_none()
-        && configuration.is_none()
-        && info.is_none()
-        && batching.is_none()
-        && position_policy.is_none()
-        && source_schema.is_none()
-        && coordination.is_none()
-        && activation_credentials.is_none()
-        && output_reads.is_none()
-        && output_follow.is_none()
-        && telemetry.is_none()
-        && telemetry_v2.is_none()
-        && telemetry_v3.is_none()
-        && telemetry_v4.is_none()
-        && management.is_none()
-    {
+    if metadata.is_none() && entry.is_none() && extensions.is_empty() {
         return Ok(None);
     }
 
@@ -598,42 +541,8 @@ pub(crate) fn try_load_library(
         metadata.ok_or_else(|| anyhow::anyhow!("computation metadata symbol is missing"))?;
     let entry = entry.ok_or_else(|| anyhow::anyhow!("computation entry symbol is missing"))?;
     Ok(Some(unsafe {
-        PluginLibrary::from_entry_points_with(
-            metadata,
-            entry,
-            EntryPoints {
-                recovery,
-                bootstrap,
-                consumer,
-                configuration,
-                info,
-                batching,
-                position_policy,
-                source_schema,
-                coordination,
-                activation_credentials,
-                output_reads,
-                output_follow,
-                management,
-                telemetry,
-                telemetry_v2,
-                telemetry_v3,
-                telemetry_v4,
-                providers,
-            },
-        )?
+        PluginLibrary::from_entry_points_with(metadata, entry, extensions)?
     }))
-}
-
-/// Whether any factory of the manifest declares a Host service.
-fn declares(
-    manifest: &PluginMetadata,
-    service: impl Fn(&drasi_plugin_sdk::HostServices) -> bool,
-) -> bool {
-    manifest
-        .factories
-        .iter()
-        .any(|factory| service(&factory.capabilities.services))
 }
 
 unsafe fn read_metadata(metadata: *const abi::Metadata) -> anyhow::Result<PluginMetadata> {
@@ -651,43 +560,9 @@ unsafe fn read_metadata(metadata: *const abi::Metadata) -> anyhow::Result<Plugin
     Ok(manifest)
 }
 
-unsafe fn read_telemetry_v3(
-    table: Option<*const abi::telemetry::PluginTelemetryV3>,
-) -> anyhow::Result<Option<abi::telemetry::PluginTelemetryV3>> {
-    let Some(table) = table else {
-        return Ok(None);
-    };
-    let table = unsafe { checked_table(table)? };
-    anyhow::ensure!(
-        table.version == abi::telemetry::VERSION_V3
-            && table.capabilities == (abi::telemetry::CONTEXT | abi::telemetry::HANDLED_TIMING)
-            && table.reserved == 0
-            && table.begin.is_some(),
-        "invalid telemetry V3 extension"
-    );
-    Ok(Some(*table))
-}
-
-unsafe fn read_telemetry_v4(
-    table: Option<*const abi::telemetry::PluginTelemetryV4>,
-) -> anyhow::Result<Option<abi::telemetry::PluginTelemetryV4>> {
-    let Some(table) = table else {
-        return Ok(None);
-    };
-    let table = unsafe { checked_table(table)? };
-    anyhow::ensure!(
-        table.version == abi::telemetry::VERSION_V4
-            && table.capabilities == (abi::telemetry::CONTEXT | abi::telemetry::QUERY_OBSERVATIONS)
-            && table.reserved == 0
-            && table.supports_factory.is_some()
-            && table.with_scope.is_some(),
-        "invalid telemetry V4 query observation extension"
-    );
-    Ok(Some(*table))
-}
-
+/// The configuration descriptions of a validated `configuration-v1` table.
 unsafe fn read_configuration(
-    entry: Option<*const abi::configuration::ConfigurationMetadataV1>,
+    table: Option<abi::configuration::ConfigurationMetadataV1>,
     manifest: &PluginMetadata,
 ) -> anyhow::Result<
     std::collections::BTreeMap<
@@ -695,19 +570,12 @@ unsafe fn read_configuration(
         drasi_plugin_sdk::ConfigDetails,
     >,
 > {
-    let Some(entry) = entry else {
+    let Some(table) = table else {
         return Ok(Default::default());
     };
-    let metadata = unsafe { checked_table(entry)? };
-    anyhow::ensure!(
-        metadata.version == abi::configuration::VERSION && metadata.reserved == 0,
-        "incompatible configuration-description extension"
-    );
     let details: drasi_plugin_sdk::configuration::ConfigurationMetadata =
-        serde_json::from_slice(unsafe {
-            borrowed_bytes(metadata.manifest, abi::MAX_METADATA_BYTES)?
-        })
-        .context("invalid configuration descriptions")?;
+        serde_json::from_slice(unsafe { borrowed_bytes(table.manifest, abi::MAX_METADATA_BYTES)? })
+            .context("invalid configuration descriptions")?;
     details.validate(manifest)?;
     Ok(details
         .factories
@@ -719,77 +587,13 @@ unsafe fn read_configuration(
 /// Validate the optional `info-v1` manifest on its own; its factory entries are
 /// checked against the plugin's factories once those are known.
 unsafe fn read_info(
-    entry: Option<*const abi::info::PluginInfoV1>,
+    table: Option<abi::info::PluginInfoV1>,
 ) -> anyhow::Result<Option<drasi_plugin_sdk::PluginInfo>> {
-    let Some(entry) = entry else {
+    let Some(table) = table else {
         return Ok(None);
     };
-    let table = unsafe { checked_table(entry) }.context("invalid plugin information")?;
-    anyhow::ensure!(
-        table.version == abi::info::VERSION && table.reserved == 0,
-        "incompatible plugin information extension"
-    );
     let bytes = unsafe { borrowed_bytes(table.manifest, abi::MAX_METADATA_BYTES)? };
     drasi_plugin_sdk::PluginInfo::decode(bytes).map(Some)
-}
-
-unsafe fn read_bootstrap(
-    entry: Option<*const abi::bootstrap::PluginBootstrapV1>,
-) -> anyhow::Result<Option<abi::bootstrap::PluginBootstrapV1>> {
-    entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::bootstrap::VERSION
-                    && table.reserved == 0
-                    && table.factories.is_some()
-                    && table.describe.is_some()
-                    && table.create.is_some(),
-                "incompatible or incomplete bootstrap extension"
-            );
-            Ok(table)
-        })
-        .transpose()
-}
-
-unsafe fn read_telemetry_v2(
-    entry: Option<*const abi::telemetry::PluginTelemetryV2>,
-) -> anyhow::Result<Option<abi::telemetry::PluginTelemetryV2>> {
-    entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::telemetry::VERSION_V2
-                    && table.capabilities & !abi::telemetry::ALL == 0
-                    && table.capabilities & abi::telemetry::CONTEXT != 0
-                    && table.reserved == 0
-                    && table.begin.is_some()
-                    && table.begin_consumer.is_some()
-                    && table.with_scope.is_some(),
-                "incompatible or incomplete shared telemetry extension"
-            );
-            Ok(table)
-        })
-        .transpose()
-}
-
-unsafe fn read_telemetry(
-    entry: Option<*const abi::telemetry::PluginTelemetryV1>,
-) -> anyhow::Result<Option<abi::telemetry::PluginTelemetryV1>> {
-    entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::telemetry::VERSION
-                    && table.capabilities == abi::telemetry::CONTEXT
-                    && table.reserved == 0
-                    && table.begin.is_some()
-                    && table.begin_consumer.is_some(),
-                "incompatible or incomplete telemetry context extension"
-            );
-            Ok(table)
-        })
-        .transpose()
 }
 
 #[cfg(test)]
@@ -840,10 +644,16 @@ mod telemetry_tests {
             supports_factory: Some(supports),
             with_scope: Some(drasi_plugin_sdk::telemetry_bridge::with_query_scope),
         };
-        assert!(unsafe { read_telemetry_v4(None) }.unwrap().is_none());
-        assert!(unsafe { read_telemetry_v4(Some(&valid)) }
-            .unwrap()
-            .is_some());
+        assert!(
+            unsafe { read_extension::<abi::telemetry::PluginTelemetryV4>(None) }
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            unsafe { read_extension::<abi::telemetry::PluginTelemetryV4>(Some(&valid)) }
+                .unwrap()
+                .is_some()
+        );
         for fault in 0..7 {
             let mut invalid = valid;
             match fault {
@@ -855,7 +665,10 @@ mod telemetry_tests {
                 5 => invalid.with_scope = None,
                 _ => invalid.supports_factory = None,
             }
-            assert!(unsafe { read_telemetry_v4(Some(&invalid)) }.is_err());
+            assert!(
+                unsafe { read_extension::<abi::telemetry::PluginTelemetryV4>(Some(&invalid)) }
+                    .is_err()
+            );
         }
     }
 
@@ -870,10 +683,16 @@ mod telemetry_tests {
             begin_consumer: Some(unused),
             with_scope: Some(unused_scope),
         };
-        assert!(unsafe { read_telemetry_v2(None) }.unwrap().is_none());
-        assert!(unsafe { read_telemetry_v2(Some(&valid)) }
-            .unwrap()
-            .is_some());
+        assert!(
+            unsafe { read_extension::<abi::telemetry::PluginTelemetryV2>(None) }
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            unsafe { read_extension::<abi::telemetry::PluginTelemetryV2>(Some(&valid)) }
+                .unwrap()
+                .is_some()
+        );
         for fault in 0..8 {
             let mut invalid = valid;
             match fault {
@@ -886,7 +705,10 @@ mod telemetry_tests {
                 6 => invalid.with_scope = None,
                 _ => invalid.capabilities &= !abi::telemetry::CONTEXT,
             }
-            assert!(unsafe { read_telemetry_v2(Some(&invalid)) }.is_err());
+            assert!(
+                unsafe { read_extension::<abi::telemetry::PluginTelemetryV2>(Some(&invalid)) }
+                    .is_err()
+            );
         }
     }
 
@@ -900,8 +722,16 @@ mod telemetry_tests {
             begin: Some(unused),
             begin_consumer: Some(unused),
         };
-        assert!(unsafe { read_telemetry(None) }.unwrap().is_none());
-        assert!(unsafe { read_telemetry(Some(&valid)) }.unwrap().is_some());
+        assert!(
+            unsafe { read_extension::<abi::telemetry::PluginTelemetryV1>(None) }
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            unsafe { read_extension::<abi::telemetry::PluginTelemetryV1>(Some(&valid)) }
+                .unwrap()
+                .is_some()
+        );
         for fault in 0..6 {
             let mut invalid = valid;
             match fault {
@@ -912,255 +742,12 @@ mod telemetry_tests {
                 4 => invalid.begin = None,
                 _ => invalid.begin_consumer = None,
             }
-            assert!(unsafe { read_telemetry(Some(&invalid)) }.is_err());
+            assert!(
+                unsafe { read_extension::<abi::telemetry::PluginTelemetryV1>(Some(&invalid)) }
+                    .is_err()
+            );
         }
     }
-}
-
-/// Required exactly when some factory declares Host-owned batching.
-unsafe fn read_batching(
-    entry: Option<*const abi::batching::PluginBatchingV1>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::batching::PluginBatchingV1>> {
-    let table = entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::batching::VERSION
-                    && table.reserved == 0
-                    && table.policy.is_some(),
-                "incompatible or incomplete batching extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some() || !declares(manifest, |services| services.sink_batching),
-        "factory declares Host-owned batching without its extension"
-    );
-    Ok(table)
-}
-
-/// Optional: a library without it exports no position policy.
-unsafe fn read_position_policy(
-    entry: Option<*const abi::position_policy::PluginPositionPolicyV1>,
-) -> anyhow::Result<Option<abi::position_policy::PluginPositionPolicyV1>> {
-    entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::position_policy::VERSION
-                    && table.reserved == 0
-                    && table.inspect.is_some()
-                    && table.position_policy.is_some(),
-                "incompatible or incomplete position policy extension"
-            );
-            Ok(table)
-        })
-        .transpose()
-}
-
-unsafe fn read_source_schema(
-    entry: Option<*const abi::source_schema::PluginSourceSchemaV1>,
-) -> anyhow::Result<Option<abi::source_schema::PluginSourceSchemaV1>> {
-    entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::source_schema::VERSION
-                    && table.reserved == 0
-                    && table.supported.is_some()
-                    && table.begin.is_some(),
-                "incompatible or incomplete source-schema extension"
-            );
-            Ok(table)
-        })
-        .transpose()
-}
-
-/// The extension is required exactly when some factory declares output reads.
-unsafe fn read_output_reads(
-    entry: Option<*const abi::output_reads::PluginOutputReadsV2>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::output_reads::PluginOutputReadsV2>> {
-    let table = entry
-        .map(|entry| -> anyhow::Result<_> {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::output_reads::VERSION
-                    && table.reserved == 0
-                    && table.open.is_some(),
-                "incompatible or incomplete output-reads extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some()
-            || !manifest
-                .factories
-                .iter()
-                .any(|factory| factory.capabilities.declares_output_reads()),
-        "factory declares output reads without the negotiated extension"
-    );
-    Ok(table)
-}
-
-/// The extension is required exactly when some factory declares output follows.
-unsafe fn read_output_follow(
-    entry: Option<*const abi::output_follow::PluginOutputFollowV2>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::output_follow::PluginOutputFollowV2>> {
-    let table = entry
-        .map(|entry| -> anyhow::Result<_> {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::output_follow::VERSION
-                    && table.reserved == 0
-                    && table.open.is_some(),
-                "incompatible or incomplete output-follow extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some()
-            || !manifest
-                .factories
-                .iter()
-                .any(|factory| factory.capabilities.declares_output_follows()),
-        "factory declares output follows without the negotiated extension"
-    );
-    Ok(table)
-}
-
-/// The extension is required exactly when some factory declares management.
-unsafe fn read_management(
-    entry: Option<*const abi::management::PluginManagementV1>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::management::PluginManagementV1>> {
-    let table = entry
-        .map(|entry| -> anyhow::Result<_> {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::management::VERSION
-                    && table.reserved == 0
-                    && table.assess.is_some()
-                    && table.apply.is_some(),
-                "incompatible or incomplete management extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some()
-            || !manifest
-                .factories
-                .iter()
-                .any(|factory| factory.capabilities.management),
-        "factory declares management without the negotiated extension"
-    );
-    Ok(table)
-}
-
-/// Required exactly when some factory declares activation credentials.
-unsafe fn read_activation_credentials(
-    entry: Option<*const abi::activation_credentials::PluginActivationCredentialsV1>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::activation_credentials::PluginActivationCredentialsV1>> {
-    let table = entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::activation_credentials::VERSION
-                    && table.reserved == 0
-                    && table.context.is_some(),
-                "incompatible or incomplete activation-credentials extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some() || !declares(manifest, |services| services.activation_credentials),
-        "factory declares activation credentials without its extension"
-    );
-    Ok(table)
-}
-
-/// Required exactly when some factory declares bootstrap coordination.
-unsafe fn read_bootstrap_coordination(
-    entry: Option<*const abi::bootstrap_coordination::PluginBootstrapCoordinationV1>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>> {
-    let table = entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::bootstrap_coordination::VERSION
-                    && table.reserved == 0
-                    && table.bootstrap_factory.is_some()
-                    && table.create.is_some()
-                    && table.create_bootstrap.is_some(),
-                "incompatible or incomplete bootstrap coordination extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some() || !declares(manifest, |services| services.bootstrap_coordination),
-        "factory declares bootstrap coordination without its extension"
-    );
-    Ok(table)
-}
-
-/// Required exactly when some factory declares source progress.
-unsafe fn read_recovery(
-    entry: Option<*const abi::recovery::PluginRecoveryV1>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::recovery::PluginRecoveryV1>> {
-    let table = entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::recovery::VERSION
-                    && table.reserved == 0
-                    && table.inspect.is_some(),
-                "incompatible or incomplete recovery extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some() || !declares(manifest, |services| services.source_progress),
-        "factory declares source progress without its extension"
-    );
-    Ok(table)
-}
-
-/// Required exactly when some factory declares a Host-owned consumer.
-unsafe fn read_consumer(
-    entry: Option<*const abi::consumer::PluginConsumerV1>,
-    manifest: &PluginMetadata,
-) -> anyhow::Result<Option<abi::consumer::PluginConsumerV1>> {
-    let table = entry
-        .map(|entry| {
-            let table = *unsafe { checked_table(entry)? };
-            anyhow::ensure!(
-                table.version == abi::consumer::VERSION
-                    && table.reserved == 0
-                    && table.inspect.is_some()
-                    && table.begin.is_some()
-                    && table.end_batch.is_some(),
-                "incompatible or incomplete consumer extension"
-            );
-            Ok(table)
-        })
-        .transpose()?;
-    anyhow::ensure!(
-        table.is_some() || !declares(manifest, |services| services.consumer.is_some()),
-        "factory declares a Host-owned consumer without its extension"
-    );
-    Ok(table)
 }
 
 /// Inspect without calling the plugin entry or creating factory handles, and
@@ -1170,101 +757,12 @@ unsafe fn read_consumer(
 pub(crate) fn try_read_metadata(
     library: Arc<Library>,
 ) -> anyhow::Result<Option<(PluginMetadata, Option<drasi_plugin_sdk::PluginInfo>)>> {
-    let activation_credentials = unsafe {
-        library.get::<abi::activation_credentials::Entry>(abi::activation_credentials::SYMBOL)
-    }
-    .ok()
-    .map(|symbol| *symbol);
+    let extensions = EntryPoints::exported_by(&library);
     let metadata = unsafe { library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL) }
         .ok()
         .map(|symbol| *symbol);
     let has_entry = unsafe { library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL) }.is_ok();
-    let recovery = unsafe { library.get::<abi::recovery::RecoveryFn>(abi::recovery::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let bootstrap = unsafe { library.get::<abi::bootstrap::BootstrapFn>(abi::bootstrap::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let consumer = unsafe { library.get::<abi::consumer::ConsumerFn>(abi::consumer::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let configuration =
-        unsafe { library.get::<abi::configuration::ConfigurationFn>(abi::configuration::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let info = unsafe { library.get::<abi::info::InfoFn>(abi::info::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let batching = unsafe { library.get::<abi::batching::BatchingFn>(abi::batching::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let position_policy = unsafe {
-        library.get::<abi::position_policy::PositionPolicyFn>(abi::position_policy::SYMBOL)
-    }
-    .ok()
-    .map(|symbol| *symbol);
-    let source_schema =
-        unsafe { library.get::<abi::source_schema::SourceSchemaFn>(abi::source_schema::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let coordination = unsafe {
-        library.get::<abi::bootstrap_coordination::BootstrapCoordinationFn>(
-            abi::bootstrap_coordination::SYMBOL,
-        )
-    }
-    .ok()
-    .map(|symbol| *symbol);
-    let output_reads =
-        unsafe { library.get::<abi::output_reads::OutputReadsFn>(abi::output_reads::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let output_follow =
-        unsafe { library.get::<abi::output_follow::OutputFollowFn>(abi::output_follow::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let telemetry = unsafe { library.get::<abi::telemetry::TelemetryFn>(abi::telemetry::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    let telemetry_v2 =
-        unsafe { library.get::<abi::telemetry::TelemetryFnV2>(abi::telemetry::SYMBOL_V2) }
-            .ok()
-            .map(|symbol| *symbol);
-    let telemetry_v3 =
-        unsafe { library.get::<abi::telemetry::TelemetryFnV3>(abi::telemetry::SYMBOL_V3) }
-            .ok()
-            .map(|symbol| *symbol);
-    let management =
-        unsafe { library.get::<abi::management::ManagementFn>(abi::management::SYMBOL) }
-            .ok()
-            .map(|symbol| *symbol);
-    let telemetry_v4 =
-        unsafe { library.get::<abi::telemetry::TelemetryFnV4>(abi::telemetry::SYMBOL_V4) }
-            .ok()
-            .map(|symbol| *symbol);
-    let providers = unsafe { library.get::<abi::providers::ProvidersFn>(abi::providers::SYMBOL) }
-        .ok()
-        .map(|symbol| *symbol);
-    if metadata.is_none()
-        && !has_entry
-        && providers.is_none()
-        && activation_credentials.is_none()
-        && recovery.is_none()
-        && bootstrap.is_none()
-        && consumer.is_none()
-        && configuration.is_none()
-        && info.is_none()
-        && batching.is_none()
-        && position_policy.is_none()
-        && source_schema.is_none()
-        && coordination.is_none()
-        && output_reads.is_none()
-        && output_follow.is_none()
-        && telemetry.is_none()
-        && telemetry_v2.is_none()
-        && telemetry_v3.is_none()
-        && telemetry_v4.is_none()
-        && management.is_none()
-    {
+    if metadata.is_none() && !has_entry && extensions.is_empty() {
         return Ok(None);
     }
     std::mem::forget(library);
@@ -1272,30 +770,11 @@ pub(crate) fn try_read_metadata(
     let metadata =
         metadata.ok_or_else(|| anyhow::anyhow!("computation metadata symbol is missing"))?;
     let manifest = unsafe { read_metadata(metadata())? };
-    unsafe { read_telemetry(telemetry.map(|entry| entry()))? };
-    let telemetry_v2 = unsafe { read_telemetry_v2(telemetry_v2.map(|entry| entry()))? };
-    unsafe { read_telemetry_v3(telemetry_v3.map(|entry| entry()))? };
-    let telemetry_v4 = unsafe { read_telemetry_v4(telemetry_v4.map(|entry| entry()))? };
+    let tables = unsafe { extensions.resolve().read(&manifest)? };
+    unsafe { read_configuration(tables.configuration, &manifest)? };
+    let info = unsafe { read_info(tables.info)? };
     anyhow::ensure!(
-        telemetry_v4.is_none() || telemetry_v2.is_some(),
-        "telemetry V4 requires the shared telemetry V2 extension"
-    );
-    unsafe { read_activation_credentials(activation_credentials.map(|entry| entry()), &manifest)? };
-    unsafe { read_recovery(recovery.map(|entry| entry()), &manifest)? };
-    unsafe { read_consumer(consumer.map(|entry| entry()), &manifest)? };
-    unsafe { read_configuration(configuration.map(|entry| entry()), &manifest)? };
-    let info = unsafe { read_info(info.map(|entry| entry()))? };
-    unsafe { read_batching(batching.map(|entry| entry()), &manifest)? };
-    unsafe { read_position_policy(position_policy.map(|entry| entry()))? };
-    unsafe { read_source_schema(source_schema.map(|entry| entry()))? };
-    unsafe { read_bootstrap_coordination(coordination.map(|entry| entry()), &manifest)? };
-    unsafe { read_output_reads(output_reads.map(|entry| entry()), &manifest)? };
-    unsafe { read_output_follow(output_follow.map(|entry| entry()), &manifest)? };
-    unsafe { read_management(management.map(|entry| entry()), &manifest)? };
-    let bootstrap = unsafe { read_bootstrap(bootstrap.map(|entry| entry()))? };
-    let providers = unsafe { super::providers::read_table(providers.map(|entry| entry()))? };
-    anyhow::ensure!(
-        !manifest.factories.is_empty() || bootstrap.is_some() || providers.is_some(),
+        !manifest.factories.is_empty() || tables.bootstrap.is_some() || tables.providers.is_some(),
         "plugin has no component factories, bootstrap or providers extension"
     );
     Ok(Some((manifest, info)))
@@ -1400,25 +879,29 @@ mod activation_credentials_tests {
         let manifest = unsafe { read_metadata(export.metadata())? };
         let table = unsafe { *export.activation_credentials() };
         assert!(
-            unsafe { read_activation_credentials(None, &manifest) }.is_err(),
+            unsafe { Extensions::default().read(&manifest) }.is_err(),
             "a declared service requires its extension"
         );
-        assert!(unsafe { read_activation_credentials(Some(std::ptr::null()), &manifest) }.is_err());
+        assert!(unsafe {
+            read_extension::<abi::activation_credentials::PluginActivationCredentialsV1>(Some(
+                std::ptr::null(),
+            ))
+        }
+        .is_err());
         let prefix = abi::Header::new::<abi::Header>();
         assert!(unsafe {
-            read_activation_credentials(Some((&prefix as *const abi::Header).cast()), &manifest)
+            read_extension::<abi::activation_credentials::PluginActivationCredentialsV1>(Some(
+                (&prefix as *const abi::Header).cast(),
+            ))
         }
         .is_err());
         assert!(unsafe {
-            read_activation_credentials(
-                Some(
-                    (&table as *const abi::activation_credentials::PluginActivationCredentialsV1)
-                        .cast::<u8>()
-                        .wrapping_add(1)
-                        .cast(),
-                ),
-                &manifest,
-            )
+            read_extension::<abi::activation_credentials::PluginActivationCredentialsV1>(Some(
+                (&table as *const abi::activation_credentials::PluginActivationCredentialsV1)
+                    .cast::<u8>()
+                    .wrapping_add(1)
+                    .cast(),
+            ))
         }
         .is_err());
         for variant in 0..5 {
@@ -1523,28 +1006,39 @@ mod bootstrap_coordination_tests {
                 super::super::tests::position_policy_fixture::factories(),
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
             )?)?;
-        let manifest = unsafe { read_metadata(export.metadata())? };
         let table = unsafe { *export.bootstrap_coordination() };
-        assert!(unsafe { read_bootstrap_coordination(None, &manifest)? }.is_none());
-        assert!(unsafe { read_bootstrap_coordination(Some(std::ptr::null()), &manifest) }.is_err());
         assert!(unsafe {
-            read_bootstrap_coordination(
-                Some(
-                    (&table as *const abi::bootstrap_coordination::PluginBootstrapCoordinationV1)
-                        .cast::<u8>()
-                        .wrapping_add(1)
-                        .cast(),
-                ),
-                &manifest,
-            )
+            read_extension::<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>(None)?
+        }
+        .is_none());
+        assert!(unsafe {
+            read_extension::<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>(Some(
+                std::ptr::null(),
+            ))
+        }
+        .is_err());
+        assert!(unsafe {
+            read_extension::<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>(Some(
+                (&table as *const abi::bootstrap_coordination::PluginBootstrapCoordinationV1)
+                    .cast::<u8>()
+                    .wrapping_add(1)
+                    .cast(),
+            ))
         }
         .is_err());
         let prefix = abi::Header::new::<abi::Header>();
         assert!(unsafe {
-            read_bootstrap_coordination(Some((&prefix as *const abi::Header).cast()), &manifest)
+            read_extension::<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>(Some(
+                (&prefix as *const abi::Header).cast(),
+            ))
         }
         .is_err());
-        assert!(unsafe { read_bootstrap_coordination(Some(&table), &manifest)? }.is_some());
+        assert!(unsafe {
+            read_extension::<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>(Some(
+                &table,
+            ))?
+        }
+        .is_some());
         for field in 0..9 {
             let mut invalid = table;
             match field {
@@ -1559,7 +1053,12 @@ mod bootstrap_coordination_tests {
                 _ => invalid.create_bootstrap = None,
             }
             // Metadata-only and actual load deliberately share this validator.
-            assert!(unsafe { read_bootstrap_coordination(Some(&invalid), &manifest) }.is_err());
+            assert!(unsafe {
+                read_extension::<abi::bootstrap_coordination::PluginBootstrapCoordinationV1>(Some(
+                    &invalid,
+                ))
+            }
+            .is_err());
             let entered = std::cell::Cell::new(false);
             let result = unsafe {
                 PluginLibrary::from_exports(
@@ -1569,7 +1068,7 @@ mod bootstrap_coordination_tests {
                         export.entry(out)
                     },
                     Extensions {
-                        coordination: Some(&invalid),
+                        bootstrap_coordination: Some(&invalid),
                         ..Default::default()
                     },
                 )
@@ -1649,9 +1148,18 @@ mod position_policy_tests {
                 vec![drasi_lib::computation::v1::GraphChangeCodec::schema()],
             )?)?;
         let table = unsafe { *export.position_policy() };
-        assert!(unsafe { read_position_policy(None)? }.is_none());
-        assert!(unsafe { read_position_policy(Some(std::ptr::null())) }.is_err());
-        assert!(unsafe { read_position_policy(Some(&table))? }.is_some());
+        assert!(
+            unsafe { read_extension::<abi::position_policy::PluginPositionPolicyV1>(None)? }
+                .is_none()
+        );
+        assert!(unsafe {
+            read_extension::<abi::position_policy::PluginPositionPolicyV1>(Some(std::ptr::null()))
+        }
+        .is_err());
+        assert!(unsafe {
+            read_extension::<abi::position_policy::PluginPositionPolicyV1>(Some(&table))?
+        }
+        .is_some());
         for field in 0..5 {
             let mut invalid = table;
             match field {
@@ -1661,7 +1169,10 @@ mod position_policy_tests {
                 3 => invalid.inspect = None,
                 _ => invalid.position_policy = None,
             }
-            assert!(unsafe { read_position_policy(Some(&invalid)) }.is_err());
+            assert!(unsafe {
+                read_extension::<abi::position_policy::PluginPositionPolicyV1>(Some(&invalid))
+            }
+            .is_err());
         }
         Ok(())
     }

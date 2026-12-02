@@ -20,7 +20,6 @@
 use crate::{recovery::SourceProgressV1, BorrowedBytes, Header, OperationHandle, Reply, Status};
 use std::{ffi::c_void, ptr};
 
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_bootstrap_v1\0";
 pub const VERSION: u32 = 1;
 pub const MAX_CONTROL_BYTES: usize = 1024 * 1024;
 pub const MAX_STATE_BYTES: usize = 65_536;
@@ -32,8 +31,6 @@ pub const COMPLETE: u32 = 4;
 pub const STOP: u32 = 5;
 pub const READ_STATE: u32 = 101;
 pub const WRITE_STATE: u32 = 102;
-
-pub type BootstrapFn = unsafe extern "C" fn() -> *const PluginBootstrapV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -54,6 +51,17 @@ pub struct PluginBootstrapV1 {
             *mut BootstrapHandle,
         ) -> Status,
     >,
+}
+
+impl crate::Extension for PluginBootstrapV1 {
+    const NAME: &'static str = "bootstrap";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.reserved == 0
+            && self.factories.is_some()
+            && self.describe.is_some()
+            && self.create.is_some()
+    }
 }
 
 /// Borrowed only by PREPARE/SNAPSHOT. The request carrier reuses the revocable

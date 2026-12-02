@@ -7,8 +7,6 @@
 use crate::*;
 
 pub const VERSION: u32 = 1;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_bootstrap_coordination_v1\0";
-pub type BootstrapCoordinationFn = unsafe extern "C" fn() -> *const PluginBootstrapCoordinationV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -34,6 +32,17 @@ pub struct PluginBootstrapCoordinationV1 {
             *mut bootstrap::BootstrapHandle,
         ) -> Status,
     >,
+}
+
+impl crate::Extension for PluginBootstrapCoordinationV1 {
+    const NAME: &'static str = "bootstrap coordination";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION
+            && self.reserved == 0
+            && self.bootstrap_factory.is_some()
+            && self.create.is_some()
+            && self.create_bootstrap.is_some()
+    }
 }
 
 /// The source's single progress owner. The table is borrowed only during

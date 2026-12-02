@@ -8,8 +8,6 @@ use crate::{Header, Reply};
 use std::ffi::c_void;
 
 pub const VERSION: u32 = 1;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_batching_v1\0";
-pub type BatchingFn = unsafe extern "C" fn() -> *const PluginBatchingV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -19,6 +17,13 @@ pub struct PluginBatchingV1 {
     pub reserved: u32,
     /// Bounded MessagePack Option<SinkBatching> for a borrowed component handle.
     pub policy: Option<unsafe extern "C" fn(*mut c_void) -> Reply>,
+}
+
+impl crate::Extension for PluginBatchingV1 {
+    const NAME: &'static str = "batching";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION && self.reserved == 0 && self.policy.is_some()
+    }
 }
 
 #[cfg(test)]

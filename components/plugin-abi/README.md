@@ -5,6 +5,10 @@ The ABI version is **0.1.0**, independent of crate releases and of the
 Source/Reaction/Bootstrap SDK ABI **0.19.0**.
 Its two symbols are
 `drasi_computation_plugin_metadata` and `drasi_computation_plugin_entry`.
+The optional extensions are listed once, with their symbols and table types, in
+`extensions!`: the plugin SDK generates its exported entry points from that list
+and the Host its symbol resolution and validation (each table implements
+`Extension::is_well_formed`).
 Do not call a legacy registration function to interpret metadata.
 The payload contract is **wire version 1**: UUID component identities,
 bounded MessagePack with bulk binary buffers and binary computation envelopes.

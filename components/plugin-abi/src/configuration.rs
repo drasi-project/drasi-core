@@ -7,9 +7,9 @@
 use crate::{BorrowedBytes, Header};
 
 pub const VERSION: u32 = 1;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_configuration_v1\0";
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct ConfigurationMetadataV1 {
     pub header: Header,
     pub version: u32,
@@ -18,4 +18,9 @@ pub struct ConfigurationMetadataV1 {
     pub manifest: BorrowedBytes,
 }
 
-pub type ConfigurationFn = unsafe extern "C" fn() -> *const ConfigurationMetadataV1;
+impl crate::Extension for ConfigurationMetadataV1 {
+    const NAME: &'static str = "configuration-description";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION && self.reserved == 0
+    }
+}

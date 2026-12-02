@@ -132,6 +132,67 @@ pub mod services;
 pub mod source_schema;
 pub mod telemetry;
 
+/// The entry point of an optional extension: its table, valid for the lifetime
+/// of the library.
+pub type ExtensionFn<T> = unsafe extern "C" fn() -> *const T;
+
+/// An optional extension table, exported through an [`ExtensionFn`] named in
+/// [`extensions!`].
+pub trait Extension: Copy {
+    /// Names the extension in errors.
+    const NAME: &'static str;
+    /// Whether the fields after the header have the version this ABI defines,
+    /// zero reserved fields, the required capabilities and every required
+    /// callback. Validate the header first.
+    fn is_well_formed(&self) -> bool;
+}
+
+/// The one list of optional extensions, from which the plugin SDK generates
+/// its exported entry points and the Host its symbol resolution and table
+/// validation. `extensions!(callback)` invokes `callback! { name: symbol =>
+/// Table, .. }`: the name of the extension's SDK accessor and Host field, its
+/// exported symbol and its table type. The base `metadata` and `entry`
+/// symbols and the logging installer are not extensions of this shape.
+#[macro_export]
+macro_rules! extensions {
+    ($($callback:tt)+) => {
+        $($callback)+! {
+            configuration: drasi_computation_plugin_configuration_v1
+                => $crate::configuration::ConfigurationMetadataV1,
+            info: drasi_computation_plugin_info_v1 => $crate::info::PluginInfoV1,
+            telemetry: drasi_computation_plugin_telemetry_v1
+                => $crate::telemetry::PluginTelemetryV1,
+            telemetry_v2: drasi_computation_plugin_telemetry_v2
+                => $crate::telemetry::PluginTelemetryV2,
+            telemetry_v3: drasi_computation_plugin_telemetry_v3
+                => $crate::telemetry::PluginTelemetryV3,
+            telemetry_v4: drasi_computation_plugin_telemetry_v4
+                => $crate::telemetry::PluginTelemetryV4,
+            batching: drasi_computation_plugin_batching_v1 => $crate::batching::PluginBatchingV1,
+            recovery: drasi_computation_plugin_recovery_v1 => $crate::recovery::PluginRecoveryV1,
+            position_policy: drasi_computation_plugin_position_policy_v1
+                => $crate::position_policy::PluginPositionPolicyV1,
+            activation_credentials: drasi_computation_plugin_activation_credentials_v1
+                => $crate::activation_credentials::PluginActivationCredentialsV1,
+            source_schema: drasi_computation_plugin_source_schema_v1
+                => $crate::source_schema::PluginSourceSchemaV1,
+            output_reads: drasi_computation_plugin_output_reads_v2
+                => $crate::output_reads::PluginOutputReadsV2,
+            output_follow: drasi_computation_plugin_output_follow_v2
+                => $crate::output_follow::PluginOutputFollowV2,
+            management: drasi_computation_plugin_management_v1
+                => $crate::management::PluginManagementV1,
+            bootstrap_coordination: drasi_computation_plugin_bootstrap_coordination_v1
+                => $crate::bootstrap_coordination::PluginBootstrapCoordinationV1,
+            bootstrap: drasi_computation_plugin_bootstrap_v1
+                => $crate::bootstrap::PluginBootstrapV1,
+            providers: drasi_computation_plugin_providers_v1
+                => $crate::providers::PluginProvidersV1,
+            consumer: drasi_computation_plugin_consumer_v1 => $crate::consumer::PluginConsumerV1,
+        }
+    };
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {

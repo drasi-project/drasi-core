@@ -28,8 +28,6 @@ use std::ffi::c_void;
 
 pub const VERSION: u32 = 1;
 pub use crate::identity::{MAX_CREDENTIAL_FIELD_BYTES, MAX_CREDENTIAL_PAYLOAD_BYTES};
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_activation_credentials_v1\0";
-pub type Entry = unsafe extern "C" fn() -> *const PluginActivationCredentialsV1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -42,6 +40,13 @@ pub struct PluginActivationCredentialsV1 {
     /// must permit omitted literal auth because the Host binds an actual provider.
     /// Neither callback may acquire credentials.
     pub context: Option<unsafe extern "C" fn(*mut c_void, BorrowedBytes) -> Reply>,
+}
+
+impl crate::Extension for PluginActivationCredentialsV1 {
+    const NAME: &'static str = "activation-credentials";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION && self.reserved == 0 && self.context.is_some()
+    }
 }
 
 #[cfg(test)]

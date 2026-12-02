@@ -10,9 +10,9 @@
 use crate::{BorrowedBytes, Header};
 
 pub const VERSION: u32 = 1;
-pub const SYMBOL: &[u8] = b"drasi_computation_plugin_info_v1\0";
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct PluginInfoV1 {
     pub header: Header,
     pub version: u32,
@@ -21,4 +21,9 @@ pub struct PluginInfoV1 {
     pub manifest: BorrowedBytes,
 }
 
-pub type InfoFn = unsafe extern "C" fn() -> *const PluginInfoV1;
+impl crate::Extension for PluginInfoV1 {
+    const NAME: &'static str = "plugin information";
+    fn is_well_formed(&self) -> bool {
+        self.version == VERSION && self.reserved == 0
+    }
+}

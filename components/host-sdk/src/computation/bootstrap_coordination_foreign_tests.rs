@@ -203,7 +203,7 @@ async fn bootstrap_coordination_constructor_only_describes_and_validates_immutab
             single_entry,
             crate::computation::EntryPoints {
                 recovery: Some(recovery),
-                coordination: Some(extension),
+                bootstrap_coordination: Some(extension),
                 ..Default::default()
             },
         )?

@@ -112,8 +112,8 @@ fn libraries_without_info_load_without_presentation() -> anyhow::Result<()> {
 fn malformed_info_is_refused() {
     for (extension, expected) in [
         (
-            incompatible_info as abi::info::InfoFn,
-            "incompatible plugin information extension",
+            incompatible_info as abi::ExtensionFn<abi::info::PluginInfoV1>,
+            "incompatible or incomplete plugin information extension",
         ),
         (malformed_info, "invalid plugin information"),
         (undeclared_info, "undeclared factory test/undeclared"),
