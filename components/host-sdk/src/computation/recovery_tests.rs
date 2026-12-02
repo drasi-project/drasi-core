@@ -132,7 +132,7 @@ fn sqlite_replay_factory() -> Result<Arc<PluginComponentFactory>> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
         })
         .cloned()
         .context("missing replaying SQLite source factory")

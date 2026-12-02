@@ -77,7 +77,7 @@ impl Factory for SseFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::sink(
-            crate::SSE_SINK,
+            crate::NETWORK_SSE_SINK,
             SseSinkConfig::definition().schema(),
             SinkCompletion::Accepted,
         )

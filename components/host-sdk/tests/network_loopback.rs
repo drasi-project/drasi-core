@@ -43,10 +43,10 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 const DEADLINE: Duration = Duration::from_secs(10);
-const HTTP_SOURCE: &str = "drasi.network/http-source";
-const GRPC_SOURCE: &str = "drasi.network/grpc-source";
-const HTTP_SINK: &str = "drasi.network/http-sink";
-const GRPC_SINK: &str = "drasi.network/grpc-sink";
+const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
+const NETWORK_GRPC_SOURCE: &str = "drasi.network/grpc-source";
+const NETWORK_HTTP_SINK: &str = "drasi.network/http-sink";
+const NETWORK_GRPC_SINK: &str = "drasi.network/grpc-sink";
 const NETWORK_SOURCE_ID: &str = "8e13c492-7d52-5d87-9353-6576206a6bb4";
 const NETWORK_SINK_ID: &str = "0fa195af-476d-55ba-9a4a-8690b19f61cf";
 const RESULT_QUERY_ID: &str = "148802ca-c82a-5a87-9bfe-b3a01e4674d8";
@@ -86,11 +86,11 @@ fn workspace() -> PathBuf {
 }
 fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     let package = match kind {
-        HTTP_SOURCE => "drasi-source-http",
-        GRPC_SOURCE => "drasi-source-grpc",
-        HTTP_SINK => "drasi-reaction-http",
-        GRPC_SINK => "drasi-reaction-grpc",
-        drasi_reaction_sse::SSE_SINK => "drasi-reaction-sse",
+        NETWORK_HTTP_SOURCE => "drasi-source-http",
+        NETWORK_GRPC_SOURCE => "drasi-source-grpc",
+        NETWORK_HTTP_SINK => "drasi-reaction-http",
+        NETWORK_GRPC_SINK => "drasi-reaction-grpc",
+        drasi_reaction_sse::NETWORK_SSE_SINK => "drasi-reaction-sse",
         "drasi.standard/log" => "drasi-reaction-log",
         _ => anyhow::bail!("unknown component {kind}"),
     };
@@ -128,7 +128,7 @@ fn plugin(kind: &str) -> Result<Arc<PluginLibrary>> {
     // The HTTP sink package also exports its consumer factory,
     // drasi.network/http-delivery, after the ordinary sink.
     let expected: &[&str] = match kind {
-        HTTP_SINK => &[HTTP_SINK, "drasi.network/http-delivery"],
+        NETWORK_HTTP_SINK => &[NETWORK_HTTP_SINK, "drasi.network/http-delivery"],
         _ => &[kind],
     };
     let exported: Vec<String> = plugin
@@ -182,11 +182,11 @@ fn component(kind: &str, id: &str, config: Value) -> Result<PluginComponentProxy
 #[test]
 fn configuration_descriptions_match_the_loaded_network_components() -> Result<()> {
     for kind in [
-        HTTP_SOURCE,
-        GRPC_SOURCE,
-        HTTP_SINK,
-        GRPC_SINK,
-        drasi_reaction_sse::SSE_SINK,
+        NETWORK_HTTP_SOURCE,
+        NETWORK_GRPC_SOURCE,
+        NETWORK_HTTP_SINK,
+        NETWORK_GRPC_SINK,
+        drasi_reaction_sse::NETWORK_SSE_SINK,
     ] {
         let plugin = plugin(kind)?;
         let factory = &plugin.factories()[0];
@@ -199,7 +199,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
             "{kind}"
         );
         let schema = factory.configuration_schema();
-        if kind == HTTP_SOURCE || kind == GRPC_SOURCE {
+        if kind == NETWORK_HTTP_SOURCE || kind == NETWORK_GRPC_SOURCE {
             assert_eq!(schema["properties"]["timeoutMs"]["default"], 60000);
             assert_eq!(schema["properties"]["port"]["maximum"], 65535);
             let adaptive = factory.specification(
@@ -213,7 +213,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                     "{kind} {secret} must be a secret field"
                 );
             }
-            if kind == GRPC_SOURCE {
+            if kind == NETWORK_GRPC_SOURCE {
                 assert!(schema["properties"].get("adaptive").is_none());
                 assert!(adaptive.is_err(), "gRPC has no adaptive ingress option");
             } else {
@@ -221,7 +221,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 assert!(adaptive.is_ok());
             }
         }
-        if kind == GRPC_SINK {
+        if kind == NETWORK_GRPC_SINK {
             assert_eq!(schema["properties"]["batchSize"]["minimum"], 1);
             assert_eq!(schema["properties"]["batchSize"]["maximum"], 65536);
             assert_ne!(
@@ -236,7 +236,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 )
                 .is_ok());
         }
-        if kind == drasi_reaction_sse::SSE_SINK {
+        if kind == drasi_reaction_sse::NETWORK_SSE_SINK {
             assert_eq!(
                 schema["properties"]["heartbeatIntervalMs"]["default"],
                 30000
@@ -323,7 +323,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
     let port = free_port();
     let config = json!({"stream":"facilities-db/out","host":"127.0.0.1","port":port,
         "ingressCapacity":1,"timeoutMs":500,"maxMessageBytes":4096,"maxBatchEvents":4});
-    let mut source = component(HTTP_SOURCE, NETWORK_SOURCE_ID, config)?;
+    let mut source = component(NETWORK_HTTP_SOURCE, NETWORK_SOURCE_ID, config)?;
     let before = source.configuration()?;
     assert!(
         TcpListener::bind(("127.0.0.1", port)).await.is_ok(),
@@ -341,7 +341,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
         StatusCode::OK
     );
     let mut occupied = component(
-        HTTP_SOURCE,
+        NETWORK_HTTP_SOURCE,
         "00000000-0000-0000-0000-000000000605",
         before.clone(),
     )?;
@@ -498,7 +498,7 @@ async fn http_source_order_batch_backpressure_cancel_and_awaited_stop() -> Resul
 async fn grpc_source_unary_stream_cumulative_accounting_and_stop_own_open_streams() -> Result<()> {
     let port = free_port();
     let mut source = component(
-        GRPC_SOURCE,
+        NETWORK_GRPC_SOURCE,
         NETWORK_SOURCE_ID,
         json!({
             "stream":"facilities-db/out","host":"127.0.0.1","port":port,"ingressCapacity":2,"timeoutMs":1000,"maxMessageBytes":1024
@@ -880,7 +880,7 @@ async fn grpc_receiver() -> Result<ReceiverServer> {
 async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip() -> Result<()> {
     let mut receiver = http_receiver().await?;
     let base = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction", receiver.address),"maxRetries":1,"timeoutMs":1000});
-    let mut sink = component(HTTP_SINK, NETWORK_SINK_ID, base.clone())?;
+    let mut sink = component(NETWORK_HTTP_SINK, NETWORK_SINK_ID, base.clone())?;
     assert!(sink.handle(result_input(1)?).await.is_err());
     sink.initialize(&crate::hooks::initialize_ctx()).await?;
     sink.start(&crate::hooks::start_ctx()).await?;
@@ -922,7 +922,7 @@ async fn http_sink_awaits_delivery_retries_exact_body_and_reports_explicit_skip(
     let mut config = base;
     config["onPermanentFailure"] = json!("skip");
     config["maxRetries"] = json!(0);
-    let mut skip = component(HTTP_SINK, "00000000-0000-0000-0000-000000000604", config)?;
+    let mut skip = component(NETWORK_HTTP_SINK, "00000000-0000-0000-0000-000000000604", config)?;
     skip.initialize(&crate::hooks::initialize_ctx()).await?;
     skip.start(&crate::hooks::start_ctx()).await?;
     let error = skip.handle(result_input(3)?).await.unwrap_err();
@@ -992,7 +992,7 @@ fn source_graph_input(sequence: u64) -> Result<InputEnvelope> {
 async fn http_and_grpc_sinks_accept_source_graph_changes_without_query_metadata() -> Result<()> {
     let mut http = http_receiver().await?;
     let mut sink = component(
-        HTTP_SINK,
+        NETWORK_HTTP_SINK,
         NETWORK_SINK_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"url":format!("http://{}/reaction", http.address),
             "maxRetries":0,"timeoutMs":1000}),
@@ -1052,7 +1052,7 @@ async fn http_and_grpc_sinks_accept_source_graph_changes_without_query_metadata(
 
     let mut grpc = grpc_receiver().await?;
     let mut sink = component(
-        GRPC_SINK,
+        NETWORK_GRPC_SINK,
         NETWORK_SINK_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"endpoint":format!("grpc://{}", grpc.address),
             "maxRetries":0,"timeoutMs":1000,"connectTimeoutMs":1000}),
@@ -1111,7 +1111,7 @@ async fn grpc_sink_delivers_item_metadata_headers_retries_and_never_early_succes
     let config = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}", receiver.address),
         "maxRetries":1,"timeoutMs":1000,"connectTimeoutMs":1000,
         "metadata":{"x-custom":"custom"}});
-    let mut sink = component(GRPC_SINK, NETWORK_SINK_ID, config)?;
+    let mut sink = component(NETWORK_GRPC_SINK, NETWORK_SINK_ID, config)?;
     sink.initialize(&crate::hooks::initialize_ctx()).await?;
     sink.start(&crate::hooks::start_ctx()).await?;
     receiver.state.failures.store(1, Ordering::Release);
@@ -1167,7 +1167,7 @@ async fn grpc_sink_delivers_item_metadata_headers_retries_and_never_early_succes
     sink.dispose(&crate::hooks::dispose_ctx()).await?;
     receiver.stop().await?;
     let mut failed = component(
-        GRPC_SINK,
+        NETWORK_GRPC_SINK,
         "00000000-0000-0000-0000-000000000606",
         json!({
             "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://127.0.0.1:{}", free_port()),
@@ -1193,14 +1193,14 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             http_receiver().await?
         };
         let port = free_port();
-        let source_plugin = plugin(if grpc { GRPC_SOURCE } else { HTTP_SOURCE })?;
-        let sink_plugin = plugin(if grpc { GRPC_SINK } else { HTTP_SINK })?;
+        let source_plugin = plugin(if grpc { NETWORK_GRPC_SOURCE } else { NETWORK_HTTP_SOURCE })?;
+        let sink_plugin = plugin(if grpc { NETWORK_GRPC_SINK } else { NETWORK_HTTP_SINK })?;
         let source_factory = source_plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == if grpc { GRPC_SOURCE } else { HTTP_SOURCE }
+                    == if grpc { NETWORK_GRPC_SOURCE } else { NETWORK_HTTP_SOURCE }
             })
             .context("source factory")?
             .clone();
@@ -1209,7 +1209,7 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == if grpc { GRPC_SINK } else { HTTP_SINK }
+                    == if grpc { NETWORK_GRPC_SINK } else { NETWORK_HTTP_SINK }
             })
             .context("sink factory")?
             .clone();

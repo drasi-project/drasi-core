@@ -138,7 +138,7 @@ async fn replay_source(
     config: Value,
     progress: Arc<QuerySourceProgress>,
 ) -> Result<PluginComponentProxy> {
-    let mut source = source_factory(drasi_source_sqlite::SQLITE_REPLAY)?
+    let mut source = source_factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS)?
         .create_component_with_services(
             id(SOURCE_ID),
             config,

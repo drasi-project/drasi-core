@@ -56,14 +56,14 @@ pub(super) enum Output {
 impl Output {
     fn source(self) -> &'static str {
         match self {
-            Self::Rows => drasi_source_postgres::POSTGRES_ROWS,
-            Self::Transactions => drasi_source_postgres::POSTGRES_SOURCE,
+            Self::Rows => drasi_source_postgres::POSTGRES_CHANGES,
+            Self::Transactions => drasi_source_postgres::POSTGRES_TRANSACTIONS,
         }
     }
     fn bootstrap(self) -> &'static str {
         match self {
-            Self::Rows => drasi_bootstrap_postgres::POSTGRES_ROW_BOOTSTRAP,
-            Self::Transactions => drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
+            Self::Rows => drasi_bootstrap_postgres::POSTGRES_COORDINATED_ROW_BOOTSTRAP,
+            Self::Transactions => drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
         }
     }
 }

@@ -112,9 +112,9 @@ impl Link {
         let plugin = self.plugin(role)?;
         let factory = plugin.factories()[0].clone();
         let expected = if role == ComponentRole::Source {
-            SOURCE_FACTORY
+            BRIDGE_SOURCE
         } else {
-            SINK_FACTORY
+            BRIDGE_SINK
         };
         anyhow::ensure!(
             plugin.factories().len() == 1

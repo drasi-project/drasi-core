@@ -35,8 +35,8 @@ pub use consumer::{HttpDeliveryConfig, HttpDeliveryConsumer};
 pub use transport::{StatusError, MAX_RESPONSE_BODY_BYTES};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const HTTP_SINK: &str = "drasi.network/http-sink";
-pub const HTTP_DELIVERY: &str = "drasi.network/http-delivery";
+pub const NETWORK_HTTP_SINK: &str = "drasi.network/http-sink";
+pub const NETWORK_HTTP_DELIVERY: &str = "drasi.network/http-delivery";
 
 /// Factory for `drasi.network/http-sink`.
 pub struct HttpSinkFactory;
@@ -86,7 +86,7 @@ impl Factory for HttpSinkFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::sink(
-            HTTP_SINK,
+            NETWORK_HTTP_SINK,
             HttpSinkConfig::definition().schema(),
             SinkCompletion::Handled,
         )
@@ -144,7 +144,7 @@ impl Factory for HttpDeliveryFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::sink(
-            HTTP_DELIVERY,
+            NETWORK_HTTP_DELIVERY,
             HttpDeliveryConfig::definition().schema(),
             SinkCompletion::Handled,
         )

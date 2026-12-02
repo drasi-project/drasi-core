@@ -3,7 +3,7 @@
 
 //! SQLite initial-data providers.
 //!
-//! - `drasi.sqlite/file-bootstrap` reads a database file read-only and emits
+//! - `drasi.sqlite/snapshot` reads a database file read-only and emits
 //!   every selected row with the source's element identities. It does not
 //!   establish a replay boundary: order it before live writes. It serves the
 //!   source whose bootstrap input it is connected to (that source's namespace
@@ -39,13 +39,13 @@ use std::{
     sync::Arc,
 };
 
-pub use coordinated::{coordinated_factory, COORDINATED_BOOTSTRAP};
+pub use coordinated::{coordinated_factory, SQLITE_COORDINATED_BOOTSTRAP};
 pub use drasi_plugin_sdk::QuiescentBootstrapProvider;
 pub use drasi_sqlite_common::TableKey;
 pub use snapshot::{SqliteBootstrapConfig, SqliteBootstrapProvider};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const FILE_BOOTSTRAP: &str = "drasi.sqlite/file-bootstrap";
+pub const SQLITE_SNAPSHOT: &str = "drasi.sqlite/snapshot";
 
 pub struct FileBootstrapFactory;
 
@@ -192,7 +192,7 @@ impl BootstrapFactory for FileBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
         BootstrapFactoryMetadata {
             independent_state: true,
-            ..BootstrapFactoryMetadata::new(FILE_BOOTSTRAP, file_definition().schema())
+            ..BootstrapFactoryMetadata::new(SQLITE_SNAPSHOT, file_definition().schema())
         }
     }
 

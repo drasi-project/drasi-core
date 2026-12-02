@@ -15,7 +15,7 @@ fn query(
         .bootstrap_factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/file-bootstrap"
+            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
         })
         .context("missing file bootstrap")?;
     let mut members = Vec::new();

@@ -4,7 +4,7 @@
 //! PostgreSQL logical-replication source.
 //!
 //! Two factories stream a pgoutput publication: whole commits
-//! (`drasi/postgres-transactions`) and one envelope per row change
+//! (`drasi.postgres/transactions`) and one envelope per row change
 //! (`drasi.postgres/changes`). Each owns or borrows one replication slot,
 //! pauses at transaction boundaries, reconnects after transport failures,
 //! supports managed updates, and drops its managed slots on erasing removal.
@@ -40,8 +40,8 @@ pub use drasi_postgres_common::{
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const POSTGRES_SOURCE: &str = "drasi/postgres-transactions";
-pub const POSTGRES_ROWS: &str = "drasi.postgres/changes";
+pub const POSTGRES_TRANSACTIONS: &str = "drasi.postgres/transactions";
+pub const POSTGRES_CHANGES: &str = "drasi.postgres/changes";
 
 pub struct PostgresSourceFactory;
 pub struct PostgresRowsFactory;
@@ -64,10 +64,10 @@ drasi_plugin_sdk::export_computation_plugin!(plugin());
 fn metadata(mode: Mode) -> FactoryMetadata {
     let (implementation, ports) = match mode {
         Mode::Transactions => (
-            POSTGRES_SOURCE,
+            POSTGRES_TRANSACTIONS,
             PostgresTransactionSource::transaction_ports(),
         ),
-        Mode::Rows => (POSTGRES_ROWS, PostgresTransactionSource::row_ports()),
+        Mode::Rows => (POSTGRES_CHANGES, PostgresTransactionSource::row_ports()),
     };
     FactoryMetadata::source(implementation, config::definition(mode).schema())
         .with_ports(ports)
@@ -251,12 +251,12 @@ mod tests {
         assert!(!drasi_computation_plugin_metadata().is_null());
         for (name, metadata, ports) in [
             (
-                POSTGRES_SOURCE,
+                POSTGRES_TRANSACTIONS,
                 PostgresSourceFactory.metadata(),
                 PostgresTransactionSource::transaction_ports(),
             ),
             (
-                POSTGRES_ROWS,
+                POSTGRES_CHANGES,
                 PostgresRowsFactory.metadata(),
                 PostgresTransactionSource::row_ports(),
             ),

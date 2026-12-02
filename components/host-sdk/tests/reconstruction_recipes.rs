@@ -1165,7 +1165,7 @@ async fn incompatible_provider_recipe_versions_remain_visible_without_opening_me
             "merge-storage",
             "implementation",
             json!(ImplementationIdentity::try_new(
-                "drasi/source-time-merge-storage",
+                "drasi.host/source-time-merge-storage",
                 "2"
             )?),
         ),

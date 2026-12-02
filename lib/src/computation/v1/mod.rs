@@ -278,7 +278,7 @@ mod query_fixture;
 pub use query_api::QueryApi;
 #[cfg(test)]
 pub(crate) use query_fixture::{
-    test_query_factory, ContinuousQueryTransformer, TEST_QUERY_IMPLEMENTATION,
+    test_query_factory, ContinuousQueryTransformer, TEST_QUERY,
 };
 mod query_identity;
 pub use query_identity::*;

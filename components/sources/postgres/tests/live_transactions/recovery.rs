@@ -425,9 +425,9 @@ async fn postgres_durable_progress_requirements_are_refused_at_binding() -> Resu
     let plugins = super::libraries::plugins(true)?;
     let directory = tempfile::tempdir()?;
     for (case, (implementation, persistent, refused)) in [
-        (drasi_source_postgres::POSTGRES_SOURCE, None, true),
-        (drasi_source_postgres::POSTGRES_ROWS, Some(true), true),
-        (drasi_source_postgres::POSTGRES_ROWS, Some(false), false),
+        (drasi_source_postgres::POSTGRES_TRANSACTIONS, None, true),
+        (drasi_source_postgres::POSTGRES_CHANGES, Some(true), true),
+        (drasi_source_postgres::POSTGRES_CHANGES, Some(false), false),
     ]
     .into_iter()
     .enumerate()

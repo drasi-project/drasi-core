@@ -11,9 +11,9 @@
 use drasi_plugin_sdk::PairedBootstrapFactory;
 use drasi_sqlite_common::execution::coordination_protocol;
 
-pub const COORDINATED_BOOTSTRAP: &str = "drasi.sqlite/coordinated-bootstrap";
+pub const SQLITE_COORDINATED_BOOTSTRAP: &str = "drasi.sqlite/coordinated-bootstrap";
 
 /// The provider paired with a `drasi.sqlite/replay-transactions` source.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
-    PairedBootstrapFactory::new(COORDINATED_BOOTSTRAP, coordination_protocol())
+    PairedBootstrapFactory::new(SQLITE_COORDINATED_BOOTSTRAP, coordination_protocol())
 }

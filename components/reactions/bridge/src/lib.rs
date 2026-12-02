@@ -23,7 +23,7 @@ pub use component::BridgeSink;
 pub use drasi_bridge_common::{
     AcceptanceBoundary, BridgeConfig, BridgeControl, BridgeEndpointControl, BridgeError, ErrorCode,
     IngressCut, Limits, LinkStatus, Namespace, PortableDelivery, PortableEnvelopeCodec, Profile,
-    Receipt, TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport, SINK_FACTORY,
+    Receipt, TlsRecipeKind, TlsResourceRecipe, TlsRole, Transport, BRIDGE_SINK,
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");

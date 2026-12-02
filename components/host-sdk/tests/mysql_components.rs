@@ -457,7 +457,7 @@ async fn tracked_graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_mysql::MYSQL_BOOTSTRAP
+                == drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP
         })
         .context("transaction bootstrap")?;
     let sink_factory = plugin_libraries[2]

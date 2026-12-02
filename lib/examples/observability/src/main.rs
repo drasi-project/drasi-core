@@ -86,7 +86,7 @@ fn arithmetic_factory() -> Result<Arc<PluginComponentFactory>> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_transformer_arithmetic::ARITHMETIC
+                == drasi_transformer_arithmetic::STANDARD_ARITHMETIC
         })
         .cloned()
         .context("demo arithmetic transformer factory")
@@ -233,7 +233,7 @@ async fn run(
         .find(|factory| {
             source == "http"
                 || factory.metadata().implementation.name.as_ref()
-                    == drasi_source_postgres::POSTGRES_ROWS
+                    == drasi_source_postgres::POSTGRES_CHANGES
         })
         .context("demo source factory")?
         .clone();

@@ -208,7 +208,7 @@ impl TransformStore {
         );
         let configuration = serde_json::to_value((
             1u32,
-            "drasi/middleware-transformer",
+            "drasi.lib/middleware-transformer",
             "1",
             &scope,
             &options,

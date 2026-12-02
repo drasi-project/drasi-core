@@ -29,7 +29,7 @@ pub type SqliteRow = serde_json::Map<String, serde_json::Value>;
 
 /// The coordination protocol of a replay source and its paired
 /// `drasi.sqlite/coordinated-bootstrap` providers.
-pub const COORDINATED_PROTOCOL: &str = "drasi.sqlite/coordinated-snapshot";
+pub const COORDINATED_PROTOCOL: &str = "drasi.protocol.sqlite.coordinated-snapshot";
 
 /// Version of the coordination protocol.
 pub const PROTOCOL_VERSION: u32 = 1;

@@ -26,8 +26,8 @@ use std::time::Duration;
 
 const SOURCE_ID: &str = "00000000-0000-4000-8000-0000000000c1";
 const SINK_ID: &str = "00000000-0000-4000-8000-0000000000c2";
-const HTTP_SOURCE: &str = "drasi.network/http-source";
-const CAPTURE: &str = "drasi.standard/capture";
+const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
+const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -63,7 +63,7 @@ fn library(package: &str) -> Result<PathBuf> {
 
 fn http_source() -> Result<SourceConformance<'static, LoadedTarget>> {
     SourceConformance::with_target(
-        LoadedTarget::load(library("drasi-source-http")?, HTTP_SOURCE)?,
+        LoadedTarget::load(library("drasi-source-http")?, NETWORK_HTTP_SOURCE)?,
         SOURCE_ID,
     )
 }
@@ -105,7 +105,7 @@ impl SourceProbe for HttpProbe {
 
 fn capture_sink() -> Result<SinkConformance<'static, LoadedTarget>> {
     SinkConformance::with_target(
-        LoadedTarget::load(library("drasi-reaction-capture")?, CAPTURE)?,
+        LoadedTarget::load(library("drasi-reaction-capture")?, STANDARD_CAPTURE)?,
         SINK_ID,
         Vec::new(),
     )

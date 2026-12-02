@@ -88,7 +88,7 @@ async fn row_graph(
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_postgres::POSTGRES_ROWS
+            factory.metadata().implementation.name.as_ref() == drasi_source_postgres::POSTGRES_CHANGES
         })
         .context("plain row factory")?
         .clone();
@@ -127,7 +127,7 @@ async fn row_graph(
     let mut builder = ComponentBatch::builder();
     if coordinated {
         let (provider, node, pairing) = paired_node(
-            drasi_bootstrap_postgres::POSTGRES_ROW_BOOTSTRAP,
+            drasi_bootstrap_postgres::POSTGRES_COORDINATED_ROW_BOOTSTRAP,
             &component_id(77),
         )?;
         builder = builder

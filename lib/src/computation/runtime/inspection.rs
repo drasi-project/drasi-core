@@ -141,10 +141,10 @@ impl Runtime {
         if node.descriptor.semantic_kind().is_none() {
             if let Some(spec) = snapshot.specifications.get(node.descriptor.id()) {
                 match spec.implementation.name.as_ref() {
-                    "drasi/source-plugin-subscription" | "drasi/query-scheduled-source" => {
+                    "drasi.lib/source-plugin-subscription" | "drasi.lib/query-scheduled-source" => {
                         return None
                     }
-                    "drasi/reaction-plugin" => return Some("reaction"),
+                    "drasi.lib/reaction-plugin" => return Some("reaction"),
                     _ => {}
                 }
             }

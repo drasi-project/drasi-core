@@ -15,7 +15,7 @@ async fn incoming_grpc_trace_context_survives_unary_streaming_and_transport() ->
     for linked in [true, false] {
         let port = free_port();
         let mut source = family_component(
-            GRPC_SOURCE,
+            NETWORK_GRPC_SOURCE,
             NETWORK_SOURCE_ID,
             json!({
                 "stream":"facilities-db/out", "host":"127.0.0.1", "port":port, "ingressCapacity":4,
@@ -225,7 +225,7 @@ async fn grpc_stream_totals_preserve_the_consumer_contract_and_failed_prefix() -
     for linked in [true, false] {
         let port = free_port();
         let mut source = family_component(
-            GRPC_SOURCE,
+            NETWORK_GRPC_SOURCE,
             NETWORK_SOURCE_ID,
             json!({
                 "stream":"facilities-db/out","host":"127.0.0.1","port":port,"ingressCapacity":4,
@@ -288,7 +288,7 @@ async fn grpc_batches_preserve_templates_metadata_boundaries_and_typed_rows() ->
     let receiver = server().await?;
     for linked in [true, false] {
         let mut sink = family_component(
-            GRPC_SINK,
+            NETWORK_GRPC_SINK,
             NETWORK_SINK_ID,
             json!({
                 "outputs":{"a":{"component":A_QUERY_ID,"port":"out"},"b":{"component":B_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
@@ -386,7 +386,7 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
     let receiver = server().await?;
     for linked in [true, false] {
         let mut sink = family_component(
-            GRPC_SINK,
+            NETWORK_GRPC_SINK,
             NETWORK_SINK_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
@@ -454,7 +454,7 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
     let receiver = server().await?;
     for linked in [true, false] {
         let mut sink = family_component(
-            GRPC_SINK,
+            NETWORK_GRPC_SINK,
             NETWORK_SINK_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},
@@ -507,7 +507,7 @@ async fn grpc_adaptive_and_request_byte_limits_split_without_losing_items() -> R
     let receiver = server().await?;
     for linked in [true, false] {
         let mut sink = family_component(
-            GRPC_SINK,
+            NETWORK_GRPC_SINK,
             NETWORK_SINK_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
@@ -570,7 +570,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
         let port = free_port();
         let result = async {
             let source = family_component(
-                GRPC_SOURCE,
+                NETWORK_GRPC_SOURCE,
                 NETWORK_SOURCE_ID,
                 json!({
                     "stream":"facilities-db/out","host":"127.0.0.1","port":port,
@@ -605,7 +605,7 @@ async fn grpc_source_query_and_batched_sink_execute_in_one_drasi_instance() -> R
                 .and_then(|node| node.output_streams.get(&query_port))
                 .cloned()
                 .context("actual query output stream")?;
-            let sink = http_family::family_plugin(GRPC_SINK, linked)?.factories()[0].create_component_with_inputs(
+            let sink = http_family::family_plugin(NETWORK_GRPC_SINK, linked)?.factories()[0].create_component_with_inputs(
                 ComponentId::try_new(NETWORK_SINK_ID)?,
                 json!({
                     "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),"batchSize":3,

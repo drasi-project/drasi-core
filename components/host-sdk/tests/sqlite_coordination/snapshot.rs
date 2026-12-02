@@ -33,7 +33,7 @@ struct Paired {
 /// coordinator of the source's own configuration and actual progress owner,
 /// exactly as the graph pairs them.
 async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired> {
-    let factory = source_factory(drasi_source_sqlite::SQLITE_REPLAY)?;
+    let factory = source_factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS)?;
     let coordinator = factory.create_source_bootstrap(
         id(SOURCE_ID),
         settings.clone(),
@@ -52,7 +52,7 @@ async fn pair(settings: Value, owner: Arc<QuerySourceProgress>) -> Result<Paired
         Vec::new(),
     )?;
     source.initialize(&hooks::initialize_ctx()).await?;
-    let provider = bootstrap_factory(drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP)?
+    let provider = bootstrap_factory(drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP)?
         .create_paired_query_provider(
             owner.component_id().clone(),
             json!({}),
@@ -554,7 +554,7 @@ async fn cancelled_snapshot_keeps_its_source_until_blocked_sqlite_cleanup_finish
         format!("{error:#}").contains("ownership is retained"),
         "{error:#}"
     );
-    let factory = source_factory(drasi_source_sqlite::SQLITE_REPLAY)?;
+    let factory = source_factory(drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS)?;
     let replacement = || {
         factory.create_component_with_services(
             id(SOURCE_ID),

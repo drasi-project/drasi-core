@@ -190,12 +190,12 @@ fn crash_graph(
     let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
     let (kind, configuration) = if grpc {
         (
-            GRPC_SINK,
+            NETWORK_GRPC_SINK,
             json!({"outputs":outputs,"endpoint":format!("grpc://{address}"),"batchSize":1}),
         )
     } else {
         (
-            HTTP_SINK,
+            NETWORK_HTTP_SINK,
             json!({"outputs":outputs,"url":format!("http://{address}/reaction")}),
         )
     };
@@ -365,7 +365,7 @@ fn http_and_grpc_sinks_redeliver_exactly_unacknowledged_input_after_process_exit
 /// acceptance-only and retains nothing for a stopped sink).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> {
-    for kind in [HTTP_SINK, "drasi.standard/log"] {
+    for kind in [NETWORK_HTTP_SINK, "drasi.standard/log"] {
         let directory = tempfile::tempdir()?;
         let address = destination(false, Effects::new(directory.path().join("effects"))).await?;
         let mut definition = crash_definition();
@@ -387,7 +387,7 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
         .await?;
         let outputs = json!({"src":{"component":SOURCE_ID,"port":"out"}});
         let configuration = match kind {
-            HTTP_SINK => json!({"outputs":outputs,"url":format!("http://{address}/reaction")}),
+            NETWORK_HTTP_SINK => json!({"outputs":outputs,"url":format!("http://{address}/reaction")}),
             _ => json!({"outputs":outputs}),
         };
         let mut pipe = definition.pipe(
@@ -443,7 +443,7 @@ async fn sinks_skip_a_pruned_gap_after_restart_and_keep_running() -> Result<()> 
         graph.shutdown().await?;
         drop(graph);
         channel.shutdown().await?;
-        if kind == HTTP_SINK {
+        if kind == NETWORK_HTTP_SINK {
             assert_eq!(
                 std::fs::read_to_string(directory.path().join("effects"))?,
                 "1\n5\n6\n7\n",
@@ -464,7 +464,7 @@ async fn run_http_sink(
     effects: &Path,
 ) -> Result<()> {
     let mut graph = sink_graph(
-        HTTP_SINK,
+        NETWORK_HTTP_SINK,
         configuration,
         channel,
         crash_definition().pipe(

@@ -50,7 +50,7 @@ pub use drasi_sqlite_common::{
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 pub const SQLITE_CHANGES: &str = "drasi.sqlite/changes";
 pub const SQLITE_TRANSACTIONS: &str = "drasi.sqlite/transactions";
-pub const SQLITE_REPLAY: &str = "drasi.sqlite/replay-transactions";
+pub const SQLITE_REPLAY_TRANSACTIONS: &str = "drasi.sqlite/replay-transactions";
 
 const MODES: [Mode; 3] = [Mode::Changes, Mode::Transactions, Mode::Replay];
 
@@ -72,7 +72,7 @@ fn implementation(mode: Mode) -> &'static str {
     match mode {
         Mode::Changes => SQLITE_CHANGES,
         Mode::Transactions => SQLITE_TRANSACTIONS,
-        Mode::Replay => SQLITE_REPLAY,
+        Mode::Replay => SQLITE_REPLAY_TRANSACTIONS,
     }
 }
 

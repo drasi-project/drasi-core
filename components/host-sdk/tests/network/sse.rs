@@ -4,7 +4,7 @@
 use super::*;
 use drasi_contracts::GraphChangeBatch;
 use drasi_host_sdk::computation::{OutputSelector, PluginOutputSnapshotsResource};
-use drasi_reaction_sse::SSE_SINK;
+use drasi_reaction_sse::NETWORK_SSE_SINK;
 use std::collections::BTreeMap;
 
 async fn roundtrip(statically_linked: bool) -> Result<()> {
@@ -24,7 +24,7 @@ async fn roundtrip(statically_linked: bool) -> Result<()> {
             config,
         )?
     } else {
-        component(SSE_SINK, NETWORK_SINK_ID, config)?
+        component(NETWORK_SSE_SINK, NETWORK_SINK_ID, config)?
     };
     assert_eq!(sink.completion(), SinkCompletion::Accepted);
     assert!(sink.handle(result_input(1)?).await.is_err());
@@ -158,7 +158,7 @@ async fn sse_dynamic_routes_are_bounded_and_recreated_only_after_cleanup() -> Re
                 config,
             )?
         } else {
-            component(SSE_SINK, NETWORK_SINK_ID, config)?
+            component(NETWORK_SSE_SINK, NETWORK_SINK_ID, config)?
         };
         sink.initialize(&crate::hooks::initialize_ctx()).await?;
         sink.start(&crate::hooks::start_ctx()).await?;
@@ -306,12 +306,12 @@ async fn instance_snapshots_and_routes(statically_linked: bool) -> Result<()> {
         let source_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {
-            plugin(HTTP_SOURCE)?
+            plugin(NETWORK_HTTP_SOURCE)?
         };
         let sse_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
-            plugin(SSE_SINK)?
+            plugin(NETWORK_SSE_SINK)?
         };
         let source = source_plugin.factories()[0].clone();
         let sink = sse_plugin.factories()[0].clone();
@@ -689,12 +689,12 @@ async fn declared_inputs_follow_a_live_rebind(statically_linked: bool) -> Result
         let source_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_source_http::plugin()?)?
         } else {
-            plugin(HTTP_SOURCE)?
+            plugin(NETWORK_HTTP_SOURCE)?
         };
         let sink_plugin = if statically_linked {
             PluginLibrary::from_definition(drasi_reaction_sse::plugin()?)?
         } else {
-            plugin(SSE_SINK)?
+            plugin(NETWORK_SSE_SINK)?
         };
         let source = source_plugin.factories()[0].clone();
         let sink = sink_plugin.factories()[0].clone();

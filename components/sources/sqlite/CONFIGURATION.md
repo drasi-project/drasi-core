@@ -36,7 +36,7 @@ it must be durable.
 
 With `coordinatedSnapshot: true` a journal factory declares, and requires, the
 coordination protocol of its paired provider
-(`drasi.sqlite/coordinated-snapshot`). Every factory also declares its element
+(`drasi.protocol.sqlite.coordinated-snapshot`). Every factory also declares its element
 identities (selected tables and keys), which a connected file snapshot must
 equal.
 

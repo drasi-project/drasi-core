@@ -30,7 +30,7 @@ use std::sync::Arc;
 pub use config::LogSinkConfig;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const LOG_SINK: &str = "drasi.standard/log";
+pub const STANDARD_LOG: &str = "drasi.standard/log";
 
 /// Factory for `drasi.standard/log`.
 pub struct LogSinkFactory;
@@ -63,7 +63,7 @@ impl Factory for LogSinkFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::sink(
-            LOG_SINK,
+            STANDARD_LOG,
             LogSinkConfig::definition().schema(),
             SinkCompletion::Handled,
         )

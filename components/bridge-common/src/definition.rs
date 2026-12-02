@@ -10,7 +10,7 @@ use drasi_plugin_sdk::{
 };
 use serde_json::Value;
 
-use crate::{BridgeConfig, Limits, PortableDelivery, SINK_FACTORY, SOURCE_FACTORY};
+use crate::{BridgeConfig, Limits, PortableDelivery, BRIDGE_SINK, BRIDGE_SOURCE};
 
 /// The published options of one endpoint role. The sink alone has
 /// `onPermanentFailure` and `mappingDirectory`.
@@ -64,11 +64,11 @@ pub fn metadata(role: ComponentRole, capabilities: Capabilities) -> FactoryMetad
         )
     };
     let metadata = if role == ComponentRole::Source {
-        FactoryMetadata::source(SOURCE_FACTORY, definition(role).schema())
+        FactoryMetadata::source(BRIDGE_SOURCE, definition(role).schema())
             .with_ports(vec![port(PortId::output(), PortDirection::Output)])
     } else {
         FactoryMetadata::sink(
-            SINK_FACTORY,
+            BRIDGE_SINK,
             definition(role).schema(),
             SinkCompletion::Handled,
         )

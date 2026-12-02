@@ -231,7 +231,7 @@ pub(crate) struct ReplayableSource {
 
 /// The coordination protocol of the fixture source and its paired provider.
 pub(crate) fn protocol() -> drasi_contracts::BootstrapProtocol {
-    drasi_contracts::BootstrapProtocol::new("drasi.test/replayable", 1)
+    drasi_contracts::BootstrapProtocol::new("drasi.protocol.test.replayable", 1)
 }
 
 impl ReplayableSource {

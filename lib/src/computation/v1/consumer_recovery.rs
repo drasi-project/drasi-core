@@ -1325,7 +1325,7 @@ impl Default for QueryReplayFactory {
     fn default() -> Self {
         Self {
             descriptor: super::FactoryDescriptor {
-                implementation: super::ImplementationIdentity::try_new("drasi/query-replay", "1")
+                implementation: super::ImplementationIdentity::try_new("drasi.lib/query-replay", "1")
                     .expect("implementation"),
                 role: super::ComponentRole::Transformer,
                 configuration_version: 1,

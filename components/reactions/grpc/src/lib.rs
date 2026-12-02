@@ -29,7 +29,7 @@ pub use config::{Compression, GrpcSinkConfig, OutputFormat, PermanentFailurePoli
 pub use drasi_network_common::proto;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const GRPC_SINK: &str = "drasi.network/grpc-sink";
+pub const NETWORK_GRPC_SINK: &str = "drasi.network/grpc-sink";
 
 /// Factory for `drasi.network/grpc-sink`.
 pub struct GrpcSinkFactory;
@@ -62,7 +62,7 @@ impl Factory for GrpcSinkFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::sink(
-            GRPC_SINK,
+            NETWORK_GRPC_SINK,
             GrpcSinkConfig::definition().schema(),
             SinkCompletion::Handled,
         )

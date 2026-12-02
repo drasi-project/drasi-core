@@ -27,7 +27,7 @@ use crate::config::OptimizationConfig;
 /// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Configuration-only factory for the optimization transformer.
-pub const OPTIMIZATION: &str = "drasi.standard/optimization";
+pub const STANDARD_OPTIMIZATION: &str = "drasi.standard/optimization";
 
 /// Constructs independent, initially empty optimization transformers.
 pub struct OptimizationFactory;
@@ -66,7 +66,7 @@ impl Factory for OptimizationFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(OPTIMIZATION, OptimizationConfig::definition().schema())
+        FactoryMetadata::transformer(STANDARD_OPTIMIZATION, OptimizationConfig::definition().schema())
             .with_capabilities(Capabilities {
                 wakeups: true,
                 output_snapshots: vec![PortId::output()],

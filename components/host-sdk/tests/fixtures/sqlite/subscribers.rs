@@ -701,7 +701,7 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
         })
         .cloned()
         .context("coordinated SQLite source factory")?;
@@ -711,7 +711,7 @@ async fn build(layout: &Layout, subscribers: &[Subscriber]) -> Result<Graph> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_sqlite::COORDINATED_BOOTSTRAP
+                == drasi_bootstrap_sqlite::SQLITE_COORDINATED_BOOTSTRAP
         })
         .cloned()
         .context("paired SQLite bootstrap factory")?;

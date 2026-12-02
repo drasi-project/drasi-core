@@ -29,7 +29,7 @@ use std::sync::Arc;
 /// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The stateful view's implementation name.
-pub const VIEW: &str = "drasi.standard/view";
+pub const STANDARD_VIEW: &str = "drasi.standard/view";
 
 /// Constructs stateful view transformers.
 pub struct ViewFactory;
@@ -73,7 +73,7 @@ impl Factory for ViewFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(VIEW, configuration_definition().schema())
+        FactoryMetadata::transformer(STANDARD_VIEW, configuration_definition().schema())
             .with_capabilities(transformer::capabilities(false))
     }
 

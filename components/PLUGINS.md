@@ -19,9 +19,9 @@ checks every plugin library independently, including its build dependencies.
 |---|---|---|---|
 | Bootstrap | [drasi-bootstrap-http](bootstrappers/http) | `drasi.network/http-bootstrap` | Dynamic or Rust SDK |
 | Bootstrap | [drasi-bootstrap-mysql](bootstrappers/mysql) | [Coordinated and standalone MySQL factories](bootstrappers/mysql/README.md) | Dynamic or Rust SDK |
-| Bootstrap | [drasi-bootstrap-mssql](bootstrappers/mssql) | `drasi.mssql/bootstrap`, `drasi.mssql/snapshot` | Dynamic or Rust SDK; qualification deferred |
+| Bootstrap | [drasi-bootstrap-mssql](bootstrappers/mssql) | `drasi.mssql/coordinated-bootstrap`, `drasi.mssql/snapshot` | Dynamic or Rust SDK; qualification deferred |
 | Bootstrap | [drasi-bootstrap-postgres](bootstrappers/postgres) | `drasi.postgres/coordinated-bootstrap`, `drasi.postgres/coordinated-row-bootstrap`, `drasi.postgres/snapshot` | Dynamic or Rust SDK |
-| Bootstrap | [drasi-bootstrap-sqlite](bootstrappers/sqlite) | `drasi.sqlite/file-bootstrap`, `drasi.sqlite/coordinated-bootstrap` | Dynamic or Rust SDK |
+| Bootstrap | [drasi-bootstrap-sqlite](bootstrappers/sqlite) | `drasi.sqlite/snapshot`, `drasi.sqlite/coordinated-bootstrap` | Dynamic or Rust SDK |
 | Source | [drasi-source-counter](sources/counter) | `drasi.standard/volatile-counter` | Dynamic or Rust SDK |
 | Source | [drasi-source-http](sources/http) | `drasi.network/http-source` | Dynamic or Rust SDK |
 | Source and bootstrap | [drasi-source-mock](sources/mock) | `drasi.standard/mock`, `drasi.standard/mock-bootstrap` | Dynamic or Rust SDK; volatile synthetic data for tests and demos |
@@ -29,7 +29,7 @@ checks every plugin library independently, including its build dependencies.
 | Source | [drasi-source-otel](sources/otel) | `drasi.network/otel-source` | Dynamic or Rust SDK |
 | Source | [drasi-source-mysql](sources/mysql) | [Row and transaction source factories](sources/mysql/README.md) | Dynamic or Rust SDK |
 | Source | [drasi-source-mssql](sources/mssql) | `drasi.mssql/changes` | Dynamic or Rust SDK; qualification deferred |
-| Source | [drasi-source-postgres](sources/postgres) | `drasi/postgres-transactions`, `drasi.postgres/changes` | Dynamic or Rust SDK |
+| Source | [drasi-source-postgres](sources/postgres) | `drasi.postgres/transactions`, `drasi.postgres/changes` | Dynamic or Rust SDK |
 | Source | [drasi-source-sqlite](sources/sqlite) | `drasi.sqlite/changes`, `drasi.sqlite/transactions`, `drasi.sqlite/replay-transactions` | Dynamic or Rust SDK |
 | Source | [drasi-source-bridge](sources/bridge) | `drasi.bridge/source` | Static Rust factory |
 | Transformer | [drasi-transformer-middleware](transformers/middleware) | `drasi.standard/middleware`, `drasi.standard/stateful-middleware` | Dynamic or Rust SDK |

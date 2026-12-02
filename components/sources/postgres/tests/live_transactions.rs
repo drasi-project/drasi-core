@@ -301,11 +301,11 @@ fn paired_provider(
     use drasi_host_sdk::computation::PluginSourceBootstrapProgress;
     let source = ComponentId::try_new(source.into())?;
     let (implementation, extra) = match bootstrap.metadata().implementation.name.as_ref() {
-        bootstrap_plugin::POSTGRES_BOOTSTRAP => (
-            "drasi/postgres-transactions",
+        bootstrap_plugin::POSTGRES_COORDINATED_BOOTSTRAP => (
+            "drasi.postgres/transactions",
             serde_json::json!({"coordinatedSnapshot": true}),
         ),
-        bootstrap_plugin::POSTGRES_ROW_BOOTSTRAP => (
+        bootstrap_plugin::POSTGRES_COORDINATED_ROW_BOOTSTRAP => (
             "drasi.postgres/changes",
             serde_json::json!({"coordinatedSnapshot": true, "persistent": true}),
         ),
@@ -1108,7 +1108,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == drasi_source_postgres::POSTGRES_SOURCE
+                        == drasi_source_postgres::POSTGRES_TRANSACTIONS
                 })
                 .context("shipped transaction source factory")?
                 .clone();
@@ -1196,7 +1196,7 @@ async fn postgres_direct_and_factory_sources_deliver_whole_groups_through_actual
                     factory,
                 );
             let (specification, node, edge) = paired_node(
-                drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
+                drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
                 &component_id(77),
             )?;
             graph

@@ -9,7 +9,7 @@ static SDK and the plugin ABI 0.1 dynamic library:
 | Factory | Permissions and behavior |
 |---|---|
 | `drasi.mssql/snapshot` | Standalone **read-only** table snapshot. Explicit `tables`, primary/custom keys, SELECT/catalog visibility and the database's SNAPSHOT-isolation option. No CDC catalogs, marker, DDL or data writes. Returns **no CDC handover watermark**. |
-| `drasi.mssql/bootstrap` | Paired with a `drasi.mssql/changes` source: catches a returning subscriber up from the CDC change tables and, when the source owns an administrator-provisioned CDC `barrierTable`, takes an opt-in coordinated CDC snapshot for a new one (without it, a new subscriber starts with the live stream). Writes and deletes its own marker in the source's barrier table. Holds shared table locks only while it fixes a SNAPSHOT-isolation view and commits the marker, then reads row versions without blocking writers; needs `ALLOW_SNAPSHOT_ISOLATION ON`. |
+| `drasi.mssql/coordinated-bootstrap` | Paired with a `drasi.mssql/changes` source: catches a returning subscriber up from the CDC change tables and, when the source owns an administrator-provisioned CDC `barrierTable`, takes an opt-in coordinated CDC snapshot for a new one (without it, a new subscriber starts with the live stream). Writes and deletes its own marker in the source's barrier table. Holds shared table locks only while it fixes a SNAPSHOT-isolation view and commits the marker, then reads row versions without blocking writers; needs `ALLOW_SNAPSHOT_ISOLATION ON`. |
 
 Both declare their bootstrap output, which the graph checks when the
 provider's edge binds; see the
@@ -17,9 +17,9 @@ provider's edge binds; see the
 
 ## Configuration
 
-`drasi.mssql/bootstrap` takes **no configuration**. The source owns its
+`drasi.mssql/coordinated-bootstrap` takes **no configuration**. The source owns its
 connection settings, tables, keys and `barrierTable`, and always declares the
-`drasi.mssql/coordinated-changes` coordination protocol. Connect the provider node to that source's `bootstrap` input:
+`drasi.protocol.mssql.coordinated-changes` coordination protocol. Connect the provider node to that source's `bootstrap` input:
 the source's coordinator opens each query's provider from the source's own
 request and connects with the source's current activation credentials
 (including an Entra ID token), so the markers it writes are the ones the

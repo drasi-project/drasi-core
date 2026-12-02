@@ -6,7 +6,7 @@
 //! drive the implementation on the actual local query progress owner
 //! without a factory; graph tests that prove factory wiring use the shipped
 //! plugin factory instead. The description is the plugin's own declaration
-//! for `drasi/postgres-transactions`.
+//! for `drasi.postgres/transactions`.
 
 use anyhow::Result;
 use async_trait::async_trait;

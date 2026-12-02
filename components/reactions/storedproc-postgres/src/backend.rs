@@ -8,7 +8,7 @@
 use crate::{
     config::PostgresStoredProcConfig,
     connection::{Login, PgConnector},
-    management, POSTGRES_SINK,
+    management, POSTGRES_STOREDPROC,
 };
 use anyhow::Result;
 use drasi_contracts::SinkOutputs;
@@ -29,7 +29,7 @@ impl StoredProcBackend for Postgres {
     type Connector = PgConnector;
 
     const NAME: &'static str = "PostgreSQL sink";
-    const IMPLEMENTATION: &'static str = POSTGRES_SINK;
+    const IMPLEMENTATION: &'static str = POSTGRES_STOREDPROC;
     const PLACEHOLDER: Placeholder = Placeholder::Dollar;
 
     fn definition() -> ConfigDefinition {

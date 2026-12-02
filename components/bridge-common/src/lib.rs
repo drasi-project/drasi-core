@@ -36,5 +36,5 @@ pub use protocol::{AcceptanceBoundary, LinkStatus, Receipt, PROTOCOL_VERSION};
 pub use tls_recipe::{TlsRecipeKind, TlsResourceRecipe, TlsRole};
 pub use transport::TlsResource;
 
-pub const SOURCE_FACTORY: &str = "drasi.bridge/source";
-pub const SINK_FACTORY: &str = "drasi.bridge/sink";
+pub const BRIDGE_SOURCE: &str = "drasi.bridge/source";
+pub const BRIDGE_SINK: &str = "drasi.bridge/sink";

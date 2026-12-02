@@ -1183,7 +1183,7 @@ mod tests {
 
     #[test]
     fn description_must_match_declared_pairing_and_completion() -> anyhow::Result<()> {
-        let protocol = BootstrapProtocol::new("drasi.test/coordinated", 1);
+        let protocol = BootstrapProtocol::new("drasi.protocol.test.coordinated", 1);
         let factory = PairedBootstrapFactory::new("drasi.test/paired", protocol.clone());
         let metadata = factory.metadata();
         let description = factory.describe(&serde_json::json!({}))?;

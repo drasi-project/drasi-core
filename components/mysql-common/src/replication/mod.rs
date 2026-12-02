@@ -341,7 +341,7 @@ pub mod coordination {
 
     /// `drasi.mysql/transactions` with `startFrom: snapshot` and
     /// `drasi.mysql/coordinated-bootstrap`.
-    pub const TRANSACTIONS: &str = "drasi.mysql/coordinated-transactions";
+    pub const TRANSACTIONS: &str = "drasi.protocol.mysql.coordinated-transactions";
     /// Version of every MySQL coordination protocol.
     pub const VERSION: u32 = 1;
 

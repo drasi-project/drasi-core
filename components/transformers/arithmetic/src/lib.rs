@@ -12,7 +12,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const ARITHMETIC: &str = "drasi.standard/arithmetic";
+pub const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
 
 pub struct ArithmeticFactory;
 
@@ -41,7 +41,7 @@ impl Factory for ArithmeticFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(ARITHMETIC, component::configuration_definition().schema())
+        FactoryMetadata::transformer(STANDARD_ARITHMETIC, component::configuration_definition().schema())
             .with_capabilities(Capabilities {
                 transactional: true,
                 // Outputs carry a producer identity that is new on every construction.

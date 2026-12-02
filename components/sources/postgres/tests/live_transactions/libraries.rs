@@ -67,7 +67,7 @@ pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
             .iter()
             .map(|factory| factory.metadata().implementation.name.as_ref())
             .collect::<Vec<_>>(),
-        ["drasi/postgres-transactions", "drasi.postgres/changes"],
+        ["drasi.postgres/transactions", "drasi.postgres/changes"],
     );
     assert!(plugins.source.bootstrap_factories().is_empty());
     assert!(plugins.bootstrap.factories().is_empty());
@@ -208,7 +208,7 @@ async fn open(
         .with_recovery_scope(INSTANCE)?
         .with_lane()?;
     let (provider, node, pairing) = paired_node(
-        drasi_bootstrap_postgres::POSTGRES_BOOTSTRAP,
+        drasi_bootstrap_postgres::POSTGRES_COORDINATED_BOOTSTRAP,
         &component_id(77),
     )?;
     let results = query.results();

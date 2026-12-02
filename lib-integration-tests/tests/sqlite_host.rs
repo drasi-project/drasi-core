@@ -86,7 +86,7 @@ async fn snapshot_then_live(
         .bootstrap_factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/file-bootstrap"
+            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
         })
         .context("missing SQLite file bootstrap factory")?;
     let instance = format!("sqlite-file-{name}");

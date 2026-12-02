@@ -40,7 +40,7 @@ pub use component::{tiberius_connectors, ConnectorFactory, MsSqlSource};
 pub use drasi_mssql_common::cdc::CdcSettings;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const MSSQL_SOURCE: &str = "drasi.mssql/changes";
+pub const MSSQL_CHANGES: &str = "drasi.mssql/changes";
 
 /// Factory for `drasi.mssql/changes`.
 pub struct MsSqlSourceFactory;
@@ -130,7 +130,7 @@ impl Factory for MsSqlSourceFactory {
         )
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(MSSQL_SOURCE, config::definition().schema())
+        FactoryMetadata::source(MSSQL_CHANGES, config::definition().schema())
             .with_ports(MsSqlSource::ports())
             .with_capabilities(Capabilities {
                 management: true,

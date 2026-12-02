@@ -14,7 +14,7 @@ use std::sync::Arc;
 pub use component::{ProfilerSinkConfig, REPORT_TARGET};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const PROFILER_SINK: &str = "drasi.standard/profiler";
+pub const STANDARD_PROFILER: &str = "drasi.standard/profiler";
 
 pub struct ProfilerSinkFactory;
 
@@ -45,7 +45,7 @@ impl Factory for ProfilerSinkFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::sink(
-            PROFILER_SINK,
+            STANDARD_PROFILER,
             component::configuration_definition().schema(),
             SinkCompletion::Handled,
         )

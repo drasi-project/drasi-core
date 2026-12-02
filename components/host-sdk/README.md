@@ -474,7 +474,7 @@ memory indexes, query-result catalogs, source progress, middleware, transactiona
 factories and configuration references.
 It also resolves `sourceTimeMergeStorage`: a version-pinned, graph-owned
 `SourceTimeMergeStorage` for one merger with exactly one declared `IndexBackend`
-dependency. Bind that resource to the `drasi/source-time-merge` factory's
+dependency. Bind that resource to the `drasi.lib/source-time-merge` factory's
 `storage` slot. The owner derives its scope from the constructing instance and
 graph, retains acquired transactions through failed/cancelled construction, and
 awaits cleanup before releasing them. It requires an independent persistent

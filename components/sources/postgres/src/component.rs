@@ -155,7 +155,7 @@ impl PostgresTransactionSource {
         self
     }
 
-    /// Whole commits (`drasi/postgres-transactions`) with query-owned
+    /// Whole commits (`drasi.postgres/transactions`) with query-owned
     /// progress.
     pub fn new(
         id: ComponentId,

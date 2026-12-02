@@ -26,7 +26,7 @@ use crate::{
     config::{HostConfig, RuntimeBudget},
     platform,
     protocol::{ControlClient, ControlCommand, ControlReply, Credentials, OperationPhase},
-    state, HostObservation, SUPERVISOR_IMPLEMENTATION,
+    state, HostObservation, HOST_LOCAL_CHILD,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1043,7 +1043,7 @@ impl SupervisorFactory {
     fn configured(supervisor: Option<ChildSupervisor>) -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new(SUPERVISOR_IMPLEMENTATION, "1")
+                implementation: ImplementationIdentity::try_new(HOST_LOCAL_CHILD, "1")
                     .expect("constant identity"),
                 role: ComponentRole::Service,
                 configuration_version: 1,
@@ -1079,7 +1079,7 @@ impl SupervisorFactory {
             descriptor: ComponentDescriptor::try_new(id, Vec::new())?,
             role: ComponentRole::Service,
             completion: None,
-            implementation: ImplementationIdentity::try_new(SUPERVISOR_IMPLEMENTATION, "1")?,
+            implementation: ImplementationIdentity::try_new(HOST_LOCAL_CHILD, "1")?,
             configuration_version: 1,
             configuration: BTreeMap::from([(
                 "manifest".into(),

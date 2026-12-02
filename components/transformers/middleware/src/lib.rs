@@ -5,7 +5,7 @@
 mod component;
 mod stateful;
 
-pub use stateful::{StatefulMiddlewareFactory, STATEFUL_MIDDLEWARE};
+pub use stateful::{StatefulMiddlewareFactory, STANDARD_STATEFUL_MIDDLEWARE};
 
 use drasi_contracts::{GraphChangeCodec, OutputProgress, PortId};
 use drasi_plugin_sdk::{
@@ -15,7 +15,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const MIDDLEWARE: &str = "drasi.standard/middleware";
+pub const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
 
 /// Stateless middleware. Its current state is its input's current state,
 /// transformed on read; [`StatefulMiddlewareFactory`] maintains that state.
@@ -55,7 +55,7 @@ impl Factory for MiddlewareFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(MIDDLEWARE, configuration_definition().schema())
+        FactoryMetadata::transformer(STANDARD_MIDDLEWARE, configuration_definition().schema())
             .with_capabilities(Capabilities {
                 output_snapshots: vec![PortId::output()],
                 output_projections: [(PortId::output(), PortId::input())].into(),

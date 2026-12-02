@@ -40,7 +40,7 @@ pub fn factories() -> Vec<std::sync::Arc<dyn drasi_lib::computation::v1::Compone
 }
 
 pub const CONTROL_VERSION: u32 = 1;
-pub const SUPERVISOR_IMPLEMENTATION: &str = "drasi.host/local-child";
+pub const HOST_LOCAL_CHILD: &str = "drasi.host/local-child";
 
 /// Run the same executable at any level of an instance hierarchy.
 pub fn main_entry() -> anyhow::Result<()> {

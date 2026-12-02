@@ -28,7 +28,7 @@ credentials (username and password or token), which then replace `user` and
 
 | Factory | Output | Progress binding | Mode fields |
 |---|---|---|---|
-| `drasi/postgres-transactions` | `SourceTransactionCodec`: whole commits | `source_progress` (atomic persistent query) | `coordinatedSnapshot` |
+| `drasi.postgres/transactions` | `SourceTransactionCodec`: whole commits | `source_progress` (atomic persistent query) | `coordinatedSnapshot` |
 | `drasi.postgres/changes` | `GraphChangeCodec`: one envelope per row change | `source_progress` | `coordinatedSnapshot`, `persistent` |
 
 | Field | Type | Default | Notes | Update |
@@ -203,7 +203,7 @@ This is a breaking change with no automatic migration.
 | `connection.publication_name` | `publication` (no default; was `drasi_publication`) |
 | `connection.slot_name` (default `drasi_slot`) | `slotOwnership` + `slotName`; managed slots are named by the source. |
 | `connection.ssl_mode`, `table_keys[].key_columns` | `sslMode`, `tableKeys[].keyColumns` |
-| `drasi.postgres/shared-changes`, `drasi.postgres/shared-transactions` and their shared bootstrap providers | `drasi.postgres/changes` or `drasi/postgres-transactions` with `drasi.postgres/coordinated-row-bootstrap` or `drasi.postgres/coordinated-bootstrap`, which serve any number of subscribers |
+| `drasi.postgres/shared-changes`, `drasi.postgres/shared-transactions` and their shared bootstrap providers | `drasi.postgres/changes` or `drasi.postgres/transactions` with `drasi.postgres/coordinated-row-bootstrap` or `drasi.postgres/coordinated-bootstrap`, which serve any number of subscribers |
 | `start_lsn` (required) | `startLsn` (optional) |
 | `transactions: {max_changes, max_bytes, max_duration_ms}` | `maxTransactionChanges`, `maxTransactionBytes`, `maxTransactionDurationMs` (defaults added) |
 | `max_protocol_bytes`, `io_timeout_ms`, `feedback_interval_ms` (required) | camelCase, with defaults |

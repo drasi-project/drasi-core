@@ -8,12 +8,12 @@
 
 use drasi_contracts::BootstrapProtocol;
 
-/// `drasi/postgres-transactions` with `coordinatedSnapshot: true` and
+/// `drasi.postgres/transactions` with `coordinatedSnapshot: true` and
 /// `drasi.postgres/coordinated-bootstrap`.
-pub const COORDINATED_TRANSACTIONS: &str = "drasi.postgres/coordinated-transactions";
+pub const COORDINATED_TRANSACTIONS: &str = "drasi.protocol.postgres.coordinated-transactions";
 /// `drasi.postgres/changes` with `coordinatedSnapshot: true` and
 /// `drasi.postgres/coordinated-row-bootstrap`.
-pub const COORDINATED_ROWS: &str = "drasi.postgres/coordinated-rows";
+pub const COORDINATED_ROWS: &str = "drasi.protocol.postgres.coordinated-rows";
 /// Version of every PostgreSQL coordination protocol.
 pub const VERSION: u32 = 1;
 

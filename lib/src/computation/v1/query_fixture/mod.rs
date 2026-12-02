@@ -1976,12 +1976,12 @@ impl super::QueryConstructor for EvaluatorConstructor {
 }
 
 /// The implementation identity of [`test_query_factory`].
-pub(crate) const TEST_QUERY_IMPLEMENTATION: &str = "drasi.test/query";
+pub(crate) const TEST_QUERY: &str = "drasi.test/query";
 
 /// A query factory for DrasiLib's unit tests, evaluating in process.
 pub(crate) fn test_query_factory() -> Arc<dyn ComponentFactory> {
     Arc::new(ContinuousQueryFactory::with_constructor(
-        ImplementationIdentity::try_new(TEST_QUERY_IMPLEMENTATION, "1").expect("implementation"),
+        ImplementationIdentity::try_new(TEST_QUERY, "1").expect("implementation"),
         Arc::new(EvaluatorConstructor),
     ))
 }

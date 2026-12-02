@@ -198,7 +198,7 @@ let definition = TransactionTransformerDefinition {
     steps: vec![
         TransactionStepDefinition {
             id: ComponentId::derive_owned(&transaction_id, "decode")?,
-            implementation: ImplementationIdentity::try_new("drasi/middleware-transformer", "1")?,
+            implementation: ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")?,
             configuration_version: 1,
             configuration: serde_json::json!({
                 "middleware": [{
@@ -216,7 +216,7 @@ let definition = TransactionTransformerDefinition {
         },
         TransactionStepDefinition {
             id: ComponentId::derive_owned(&transaction_id, "parse")?,
-            implementation: ImplementationIdentity::try_new("drasi/middleware-transformer", "1")?,
+            implementation: ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")?,
             configuration_version: 1,
             configuration: serde_json::json!({
                 "middleware": [{

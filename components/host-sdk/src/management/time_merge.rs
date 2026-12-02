@@ -22,7 +22,7 @@ impl SourceTimeMergeStorageConfig {
     pub fn new(component: ComponentId, indexes: ResourceId) -> Result<Self> {
         Ok(Self {
             implementation: ImplementationIdentity::try_new(
-                "drasi/source-time-merge-storage",
+                "drasi.host/source-time-merge-storage",
                 "1",
             )?,
             configuration_version: 1,

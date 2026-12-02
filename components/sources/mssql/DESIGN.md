@@ -224,7 +224,7 @@ source and its other subscribers are not restarted, delayed or renumbered.
   its provider starts a new subscriber with the live stream, without a
   snapshot (`LiveStartProvider`), and catches it up the same way when it
   returns. A committed-progress subscriber must reach the paired
-  `drasi.mssql/bootstrap` provider on its bootstrap lane, or the graph
+  `drasi.mssql/coordinated-bootstrap` provider on its bootstrap lane, or the graph
   refuses its edge (`CatchUpUnavailable`).
 - Catch-up replays every selected table's changes, as the live stream does;
   the subscriber ignores labels it does not read.

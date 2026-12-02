@@ -32,7 +32,7 @@ pub use drasi_storedproc_common::{owner, RenderError};
 pub use session::{create_table_sql, Authentication};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const MSSQL_SINK: &str = "drasi.mssql/storedproc";
+pub const MSSQL_STOREDPROC: &str = "drasi.mssql/storedproc";
 
 /// Factory for `drasi.mssql/storedproc`.
 pub type MsSqlStoredProcFactory = StoredProcFactory<MsSql>;

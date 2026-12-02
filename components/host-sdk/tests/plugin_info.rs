@@ -29,7 +29,7 @@ fn definition() -> Result<PluginDefinition> {
             .with_icon("https://example.com/http.svg"),
     )?
     .with_factory_presentation(
-        drasi_source_http::HTTP_SOURCE,
+        drasi_source_http::NETWORK_HTTP_SOURCE,
         Presentation::new().with_display_name("HTTP source"),
     )
 }
@@ -53,7 +53,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     assert_eq!(kinds, registry.computation_kinds());
     let source = kinds
         .iter()
-        .find(|kind| kind.kind == drasi_source_http::HTTP_SOURCE)
+        .find(|kind| kind.kind == drasi_source_http::NETWORK_HTTP_SOURCE)
         .expect("component kind listed");
     assert_eq!(source.category, PluginCategory::Computation);
     assert_eq!(source.display_name.as_deref(), Some("HTTP source"));
@@ -61,7 +61,7 @@ fn linked_plugins_list_every_kind_with_presentation_and_build_info() -> Result<(
     assert_eq!(source.icon.as_deref(), Some("https://example.com/http.svg"));
     let bootstrap = kinds
         .iter()
-        .find(|kind| kind.kind == drasi_bootstrap_http::HTTP_BOOTSTRAP)
+        .find(|kind| kind.kind == drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP)
         .expect("bootstrap kind listed");
     assert_eq!(bootstrap.category, PluginCategory::Bootstrap);
     assert_eq!(bootstrap.config_version, "1");

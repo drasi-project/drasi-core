@@ -33,9 +33,9 @@ use std::sync::Arc;
 pub use standalone::{definition, PostgresBootstrapConfig, PostgresBootstrapProvider};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const POSTGRES_BOOTSTRAP: &str = "drasi.postgres/coordinated-bootstrap";
+pub const POSTGRES_COORDINATED_BOOTSTRAP: &str = "drasi.postgres/coordinated-bootstrap";
 pub const POSTGRES_SNAPSHOT: &str = "drasi.postgres/snapshot";
-pub const POSTGRES_ROW_BOOTSTRAP: &str = "drasi.postgres/coordinated-row-bootstrap";
+pub const POSTGRES_COORDINATED_ROW_BOOTSTRAP: &str = "drasi.postgres/coordinated-row-bootstrap";
 
 pub struct StandalonePostgresBootstrapFactory;
 
@@ -43,16 +43,16 @@ fn paired(name: &str, protocol: &str) -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(name, coordination::protocol(protocol))
 }
 
-/// Paired with `drasi/postgres-transactions` configured with
+/// Paired with `drasi.postgres/transactions` configured with
 /// `coordinatedSnapshot: true`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
-    paired(POSTGRES_BOOTSTRAP, coordination::COORDINATED_TRANSACTIONS)
+    paired(POSTGRES_COORDINATED_BOOTSTRAP, coordination::COORDINATED_TRANSACTIONS)
 }
 
 /// Paired with `drasi.postgres/changes` configured with
 /// `coordinatedSnapshot: true`.
 pub fn coordinated_row_factory() -> PairedBootstrapFactory {
-    paired(POSTGRES_ROW_BOOTSTRAP, coordination::COORDINATED_ROWS)
+    paired(POSTGRES_COORDINATED_ROW_BOOTSTRAP, coordination::COORDINATED_ROWS)
 }
 
 pub fn plugin() -> Result<PluginDefinition> {

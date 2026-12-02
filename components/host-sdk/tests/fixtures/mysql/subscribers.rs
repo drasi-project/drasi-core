@@ -722,7 +722,7 @@ async fn build_at(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_mysql::MYSQL_BOOTSTRAP
+                == drasi_bootstrap_mysql::MYSQL_COORDINATED_BOOTSTRAP
         })
         .cloned()
         .context("coordinated bootstrap")?;

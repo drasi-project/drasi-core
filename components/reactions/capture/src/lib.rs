@@ -12,7 +12,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const CAPTURE: &str = "drasi.standard/capture";
+pub const STANDARD_CAPTURE: &str = "drasi.standard/capture";
 
 pub struct CaptureFactory;
 
@@ -43,7 +43,7 @@ impl Factory for CaptureFactory {
 
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::sink(
-            CAPTURE,
+            STANDARD_CAPTURE,
             component::configuration_definition().schema(),
             SinkCompletion::Handled,
         )

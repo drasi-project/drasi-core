@@ -18,7 +18,7 @@ use std::sync::Arc;
 pub use snapshot::{definition, HttpBootstrapConfig, HttpBootstrapProvider};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const HTTP_BOOTSTRAP: &str = "drasi.network/http-bootstrap";
+pub const NETWORK_HTTP_BOOTSTRAP: &str = "drasi.network/http-bootstrap";
 
 pub struct HttpBootstrapFactory;
 
@@ -37,7 +37,7 @@ drasi_plugin_sdk::export_computation_plugin!(plugin());
 
 impl BootstrapFactory for HttpBootstrapFactory {
     fn metadata(&self) -> BootstrapFactoryMetadata {
-        BootstrapFactoryMetadata::new(HTTP_BOOTSTRAP, snapshot::definition().schema())
+        BootstrapFactoryMetadata::new(NETWORK_HTTP_BOOTSTRAP, snapshot::definition().schema())
     }
 
     /// A quiescent, unpaired provider in the namespace of the source it is

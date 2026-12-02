@@ -33,7 +33,7 @@ use std::sync::Arc;
 /// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Configuration-only factory for the planar geometry transformer.
-pub const GEOMETRY: &str = "drasi.standard/geometry";
+pub const STANDARD_GEOMETRY: &str = "drasi.standard/geometry";
 
 /// Constructs geometry transformers.
 pub struct GeometryFactory;
@@ -71,7 +71,7 @@ impl Factory for GeometryFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(GEOMETRY, config::definition().schema()).with_capabilities(
+        FactoryMetadata::transformer(STANDARD_GEOMETRY, config::definition().schema()).with_capabilities(
             Capabilities {
                 update_modes: vec![ComponentUpdateMode::InPlace, ComponentUpdateMode::Recreate],
                 ..transformer::capabilities(true)

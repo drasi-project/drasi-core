@@ -56,7 +56,7 @@ Connect the source's `snapshot` output to each query's `bootstrap` input; the
 source relays each query's session from the provider, with that query's own
 progress, and adds its handover boundary. See the
 [Host contracts](../../host-sdk/README.md#source-bootstrap-coordination).
-For memory-backed queries, `drasi.sqlite/file-bootstrap` reads the file
+For memory-backed queries, `drasi.sqlite/snapshot` reads the file
 directly; keep writers quiescent until the queries finish loading.
 
 ## Subscribers

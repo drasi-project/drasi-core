@@ -24,7 +24,7 @@ use drasi_plugin_sdk::{
 };
 use drasi_query_common::{query_builder, ContinuousQueryDefinition, QueryExecutionSettingsExt};
 
-const INDEXED_IMPLEMENTATION: &str = "drasi.query/indexed";
+const QUERY_INDEXED: &str = "drasi.query/indexed";
 
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     plugin_with_middleware_registry(default_middleware_registry())
@@ -174,7 +174,7 @@ impl Factory for IndexedQueryFactory {
     }
     fn metadata(&self) -> FactoryMetadata {
         FactoryMetadata::transformer(
-            INDEXED_IMPLEMENTATION,
+            QUERY_INDEXED,
             query_configuration_schema(
                 [
                     ("query", ConfigType::String, true),

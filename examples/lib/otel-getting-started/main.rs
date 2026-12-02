@@ -19,8 +19,8 @@
 use anyhow::Result;
 use drasi_host_sdk::computation::PluginLibrary;
 use drasi_lib::{computation::v1::*, DrasiLib, Query};
-use drasi_reaction_log::LOG_SINK;
-use drasi_source_otel::OTEL_SOURCE;
+use drasi_reaction_log::STANDARD_LOG;
+use drasi_source_otel::NETWORK_OTEL_SOURCE;
 use serde_json::json;
 
 /// Fixed component identities of this example.
@@ -48,7 +48,7 @@ async fn main() -> Result<()> {
     // so the listener is not loopback-only. This local demo accepts exports
     // without a token; set `authToken` in any shared environment.
     let source_id = ComponentId::try_new(SOURCE_ID)?;
-    let otel_factory = factories.get_by_name(OTEL_SOURCE, Some("1"))?.clone();
+    let otel_factory = factories.get_by_name(NETWORK_OTEL_SOURCE, Some("1"))?.clone();
     let source = otel_factory.specification_from_config(
         source_id.clone(),
         json!({
@@ -103,7 +103,7 @@ async fn main() -> Result<()> {
             .await?;
 
         let logger_id = ComponentId::try_new(LOGGER_ID)?;
-        let log_factory = factories.get_by_name(LOG_SINK, Some("1"))?.clone();
+        let log_factory = factories.get_by_name(STANDARD_LOG, Some("1"))?.clone();
         let logger = log_factory.specification_from_config(
             logger_id.clone(),
             json!({

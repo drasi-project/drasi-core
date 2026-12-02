@@ -38,13 +38,13 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const MYSQL_BOOTSTRAP: &str = "drasi.mysql/coordinated-bootstrap";
-pub const MYSQL_STANDALONE_BOOTSTRAP: &str = "drasi.mysql/snapshot";
+pub const MYSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mysql/coordinated-bootstrap";
+pub const MYSQL_SNAPSHOT: &str = "drasi.mysql/snapshot";
 
 /// Paired with `drasi.mysql/transactions` (`startFrom: snapshot`).
 pub fn coordinated_factory() -> PairedBootstrapFactory {
     PairedBootstrapFactory::new(
-        MYSQL_BOOTSTRAP,
+        MYSQL_COORDINATED_BOOTSTRAP,
         coordination::protocol(coordination::TRANSACTIONS),
     )
 }

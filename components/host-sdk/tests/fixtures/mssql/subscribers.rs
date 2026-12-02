@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 //! One SQL Server source with several subscribers, wired as the graph wires
-//! them: the paired `drasi.mssql/bootstrap` provider node feeds the source's
+//! them: the paired `drasi.mssql/coordinated-bootstrap` provider node feeds the source's
 //! bootstrap input, and every query bootstraps through the source's relay, so
 //! a returning query catches up from CDC history through that provider. A
 //! query bound to a provider of its own instead cannot catch up, and the
@@ -97,7 +97,7 @@ pub(crate) async fn graph(
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_mssql::MSSQL_BOOTSTRAP
+                == drasi_bootstrap_mssql::MSSQL_COORDINATED_BOOTSTRAP
         })
         .cloned()
         .context("paired SQL Server bootstrap factory")?;

@@ -287,7 +287,7 @@ impl HostConfig {
             let ComponentConstruction::Factory(spec) = &component.construction else {
                 continue;
             };
-            if spec.implementation.name.as_ref() == crate::SUPERVISOR_IMPLEMENTATION {
+            if spec.implementation.name.as_ref() == crate::HOST_LOCAL_CHILD {
                 let ConfigurationValue::Literal(manifest) = spec
                     .configuration
                     .get("manifest")

@@ -1036,7 +1036,7 @@ mod tests {
             pairing: None,
             namespace: ElementNamespace::ServedSource,
             identity: Some(ElementIdentity {
-                scheme: "drasi.test/elements".into(),
+                scheme: "drasi.protocol.test.elements".into(),
                 binding: "items".into(),
             }),
         };
@@ -1044,7 +1044,7 @@ mod tests {
         let input = Some(BootstrapInputDescription::DURABLE);
         let read = ComponentDescription::new(ProgressPersistence::Durable).with_element_identity(
             ElementIdentity {
-                scheme: "drasi.test/elements".into(),
+                scheme: "drasi.protocol.test.elements".into(),
                 binding: "items".into(),
             },
         );
@@ -1101,11 +1101,11 @@ mod tests {
             catch_up: false,
         };
         let relay = Some(BootstrapInputDescription::SOURCE_RELAY);
-        let paired = provider(Some(protocol("drasi.test/coordinated")), Durable);
+        let paired = provider(Some(protocol("drasi.protocol.test.coordinated")), Durable);
         assert_eq!(
             check(
                 &paired,
-                &source(Some(offer("drasi.test/coordinated", true))),
+                &source(Some(offer("drasi.protocol.test.coordinated", true))),
                 relay
             ),
             Ok(())
@@ -1114,12 +1114,12 @@ mod tests {
         assert_eq!(
             check(
                 &paired,
-                &source(Some(offer("drasi.test/other", false))),
+                &source(Some(offer("drasi.protocol.test.other", false))),
                 relay
             ),
             Err(Incompatibility::BootstrapPairing {
-                required: Box::new(protocol("drasi.test/coordinated")),
-                offered: Some(Box::new(protocol("drasi.test/other"))),
+                required: Box::new(protocol("drasi.protocol.test.coordinated")),
+                offered: Some(Box::new(protocol("drasi.protocol.test.other"))),
             })
         );
         assert!(matches!(
@@ -1130,7 +1130,7 @@ mod tests {
         assert!(matches!(
             check(
                 &paired,
-                &source(Some(offer("drasi.test/coordinated", true))),
+                &source(Some(offer("drasi.protocol.test.coordinated", true))),
                 Some(BootstrapInputDescription::DURABLE)
             ),
             Err(Incompatibility::BootstrapPairing { .. })
@@ -1141,17 +1141,17 @@ mod tests {
         assert_eq!(
             check(
                 &unpaired,
-                &source(Some(offer("drasi.test/coordinated", true))),
+                &source(Some(offer("drasi.protocol.test.coordinated", true))),
                 relay
             ),
             Err(Incompatibility::BootstrapCoordinationRequired {
-                required: Box::new(protocol("drasi.test/coordinated"))
+                required: Box::new(protocol("drasi.protocol.test.coordinated"))
             })
         );
         assert_eq!(
             check(
                 &unpaired,
-                &source(Some(offer("drasi.test/coordinated", false))),
+                &source(Some(offer("drasi.protocol.test.coordinated", false))),
                 relay
             ),
             Ok(())
@@ -1242,7 +1242,7 @@ mod tests {
     #[test]
     fn provider_identity_must_equal_the_served_sources() {
         let identity = |binding: &str| ElementIdentity {
-            scheme: "drasi.test/elements".into(),
+            scheme: "drasi.protocol.test.elements".into(),
             binding: binding.into(),
         };
         let file = BootstrapOutputDescription {

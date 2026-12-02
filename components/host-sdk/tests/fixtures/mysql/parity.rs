@@ -119,7 +119,7 @@ async fn graph_mode(
                 .iter()
                 .find(|factory| {
                     factory.metadata().implementation.name.as_ref()
-                        == drasi_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
+                        == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
                 })
                 .context("standalone snapshot")?;
             let mut configuration = bootstrap_configuration(settings);
@@ -858,7 +858,7 @@ async fn snapshot_cleanup(dynamic: bool) -> Result<()> {
         .iter()
         .find(|factory| {
             factory.metadata().implementation.name.as_ref()
-                == drasi_bootstrap_mysql::MYSQL_STANDALONE_BOOTSTRAP
+                == drasi_bootstrap_mysql::MYSQL_SNAPSHOT
         })
         .context("standalone factory")?;
     let provider = bootstrap_provider(

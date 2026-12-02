@@ -2081,7 +2081,7 @@ async fn builtin_middleware_participates_and_unwind_state_survives_reconstructio
     let mut definition = definition();
     definition.steps = vec![TransactionStepDefinition {
         id: id("expand"),
-        implementation: ImplementationIdentity::try_new("drasi/middleware-transformer", "1")
+        implementation: ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")
             .expect("implementation"),
         configuration_version: 1,
         configuration: json!({
@@ -2186,7 +2186,7 @@ async fn documented_decoder_then_parser_configuration_runs_as_two_transactional_
     .into_iter()
     .map(|(name, kind, config)| TransactionStepDefinition {
         id: id(name),
-        implementation: ImplementationIdentity::try_new("drasi/middleware-transformer", "1")
+        implementation: ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")
             .expect("implementation"),
         configuration_version: 1,
         configuration: json!({

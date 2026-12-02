@@ -308,7 +308,7 @@ async fn plain_graph(
     let mut handled = Vec::new();
     for name in ["first", "second"] {
         let bootstrap = plugins.bootstrap.bootstrap_factories().iter().find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/file-bootstrap"
+            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
         }).context("SQLite file bootstrap")?.create_provider(
             id(name),
             json!({
@@ -456,7 +456,7 @@ async fn standalone_source_reads_pin_the_sqlite_view_without_a_subscriber() -> R
             .bootstrap
             .bootstrap_factories()
             .iter()
-            .find(|f| f.metadata().implementation.name.as_ref() == "drasi.sqlite/file-bootstrap")
+            .find(|f| f.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot")
             .context("SQLite file snapshot factory")?
             .clone();
         let provider = Arc::new(computation::PluginBootstrapNodeFactory::new(factory));
@@ -866,7 +866,7 @@ async fn transaction_graph(
         })
         .collect::<Result<Vec<_>>>()?;
     let kind = match mode {
-        TransactionMode::Replay => drasi_source_sqlite::SQLITE_REPLAY,
+        TransactionMode::Replay => drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS,
         TransactionMode::Volatile => drasi_source_sqlite::SQLITE_TRANSACTIONS,
     };
     let factory = plugins
@@ -1142,7 +1142,7 @@ async fn erase_journal_and_reuse_file(plugins: &Plugins, path: &Path) -> Result<
         .factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY
+            factory.metadata().implementation.name.as_ref() == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS
         })
         .context("SQLite replay factory")?;
     let mut config = settings(path);
@@ -1748,7 +1748,7 @@ fn factory_modes_are_explicit_and_constructors_do_not_open_sqlite() -> Result<()
             if name != drasi_source_sqlite::SQLITE_CHANGES {
                 config.output = SqliteOutput::Transactions;
             }
-            if name == drasi_source_sqlite::SQLITE_REPLAY {
+            if name == drasi_source_sqlite::SQLITE_REPLAY_TRANSACTIONS {
                 config.replay = Some(SqliteReplayConfig {
                     max_transactions: size(4),
                     max_bytes: size(4 << 20),

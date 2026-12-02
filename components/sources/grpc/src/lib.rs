@@ -38,7 +38,7 @@ pub mod proto {
 }
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const GRPC_SOURCE: &str = "drasi.network/grpc-source";
+pub const NETWORK_GRPC_SOURCE: &str = "drasi.network/grpc-source";
 
 /// Factory for `drasi.network/grpc-source`.
 pub struct GrpcSourceFactory;
@@ -71,7 +71,7 @@ impl Factory for GrpcSourceFactory {
         GrpcSourceConfig::definition().details()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(GRPC_SOURCE, GrpcSourceConfig::definition().schema())
+        FactoryMetadata::source(NETWORK_GRPC_SOURCE, GrpcSourceConfig::definition().schema())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![

@@ -18,7 +18,7 @@ pub use component::{sse_payload, SseFactory};
 pub use config::SseSinkConfig;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const SSE_SINK: &str = "drasi.network/sse-sink";
+pub const NETWORK_SSE_SINK: &str = "drasi.network/sse-sink";
 
 pub fn plugin() -> anyhow::Result<PluginDefinition> {
     PluginDefinition::new(

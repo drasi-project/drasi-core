@@ -46,7 +46,7 @@ use super::{
     ResourceSpecification, StreamId, Transformer, WakeupSource,
 };
 
-const IMPLEMENTATION: &str = "drasi/middleware-transformer";
+const IMPLEMENTATION: &str = "drasi.lib/middleware-transformer";
 
 pub(super) use drasi_query_common::validate_middleware_configs;
 

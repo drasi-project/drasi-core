@@ -30,7 +30,7 @@ use tokio::sync::Notify;
 
 use super::{middleware_recovery::TransformStore, *};
 
-const IMPLEMENTATION: &str = "drasi/transaction-transformer";
+const IMPLEMENTATION: &str = "drasi.lib/transaction-transformer";
 const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
 
 /// Explicit opt-in to execution inside another component's transaction.
@@ -1067,7 +1067,7 @@ struct TransactionalMiddlewareFactory(Arc<MiddlewareTypeRegistry>);
 
 impl TransactionalTransformerFactory for TransactionalMiddlewareFactory {
     fn implementation(&self) -> ImplementationIdentity {
-        ImplementationIdentity::try_new("drasi/middleware-transformer", "1")
+        ImplementationIdentity::try_new("drasi.lib/middleware-transformer", "1")
             .expect("implementation")
     }
     fn configuration_version(&self) -> u32 {

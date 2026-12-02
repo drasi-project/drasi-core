@@ -951,7 +951,7 @@ async fn patches_without_a_retained_image_fail_only_for_relevant_elements() -> R
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     let metadata = GeometryFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, GEOMETRY);
+    assert_eq!(&*metadata.implementation.name, STANDARD_GEOMETRY);
     assert!(metadata.capabilities.management && metadata.capabilities.erases_owned_state);
     Ok(())
 }

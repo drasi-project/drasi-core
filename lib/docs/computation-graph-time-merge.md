@@ -83,7 +83,7 @@ object into a reconstruction recipe.
 
 ### Factory-owned construction
 
-`FactoryRegistry::standard()` includes `drasi/source-time-merge`, implementation
+`FactoryRegistry::standard()` includes `drasi.lib/source-time-merge`, implementation
 version `"1"` and configuration version `1`. It supports the graph-change
 schema, including `FailAndRetain`, `Route` and `Discard`. Custom executable
 schemas still use the object-based constructors.
@@ -117,7 +117,7 @@ Host and Server use the same `sourceTimeMergeStorage` resource recipe:
 ```yaml
 kind: sourceTimeMergeStorage
 implementation:
-  name: drasi/source-time-merge-storage
+  name: drasi.host/source-time-merge-storage
   version: "1"
 configurationVersion: 1
 component: merge

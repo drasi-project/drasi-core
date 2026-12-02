@@ -206,7 +206,7 @@ fn kinds(changes: &[SourceChange]) -> Vec<(&'static str, String)> {
 #[test]
 fn metadata_is_valid() -> Result<()> {
     let metadata = OtelSourceFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, OTEL_SOURCE);
+    assert_eq!(&*metadata.implementation.name, NETWORK_OTEL_SOURCE);
     assert!(metadata.capabilities.management);
     let services = &metadata.capabilities.services;
     assert!(services.source_admission && services.component_state);

@@ -27,7 +27,7 @@ mod tests;
 
 pub use bootstrap::{
     bootstrap_changes, MockBootstrapFactory, MockBootstrapProvider, BOOTSTRAP_LABEL,
-    MOCK_BOOTSTRAP, MOCK_BOOTSTRAP_EVENT_COUNT,
+    STANDARD_MOCK_BOOTSTRAP, MOCK_BOOTSTRAP_EVENT_COUNT,
 };
 pub use config::{
     DataType, MockSourceConfig, DEFAULT_INTERVAL_MS, DEFAULT_SENSOR_COUNT, MAX_INTERVAL_MS,
@@ -48,11 +48,11 @@ use std::sync::Arc;
 /// The plugin identity: the package name.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// The source's implementation name.
-pub const MOCK: &str = "drasi.standard/mock";
+pub const STANDARD_MOCK: &str = "drasi.standard/mock";
 /// The source's output port.
 pub const OUT_PORT: &str = "out";
 
-/// Creates [`MOCK`] sources.
+/// Creates [`STANDARD_MOCK`] sources.
 pub struct MockSourceFactory;
 
 /// The plugin definition, for static registration
@@ -88,7 +88,7 @@ impl Factory for MockSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(MOCK, config::definition().schema()).with_capabilities(
+        FactoryMetadata::source(STANDARD_MOCK, config::definition().schema()).with_capabilities(
             Capabilities {
                 // Only injection uses the control channel.
                 control: cfg!(test),

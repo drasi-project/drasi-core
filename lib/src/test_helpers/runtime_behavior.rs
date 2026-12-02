@@ -100,7 +100,7 @@ async fn pipeline(
         );
         assert_eq!(
             specification.implementation.name.as_ref(),
-            crate::computation::v1::TEST_QUERY_IMPLEMENTATION
+            crate::computation::v1::TEST_QUERY
         );
         assert_eq!(
             snapshot.observed.components[&id].realization,

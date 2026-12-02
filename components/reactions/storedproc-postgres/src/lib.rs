@@ -31,7 +31,7 @@ pub use drasi_postgres_common::storedproc::session::{
 pub use drasi_storedproc_common::{owner, RenderError};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const POSTGRES_SINK: &str = "drasi.postgres/storedproc";
+pub const POSTGRES_STOREDPROC: &str = "drasi.postgres/storedproc";
 
 /// Factory for `drasi.postgres/storedproc`.
 pub type PostgresStoredProcFactory = StoredProcFactory<Postgres>;

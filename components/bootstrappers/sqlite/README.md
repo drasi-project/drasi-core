@@ -10,7 +10,7 @@ the [bootstrap provider standard](../BOOTSTRAP-PROVIDER-GUIDE.md).
 
 | Factory | Initialization | Progress binding |
 |---|---|---|
-| `drasi.sqlite/file-bootstrap` | Independent read-only file snapshot | None |
+| `drasi.sqlite/snapshot` | Independent read-only file snapshot | None |
 | `drasi.sqlite/coordinated-bootstrap` | Each subscriber's snapshot, or its catch-up, from a journal source | None; the source's coordinator supplies each subscriber's progress |
 
 ```sh
@@ -27,7 +27,7 @@ processing-factory list is not an empty bootstrap catalogue.
 
 ## File snapshots
 
-`drasi.sqlite/file-bootstrap` configuration:
+`drasi.sqlite/snapshot` configuration:
 
 ```json
 {"path": "data/example.db", "tables": ["sensors"]}
@@ -120,7 +120,7 @@ source configuration. Paired factories take no configuration (`{}`): the
 source owns its path, tables, keys and stream.
 
 The source declares its coordination protocol
-(`drasi.sqlite/coordinated-snapshot`) and requires it; the paired factory declares the same protocol. The graph refuses
+(`drasi.protocol.sqlite.coordinated-snapshot`) and requires it; the paired factory declares the same protocol. The graph refuses
 the provider's edge to any other source, and refuses an unpaired provider on a
 coordinated source, when the edge binds. Connected to the source's `bootstrap`
 input, the paired provider node uses the coordinator the source created from

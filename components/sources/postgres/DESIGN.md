@@ -14,7 +14,7 @@ Field reference, prerequisites and runbook: [CONFIGURATION.md](CONFIGURATION.md)
 
 | Factory | Emits | Progress | Guarantee |
 |---|---|---|---|
-| `drasi/postgres-transactions` | One `SourceTransactionCodec` envelope per committed transaction | Any number of subscribers; its port view (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
+| `drasi.postgres/transactions` | One `SourceTransactionCodec` envelope per committed transaction | Any number of subscribers; its port view (`source_progress`) | Whole commits; a rejected or incomplete commit never publishes a prefix |
 | `drasi.postgres/changes` | One `GraphChangeCodec` envelope per row change | Any number of subscribers, memory or persistent; its port view (`source_progress`) | Intermediate changes visible; partial transactions resume at the unhandled suffix; transactions of any size |
 
 Factory identity selects the output and cursor format; `persistent` (row

@@ -14,15 +14,15 @@ use futures::{StreamExt, TryStreamExt};
 pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrary>> {
     if linked {
         return PluginLibrary::from_definition(match kind {
-            HTTP_SOURCE => drasi_source_http::plugin()?,
-            GRPC_SOURCE => drasi_source_grpc::plugin()?,
-            HTTP_SINK => drasi_reaction_http::plugin()?,
-            GRPC_SINK => drasi_reaction_grpc::plugin()?,
-            drasi_bootstrap_http::HTTP_BOOTSTRAP => drasi_bootstrap_http::plugin()?,
+            NETWORK_HTTP_SOURCE => drasi_source_http::plugin()?,
+            NETWORK_GRPC_SOURCE => drasi_source_grpc::plugin()?,
+            NETWORK_HTTP_SINK => drasi_reaction_http::plugin()?,
+            NETWORK_GRPC_SINK => drasi_reaction_grpc::plugin()?,
+            drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP => drasi_bootstrap_http::plugin()?,
             _ => anyhow::bail!("unknown test family"),
         });
     }
-    if kind != drasi_bootstrap_http::HTTP_BOOTSTRAP {
+    if kind != drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP {
         return plugin(kind);
     }
     let target = std::env::var_os("CARGO_TARGET_DIR")
@@ -63,7 +63,7 @@ async fn incoming_http_trace_context_survives_requests_batches_and_transport() -
     for linked in [true, false] {
         let port = free_port();
         let mut source = family_component(
-            HTTP_SOURCE,
+            NETWORK_HTTP_SOURCE,
             NETWORK_SOURCE_ID,
             json!({
                 "stream":"facilities-db/out", "host":"127.0.0.1", "port":port,
@@ -146,7 +146,7 @@ async fn webhooks_reuse_auth_mapping_timestamps_content_types_and_cors() -> Resu
                 }]
             }
         });
-        let mut source = family_component(HTTP_SOURCE, NETWORK_SOURCE_ID, config, linked)?;
+        let mut source = family_component(NETWORK_HTTP_SOURCE, NETWORK_SOURCE_ID, config, linked)?;
         source.initialize(&crate::hooks::initialize_ctx()).await?;
         source.start(&crate::hooks::start_ctx()).await?;
         let client = drasi_http_common::client::builder()?.build()?;
@@ -259,7 +259,7 @@ async fn http_adaptive_prefetch_keeps_the_first_event_when_next_is_cancelled() -
     for linked in [true, false] {
         let port = free_port();
         let mut source = family_component(
-            HTTP_SOURCE,
+            NETWORK_HTTP_SOURCE,
             NETWORK_SOURCE_ID,
             json!({
                 "stream":"facilities-db/out","host":"127.0.0.1","port":port,"ingressCapacity":3,
@@ -434,7 +434,7 @@ async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract(
     let server = rest().await?;
     for linked in [true, false] {
         let mut sink = family_component(
-            HTTP_SINK,
+            NETWORK_HTTP_SINK,
             NETWORK_SINK_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"baseUrl":format!("http://{}",server.address),
@@ -470,7 +470,7 @@ async fn http_templates_and_coalesced_bodies_keep_the_established_wire_contract(
         assert!(request.3["identity"]["namespace"].as_str().is_some());
         assert_eq!(request.3["identity"]["id"].as_str().map(str::len), Some(16));
         let mut batch = family_component(
-            HTTP_SINK,
+            NETWORK_HTTP_SINK,
             "00000000-0000-0000-0000-000000000608",
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"baseUrl":format!("http://{}",server.address),
@@ -510,7 +510,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
     let server = rest().await?;
     for linked in [true, false] {
         server.state.truncate_first.store(1, Ordering::SeqCst);
-        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
+        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP, linked)?;
         assert!(bootstrap_plugin.factories().is_empty());
         let core = drasi_lib::DrasiLib::builder()
             .with_query_factory(crate::query_factory())
@@ -521,7 +521,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
         let port = free_port();
         let result = async {
             let source = family_component(
-                HTTP_SOURCE,
+                NETWORK_HTTP_SOURCE,
                 NETWORK_SOURCE_ID,
                 json!({
                     "stream":"source/out","host":"127.0.0.1","port":port
@@ -572,7 +572,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
                 .and_then(|node| node.output_streams.get(&query_port))
                 .cloned()
                 .context("actual query output stream")?;
-            let sink = family_plugin(HTTP_SINK, linked)?.factories()[0].create_component_with_inputs(
+            let sink = family_plugin(NETWORK_HTTP_SINK, linked)?.factories()[0].create_component_with_inputs(
                 ComponentId::try_new(NETWORK_SINK_ID)?,
                 json!({
                     "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction",server.address)
@@ -663,7 +663,7 @@ async fn http_bootstrap_oauth_pagination_retry_and_live_update_share_one_drasi_i
 async fn http_bootstrap_bounds_and_cancelled_streams_never_report_partial_success() -> Result<()> {
     let server = rest().await?;
     for linked in [true, false] {
-        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::HTTP_BOOTSTRAP, linked)?;
+        let bootstrap_plugin = family_plugin(drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP, linked)?;
         for option in ["maxResponseBytes", "maxPages"] {
             let mut config = snapshot_config(server.address);
             if option == "maxPages" {

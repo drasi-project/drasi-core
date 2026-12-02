@@ -25,7 +25,7 @@ pub use component::BridgeSource;
 pub use drasi_bridge_common::{
     BridgeConfig, BridgeEndpointControl, BridgeError, ErrorCode, IngressCut, IngressDrainStatus,
     Limits, LinkStatus, Namespace, PortableDelivery, Profile, TlsRecipeKind, TlsResourceRecipe,
-    TlsRole, Transport, SOURCE_FACTORY,
+    TlsRole, Transport, BRIDGE_SOURCE,
 };
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");

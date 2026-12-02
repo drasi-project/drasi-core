@@ -8,12 +8,12 @@ use drasi_plugin_sdk::Scope;
 use futures::{StreamExt, TryStreamExt};
 use std::collections::BTreeMap;
 
-const KIND: &str = "drasi.sqlite/file-bootstrap";
+const SQLITE_SNAPSHOT: &str = "drasi.sqlite/snapshot";
 const INSTANCE: &str = "plugin-file-bootstrap";
 const REST_TOKEN: &str = "sqlite-bootstrap-rest-token";
 
 fn plugin() -> Result<Arc<PluginLibrary>> {
-    let path = plugin_path(KIND);
+    let path = plugin_path(SQLITE_SNAPSHOT);
     anyhow::ensure!(
         path.is_file(),
         "missing {}; run make build-plugin-sqlite-plugins",
@@ -64,7 +64,7 @@ fn file_factory(plugin: &PluginLibrary) -> Result<&Arc<computation::PluginBootst
     plugin
         .bootstrap_factories()
         .iter()
-        .find(|factory| factory.metadata().implementation.name.as_ref() == KIND)
+        .find(|factory| factory.metadata().implementation.name.as_ref() == SQLITE_SNAPSHOT)
         .context("missing SQLite file bootstrap factory")
 }
 
@@ -77,7 +77,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         "bootstrap must not register a dummy component"
     );
     let expected = BTreeMap::from([
-        (KIND.to_owned(), (false, false)),
+        (SQLITE_SNAPSHOT.to_owned(), (false, false)),
         (
             "drasi.sqlite/coordinated-bootstrap".to_owned(),
             (true, true),
@@ -105,7 +105,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
         expected
     );
     let metadata =
-        scan_plugin_metadata(&plugin_path(KIND)).context("bootstrap-only metadata discovery")?;
+        scan_plugin_metadata(&plugin_path(SQLITE_SNAPSHOT)).context("bootstrap-only metadata discovery")?;
     assert_eq!(metadata.abi_family, "computation");
     let mut registry = PluginRegistry::new();
     let kinds = registry.register_computation_plugin(sqlite_library.clone())?;
@@ -145,7 +145,7 @@ fn sqlite_bootstrap_only_catalogue_is_discovered_and_empty_base_without_extensio
     );
 
     // The successful load above pins these function pointers for process lifetime.
-    let library = unsafe { libloading::Library::new(plugin_path(KIND))? };
+    let library = unsafe { libloading::Library::new(plugin_path(SQLITE_SNAPSHOT))? };
     let metadata = unsafe { *library.get::<abi::MetadataFn>(abi::METADATA_SYMBOL)? };
     let entry = unsafe { *library.get::<abi::EntryFn>(abi::ENTRY_SYMBOL)? };
     let rejected = unsafe { PluginLibrary::from_entry_points(metadata, entry) };

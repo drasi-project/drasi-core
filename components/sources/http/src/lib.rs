@@ -35,7 +35,7 @@ use std::sync::Arc;
 pub use config::HttpSourceConfig;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const HTTP_SOURCE: &str = "drasi.network/http-source";
+pub const NETWORK_HTTP_SOURCE: &str = "drasi.network/http-source";
 
 /// Factory for `drasi.network/http-source`.
 pub struct HttpSourceFactory;
@@ -68,7 +68,7 @@ impl Factory for HttpSourceFactory {
         HttpSourceConfig::definition().details()
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(HTTP_SOURCE, HttpSourceConfig::definition().schema())
+        FactoryMetadata::source(NETWORK_HTTP_SOURCE, HttpSourceConfig::definition().schema())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![

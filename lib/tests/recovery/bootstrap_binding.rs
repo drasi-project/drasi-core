@@ -49,7 +49,7 @@ fn protocol(name: &str) -> BootstrapProtocol {
 
 fn identity(binding: &str) -> ElementIdentity {
     ElementIdentity {
-        scheme: "drasi.test/elements".into(),
+        scheme: "drasi.protocol.test.elements".into(),
         binding: binding.into(),
     }
 }
@@ -359,8 +359,8 @@ fn offer(name: &str, required: bool) -> Option<BootstrapCoordination> {
 async fn a_paired_provider_binds_to_the_source_offering_its_protocol() {
     observe(
         provider_and_source(
-            paired("drasi.test/coordinated"),
-            source(offer("drasi.test/coordinated", true), None),
+            paired("drasi.protocol.test.coordinated"),
+            source(offer("drasi.protocol.test.coordinated", true), None),
         ),
         |observed| assert_bound(observed, &provider_to_source()),
     )
@@ -371,22 +371,22 @@ async fn a_paired_provider_binds_to_the_source_offering_its_protocol() {
 async fn a_paired_provider_on_the_wrong_source_is_refused_when_the_edge_binds() {
     observe(
         provider_and_source(
-            paired("drasi.test/coordinated"),
-            source(offer("drasi.test/other", false), None),
+            paired("drasi.protocol.test.coordinated"),
+            source(offer("drasi.protocol.test.other", false), None),
         ),
         |observed| {
             assert_refused(observed, &provider_to_source(), |error| {
                 matches!(
                     error,
                     Incompatibility::BootstrapPairing { offered: Some(offered), .. }
-                        if **offered == protocol("drasi.test/other")
+                        if **offered == protocol("drasi.protocol.test.other")
                 )
             })
         },
     )
     .await;
     observe(
-        provider_and_source(paired("drasi.test/coordinated"), source(None, None)),
+        provider_and_source(paired("drasi.protocol.test.coordinated"), source(None, None)),
         |observed| {
             assert_refused(observed, &provider_to_source(), |error| {
                 matches!(
@@ -410,7 +410,7 @@ async fn a_source_requiring_coordination_refuses_an_unpaired_provider() {
     observe(
         provider_and_source(
             unpaired.clone(),
-            source(offer("drasi.test/coordinated", true), None),
+            source(offer("drasi.protocol.test.coordinated", true), None),
         ),
         |observed| {
             assert_refused(observed, &provider_to_source(), |error| {
@@ -422,7 +422,7 @@ async fn a_source_requiring_coordination_refuses_an_unpaired_provider() {
     observe(
         provider_and_source(
             unpaired,
-            source(offer("drasi.test/coordinated", false), None),
+            source(offer("drasi.protocol.test.coordinated", false), None),
         ),
         |observed| assert_bound(observed, &provider_to_source()),
     )

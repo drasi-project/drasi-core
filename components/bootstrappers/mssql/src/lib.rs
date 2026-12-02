@@ -3,7 +3,7 @@
 
 //! SQL Server bootstrap providers.
 //!
-//! - `drasi.mssql/bootstrap` pairs with a `drasi.mssql/changes` source that
+//! - `drasi.mssql/coordinated-bootstrap` pairs with a `drasi.mssql/changes` source that
 //!   owns a `barrierTable`, through its declared coordination protocol. The
 //!   source's coordinator opens each provider from the source's own settings,
 //!   tables, keys and barrier table, so the provider takes no configuration
@@ -32,7 +32,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const MSSQL_BOOTSTRAP: &str = "drasi.mssql/bootstrap";
+pub const MSSQL_COORDINATED_BOOTSTRAP: &str = "drasi.mssql/coordinated-bootstrap";
 pub const MSSQL_SNAPSHOT: &str = "drasi.mssql/snapshot";
 pub struct MsSqlReadOnlySnapshotFactory;
 
@@ -104,7 +104,7 @@ fn snapshot_metadata() -> BootstrapFactoryMetadata {
 
 /// Paired with a `drasi.mssql/changes` source that owns a `barrierTable`.
 pub fn coordinated_factory() -> PairedBootstrapFactory {
-    PairedBootstrapFactory::new(MSSQL_BOOTSTRAP, coordination::protocol())
+    PairedBootstrapFactory::new(MSSQL_COORDINATED_BOOTSTRAP, coordination::protocol())
 }
 
 pub fn plugin() -> Result<PluginDefinition> {

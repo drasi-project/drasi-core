@@ -28,7 +28,7 @@ use std::sync::Arc;
 /// Plugin library identity.
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
 /// Configuration-only factory for the Rego policy transformer.
-pub const POLICY: &str = "drasi.standard/policy";
+pub const STANDARD_POLICY: &str = "drasi.standard/policy";
 
 /// Constructs independent, initially empty policy transformers.
 pub struct PolicyFactory;
@@ -63,7 +63,7 @@ impl Factory for PolicyFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(POLICY, PolicyConfig::definition().schema()).with_capabilities(
+        FactoryMetadata::transformer(STANDARD_POLICY, PolicyConfig::definition().schema()).with_capabilities(
             Capabilities {
                 continuations: true,
                 output_snapshots: vec![PortId::output()],

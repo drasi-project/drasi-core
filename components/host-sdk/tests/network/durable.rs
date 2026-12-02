@@ -1224,13 +1224,13 @@ impl Harness {
                 receipts_per_producer: NonZeroUsize::new(2).expect("receipt limit"),
             })
             .await?;
-        let plugin = plugin(if grpc { GRPC_SOURCE } else { HTTP_SOURCE })?;
+        let plugin = plugin(if grpc { NETWORK_GRPC_SOURCE } else { NETWORK_HTTP_SOURCE })?;
         let factory = plugin
             .factories()
             .iter()
             .find(|factory| {
                 factory.metadata().implementation.name.as_ref()
-                    == if grpc { GRPC_SOURCE } else { HTTP_SOURCE }
+                    == if grpc { NETWORK_GRPC_SOURCE } else { NETWORK_HTTP_SOURCE }
             })
             .context("source factory")?
             .clone();

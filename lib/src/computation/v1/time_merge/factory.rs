@@ -3,7 +3,7 @@
 
 use super::*;
 
-const IMPLEMENTATION: &str = "drasi/source-time-merge";
+const IMPLEMENTATION: &str = "drasi.lib/source-time-merge";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

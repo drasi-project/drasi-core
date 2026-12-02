@@ -671,7 +671,7 @@ impl Default for ComputationTopologyFactory {
     fn default() -> Self {
         Self {
             descriptor: FactoryDescriptor {
-                implementation: ImplementationIdentity::try_new("drasi/computation-topology", "1")
+                implementation: ImplementationIdentity::try_new("drasi.lib/topology", "1")
                     .expect("implementation"),
                 role: ComponentRole::Source,
                 configuration_version: 1,

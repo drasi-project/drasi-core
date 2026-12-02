@@ -477,7 +477,7 @@ async fn stop_restart_and_erase() -> Result<()> {
 fn metadata_is_valid() -> Result<()> {
     ExportedPlugin::new(plugin()?)?;
     let metadata = OptimizationFactory.metadata();
-    assert_eq!(&*metadata.implementation.name, crate::OPTIMIZATION);
+    assert_eq!(&*metadata.implementation.name, crate::STANDARD_OPTIMIZATION);
     assert_eq!(metadata.role, ComponentRole::Transformer);
     let capabilities = &metadata.capabilities;
     assert!(capabilities.wakeups && capabilities.management && capabilities.erases_owned_state);

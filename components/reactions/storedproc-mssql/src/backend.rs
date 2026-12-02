@@ -10,7 +10,7 @@ use crate::{
     config::MsSqlStoredProcConfig,
     management,
     session::{quoted, Authentication, TiberiusConnector, TiberiusSession},
-    MSSQL_SINK,
+    MSSQL_STOREDPROC,
 };
 use anyhow::{ensure, Result};
 use drasi_contracts::SinkOutputs;
@@ -31,7 +31,7 @@ impl StoredProcBackend for MsSql {
     type Connector = TiberiusConnector;
 
     const NAME: &'static str = "SQL Server sink";
-    const IMPLEMENTATION: &'static str = MSSQL_SINK;
+    const IMPLEMENTATION: &'static str = MSSQL_STOREDPROC;
     const PLACEHOLDER: Placeholder = Placeholder::AtP;
 
     fn definition() -> ConfigDefinition {

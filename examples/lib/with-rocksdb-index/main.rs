@@ -67,8 +67,8 @@ use drasi_host_sdk::computation::{
 };
 use drasi_lib::application::ApplicationBootstrapProvider;
 use drasi_lib::{computation::v1::*, DrasiLib};
-use drasi_reaction_log::LOG_SINK;
-use drasi_source_http::HTTP_SOURCE;
+use drasi_reaction_log::STANDARD_LOG;
+use drasi_source_http::NETWORK_HTTP_SOURCE;
 use serde_json::json;
 use tokio::sync::RwLock;
 
@@ -220,7 +220,7 @@ fn components(
 
     // The HTTP source receives stock price updates at
     // POST /sources/<SOURCE_ID>/events and admits them into the journal.
-    let http_factory = factories.get_by_name(HTTP_SOURCE, Some("1"))?.clone();
+    let http_factory = factories.get_by_name(NETWORK_HTTP_SOURCE, Some("1"))?.clone();
     let mut http_source = http_factory.specification_from_config(
         source_id.clone(),
         json!({"stream": SOURCE_STREAM, "host": "127.0.0.1", "port": 9000}),
@@ -249,7 +249,7 @@ fn components(
     )?;
 
     // Without templates the log sink prints each change in compact form.
-    let log_factory = factories.get_by_name(LOG_SINK, Some("1"))?.clone();
+    let log_factory = factories.get_by_name(STANDARD_LOG, Some("1"))?.clone();
     let logger = log_factory.specification_from_config(
         logger_id.clone(),
         json!({

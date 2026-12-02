@@ -37,7 +37,7 @@ use std::{
 };
 
 const DEADLINE: Duration = Duration::from_secs(10);
-const OTEL_SOURCE: &str = "drasi.network/otel-source";
+const NETWORK_OTEL_SOURCE: &str = "drasi.network/otel-source";
 const PACKAGE: &str = "drasi-source-otel";
 const SOURCE_ID: &str = "2f6c7a52-8d2e-5b0b-9a51-3c1e0f4b7d19";
 const TOKEN: &str = "0123456789abcdef-token";
@@ -77,8 +77,8 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         .map(|factory| factory.metadata().implementation.name.as_ref().to_owned())
         .collect();
     anyhow::ensure!(
-        exported == [OTEL_SOURCE] && plugin.metadata().plugin.id.as_ref() == PACKAGE,
-        "{PACKAGE} must expose exactly {OTEL_SOURCE} under its own plugin identity, not {exported:?}"
+        exported == [NETWORK_OTEL_SOURCE] && plugin.metadata().plugin.id.as_ref() == PACKAGE,
+        "{PACKAGE} must expose exactly {NETWORK_OTEL_SOURCE} under its own plugin identity, not {exported:?}"
     );
     Ok(plugin)
 }

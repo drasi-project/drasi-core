@@ -6,7 +6,7 @@ factories, each at implementation and configuration version `1`:
 
 | Factory | Output |
 |---|---|
-| `drasi/postgres-transactions` | Whole committed transactions, for any number of atomic persistent subscribers |
+| `drasi.postgres/transactions` | Whole committed transactions, for any number of atomic persistent subscribers |
 | `drasi.postgres/changes` | One envelope per row change, for any number of memory or persistent subscribers |
 
 Subscribers subscribe, stop, return and unsubscribe while the source streams;

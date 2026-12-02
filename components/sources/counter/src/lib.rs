@@ -12,7 +12,7 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const COUNTER: &str = "drasi.standard/volatile-counter";
+pub const STANDARD_VOLATILE_COUNTER: &str = "drasi.standard/volatile-counter";
 
 pub struct CounterFactory;
 
@@ -45,7 +45,7 @@ impl Factory for CounterFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(COUNTER, component::configuration_definition().schema())
+        FactoryMetadata::source(STANDARD_VOLATILE_COUNTER, component::configuration_definition().schema())
             .with_capabilities(Capabilities {
                 control: true,
                 management: true,

@@ -41,10 +41,10 @@ use std::{
 };
 use tokio::sync::Notify;
 
-const COUNTER: &str = "drasi.standard/volatile-counter";
-const MIDDLEWARE: &str = "drasi.standard/middleware";
-const CAPTURE: &str = "drasi.standard/capture";
-const ARITHMETIC: &str = "drasi.standard/arithmetic";
+const STANDARD_VOLATILE_COUNTER: &str = "drasi.standard/volatile-counter";
+const STANDARD_MIDDLEWARE: &str = "drasi.standard/middleware";
+const STANDARD_CAPTURE: &str = "drasi.standard/capture";
+const STANDARD_ARITHMETIC: &str = "drasi.standard/arithmetic";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[path = "plugin_pipeline/input_bindings.rs"]
@@ -64,11 +64,11 @@ fn workspace() -> PathBuf {
 }
 fn plugin_package(name: &str) -> &'static str {
     match name {
-        COUNTER => "drasi-source-counter",
-        MIDDLEWARE => "drasi-transformer-middleware",
-        CAPTURE => "drasi-reaction-capture",
-        ARITHMETIC => "drasi-transformer-arithmetic",
-        "drasi.sqlite/file-bootstrap" => "drasi-bootstrap-sqlite",
+        STANDARD_VOLATILE_COUNTER => "drasi-source-counter",
+        STANDARD_MIDDLEWARE => "drasi-transformer-middleware",
+        STANDARD_CAPTURE => "drasi-reaction-capture",
+        STANDARD_ARITHMETIC => "drasi-transformer-arithmetic",
+        "drasi.sqlite/snapshot" => "drasi-bootstrap-sqlite",
         _ => panic!("unknown test factory {name}"),
     }
 }
@@ -93,7 +93,7 @@ fn plugin() -> Result<Vec<Arc<PluginLibrary>>> {
         OnceLock::new();
     PLUGINS
         .get_or_init(|| {
-            [COUNTER, MIDDLEWARE, CAPTURE, ARITHMETIC]
+            [STANDARD_VOLATILE_COUNTER, STANDARD_MIDDLEWARE, STANDARD_CAPTURE, STANDARD_ARITHMETIC]
                 .into_iter()
                 .map(|name| {
                     let path = plugin_path(name);
@@ -213,8 +213,8 @@ async fn managed_redb_instance_reconstructs_real_plugin_factories_and_preserves_
     let plugin = plugin()?;
     let directory = directory()?;
     let output_path = directory.path().join("managed.jsonl");
-    let source = factory(&plugin, COUNTER)?;
-    let sink = factory(&plugin, CAPTURE)?;
+    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+    let sink = factory(&plugin, STANDARD_CAPTURE)?;
     let graph = ComputationGraph::builder("managed-plugin")
         .component(
             name("counter"),
@@ -485,7 +485,7 @@ async fn managed_graph_constructs_the_existing_query_engine_from_persisted_recip
         }
     }
     let plugin = plugin()?;
-    let source = factory(&plugin, COUNTER)?;
+    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
     let query = query_factory();
     let values = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::new(SinkFactory {
@@ -645,7 +645,7 @@ fn configuration(snapshot: &GraphConfigurationSnapshot, name: &str) -> Result<Va
 #[tokio::test(flavor = "current_thread")]
 async fn loader_and_registry_execute_factories() -> Result<()> {
     let direct = plugin()?;
-    let path = plugin_path(COUNTER);
+    let path = plugin_path(STANDARD_VOLATILE_COUNTER);
     let LoadedPlugin {
         file_path,
         plugin: shared,
@@ -700,7 +700,7 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
     }
     let mut names: Vec<_> = kinds.iter().map(|kind| kind.kind.as_str()).collect();
     names.sort_unstable();
-    let mut expected = [COUNTER];
+    let mut expected = [STANDARD_VOLATILE_COUNTER];
     expected.sort_unstable();
     assert_eq!(names, expected);
     assert_eq!(
@@ -730,8 +730,8 @@ async fn loader_and_registry_execute_factories() -> Result<()> {
 
     let directory = directory()?;
     let capture_path = directory.path().join("shared-loader.jsonl");
-    let source = factory(std::slice::from_ref(&discovered), COUNTER)?;
-    let sink = factory(&direct, CAPTURE)?;
+    let source = factory(std::slice::from_ref(&discovered), STANDARD_VOLATILE_COUNTER)?;
+    let sink = factory(&direct, STANDARD_CAPTURE)?;
     let desired = ComputationGraph::builder("shared-family")
         .component(
             name("counter"),
@@ -860,9 +860,9 @@ async fn separately_loaded_pipeline_exact_outputs_configuration_and_topology_rou
         .all(|plugin| plugin.metadata().abi_version == drasi_plugin_abi::ABI_VERSION));
     assert_eq!(plugin.len(), 4);
     assert!(plugin.iter().all(|plugin| !plugin.factories().is_empty()));
-    let source = factory(&plugin, COUNTER)?;
-    let middleware = factory(&plugin, MIDDLEWARE)?;
-    let sink = factory(&plugin, CAPTURE)?;
+    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+    let middleware = factory(&plugin, STANDARD_MIDDLEWARE)?;
+    let sink = factory(&plugin, STANDARD_CAPTURE)?;
     let directory = directory()?;
     let path = directory.path().join("captured.jsonl");
     let source_config = json!({"stream":"counter/out","count":4,"start":2,"step":3,"intervalMs":1});
@@ -1054,7 +1054,7 @@ fn insert(sequence: u64, value: i64) -> Result<InputEnvelope> {
 async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifecycle() -> Result<()>
 {
     let plugin = plugin()?;
-    let source = factory(&plugin, COUNTER)?;
+    let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
     for configuration in [
         json!({"stream":"counter/out","count":-1}),
         json!({"stream":"counter/out","count":2,"start":i64::MAX,"step":1}),
@@ -1064,7 +1064,7 @@ async fn actual_library_rejects_bad_configuration_ports_schemas_and_failed_lifec
             .create_component(id("invalid"), configuration)
             .is_err());
     }
-    let sink = factory(&plugin, CAPTURE)?;
+    let sink = factory(&plugin, STANDARD_CAPTURE)?;
     let directory = directory()?;
     let bad_path = directory.path().join("missing-parent/capture.jsonl");
     let mut failed = sink.create_component(id("failed"), json!({"path":bad_path}))?;
@@ -1127,8 +1127,8 @@ async fn control_and_configuration_progress_while_next_is_pending_and_cancel_cle
 ) -> Result<()> {
     let plugin = plugin()?;
     for cancel in [false, true] {
-        let source = factory(&plugin, COUNTER)?;
-        let sink = factory(&plugin, CAPTURE)?;
+        let source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?;
+        let sink = factory(&plugin, STANDARD_CAPTURE)?;
         let directory = directory()?;
         let path = directory.path().join("controlled.jsonl");
         let mut graph = ComputationGraph::builder("controlled")
@@ -1219,7 +1219,7 @@ fn transaction_registry(
         .flat_map(|plugin| plugin.transactional_factories())
         .collect();
     assert_eq!(factories.len(), 1);
-    assert_eq!(factories[0].implementation().name.as_ref(), ARITHMETIC);
+    assert_eq!(factories[0].implementation().name.as_ref(), STANDARD_ARITHMETIC);
     let mut registry = TransactionalTransformerRegistry::default();
     for factory in factories {
         registry.register(factory)?;
@@ -1229,7 +1229,7 @@ fn transaction_registry(
 fn transaction_definition(
     plugin: &[Arc<PluginLibrary>],
 ) -> Result<TransactionTransformerDefinition> {
-    let implementation = factory(plugin, ARITHMETIC)?
+    let implementation = factory(plugin, STANDARD_ARITHMETIC)?
         .metadata()
         .implementation
         .clone();
@@ -1736,7 +1736,7 @@ async fn persistent_resource_recipe_and_transaction_configuration_roundtrip() ->
     let indexes = ResourceId::try_new("indexes")?;
     let participants = ResourceId::try_new("participants")?;
     let retained = ResourceId::try_new("delivery")?;
-    let capture = factory(&plugin, CAPTURE)?;
+    let capture = factory(&plugin, STANDARD_CAPTURE)?;
     let output_path = directory.path().join("durable-output.jsonl");
     let journal_root = directory.path().join("journal");
     let recipe =
@@ -1926,7 +1926,7 @@ async fn managed_qos_recipes_replay_real_records_and_isolate_instances() -> Resu
         binding: "host.qos".into(),
     };
     let recipe = json!({"kind":"qos", "definition":definition, "provider":"persistent"});
-    let mut source = factory(&plugin, COUNTER)?.create_component(
+    let mut source = factory(&plugin, STANDARD_VOLATILE_COUNTER)?.create_component(
         id("counter"),
         json!({"stream":"counter/out","count":1,"start":7,"step":1,"intervalMs":1}),
     )?;

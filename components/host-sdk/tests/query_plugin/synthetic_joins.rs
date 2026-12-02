@@ -415,7 +415,7 @@ fn file_bootstrap(database: &Path, generation: u64) -> Result<Arc<PluginBootstra
         .bootstrap_factories()
         .iter()
         .find(|factory| {
-            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/file-bootstrap"
+            factory.metadata().implementation.name.as_ref() == "drasi.sqlite/snapshot"
         })
         .context("missing file bootstrap factory")?;
     let mut configuration = sqlite::provider_configuration(database);

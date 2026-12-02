@@ -43,7 +43,7 @@ pub use otlp::proto;
 pub use projection::{SOURCE_ORIGIN_ATTRIBUTE, SOURCE_ORIGIN_DERIVED};
 
 pub const PLUGIN_ID: &str = env!("CARGO_PKG_NAME");
-pub const OTEL_SOURCE: &str = "drasi.network/otel-source";
+pub const NETWORK_OTEL_SOURCE: &str = "drasi.network/otel-source";
 
 /// Factory for `drasi.network/otel-source`.
 pub struct OtelSourceFactory;
@@ -79,7 +79,7 @@ impl Factory for OtelSourceFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(OTEL_SOURCE, OtelSourceConfig::definition().schema())
+        FactoryMetadata::source(NETWORK_OTEL_SOURCE, OtelSourceConfig::definition().schema())
             .with_capabilities(Capabilities {
                 management: true,
                 update_modes: vec![

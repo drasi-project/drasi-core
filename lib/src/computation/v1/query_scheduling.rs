@@ -322,7 +322,7 @@ impl Default for QueryScheduledSourceFactory {
         Self {
             descriptor: FactoryDescriptor {
                 implementation: ImplementationIdentity::try_new(
-                    "drasi/query-scheduled-source",
+                    "drasi.lib/query-scheduled-source",
                     "1",
                 )
                 .expect("implementation"),

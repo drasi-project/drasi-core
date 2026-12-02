@@ -92,7 +92,7 @@ database reset/drop or schema wildcard deletion is attempted.
 ## Authored assertions
 
 Graph scenarios wire their queries as the graph wires subscribers
-(`subscribers.rs`): the paired `drasi.mssql/bootstrap` provider node feeds the
+(`subscribers.rs`): the paired `drasi.mssql/coordinated-bootstrap` provider node feeds the
 source's `bootstrap` input and every query bootstraps through the source, so
 a returning query catches up from CDC history. A query that commits its
 progress and bootstraps any other way is refused at bind

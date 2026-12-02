@@ -169,7 +169,7 @@ fn runtime_specification(
     semantic_kind: Option<ComponentSemanticKind>,
 ) -> ComponentSpecification {
     let mut spec = ComponentSpecification {
-        implementation: ImplementationIdentity::try_new("drasi/lib-runtime-component", "1")
+        implementation: ImplementationIdentity::try_new("drasi.test/runtime-component", "1")
             .expect("runtime adapter"),
         configuration_version: 1,
         configuration: BTreeMap::from([
@@ -1192,7 +1192,7 @@ async fn runtime_kinds_and_descriptor_provenance_are_projected() {
         let ComponentEntityConstruction::Factory { implementation, .. } = &node.construction else {
             panic!("factory");
         };
-        assert_eq!(implementation.name.as_ref(), "drasi/lib-runtime-component");
+        assert_eq!(implementation.name.as_ref(), "drasi.test/runtime-component");
         assert!(
             implementation.plugin.is_none(),
             "provenance belongs to the wrapped instance"

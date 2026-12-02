@@ -20,7 +20,7 @@ use drasi_plugin_sdk::{
 };
 use serde::Deserialize;
 
-pub const STATEFUL_MIDDLEWARE: &str = "drasi.standard/stateful-middleware";
+pub const STANDARD_STATEFUL_MIDDLEWARE: &str = "drasi.standard/stateful-middleware";
 
 /// The pipeline's own configuration; the runtime parses its shared options.
 #[derive(Deserialize)]
@@ -137,7 +137,7 @@ impl Factory for StatefulMiddlewareFactory {
     }
 
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(STATEFUL_MIDDLEWARE, configuration_definition().schema())
+        FactoryMetadata::transformer(STANDARD_STATEFUL_MIDDLEWARE, configuration_definition().schema())
             .with_capabilities(transformer::capabilities(false))
     }
 

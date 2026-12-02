@@ -131,7 +131,7 @@ pub(super) async fn concurrent_cut_and_cleanup(dynamic: bool) -> Result<()> {
     let factory = plugin[1]
         .bootstrap_factories()
         .iter()
-        .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/bootstrap")
+        .find(|f| f.metadata().implementation.name.as_ref() == "drasi.mssql/coordinated-bootstrap")
         .context("coordinated factory")?;
     let owner = Arc::new(QuerySourceProgress::new(
         ComponentBatch::GRAPH_ID,
@@ -323,7 +323,7 @@ pub(super) async fn large_snapshots_and_tiny_cdc_pages(dynamic: bool) -> Result<
     let plugin = plugins(dynamic)?;
     for coordinated in [false, true] {
         let name = if coordinated {
-            "drasi.mssql/bootstrap"
+            "drasi.mssql/coordinated-bootstrap"
         } else {
             "drasi.mssql/snapshot"
         };
