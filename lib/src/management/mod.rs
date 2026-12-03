@@ -298,10 +298,10 @@ impl ManagementResourceResolver for NoManagementResources {
 
 /// Construction and persistence services. An omitted backend selects the
 /// instance's private memory store; it does not disable configuration ownership.
-pub struct ManagementOptions {
-    pub factories: FactoryRegistry,
-    pub resources: Arc<dyn ManagementResourceResolver>,
-    pub store: Option<Arc<dyn ConfigurationStore>>,
+pub(crate) struct ManagementOptions {
+    pub(crate) factories: FactoryRegistry,
+    pub(crate) resources: Arc<dyn ManagementResourceResolver>,
+    pub(crate) store: Option<Arc<dyn ConfigurationStore>>,
 }
 
 impl Default for ManagementOptions {
@@ -314,23 +314,37 @@ impl Default for ManagementOptions {
     }
 }
 
+/// The state of desired-configuration management.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManagementStatus {
+    /// The accepted configuration revision this status describes.
     pub revision: u64,
+    /// Whether accepted configuration is kept in a persistent store.
     pub persistent: bool,
+    /// A newer revision was accepted and is not yet applied.
     pub reconciling: bool,
+    /// The last apply or confirmation failure, if any.
     pub error: Option<String>,
+    /// The revision's desired topology was applied to the graph.
     pub applied: bool,
-    pub converged: bool,
+    /// The observed graph matches the applied topology: every desired
+    /// component and resource is realized in its desired state and no
+    /// component update is pending. It does not consider `reconciling`,
+    /// `error` or `applied`; [`Self::converged`] combines them.
+    pub topology_converged: bool,
+    /// Resources whose realization failed, with the failure.
     pub resource_errors: BTreeMap<ResourceId, String>,
 }
 
 impl ManagementStatus {
+    /// Whether management has fully converged on the current revision: it
+    /// is applied, not reconciling a newer one, has no error and no resource
+    /// errors, and the topology converged.
     pub fn converged(&self) -> bool {
         !self.reconciling
             && self.error.is_none()
             && self.applied
-            && self.converged
+            && self.topology_converged
             && self.resource_errors.is_empty()
     }
 }
@@ -445,7 +459,7 @@ impl crate::DrasiLib {
 
     fn management(&self) -> crate::Result<&Management> {
         self.management.get().ok_or_else(|| crate::DrasiError::invalid_state(
-                "management is not configured; supply ManagementOptions or a component factory registry",
+                "management is not configured; build the instance with a component factory registry",
             ))
     }
 

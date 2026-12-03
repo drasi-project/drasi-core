@@ -86,6 +86,15 @@ use drasi_core::models::SourceMiddlewareConfig;
 /// constructor, configuration record or runtime call can change that
 /// creation-time policy.
 ///
+/// # Settings
+///
+/// Each `with_*` setting is independent: calling it again replaces only that
+/// setting (the last call wins), whatever the order of the other calls. For
+/// example, the factory registry, configuration store and management
+/// resources are three settings. `with_query`, `with_components` and
+/// `with_component_batch_factory` add to the instance instead, and
+/// `with_index_provider` adds or replaces the provider of one name.
+///
 /// # Example
 ///
 /// ```no_run
@@ -153,11 +162,8 @@ impl DrasiLibBuilder {
         self
     }
 
-    pub fn with_management(mut self, options: crate::management::ManagementOptions) -> Self {
-        self.management = Some(options);
-        self
-    }
-
+    /// Set the factory registry that constructs managed component
+    /// definitions. Default: [`crate::graph::FactoryRegistry::standard`].
     pub fn with_component_factories(mut self, factories: crate::graph::FactoryRegistry) -> Self {
         self.management
             .get_or_insert_with(Default::default)
@@ -165,6 +171,8 @@ impl DrasiLibBuilder {
         self
     }
 
+    /// Keep accepted configuration in `store`. Default: the instance's
+    /// private memory store.
     pub fn with_configuration_store(
         mut self,
         store: Arc<dyn crate::management::ConfigurationStore>,
@@ -173,6 +181,8 @@ impl DrasiLibBuilder {
         self
     }
 
+    /// Resolve the resources managed definitions require. Default: none
+    /// (a definition that needs a resource is refused).
     pub fn with_management_resources(
         mut self,
         resources: Arc<dyn crate::management::ManagementResourceResolver>,

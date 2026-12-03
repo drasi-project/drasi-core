@@ -183,6 +183,12 @@ pub struct GraphInspectionResource(pub GraphInspector);
 /// pipe nodes. `USES_RESOURCE` includes factory and attached-provider dependencies.
 /// `DEPENDS_ON_DATA` normalizes consumer -> pipe -> producer dependencies; these
 /// links describe the existing path, not another delivery or activation policy.
+/// A state's name in the topology projection: the type's own serialized form,
+/// never its `Debug` text.
+fn state_name(value: impl serde::Serialize) -> serde_json::Value {
+    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+}
+
 pub struct TopologySource {
     descriptor: ComponentDescriptor,
     stream: StreamId,
@@ -272,18 +278,23 @@ impl TopologySource {
                             ),
                             ComponentEntityConstruction::External => ("External", None, None),
                         };
-                    let ports: Vec<_> = node.descriptor.ports().iter().map(|port| {
-                        serde_json::json!({
-                            "id": port.id().as_str(), "direction": format!("{:?}", port.direction()),
-                            "schemaId": port.schema().id().as_str(),
-                            "schemaVersion": port.schema().version().value(),
-                            "encoding": port.schema().encoding(),
+                    let ports: Vec<_> = node
+                        .descriptor
+                        .ports()
+                        .iter()
+                        .map(|port| {
+                            serde_json::json!({
+                                "id": port.id().as_str(), "direction": state_name(port.direction()),
+                                "schemaId": port.schema().id().as_str(),
+                                "schemaVersion": port.schema().version().value(),
+                                "encoding": port.schema().encoding(),
+                            })
                         })
-                    }).collect();
+                        .collect();
                     elements.insert(key.clone(), self.node(&key, "Component", serde_json::json!({
                         "id": node.descriptor.id().as_str(), "name": node.name.as_str(),
-                        "role": format!("{:?}", node.role),
-                        "kind": format!("{:?}", component.kind),
+                        "role": state_name(node.role),
+                        "kind": state_name(component.kind),
                         "construction": construction,
                         "implementation": implementation.map(|identity| identity.name.as_ref()),
                         "implementationVersion": implementation.map(|identity| identity.version.as_ref()),
@@ -291,12 +302,12 @@ impl TopologySource {
                         "pluginId": plugin.map(|identity| identity.id.as_ref()),
                         "pluginVersion": plugin.map(|identity| identity.version.as_ref()),
                         "ports": ports,
-                        "realization": observed.map(|state| format!("{:?}", state.realization)),
-                        "lifecycle": observed.map(|state| format!("{:?}", state.lifecycle)),
-                        "health": observed.map(|state| format!("{:?}", state.health)),
+                        "realization": observed.map(|state| state_name(state.realization)),
+                        "lifecycle": observed.map(|state| state_name(state.lifecycle)),
+                        "health": observed.map(|state| state_name(state.health)),
                         "generation": observed.map(|state| state.generation.0),
                         "operation": observed.map(|state| state.operation.0),
-                        "failurePhase": observed.and_then(|state| state.failure.as_ref()).map(|failure| format!("{:?}", failure.phase)),
+                        "failurePhase": observed.and_then(|state| state.failure.as_ref()).map(|failure| state_name(failure.phase)),
                         "waitingFor": observed.map(|state| &state.waiting_for),
                     })));
                     let relation = format!("owns:{key}");
@@ -314,11 +325,11 @@ impl TopologySource {
                 GraphEntity::Resource(resource) => {
                     let observed = resource.observed.as_ref();
                     elements.insert(key.clone(), self.node(&key, "BundleResource", serde_json::json!({
-                        "id": resource.desired.id.as_str(), "role": format!("{:?}", resource.desired.role),
-                        "ownership": format!("{:?}", resource.desired.ownership),
-                        "realization": observed.map(|state| format!("{:?}", state.realization)),
+                        "id": resource.desired.id.as_str(), "role": state_name(resource.desired.role),
+                        "ownership": state_name(resource.desired.ownership),
+                        "realization": observed.map(|state| state_name(state.realization)),
                         "generation": observed.map(|state| state.generation),
-                        "failurePhase": observed.and_then(|state| state.failure.as_ref()).map(|failure| format!("{:?}", failure.phase)),
+                        "failurePhase": observed.and_then(|state| state.failure.as_ref()).map(|failure| state_name(failure.phase)),
                     })));
                     let relation = format!("v1:declares:{key}");
                     elements.insert(
@@ -375,13 +386,13 @@ impl TopologySource {
                         "toComponent": definition.to.component.as_str(), "toPort": definition.to.port.as_str(),
                         "representation": pipe.representation(),
                         "profile": profile, "declaredOnly": pipe.declared_only,
-                        "binding": format!("{:?}", pipe.binding()),
-                        "availability": format!("{:?}", pipe.availability()),
+                        "binding": state_name(pipe.binding()),
+                        "availability": state_name(pipe.availability()),
                         "generation": pipe.generation(),
                         "capabilities": pipe.capabilities.as_ref().map(PipeCapabilities::supported),
                         "capacity": pipe.capabilities.as_ref().and_then(PipeCapabilities::capacity).map(|capacity| capacity.get()),
                         "orphanPermitted": pipe.relationship.policy.orphan_permitted,
-                        "failurePhase": pipe.failure().map(|failure| format!("{:?}", failure.phase)),
+                        "failurePhase": pipe.failure().map(|failure| state_name(failure.phase)),
                     });
                     if let DesiredPipe::ByteBounded(config) = &pipe.relationship.pipe {
                         properties["maxBytes"] = config.max_bytes.into();
@@ -403,16 +414,16 @@ impl TopologySource {
                         "consumerGeneration": pipe.consumer_generation().map(|generation| generation.0),
                         "producerReadiness": {
                             "started": pipe.producer_started(),
-                            "lifecycle": producer.map(|state| format!("{:?}", state.lifecycle)),
+                            "lifecycle": producer.map(|state| state_name(state.lifecycle)),
                             "requiresDownstreamReady": pipe.producer_requires_downstream_ready,
                         },
                         "consumerReadiness": {
                             "started": pipe.consumer_started(),
-                            "lifecycle": consumer.map(|state| format!("{:?}", state.lifecycle)),
+                            "lifecycle": consumer.map(|state| state_name(state.lifecycle)),
                             "requiresDownstreamReady": pipe.consumer_requires_downstream_ready,
                         },
-                        "producerFailurePhase": producer.and_then(|state| state.failure.as_ref()).map(|failure| format!("{:?}", failure.phase)),
-                        "consumerFailurePhase": consumer.and_then(|state| state.failure.as_ref()).map(|failure| format!("{:?}", failure.phase)),
+                        "producerFailurePhase": producer.and_then(|state| state.failure.as_ref()).map(|failure| state_name(failure.phase)),
+                        "consumerFailurePhase": consumer.and_then(|state| state.failure.as_ref()).map(|failure| state_name(failure.phase)),
                     })));
                     let relation = format!("v1:owns:{key}");
                     elements.insert(
@@ -528,8 +539,8 @@ impl TopologySource {
             elements.insert(key.clone(), self.relation(&key, "FLOWS_TO", &from, &to, serde_json::json!({
                 "fromPort": edge.definition.from.port.as_str(), "toPort": edge.definition.to.port.as_str(),
                 "pipeId": GraphEntityId::Pipe(edge.definition.clone()).key(), "representation": "pipeSummary",
-                "binding": observed.map(|state| format!("{:?}", state.binding)),
-                "availability": observed.map(|state| format!("{:?}", state.availability)),
+                "binding": observed.map(|state| state_name(state.binding)),
+                "availability": observed.map(|state| state_name(state.availability)),
             })));
         }
         for relationship in view.desired.unbound_relationships.iter() {
@@ -546,7 +557,7 @@ impl TopologySource {
                 "fromComponent": edge.from.component.as_str(), "fromPort": edge.from.port.as_str(),
                 "toComponent": edge.to.component.as_str(), "toPort": edge.to.port.as_str(),
                 "pipeId": GraphEntityId::Pipe(edge.clone()).key(), "representation": "pipeSummary",
-                "binding": observed.map(|state| format!("{:?}", state.binding)).unwrap_or_else(|| "Declared".into()),
+                "binding": observed.map(|state| state_name(state.binding)).unwrap_or_else(|| state_name(BindingState::Declared)),
                 "orphanPermitted": relationship.policy.orphan_permitted,
             })));
             let owner = format!("declares:{key}");

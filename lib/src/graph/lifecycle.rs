@@ -132,7 +132,7 @@ pub enum ComponentLifecycle {
     Failed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ComponentHealth {
     Unknown,
     Healthy,
@@ -140,7 +140,7 @@ pub enum ComponentHealth {
     Unavailable,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum BindingState {
     Declared,
     Binding,
@@ -149,7 +149,7 @@ pub enum BindingState {
     Draining,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum DataAvailability {
     Unknown,
     Idle,
@@ -158,7 +158,7 @@ pub enum DataAvailability {
     Exhausted,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum FailurePhase {
     Validation,
     Creation,
@@ -860,7 +860,7 @@ impl ObservedGraph {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ResourceRealization {
     Pending,
     Created,

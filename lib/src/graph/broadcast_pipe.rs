@@ -27,13 +27,16 @@ use super::{
     PipeMetricsSnapshot, PipeProvider, ProvidedPipe, SendFailure,
 };
 
+/// What a [`BroadcastPipe`]'s receiver sees after the pipe dropped envelopes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BroadcastLagPolicy {
+    /// The receiver gets a `Lagged` error: a pipe failure, not a delivery.
     Report,
     /// Explicitly lossy behavior: log/count skipped events and keep receiving.
     SkipWithNotification,
 }
 
+/// A [`BroadcastPipe`]: single receiver, `capacity` envelopes, drop-oldest.
 #[derive(Debug, Clone, Copy)]
 pub struct BroadcastPipeConfig {
     pub capacity: usize,
@@ -199,9 +202,17 @@ impl Drop for Receiver {
     }
 }
 
-/// Bounded, non-blocking delivery with explicit lag handling. Each graph edge has
-/// one receiver; graph fanout clones branch lists while sharing immutable events.
-/// No backpressure, durability, acknowledgement, or lossless claim is advertised.
+/// A bounded, lossy, single-receiver pipe: when full it drops the **oldest**
+/// queued envelope to accept the new one, so the sender never waits, and the
+/// receiver learns of the loss by its [`BroadcastLagPolicy`].
+///
+/// Despite the name it is not multicast: like every graph pipe it has exactly
+/// one receiver, one per graph edge (graph fanout gives each edge its own
+/// pipe, sharing immutable events). "Broadcast" names the delivery style of
+/// a live feed that keeps moving, as opposed to QoS multicast
+/// ([`super::QosPipeConfig`]), whose subscribers share one journal. No
+/// backpressure, durability, acknowledgement or lossless delivery is
+/// advertised.
 pub struct BroadcastPipe {
     capabilities: PipeCapabilities,
     sender: Arc<Sender>,

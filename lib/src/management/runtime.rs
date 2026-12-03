@@ -301,7 +301,7 @@ impl Management {
             reconciling: true,
             error: None,
             applied: false,
-            converged: false,
+            topology_converged: false,
             resource_errors: BTreeMap::new(),
         });
         let confirmed = Arc::new(AtomicBool::new(true));
@@ -607,7 +607,7 @@ impl Management {
             &handle.observed(),
             actual.as_ref().unwrap_or(&desired.desired.topology),
         );
-        status.converged = status.applied
+        status.topology_converged = status.applied
             && status.error.is_none()
             && desired.pending_updates.is_empty()
             && status.resource_errors.is_empty()
@@ -618,13 +618,13 @@ impl Management {
         if latest != desired.revision {
             status.revision = latest;
             status.reconciling = true;
-            status.converged = false;
+            status.topology_converged = false;
         }
         if !self.confirmed.load(Ordering::Acquire) {
             status
                 .error
                 .get_or_insert_with(|| ManagementError::ConfigurationUnconfirmed.to_string());
-            status.converged = false;
+            status.topology_converged = false;
         }
         Ok(status)
     }
@@ -752,7 +752,7 @@ impl Driver {
             status.error = Some(format!(
                 "configuration state could not be confirmed: {error:#}"
             ));
-            status.converged = false;
+            status.topology_converged = false;
         });
     }
 
@@ -865,7 +865,7 @@ impl Driver {
             reconciling: true,
             error: None,
             applied: false,
-            converged: false,
+            topology_converged: false,
             resource_errors: BTreeMap::new(),
         });
     }
@@ -1147,7 +1147,7 @@ impl Driver {
             persistent: self.guarantees.durable,
             reconciling: false,
             applied: false,
-            converged: false,
+            topology_converged: false,
             error: None,
             resource_errors: BTreeMap::new(),
         };
@@ -1329,7 +1329,7 @@ impl Driver {
             self.protect(&public_control, configuration).await?;
             let observed = control.observed();
             status.resource_errors = resource_errors(&observed, desired);
-            status.converged = status.resource_errors.is_empty()
+            status.topology_converged = status.resource_errors.is_empty()
                 && self.current.pending_updates.is_empty()
                 && graph_converged(desired, &observed, *self.running.read().await);
             Ok(())
@@ -1337,7 +1337,7 @@ impl Driver {
         .await;
         if let Err(error) = result {
             status.error = Some(format!("{error:#}"));
-            status.converged = false;
+            status.topology_converged = false;
         }
         status
     }
@@ -1358,7 +1358,7 @@ impl Driver {
         if let Err(error) = &result {
             self.status.send_modify(|status| {
                 status.reconciling = false;
-                status.converged = false;
+                status.topology_converged = false;
                 status.error = Some(format!("{error:#}"));
             });
         }
@@ -1422,7 +1422,7 @@ impl Driver {
                     if let Err(error) = self.finish_ready_updates().await {
                         self.status.send_modify(|status| {
                             status.error = Some(format!("accepted update completion is pending: {error:#}"));
-                            status.converged = false;
+                            status.topology_converged = false;
                         });
                     }
                     continue;

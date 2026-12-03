@@ -376,9 +376,9 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
         .apply_desired_state(0, "resource", desired.clone())
         .await?;
     let failed = core.reconcile_desired_state().await?;
-    assert!(!failed.converged);
+    assert!(!failed.topology_converged);
     let status = core.management_status().await?;
-    assert!(!status.converged);
+    assert!(!status.topology_converged);
     assert!(status.resource_errors.contains_key(&resource));
     desired
         .topology
@@ -387,7 +387,7 @@ async fn resource_only_failures_remain_visible_and_repairable() -> anyhow::Resul
     core.apply_desired_state(receipt.revision, "repair", desired)
         .await?;
     settle(&core).await?;
-    assert!(core.management_status().await?.converged);
+    assert!(core.management_status().await?.topology_converged);
     core.shutdown().await?;
     Ok(())
 }
