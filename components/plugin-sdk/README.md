@@ -1622,7 +1622,7 @@ and envelope wire version 1 are unchanged.
 The stateful delayed-emission transformer in
 [`host-sdk/tests/fixtures/scheduling_fixture.rs`](../host-sdk/tests/fixtures/scheduling_fixture.rs)
 exercises this contract without a query evaluator. The standalone
-[`scheduling`](../host-sdk/tests/scheduling.rs) tests use actual
+[`scheduling`](../host-sdk/tests/scheduling/main.rs) tests use actual
 RocksDB storage, both Tokio flavors, static tables and a separately built
 library. They cover due output without new input, rollback,
 replacement/cancellation and real process exits before/after request and
