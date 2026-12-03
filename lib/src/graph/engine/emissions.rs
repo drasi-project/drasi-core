@@ -1,0 +1,319 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Transformer calls and the validation and forwarding of emissions.
+
+use super::*;
+
+pub(super) enum TransformerCall {
+    Continue,
+    Wakeup,
+}
+
+// INVARIANT: a `Wakeup` call takes the branch above and never reaches the
+// inner match.
+#[allow(clippy::unreachable)]
+pub(super) async fn process_transformer(
+    transformer: &mut dyn super::super::Transformer,
+    node: &NodeSnapshot,
+    scope: &mut crate::observability::ExecutionScope,
+    call: TransformerCall,
+) -> GraphResult<Vec<OutputEnvelope>> {
+    let owns_observation = transformer.processing_context().is_some();
+    let observation = if matches!(&call, TransformerCall::Wakeup) {
+        None
+    } else {
+        let (operation, parent, fields) = match &call {
+            TransformerCall::Continue => (
+                crate::observability::ObservedOperation::Continue,
+                scope.context(),
+                crate::observability::OperationFields {
+                    input_count: Some(0),
+                    ..Default::default()
+                },
+            ),
+            TransformerCall::Wakeup => unreachable!(),
+        };
+        Some(if owns_observation {
+            crate::observability::ComponentObservations::current_or_disabled()
+                .begin_untraced(operation, parent, fields)
+                .map_err(|error| component_error(node, "observe callback", error.into()))?
+        } else {
+            observe(node, operation, parent, fields)?
+        })
+    };
+    if let Some(observation) = &observation {
+        *scope = scope.with_context(observation.context().clone());
+    }
+    let future = async {
+        match call {
+            TransformerCall::Continue => transformer.continue_transform().await,
+            TransformerCall::Wakeup => transformer.on_wakeup().await,
+        }
+    };
+    let result = match observation {
+        Some(observation) if owns_observation => observation.run(future).await,
+        Some(observation) => observation.run_outputs(future).await,
+        None => scope.scope(future).await,
+    };
+    if owns_observation {
+        if let Some(context) = transformer.processing_context() {
+            *scope = scope.with_context(context);
+        }
+    }
+    result.map_err(|source| component_error(node, "processing", source))
+}
+
+pub(super) fn observe(
+    node: &NodeSnapshot,
+    operation: crate::observability::ObservedOperation,
+    parent: &ExecutionContext,
+    fields: crate::observability::OperationFields<'_>,
+) -> GraphResult<crate::observability::OperationObservation> {
+    crate::observability::ComponentObservations::current_or_disabled()
+        .begin(operation, parent, fields)
+        .map_err(|error| component_error(node, "observe operation", error.into()))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn forward_emissions(
+    node: &NodeSnapshot,
+    sequences: &mut BTreeMap<PortId, u64>,
+    emissions: &[OutputEnvelope],
+    outputs: &[Outgoing],
+    budget: &NodeWorkBudget,
+    publication_context: Option<&ExecutionContext>,
+    positions: Option<&Arc<super::super::InputPositionPolicy>>,
+    view: Option<&port_progress::PortView>,
+) -> GraphResult<()> {
+    let owner = crate::observability::ComponentObservations::current_or_disabled();
+    validate_emissions(node, sequences, emissions).inspect_err(|_| {
+        if publication_context.is_none() {
+            owner.failed(crate::observability::ObservedOperation::Transform);
+        }
+    })?;
+    // Boxed, so a producer without a port view keeps a small node future.
+    if let Some(view) = view {
+        Box::pin(view.admit(&node.output_streams, emissions))
+            .await
+            .map_err(|error| emission_error(node, format!("{error:#}")))?;
+    }
+    owner.outputs(emissions.len());
+    let mut first_branch = true;
+    for emission in emissions {
+        let context = owner.telemetry().output_timing(
+            publication_context.unwrap_or(&emission.execution_context),
+            &emission.envelope,
+        );
+        let mut multicast = BTreeSet::new();
+        let mut accepted_branches = 0;
+        for output in outputs.iter().filter(|output| output.port == emission.port) {
+            if first_branch {
+                first_branch = false;
+            } else if let Some(yield_node) = budget.checkpoint() {
+                yield_node.await;
+            }
+            if output
+                .multicast
+                .as_ref()
+                .is_some_and(|group| !multicast.insert(group.clone()))
+            {
+                continue;
+            }
+            // A switched-off edge and a repeated position are skipped like a
+            // gapped window: they are neither accepted nor a failure.
+            let (envelope, start) = match &output.delivery {
+                None => (None, false),
+                Some(delivery) => match delivery.admit(positions, &emission.envelope) {
+                    edge_delivery::Admission::Skip => continue,
+                    edge_delivery::Admission::Send { marker, start } => (
+                        marker
+                            .map(|marker| edge_delivery::mark(&emission.envelope, marker))
+                            .transpose()
+                            .map_err(|error| {
+                                emission_error(node, format!("start marker: {error:#}"))
+                            })?,
+                        start,
+                    ),
+                },
+            };
+            let observation = observe(
+                node,
+                crate::observability::ObservedOperation::Send,
+                &context,
+                crate::observability::OperationFields {
+                    output_port: Some(emission.port.as_str()),
+                    queue_id: Some(&output.queue_id),
+                    ..Default::default()
+                },
+            )?;
+            let send = observation.run_send(output.sender.send_message(EnvelopeMessage::new(
+                envelope.unwrap_or_else(|| emission.envelope.clone()),
+                context.clone(),
+            )));
+            let result = match &output.delivery {
+                Some(delivery) => tokio::select! {
+                    biased;
+                    result = send => result,
+                    () = delivery.off() => {
+                        delivery.interrupted(positions, &emission.envelope);
+                        continue;
+                    }
+                },
+                None => send.await,
+            };
+            // A volatile new subscriber that lost its suffix has a failed
+            // activation, not an acceptance receipt. It must not stop siblings.
+            if matches!(&result, Err(failure) if matches!(&failure.error, PipeError::Backend(error)
+                if error.is::<crate::graph::bootstrap::window::WindowGap>()))
+            {
+                continue;
+            }
+            result
+                .inspect_err(|_| {
+                    if publication_context.is_none() {
+                        owner.failed(crate::observability::ObservedOperation::Acknowledge);
+                    }
+                })
+                .map_err(|source| GraphError::Forward {
+                    edge: output.edge,
+                    accepted_branches,
+                    source: Box::new(source),
+                })?;
+            if let Some(delivery) = &output.delivery {
+                delivery.delivered(positions, &emission.envelope, start);
+            }
+            if let Some(journal) = &output.journal {
+                journal.stored(&emission.envelope);
+            }
+            accepted_branches += match &output.multicast {
+                Some(group) => outputs
+                    .iter()
+                    .filter(|branch| {
+                        branch.port == emission.port && branch.multicast.as_ref() == Some(group)
+                    })
+                    .count(),
+                None => 1,
+            };
+        }
+    }
+    Ok(())
+}
+
+/// Mark each change a relay derived from one input after the first on the
+/// same port ([`crate::graph::recovery::source_progress::RELAY_FANOUT`]). Only the first keeps
+/// the input's place on its producer's path; the others are numbered by the
+/// relay, so a subscriber does not take them for repeats. `None` when there
+/// is nothing to mark.
+pub(super) fn mark_relay_fanout(
+    node: &NodeSnapshot,
+    emissions: &[OutputEnvelope],
+) -> GraphResult<Option<Vec<OutputEnvelope>>> {
+    if emissions.len() < 2
+        || node.role != ComponentRole::Transformer
+        || super::super::ProducerBoundary::of(node) != super::super::ProducerBoundary::Relay
+    {
+        return Ok(None);
+    }
+    let mut first = std::collections::HashSet::new();
+    let mut marked: Option<Vec<OutputEnvelope>> = None;
+    for (index, emission) in emissions.iter().enumerate() {
+        let Some(parent) = emission.envelope.lineage() else {
+            continue;
+        };
+        if first.insert((&emission.port, parent.envelope_id())) {
+            continue;
+        }
+        let entry = super::super::ContextEntry::try_new(
+            node.descriptor.id().clone(),
+            crate::graph::recovery::source_progress::RELAY_FANOUT,
+            super::super::ContextValue::String(emission.envelope.system().stream().as_str().into()),
+        )
+        .map_err(|error| emission_error(node, error.to_string()))?;
+        let output = &mut marked.get_or_insert_with(|| emissions.to_vec())[index];
+        output.envelope = output
+            .envelope
+            .append_context(entry)
+            .map_err(|error| emission_error(node, error.to_string()))?;
+    }
+    Ok(marked)
+}
+
+pub(super) fn validate_emissions(
+    node: &NodeSnapshot,
+    sequences: &mut BTreeMap<PortId, u64>,
+    emissions: &[OutputEnvelope],
+) -> GraphResult<()> {
+    let mut pending = sequences.clone();
+    let mut identities = std::collections::HashSet::new();
+    for emission in emissions {
+        emission.envelope.validate_lineage()?;
+        let port = node
+            .descriptor
+            .ports()
+            .iter()
+            .find(|port| port.id() == &emission.port)
+            .ok_or_else(|| emission_error(node, "unknown output port"))?;
+        if port.direction() != PortDirection::Output {
+            return Err(emission_error(node, "emission targets an input port"));
+        }
+        if port.kind() != PortKind::Data {
+            return Err(emission_error(
+                node,
+                "emission targets a non-data output port",
+            ));
+        }
+        validate_schema(port.schema(), emission.envelope.changes().schema())?;
+        if node
+            .output_streams
+            .get(&emission.port)
+            .is_some_and(|stream| stream != emission.envelope.system().stream())
+        {
+            return Err(emission_error(
+                node,
+                "stream is not owned by this producer/output port",
+            ));
+        }
+        let sequence = emission.envelope.system().sequence();
+        if pending
+            .get(&emission.port)
+            .is_some_and(|previous| sequence <= *previous)
+        {
+            return Err(emission_error(
+                node,
+                "output sequence must strictly increase",
+            ));
+        }
+        if emission
+            .envelope
+            .system()
+            .control()
+            .is_some_and(|control| control.kind() == edge_delivery::SUBSCRIPTION_START)
+        {
+            return Err(emission_error(
+                node,
+                "the subscription start control is reserved for the graph",
+            ));
+        }
+        if !identities.insert(emission.envelope.id()) {
+            return Err(emission_error(
+                node,
+                "duplicate logical envelope ID in transform result",
+            ));
+        }
+        pending.insert(emission.port.clone(), sequence);
+    }
+    *sequences = pending;
+    Ok(())
+}
