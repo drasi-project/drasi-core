@@ -6,7 +6,7 @@
 //!
 //! Reads the profiling metadata of query output envelopes, keeps a bounded
 //! window of samples (`windowSize`) and reports latency statistics every
-//! `reportIntervalSecs` as `info` records with the `log` target
+//! `reportIntervalMs` milliseconds as `info` records with the `log` target
 //! [`REPORT_TARGET`]. Inputs complete with `Handled`; an input without query
 //! output metadata fails permanently and follows `onPermanentFailure`. See
 //! `README.md` in this crate.
