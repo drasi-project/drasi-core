@@ -223,7 +223,7 @@ fn configuration_descriptions_match_the_loaded_network_components() -> Result<()
                 schema["properties"]["batchFlushTimeoutMs"]["deprecated"],
                 true
             );
-            assert_eq!(schema["properties"]["maxRetries"]["default"], 5);
+            assert!(schema["properties"].get("maxRetries").is_none());
             assert!(factory
                 .specification(
                     ComponentId::try_new("28e5dd97-73d7-560f-825e-f9e6ee799a3f")?,
@@ -875,12 +875,21 @@ async fn grpc_receiver() -> Result<ReceiverServer> {
 async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_skip() -> Result<()>
 {
     let mut receiver = http_receiver().await?;
-    let base = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction", receiver.address),"maxRetries":1,"timeoutMs":1000});
+    let base = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction", receiver.address),"timeoutMs":1000});
     let mut reaction = component(NETWORK_HTTP_REACTION, NETWORK_REACTION_ID, base.clone())?;
     assert!(reaction.handle(result_input(1)?).await.is_err());
     reaction.initialize(&crate::hooks::initialize_ctx()).await?;
     reaction.start(&crate::hooks::start_ctx()).await?;
+    let transient = |error: &anyhow::Error| {
+        matches!(
+            drasi_contracts::delivery_failure_class(error),
+            Some(drasi_contracts::DeliveryFailureClass::Transient { .. })
+        )
+    };
+    // One attempt per delivery: the graph retries the same input.
     receiver.state.failures.store(1, Ordering::Release);
+    let error = reaction.handle(result_input(1)?).await.unwrap_err();
+    assert!(transient(&error), "{error:#}");
     reaction.handle(result_input(1)?).await?;
     {
         let delivered = receiver.state.http.lock().expect("capture");
@@ -902,22 +911,12 @@ async fn http_reaction_awaits_delivery_retries_exact_body_and_reports_explicit_s
         );
     }
     receiver.state.failures.store(10, Ordering::Release);
-    let transient = |error: &anyhow::Error| {
-        matches!(
-            drasi_contracts::delivery_failure_class(error),
-            Some(drasi_contracts::DeliveryFailureClass::Transient { .. })
-        )
-    };
     let error = reaction.handle(result_input(2)?).await.unwrap_err();
-    assert!(
-        transient(&error),
-        "retry exhaustion is transient: {error:#}"
-    );
+    assert!(transient(&error), "an outage is transient: {error:#}");
     reaction.stop(&crate::hooks::stop_ctx()).await?;
     // `skip` applies only to permanent failures: an outage is never skipped.
     let mut config = base;
     config["onPermanentFailure"] = json!("skip");
-    config["maxRetries"] = json!(0);
     let mut skip = component(
         NETWORK_HTTP_REACTION,
         "00000000-0000-0000-0000-000000000604",
@@ -996,7 +995,7 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
         NETWORK_HTTP_REACTION,
         NETWORK_REACTION_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"url":format!("http://{}/reaction", http.address),
-            "maxRetries":0,"timeoutMs":1000}),
+            "timeoutMs":1000}),
     )?;
     reaction.initialize(&crate::hooks::initialize_ctx()).await?;
     reaction.start(&crate::hooks::start_ctx()).await?;
@@ -1056,7 +1055,7 @@ async fn http_and_grpc_reactions_accept_source_graph_changes_without_query_metad
         NETWORK_GRPC_REACTION,
         NETWORK_REACTION_ID,
         json!({"outputs":{"facilities-db":{"component":NETWORK_SOURCE_ID,"port":"out"}},"endpoint":format!("grpc://{}", grpc.address),
-            "maxRetries":0,"timeoutMs":1000,"connectTimeoutMs":1000}),
+            "timeoutMs":1000,"connectTimeoutMs":1000}),
     )?;
     reaction.initialize(&crate::hooks::initialize_ctx()).await?;
     reaction.start(&crate::hooks::start_ctx()).await?;
@@ -1111,12 +1110,14 @@ async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_su
 {
     let mut receiver = grpc_receiver().await?;
     let config = json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}", receiver.address),
-        "maxRetries":1,"timeoutMs":1000,"connectTimeoutMs":1000,
+        "timeoutMs":1000,"connectTimeoutMs":1000,
         "metadata":{"x-custom":"custom"}});
     let mut reaction = component(NETWORK_GRPC_REACTION, NETWORK_REACTION_ID, config)?;
     reaction.initialize(&crate::hooks::initialize_ctx()).await?;
     reaction.start(&crate::hooks::start_ctx()).await?;
+    // One attempt per delivery: the graph retries the same input.
     receiver.state.failures.store(1, Ordering::Release);
+    assert!(reaction.handle(result_input(1)?).await.is_err());
     reaction.handle(result_input(1)?).await?;
     {
         let delivered = receiver.state.grpc.lock().expect("capture");
@@ -1173,7 +1174,7 @@ async fn grpc_reaction_delivers_item_metadata_headers_retries_and_never_early_su
         "00000000-0000-0000-0000-000000000606",
         json!({
             "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://127.0.0.1:{}", free_port()),
-            "requireConnectedAtStart":true,"maxRetries":0,"connectTimeoutMs":50,"timeoutMs":50
+            "requireConnectedAtStart":true,"connectTimeoutMs":50,"timeoutMs":50
         }),
     )?;
     failed.initialize(&crate::hooks::initialize_ctx()).await?;
@@ -1232,9 +1233,9 @@ async fn both_network_paths_use_one_host_query_evaluation_per_input() -> Result<
             .context("reaction factory")?
             .clone();
         let reaction_config = if grpc {
-            json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}", receiver.address),"maxRetries":0})
+            json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}", receiver.address)})
         } else {
-            json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction",receiver.address),"maxRetries":0})
+            json!({"outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"url":format!("http://{}/reaction",receiver.address)})
         };
         let indexes = ResourceId::try_new("memory-indexes")?;
         let mut spec = query_factory().specification_from_config(

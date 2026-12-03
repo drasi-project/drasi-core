@@ -11,18 +11,15 @@ pub use drasi_network_common::batching::AdaptiveBatchSettings;
 pub use drasi_network_common::config::{duration, SecretString};
 use drasi_network_common::{
     client_tls::ClientTls,
-    config::{normalized_headers, timeout_ms, MAX_RETRIES, RESERVED_HEADERS},
-    retry::{RetryPolicy, DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS},
+    config::{normalized_headers, timeout_ms, RESERVED_HEADERS},
 };
 pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 pub use routing::HttpRouting;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, time::Duration};
+use std::collections::BTreeMap;
 
-/// Default additional attempts after the first.
-pub const DEFAULT_MAX_RETRIES: u32 = 3;
 /// Default host collection byte bound for one batch.
 pub const DEFAULT_MAX_BATCH_BYTES: usize = 16 * 1024 * 1024;
 /// Upper bound on `maxBatchBytes`.
@@ -41,9 +38,6 @@ pub const MAX_POOL_IDLE_PER_HOST: usize = 1024;
 /// Accepted` is excluded: it only says the request was queued.
 pub const DEFAULT_SUCCESS_STATUS_CODES: [u16; 4] = [200, 201, 203, 204];
 
-fn retries() -> u32 {
-    DEFAULT_MAX_RETRIES
-}
 fn batch_bytes() -> usize {
     DEFAULT_MAX_BATCH_BYTES
 }
@@ -58,9 +52,6 @@ fn pool_idle_timeout_ms() -> u64 {
 }
 fn pool_max_idle_per_host() -> usize {
     DEFAULT_POOL_MAX_IDLE_PER_HOST
-}
-fn retry_budget_ms() -> u64 {
-    DEFAULT_RETRY_BUDGET_MS
 }
 fn success_status_codes() -> Vec<u16> {
     DEFAULT_SUCCESS_STATUS_CODES.to_vec()
@@ -144,13 +135,6 @@ pub struct HttpReactionConfig {
     /// Idle pooled connections kept per host; 0 disables connection reuse.
     #[serde(default = "pool_max_idle_per_host")]
     pub pool_max_idle_per_host: usize,
-    /// Additional attempts after the first for a retryable failure.
-    #[serde(default = "retries")]
-    pub max_retries: u32,
-    /// Total time from the first attempt after which no retry starts; bounds how long one delivery
-    /// can hold a handle.
-    #[serde(default = "retry_budget_ms")]
-    pub retry_budget_ms: u64,
     /// What the graph does with an input the destination can never accept.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
@@ -197,8 +181,6 @@ impl HttpReactionConfig {
             Field::new("connectTimeoutMs", Integer, false, "Deadline for establishing a TCP and TLS connection.").default(connect_timeout_ms()).minimum(1),
             Field::new("poolIdleTimeoutMs", Integer, false, "Idle pooled connections are closed after this many milliseconds.").default(pool_idle_timeout_ms()).minimum(1),
             Field::new("poolMaxIdlePerHost", Integer, false, "Idle pooled connections kept per host; 0 disables connection reuse.").default(pool_max_idle_per_host()).minimum(0).maximum(MAX_POOL_IDLE_PER_HOST as u64),
-            Field::new("maxRetries", Integer, false, "Additional attempts after the first for a retryable failure.").default(retries()).minimum(0).maximum(MAX_RETRIES as u64),
-            Field::new("retryBudgetMs", Integer, false, "Total time from the first attempt after which no retry starts; bounds how long one delivery can hold a handle.").default(retry_budget_ms()).minimum(1).maximum(MAX_RETRY_BUDGET_MS),
             Field::on_permanent_failure(),
             Field::new("successStatusCodes", Array, false, "Response statuses (200..=299) that complete a delivery. 202 is excluded by default because it only reports queuing.").default(json!(DEFAULT_SUCCESS_STATUS_CODES)),
             Field::new("unroutedChanges", String, false, "What happens to a change whose operation has no template route (neither its alias's route nor defaultTemplate): send posts the change notification to the default destination; ignore completes it without a request, so a route that lists only added delivers nothing for updates and deletes.").default(json!(UnroutedChanges::default())).allowed([json!(UnroutedChanges::Send), json!(UnroutedChanges::Ignore)]),
@@ -281,14 +263,6 @@ impl HttpReactionConfig {
         ensure!(
             self.pool_max_idle_per_host <= MAX_POOL_IDLE_PER_HOST,
             "poolMaxIdlePerHost must not exceed {MAX_POOL_IDLE_PER_HOST}"
-        );
-        ensure!(
-            self.max_retries <= MAX_RETRIES,
-            "maxRetries must not exceed {MAX_RETRIES}"
-        );
-        ensure!(
-            (1..=MAX_RETRY_BUDGET_MS).contains(&self.retry_budget_ms),
-            "retryBudgetMs must be in 1..={MAX_RETRY_BUDGET_MS}"
         );
         ensure!(
             (1..=MAX_BATCH_BYTES).contains(&self.max_batch_bytes),
@@ -403,14 +377,6 @@ impl HttpReactionConfig {
             private_key_pem: self.tls_client_private_key_pem.clone(),
         }
     }
-
-    /// Returns the retry bounds for one delivery.
-    pub fn retry_policy(&self) -> RetryPolicy {
-        RetryPolicy {
-            max_retries: self.max_retries,
-            budget: Duration::from_millis(self.retry_budget_ms),
-        }
-    }
 }
 
 /// Parses `value` as an absolute http(s) URL with a host and no
@@ -457,7 +423,7 @@ mod tests {
             json!({
                 "outputs": outputs(), "url": "http://localhost/events", "headers": {},
                 "timeoutMs": 60000, "connectTimeoutMs": 10000, "poolIdleTimeoutMs": 90000,
-                "poolMaxIdlePerHost": 10, "maxRetries": 3, "retryBudgetMs": 120000,
+                "poolMaxIdlePerHost": 10,
                 "onPermanentFailure": "stall", "successStatusCodes": [200, 201, 203, 204],
                 "maxBatchBytes": 16777216, "maxRequestBytes": 33554432
             })
@@ -475,6 +441,9 @@ mod tests {
             json!({"producer": OUTPUT_COMPONENT_ID, "url": "http://localhost/events"}),
             json!({"outputs": {"q": {"component": OUTPUT_COMPONENT_ID, "stream": "q/out"}}, "url": "http://localhost/events"}),
             json!({"outputs": {"bad id": {"component": OUTPUT_COMPONENT_ID}}, "url": "http://localhost/events"}),
+            // The graph owns retries; the reaction makes one attempt per request.
+            json!({"maxRetries": 3, "url": "http://localhost/events"}),
+            json!({"retryBudgetMs": 120000, "url": "http://localhost/events"}),
             json!({}),
         ] {
             assert!(HttpReactionConfig::parse(stale.clone()).is_err(), "{stale}");
@@ -498,9 +467,6 @@ mod tests {
             json!({"token":"line\nbreak"}),
             json!({"url":"ftp://localhost/events"}),
             json!({"url":"http://user:pass@localhost/events"}),
-            json!({"maxRetries":101}),
-            json!({"retryBudgetMs":0}),
-            json!({"retryBudgetMs":3_600_001u64}),
             json!({"connectTimeoutMs":0}),
             json!({"poolMaxIdlePerHost":1025}),
             json!({"successStatusCodes":[]}),

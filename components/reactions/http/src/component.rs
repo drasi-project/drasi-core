@@ -10,7 +10,7 @@ use crate::{
     config::{duration, HttpReactionConfig, UnroutedChanges},
     output::BatchEnvelope,
     render::Renderer,
-    transport::{self, build_client, Attempts, ClientSettings, Request},
+    transport::{self, build_client, Attempt, ClientSettings, Request},
     wire,
 };
 use anyhow::{ensure, Context, Result};
@@ -19,7 +19,7 @@ use bytes::Bytes;
 use drasi_network_common::{
     batching::AdaptivePolicy,
     config::{delivery_id, COMPONENT_HEADER, PORT_HEADER},
-    retry::InputOutcome,
+    outcome::InputOutcome,
 };
 use drasi_plugin_sdk::contracts::{
     ChangeNotification, ChangeRoute, ComponentDescriptor, DeliveryFailure, InputEnvelope,
@@ -119,10 +119,9 @@ impl HttpReaction {
         self.client.as_ref().context("HTTP reaction is not running")
     }
 
-    fn attempts(&self) -> Attempts<'_> {
-        Attempts {
+    fn attempt(&self) -> Attempt<'_> {
+        Attempt {
             timeout: Duration::from_millis(self.config.timeout_ms),
-            retry: self.config.retry_policy(),
             success: &self.config.success_status_codes,
         }
     }
@@ -236,10 +235,8 @@ impl HttpReaction {
             headers,
             body: Bytes::from(serde_json::to_vec(&BatchEnvelope { batch: items })?),
         };
-        let label = output.endpoint().to_string();
-        let result =
-            transport::deliver(self.client()?, &request, &self.attempts(), id, &label).await;
-        outcome.record(result, &label, sequence)
+        let result = transport::deliver(self.client()?, &request, &self.attempt(), id).await;
+        outcome.record(result, &output.endpoint().to_string(), sequence)
     }
 
     async fn process(&mut self, inputs: Vec<InputEnvelope>) -> Result<()> {
@@ -251,10 +248,7 @@ impl HttpReaction {
             .into_iter()
             .flatten()
             .collect::<Vec<_>>();
-        let max_items = self
-            .adaptive
-            .as_ref()
-            .map(|policy| policy.current().max_operations);
+        let max_items = self.adaptive.as_ref().map(AdaptivePolicy::max_batch_size);
         let mut outcome = InputOutcome::new(self.config.on_permanent_failure);
         let mut batch = Vec::new();
         let mut batch_bytes = BATCH_ENVELOPE_OVERHEAD;
@@ -272,8 +266,7 @@ impl HttpReaction {
                 let delivery = match self.render(notification) {
                     Ok(request) => {
                         let id = delivery_id(notification, notification);
-                        transport::deliver(self.client()?, &request, &self.attempts(), &id, &label)
-                            .await
+                        transport::deliver(self.client()?, &request, &self.attempt(), &id).await
                     }
                     // The same change renders the same way every time.
                     Err(error) => Err(DeliveryFailure::permanent(
@@ -360,7 +353,7 @@ fn insert_output_headers(headers: &mut HeaderMap, output: &ReactionOutput) -> Re
 ///
 /// * Pause (in place): everything read per delivery or per host collection —
 ///   templates, headers, secret headers, token, timeout, request size,
-///   retries, retry budget, success statuses, unrouted-change handling,
+///   success statuses, unrouted-change handling,
 ///   adaptive bounds and maxBatchBytes (the host reads `batching()` before
 ///   every collection).
 /// * Stop (restart): destination and connection settings bound into the
@@ -418,12 +411,6 @@ pub(crate) fn plan(
     planner.field(
         "maxRequestBytes",
         c.max_request_bytes != p.max_request_bytes,
-        Pause,
-    );
-    planner.field("maxRetries", c.max_retries != p.max_retries, Pause);
-    planner.field(
-        "retryBudgetMs",
-        c.retry_budget_ms != p.retry_budget_ms,
         Pause,
     );
     // The policy is part of the description captured at construction.
@@ -513,9 +500,9 @@ impl PluginComponent for HttpReaction {
         self.paused = false;
         Ok(())
     }
-    /// Drops the client and its pooled connections. An in-flight delivery,
-    /// including its retries, is owned by the host's `handle` future: Drain
-    /// lets it finish within `retryBudgetMs`, Abort drops it.
+    /// Drops the client and its pooled connections. An in-flight delivery
+    /// attempt is owned by the host's `handle` future: Drain lets it finish
+    /// within `timeoutMs`, Abort drops it.
     async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         self.client = None;
         self.paused = false;
@@ -602,8 +589,10 @@ impl PluginReaction for HttpReaction {
         Ok(self.adaptive.as_ref().map(AdaptivePolicy::current))
     }
     /// Accepts any nonempty batch within the host's input bound, even one
-    /// collected under an earlier tier; `process` splits it at the current
-    /// item target and `maxRequestBytes`.
+    /// collected under an earlier tier. `process` splits it only at
+    /// `adaptive.maxBatchSize`, `maxRequestBytes` and output changes, never at
+    /// the throughput tier, so a graph retry of the same inputs sends the same
+    /// requests with the same delivery IDs.
     async fn handle_batch(&mut self, inputs: Vec<InputEnvelope>) -> Result<()> {
         ensure!(
             self.adaptive.is_some(),

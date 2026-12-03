@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use std::{
     net::SocketAddr,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -49,6 +49,8 @@ struct State {
     delivered: AtomicUsize,
     /// Fail the next `failures` calls with `code`; `usize::MAX` fails all.
     failure: Mutex<Option<(Code, usize)>>,
+    /// `grpc-retry-pushback-ms` sent with an injected failure; 0 sends none.
+    pushback_ms: AtomicU64,
     partial: AtomicBool,
     reject: AtomicBool,
     stall: AtomicBool,
@@ -109,7 +111,19 @@ impl ChangeService for Recorder {
                 if *remaining == 0 {
                     *failure = None;
                 }
-                return Err(tonic::Status::new(code, "injected failure"));
+                let mut metadata = MetadataMap::new();
+                let pushback = self.0.pushback_ms.load(Ordering::SeqCst);
+                if pushback > 0 {
+                    metadata.insert(
+                        "grpc-retry-pushback-ms",
+                        pushback.to_string().parse().expect("ascii"),
+                    );
+                }
+                return Err(tonic::Status::with_metadata(
+                    code,
+                    "injected failure",
+                    metadata,
+                ));
             }
         }
         if self.0.reject.load(Ordering::SeqCst) {
@@ -237,7 +251,6 @@ fn base(endpoint: &str) -> Value {
     json!({
         "outputs": {"q": {"component": Q, "port": "out"}},
         "endpoint": endpoint,
-        "maxRetries": 2,
         "connectTimeoutMs": 2000,
         "timeoutMs": 5000,
     })
@@ -342,10 +355,7 @@ async fn lifecycle_conformance_multi_thread() -> Result<()> {
 async fn failed_input_is_retried_without_restart() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
     conformance()
-        .retry_after_failure(
-            with(base(&receiver.endpoint()), json!({"maxRetries": 1})),
-            &Probe(receiver.state.clone()),
-        )
+        .retry_after_failure(base(&receiver.endpoint()), &Probe(receiver.state.clone()))
         .await
 }
 
@@ -371,7 +381,6 @@ fn configuration_round_trips() -> Result<()> {
                 "metadata": {"x-tenant": "a"},
                 "secretMetadata": {"authorization": "Bearer token"},
                 "requireConnectedAtStart": true,
-                "retryBudgetMs": 5000,
                 "keepAliveIntervalMs": 0,
                 "compression": "gzip",
                 "adaptive": {"minBatchSize": 1, "maxBatchSize": 50, "minWaitMs": 1, "maxWaitMs": 1000, "windowMs": 1000},
@@ -395,8 +404,8 @@ fn assessment_matrix() -> Result<()> {
             case(json!({"metadata": {"x-a": "b"}}), pause),
             case(json!({"secretMetadata": {"authorization": "x"}}), pause),
             case(json!({"timeoutMs": 10}), pause),
-            case(json!({"maxRetries": 0}), pause),
-            case(json!({"retryBudgetMs": 10}), pause),
+            case(json!({"maxRetries": 0}), None),
+            case(json!({"retryBudgetMs": 10}), None),
             case(
                 json!({"onPermanentFailure": "skip"}),
                 Some(UpdateBoundary::Replace),
@@ -511,7 +520,7 @@ async fn in_place_and_restart_updates_apply_to_a_running_reaction() -> Result<()
 async fn lazy_start_succeeds_while_the_receiver_is_down_and_delivers_once_it_is_up() -> Result<()> {
     let port = free_port();
     let endpoint = format!("grpc://127.0.0.1:{port}");
-    let mut reaction = started(with(base(&endpoint), json!({"maxRetries": 0}))).await?;
+    let mut reaction = started(base(&endpoint)).await?;
     assert!(
         reaction.handle(input(1)?).await.is_err(),
         "delivery to an absent receiver fails under strict"
@@ -538,10 +547,23 @@ fn start_context(deadline: Option<Duration>, token: CancellationToken) -> StartC
 
 #[tokio::test(flavor = "current_thread")]
 async fn required_connection_honours_start_cancellation_and_deadline() -> Result<()> {
-    let port = free_port();
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    // A peer that accepts TCP but never answers the TLS handshake keeps the
+    // one connection attempt open until Start is cancelled or its deadline
+    // passes.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = silent.local_addr()?.port();
+    let silent = tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = silent.accept().await {
+            held.push(stream);
+        }
+    });
+    let server = self_signed(&["localhost"]);
     let configuration = with(
-        base(&format!("grpc://127.0.0.1:{port}")),
-        json!({"requireConnectedAtStart": true, "maxRetries": 100, "retryBudgetMs": 600000}),
+        base(&format!("grpcs://127.0.0.1:{port}")),
+        json!({"requireConnectedAtStart": true, "connectTimeoutMs": 60000,
+            "tlsCaPem": server.certificate, "tlsDomainName": "localhost"}),
     );
     let mut reaction = reaction(configuration)?;
     reaction.initialize(&contexts::initialize()).await?;
@@ -580,7 +602,14 @@ async fn required_connection_honours_start_cancellation_and_deadline() -> Result
     );
 
     // The object stays startable.
-    let receiver = Receiver::start(&format!("127.0.0.1:{port}"), None).await?;
+    silent.abort();
+    let _ = silent.await;
+    let identity = Identity::from_pem(&server.certificate, &server.private_key);
+    let receiver = Receiver::start(
+        &format!("127.0.0.1:{port}"),
+        Some(ServerTlsConfig::new().identity(identity)),
+    )
+    .await?;
     reaction.start(&mut contexts::start()).await?;
     reaction.handle(input(1)?).await?;
     assert_eq!(receiver.state.delivered.load(Ordering::SeqCst), 1);
@@ -589,10 +618,10 @@ async fn required_connection_honours_start_cancellation_and_deadline() -> Result
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn required_connection_fails_start_after_its_retry_budget() -> Result<()> {
+async fn required_connection_fails_start_after_one_attempt() -> Result<()> {
     let configuration = with(
         base(&format!("grpc://127.0.0.1:{}", free_port())),
-        json!({"requireConnectedAtStart": true, "maxRetries": 1, "connectTimeoutMs": 200}),
+        json!({"requireConnectedAtStart": true, "connectTimeoutMs": 200}),
     );
     let mut reaction = reaction(configuration)?;
     reaction.initialize(&contexts::initialize()).await?;
@@ -609,7 +638,7 @@ async fn required_connection_fails_start_after_its_retry_budget() -> Result<()> 
 #[tokio::test(flavor = "current_thread")]
 async fn permanent_codes_are_not_retried() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut reaction = started(with(base(&receiver.endpoint()), json!({"maxRetries": 5}))).await?;
+    let mut reaction = started(base(&receiver.endpoint())).await?;
     for code in [
         Code::InvalidArgument,
         Code::Unauthenticated,
@@ -628,23 +657,49 @@ async fn permanent_codes_are_not_retried() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn retryable_codes_retry_with_a_stable_delivery_id() -> Result<()> {
+async fn transient_codes_fail_after_one_attempt_with_the_requested_delay() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut reaction = started(with(base(&receiver.endpoint()), json!({"maxRetries": 3}))).await?;
+    let mut reaction = started(base(&receiver.endpoint())).await?;
+    receiver.state.pushback_ms.store(30_000, Ordering::SeqCst);
+    for code in [Code::Unavailable, Code::ResourceExhausted] {
+        let before = receiver.state.calls();
+        receiver.state.fail(code, 1);
+        let started_at = std::time::Instant::now();
+        let error = reaction.handle(input(1)?).await.expect_err("transient");
+        assert!(started_at.elapsed() < Duration::from_secs(5), "{code:?}");
+        assert_eq!(receiver.state.calls() - before, 1, "{code:?}");
+        let class = drasi_plugin_sdk::contracts::delivery_failure_class(&error)
+            .context("a classified delivery failure")?;
+        assert!(!class.is_permanent(), "{code:?}: {error:#}");
+        // The graph retries the input in place no sooner than the receiver asked.
+        assert_eq!(
+            class.retry_after(),
+            Some(Duration::from_secs(30)),
+            "{code:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_graph_retry_of_the_same_input_carries_the_same_delivery_id() -> Result<()> {
+    let receiver = Receiver::start("127.0.0.1:0", None).await?;
+    let mut reaction = started(base(&receiver.endpoint())).await?;
     receiver.state.fail(Code::Unavailable, 1);
+    assert!(!permanent(
+        &reaction.handle(input(7)?).await.expect_err("transient")
+    ));
     reaction.handle(input(7)?).await?;
-    receiver.state.fail(Code::ResourceExhausted, 1);
-    reaction.handle(input(7)?).await?;
-    assert_eq!(receiver.state.calls(), 4);
+    assert_eq!(receiver.state.calls(), 2);
     let expected = format!("{Q}/out/7.0");
-    for index in 0..4 {
+    for index in 0..2 {
         assert_eq!(
             receiver
                 .state
                 .header(index, "x-drasi-delivery-id")
                 .as_deref(),
             Some(expected.as_str()),
-            "retries and replays carry the same identity"
+            "retries carry the same identity"
         );
         assert_eq!(
             receiver.state.request(index).metadata["x-drasi-delivery-id"],
@@ -652,13 +707,6 @@ async fn retryable_codes_retry_with_a_stable_delivery_id() -> Result<()> {
         );
     }
     assert_eq!(receiver.state.request(0), receiver.state.request(1));
-
-    // Exhausted retries fail the input.
-    receiver.state.fail(Code::Unavailable, usize::MAX);
-    let before = receiver.state.calls();
-    assert!(reaction.handle(input(8)?).await.is_err());
-    assert_eq!(receiver.state.calls() - before, 4);
-    receiver.state.heal();
     Ok(())
 }
 
@@ -693,7 +741,7 @@ fn permanent(error: &anyhow::Error) -> bool {
 #[tokio::test(flavor = "current_thread")]
 async fn incomplete_and_rejected_acknowledgements_fail_without_retry() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
-    let mut reaction = started(with(base(&receiver.endpoint()), json!({"maxRetries": 3}))).await?;
+    let mut reaction = started(base(&receiver.endpoint())).await?;
     receiver.state.partial.store(true, Ordering::SeqCst);
     let error = reaction.handle(input(1)?).await.expect_err("partial");
     assert!(format!("{error:#}").contains("incomplete"));
@@ -726,18 +774,14 @@ async fn incomplete_and_rejected_acknowledgements_fail_without_retry() -> Result
 async fn a_stalled_receiver_is_bounded_by_the_call_deadline() -> Result<()> {
     let receiver = Receiver::start("127.0.0.1:0", None).await?;
     receiver.state.stall.store(true, Ordering::SeqCst);
-    let mut reaction = started(with(
-        base(&receiver.endpoint()),
-        json!({"timeoutMs": 200, "maxRetries": 1}),
-    ))
-    .await?;
+    let mut reaction = started(with(base(&receiver.endpoint()), json!({"timeoutMs": 200}))).await?;
     let started_at = std::time::Instant::now();
     let error = reaction.handle(input(1)?).await.expect_err("stalled");
     assert!(started_at.elapsed() < Duration::from_secs(3));
-    assert_eq!(receiver.state.calls(), 2, "a deadline expiry is retried");
+    assert_eq!(receiver.state.calls(), 1, "one attempt per handle");
     assert!(
         !permanent(&error),
-        "exhausted retries stay transient: {error:#}"
+        "a deadline expiry is transient: {error:#}"
     );
     Ok(())
 }
@@ -861,8 +905,7 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
     )
     .await?;
     let port = receiver.address.port();
-    let tls =
-        json!({"tlsCaPem": server.certificate, "tlsDomainName": "localhost", "maxRetries": 0});
+    let tls = json!({"tlsCaPem": server.certificate, "tlsDomainName": "localhost"});
     let mut secure = started(with(
         base(&format!("grpcs://127.0.0.1:{port}")),
         tls.clone(),
@@ -873,18 +916,14 @@ async fn tls_and_mutual_tls_endpoints() -> Result<()> {
 
     let mut untrusted = started(with(
         base(&format!("https://127.0.0.1:{port}")),
-        json!({"tlsDomainName": "localhost", "maxRetries": 0}),
+        json!({"tlsDomainName": "localhost"}),
     ))
     .await?;
     assert!(
         untrusted.handle(input(2)?).await.is_err(),
         "an untrusted certificate is refused"
     );
-    let mut plaintext = started(with(
-        base(&format!("grpc://127.0.0.1:{port}")),
-        json!({"maxRetries": 0}),
-    ))
-    .await?;
+    let mut plaintext = started(base(&format!("grpc://127.0.0.1:{port}"))).await?;
     assert!(plaintext.handle(input(3)?).await.is_err());
     assert_eq!(receiver.state.delivered.load(Ordering::SeqCst), 1);
 

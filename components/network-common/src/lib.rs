@@ -4,7 +4,7 @@
 //! Shared helpers for the network components: ingress configuration,
 //! listener security (authentication, rate limiting, TLS) and the shared
 //! HTTP listener, the source ingress runtime with pause/stop control, durable
-//! admission, adaptive batching, reaction retry policy, client TLS,
+//! admission, adaptive batching, per-input reaction outcomes, client TLS,
 //! delivery identities and wire conversion (with the HTTP source's wire
 //! models).
 //!
@@ -41,7 +41,7 @@ pub mod grpc_incoming;
 #[cfg(feature = "ingress")]
 pub mod ingress;
 #[cfg(feature = "reaction")]
-pub mod retry;
+pub mod outcome;
 #[cfg(feature = "listener")]
 pub mod security;
 #[cfg(feature = "listener")]

@@ -8,7 +8,7 @@ use crate::{
     proto::reaction,
 };
 use anyhow::Result;
-use drasi_network_common::retry::parse_retry_after;
+use drasi_plugin_sdk::contracts::runtime::reconnect::parse_retry_after;
 use std::time::Duration;
 use tonic::{
     codec::CompressionEncoding,
@@ -72,8 +72,8 @@ pub(crate) fn client(channel: Channel, config: &GrpcReactionConfig) -> ChangeCli
 pub(crate) enum Failure {
     /// Not retried: the same request would fail the same way.
     Permanent,
-    /// Retried within the retry policy.
-    Retryable {
+    /// Retried by the graph.
+    Transient {
         /// Rebuild the channel before the next attempt.
         reconnect: bool,
         /// A delay the receiver requested.
@@ -83,13 +83,13 @@ pub(crate) enum Failure {
 
 /// Classifies a call failure by its gRPC status code, never by message text.
 ///
-/// * Retried with a new channel: `UNAVAILABLE` (including connection
+/// * Transient, with a new channel: `UNAVAILABLE` (including connection
 ///   failures), `UNKNOWN` and `INTERNAL` (transport and HTTP/2 errors map to
 ///   these), `DEADLINE_EXCEEDED` and `CANCELLED` (tonic reports the expiry of
 ///   the call's own deadline as `CANCELLED`; the host never cancels a call
 ///   without dropping it). A fresh connection replaces one that may be
 ///   half-closed or draining after GOAWAY.
-/// * Retried on the same channel: `RESOURCE_EXHAUSTED` and `ABORTED`, which
+/// * Transient, on the same channel: `RESOURCE_EXHAUSTED` and `ABORTED`, which
 ///   are receiver decisions on a healthy connection.
 /// * Permanent: every other code, including `INVALID_ARGUMENT`,
 ///   `UNAUTHENTICATED`, `PERMISSION_DENIED`, `UNIMPLEMENTED`,
@@ -100,7 +100,7 @@ pub(crate) enum Failure {
 /// `grpc-retry-pushback-ms` (milliseconds) or `retry-after` (seconds or an
 /// HTTP date) response metadata.
 pub(crate) fn classify(status: &Status) -> Failure {
-    let retry = |reconnect: bool| Failure::Retryable {
+    let retry = |reconnect: bool| Failure::Transient {
         reconnect,
         delay: matches!(status.code(), Code::Unavailable | Code::ResourceExhausted)
             .then(|| requested_delay(status.metadata()))
@@ -152,7 +152,7 @@ mod tests {
         ] {
             assert_eq!(
                 classify(&Status::new(code, "connection reset")),
-                Failure::Retryable {
+                Failure::Transient {
                     reconnect: true,
                     delay: None
                 },
@@ -162,7 +162,7 @@ mod tests {
         for code in [Code::ResourceExhausted, Code::Aborted] {
             assert!(matches!(
                 classify(&Status::new(code, "")),
-                Failure::Retryable {
+                Failure::Transient {
                     reconnect: false,
                     ..
                 }
@@ -194,7 +194,7 @@ mod tests {
         let status = Status::with_metadata(Code::ResourceExhausted, "slow down", metadata);
         assert_eq!(
             classify(&status),
-            Failure::Retryable {
+            Failure::Transient {
                 reconnect: false,
                 delay: Some(Duration::from_millis(250))
             }
@@ -207,7 +207,7 @@ mod tests {
         let aborted = Status::with_metadata(Code::Aborted, "", metadata);
         assert_eq!(
             classify(&aborted),
-            Failure::Retryable {
+            Failure::Transient {
                 reconnect: false,
                 delay: None
             },

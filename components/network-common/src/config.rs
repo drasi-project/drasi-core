@@ -14,7 +14,6 @@ use std::time::Duration;
 
 pub const MAX_INGRESS_CAPACITY: usize = 1_048_576;
 pub const MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
-pub const MAX_RETRIES: u32 = 100;
 /// Upper bound on simultaneously open listener connections.
 pub const MAX_CONNECTIONS: usize = 65_536;
 /// Upper bound on a per-client request rate or burst.

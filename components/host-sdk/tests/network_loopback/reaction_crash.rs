@@ -535,7 +535,7 @@ async fn http_permanent_failures_skip_or_stall_across_a_restart() -> Result<()> 
                 let mut configuration = json!({
                     "outputs": {"src":{"component":SOURCE_ID,"port":"out"}},
                     "url": format!("http://{address}/reaction"),
-                    "maxRetries": 0, "onPermanentFailure": policy,
+                    "onPermanentFailure": policy,
                 });
                 if adaptive {
                     configuration["batchEndpoint"] = json!("/batch");

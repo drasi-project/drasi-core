@@ -33,8 +33,6 @@ is the persistence hook, and `Debug` output redacts them.
 | `connectTimeoutMs` | integer | `10000` | ≥ 1. TCP and TLS connection deadline. | Stop |
 | `poolIdleTimeoutMs` | integer | `90000` | ≥ 1. Idle pooled connections close after this long. | Stop |
 | `poolMaxIdlePerHost` | integer | `10` | `0..=1024`. `0` disables connection reuse. | Stop |
-| `maxRetries` | integer | `3` | `0..=100`. Additional attempts after the first for a retryable failure. | Pause |
-| `retryBudgetMs` | integer | `120000` | `1..=3600000`. No retry starts after this long from the first attempt. | Pause |
 | `onPermanentFailure` | string | `"stall"` | What the graph does with an input the destination can never accept: `stall` records a terminal failure on the reaction; `skip` logs it, counts it on the reaction and continues. Transient failures are always retried in place. See [Delivery failures](#delivery-failures). | Replace |
 | `successStatusCodes` | array | `[200, 201, 203, 204]` | Non-empty, unique, each `200..=299`. `202` is not success unless listed. | Pause |
 | `unroutedChanges` | string | `"send"` | `send` posts a change whose operation has no template route (in its alias's route or `defaultTemplate`) to the default destination; `ignore` completes it without a request, so a route listing only `added` sends nothing for updates and deletes. | Pause |
@@ -104,9 +102,7 @@ Batched delivery to a receiver that queues work (202 accepted deliberately):
   "baseUrl": "https://ingest.example",
   "batchEndpoint": "/batch",
   "adaptive": {"minBatchSize": 10, "maxBatchSize": 500, "maxWaitMs": 200},
-  "successStatusCodes": [200, 202, 204],
-  "maxRetries": 10,
-  "retryBudgetMs": 600000
+  "successStatusCodes": [200, 202, 204]
 }
 ```
 
@@ -182,11 +178,12 @@ The reaction follows the graph's [delivery-failure model](../REACTION-GUIDE.md#d
 | Any other non-success status (including 202 unless listed in `successStatusCodes`, and 3xx, which is never followed) | permanent |
 | Render failure, oversized body or batch item | permanent |
 
-A transient failure is first retried inside the reaction (`maxRetries`,
-`retryBudgetMs`, with `Retry-After`); if it persists, the input fails
-transiently and the graph retries the whole input in place with backoff,
-showing the reaction as retrying (health `Degraded`, the last error as a
-retryable failure) until it is delivered. A permanent failure follows
+The reaction makes one attempt per request. A transient failure fails the
+input transiently, and the graph retries the whole input in place with
+backoff, no sooner than a `Retry-After` the destination sent, showing the
+reaction as retrying (health `Degraded`, the last error as a retryable
+failure) until it is delivered. The graph stops retrying while the reaction is
+paused or stopping. A permanent failure follows
 `onPermanentFailure`: `stall` stops at that change and records a terminal
 failure on the reaction; `skip` logs the change, still delivers the input's other
 changes, and the graph counts the input as skipped. Every repeated request
@@ -216,7 +213,7 @@ Update column). Neither owns processing state, so every update preserves data.
 
 | Change | Reaction | Delivery reaction |
 |---|---|---|
-| Templates, headers, secret headers, token, timeout, request/message size, retries, retry budget, failure policy, success statuses, adaptive bounds, `maxBatchBytes` | Pause | Pause (token, timeout, size) |
+| Templates, headers, secret headers, token, timeout, request/message size, failure policy, success statuses, adaptive bounds, `maxBatchBytes` | Pause | Pause (token, timeout, size) |
 | URL, base URL, batch endpoint, TLS, connect timeout, pool | Stop | Stop (URL, TLS, connect timeout) |
 | `outputs`, input bindings | Replace | — |
 
@@ -229,9 +226,8 @@ refuses a stale plan or the wrong boundary and leaves the object unchanged.
 - **Start** builds the client; a cancelled Start leaves the component startable.
 - **Pause** succeeds without gating anything: the host stops calling `handle`
   and waits for the in-flight call (D-6).
-- **Stop Drain** waits for the in-flight delivery, at most about
-  `retryBudgetMs + timeoutMs`. **Stop Abort** drops it at once, including any
-  backoff; the input is replayed later.
+- **Stop Drain** waits for the in-flight attempt, at most about
+  `timeoutMs`. **Stop Abort** drops it at once; the input is replayed later.
 - **Removal with erase** succeeds and is idempotent: the components own no
   external state (the delivery reaction's progress belongs to the host runner).
 
@@ -239,11 +235,11 @@ refuses a stale plan or the wrong boundary and leaves the object unchanged.
 
 - **Rotating a token or API key:** update `token` or `secretHeaders` (Pause).
 - **Rotating TLS material:** update the TLS fields (Stop).
-- **Long outages:** under `strict`, one `handle` retries for at most
-  `retryBudgetMs` (plus one attempt) and then fails the input, which the host
-  retries later. Lower `retryBudgetMs` to make Stop Drain finish sooner.
+- **Long outages:** each `handle` makes one attempt (at most `timeoutMs`) and
+  fails the input, which the graph retries with backoff until it is
+  delivered, the reaction is paused or it stops.
 - **Logs:** through the `log` facade, with the module path as the target
-  (`drasi_reaction_http::…`). Retries and skips are warnings with
+  (`drasi_reaction_http::…`). The graph logs each retry; skips are warnings with
   component, output, delivery ID or sequence and the sanitized error (bodies
   and secrets are never logged).
 - **Troubleshooting:**
@@ -266,7 +262,7 @@ From `drasi-reaction-http` (breaking; no automatic migration):
 | `baseUrl` (default `http://localhost`) | `baseUrl` or `url` | No default; one is required. |
 | `token` (`ConfigValue`) | `token` (secret field) | Use a host secret reference. |
 | `timeoutMs` (default 5000) | `timeoutMs` (default 60000) | Per attempt. |
-| fixed 3 attempts, 100 ms backoff | `maxRetries` (3), `retryBudgetMs`, jitter, `Retry-After` | Same retryable statuses. |
+| fixed 3 attempts, 100 ms backoff | one attempt per delivery; the graph retries with backoff and `Retry-After` | Same retryable statuses. |
 | any 2xx is success | `successStatusCodes` (default excludes 202) | |
 | redirects followed | never followed | |
 | `outputTemplates.routes` keyed by query ID | keyed by output alias | Unaliased outputs are named after their component. |

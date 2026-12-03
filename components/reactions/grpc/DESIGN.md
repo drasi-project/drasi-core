@@ -45,8 +45,8 @@ The legacy `drasi.v1.ReactionService` is not used.
    group: same output and metadata, ≤ item limit, ≤ maxRequestBytes (incl. delivery id)
            │
            ▼
-   per request: x-drasi-delivery-id ─► ProcessChanges ─► classify (transport.rs)
-           │                         retry / reconnect within retryBudgetMs
+   per request: x-drasi-delivery-id ─► ProcessChanges (one attempt) ─► classify (transport.rs)
+           │                         transient failure: rebuild the channel if needed
            ▼
    exact acknowledgement ─► next request ─► Ok (Handled)
 ```
@@ -55,10 +55,10 @@ The legacy `drasi.v1.ReactionService` is not used.
 |---|---|---|
 | `GrpcReactionFactory` | `src/lib.rs` | Metadata, capabilities, creation, factory assessment |
 | `GrpcReactionConfig` | `src/config.rs` | Fields, defaults, validation, published definition |
-| `GrpcReaction` | `src/component.rs` | Lifecycle, management, projection, grouping, delivery loop |
+| `GrpcReaction` | `src/component.rs` | Lifecycle, management, projection, grouping, delivery |
 | `Renderer` | `src/render.rs` | Templates compiled at construction; routing; strict rendering |
 | Transport | `src/transport.rs` | tonic endpoint (TLS, keepalive, timeouts), client, status classification |
-| Retry policy | `network-common/src/retry.rs` | Jittered exponential backoff, requested delay, time budget |
+| Per-input outcome | `network-common/src/outcome.rs` | Applies `onPermanentFailure` to the changes of one input |
 
 There are no workers: all work happens inside the host's awaited `handle`.
 
@@ -96,13 +96,17 @@ input privately or acknowledges it early.
   alone, with no batching state.
 - Every input of a host batch is decoded and projected first. Changes are then
   grouped into requests: one output (alias, component, port) and one set of
-  request metadata per request, at most the item limit, and at most
-  `maxRequestBytes` encoded including the delivery-id entry. A change of output
+  request metadata per request, at most the item limit (`batchSize`, or
+  `adaptive.maxBatchSize`, never the current throughput tier), and at most
+  `maxRequestBytes` encoded including the delivery-id entry. The grouping
+  depends only on the inputs and the configuration, so a graph retry of the
+  same inputs sends the same requests with the same delivery IDs. A change of output
   or rendered metadata starts a new request; order is never changed.
 - A single change larger than `maxRequestBytes` is a permanent failure of
   that change.
 - `handle_batch` accepts any nonempty batch, including one collected under a
-  previous policy, because requests are split by the current limits.
+  previous policy, because requests are split by the current configuration's
+  limits.
 
 ## Delivery profile: `Handled`
 
@@ -111,17 +115,17 @@ effect before `handle` returned. It is at-least-once, not exactly-once.
 
 **Duplicate windows** (the same delivery id is sent again):
 
-1. A local retry after a timeout, `CANCELLED`, `UNAVAILABLE`, `UNKNOWN`,
+1. A graph retry after a timeout, `CANCELLED`, `UNAVAILABLE`, `UNKNOWN`,
    `INTERNAL`, `ABORTED` or `RESOURCE_EXHAUSTED`, when the receiver had in
    fact processed the request (for example the reply was lost).
-2. A host retry of an input that failed under `strict`: requests of that input
+2. A graph retry of an input that failed under `strict`: requests of that input
    that had already completed are sent again.
 3. A crash, Abort or host cancellation after the receiver processed a request
    but before the host recorded the input as complete.
 4. The host replaying retained input after a restart.
 
 **Loss windows:** none under `strict`. Under `skip`, an input whose delivery
-failed (exhausted retries, permanent status, rejection, incomplete count,
+failed (permanent status, rejection, incomplete count,
 template failure, oversized change) is completed without being delivered and
 logged at warning level. That is deliberate, not accidental, loss.
 
@@ -139,12 +143,13 @@ and in the request's `metadata` map:
 `component`/`port` name the real producing output, `sequence` is the
 producer's logical sequence and `ordinal` the change's position within it.
 The identity is built by `network-common::config::delivery_id`; it contains no
-transport, retry or configuration identity, so local retries, the graph's
-in-place retries and replays of the same changes carry the same value. A receiver deduplicates
+transport, retry or configuration identity, so the graph's in-place retries
+and replays of the same changes carry the same value. A receiver deduplicates
 by remembering processed ids (or the highest `(sequence, ordinal)` per
 `component/port`). If the batching settings change between an attempt and its
-replay, the same changes can be grouped differently and carry different range
-ids; a receiver that needs exact deduplication across such changes should
+replay, or the graph redelivers a batch one input at a time to isolate a
+permanent failure, the same changes can be grouped differently and carry
+different range ids; a receiver that needs exact deduplication across such changes should
 track per-change `(component, port, sequence, ordinal)` from the items
 themselves (`Change.sequence` plus position).
 
@@ -152,54 +157,53 @@ The receiver protocol has no acknowledgement field carrying the identity
 back, so a host `DeliveryRunner` delivery-reaction mode (`DeliveryBatchIdentity`) is not
 offered; see Known limitations.
 
-## Retry and classification
+## Classification
 
+Each request is sent once. The graph owns retries: it retries a transient
+failure of the input in place with exponential backoff (doubling to 30 s), no
+sooner than the receiver's requested delay (up to 10 minutes), and stops
+retrying while the reaction is paused or stopping (see the
+[delivery-failure model](../REACTION-GUIDE.md#delivery-failures)).
 Failures are classified by `tonic::Code`, never by message text
 (`transport::classify`):
 
-| Code | Retried | New channel | Requested delay honoured |
+| Code | Class | New channel | Requested delay returned |
 |---|---|---|---|
-| `UNAVAILABLE` (includes connection failures) | yes | yes | yes |
-| `UNKNOWN`, `INTERNAL` (transport and HTTP/2 errors map here) | yes | yes | no |
-| `DEADLINE_EXCEEDED`, `CANCELLED` (tonic reports the expiry of the call's own deadline as `CANCELLED`) | yes | yes | no |
-| `RESOURCE_EXHAUSTED` | yes | no | yes |
-| `ABORTED` | yes | no | no |
-| `INVALID_ARGUMENT`, `UNAUTHENTICATED`, `PERMISSION_DENIED`, `UNIMPLEMENTED`, `FAILED_PRECONDITION`, `NOT_FOUND`, `ALREADY_EXISTS`, `OUT_OF_RANGE`, `DATA_LOSS` | no | – | – |
+| `UNAVAILABLE` (includes connection failures) | transient | yes | yes |
+| `UNKNOWN`, `INTERNAL` (transport and HTTP/2 errors map here) | transient | yes | no |
+| `DEADLINE_EXCEEDED`, `CANCELLED` (tonic reports the expiry of the call's own deadline as `CANCELLED`) | transient | yes | no |
+| `RESOURCE_EXHAUSTED` | transient | no | yes |
+| `ABORTED` | transient | no | no |
+| `INVALID_ARGUMENT`, `UNAUTHENTICATED`, `PERMISSION_DENIED`, `UNIMPLEMENTED`, `FAILED_PRECONDITION`, `NOT_FOUND`, `ALREADY_EXISTS`, `OUT_OF_RANGE`, `DATA_LOSS` | permanent | – | – |
 
-- `UNKNOWN` and `INTERNAL` are retried because tonic reports broken pipes,
+- `UNKNOWN` and `INTERNAL` are transient because tonic reports broken pipes,
   resets and protocol errors with them; a receiver bug that always returns
-  `INTERNAL` costs at most `maxRetries` extra calls per request.
-- A "new channel" is a fresh lazily connected tonic channel, which replaces a
-  connection that may be half-closed or draining after `GOAWAY`.
+  `INTERNAL` is retried by the graph until the reaction is paused or stopped.
+- A "new channel" is a fresh lazily connected tonic channel, built when the
+  failure is classified, which replaces a connection that may be half-closed
+  or draining after `GOAWAY` before the graph's next attempt.
 - The requested delay comes from `grpc-retry-pushback-ms` (milliseconds) or
-  `retry-after` (seconds or an HTTP date) response metadata. gRPC `RetryInfo`
-  status details are not decoded.
-- Backoff is the shared policy (`drasi_contracts::reconnect`): equal jitter
-  (the upper half) under a ceiling of 100 ms × 2ⁿ, capped at 5 s, raised to a
-  requested delay. Retrying stops after `maxRetries` retries, or when the
-  next delay would pass `retryBudgetMs` from the request's first attempt. A
-  requested delay that exceeds the remaining budget ends retrying.
-- Each request has its own retry budget, so one input of `n` requests can take
-  up to `n × (retryBudgetMs + one attempt)`.
+  `retry-after` (seconds or an HTTP date) response metadata and is returned
+  with the transient failure. gRPC `RetryInfo` status details are not decoded.
 - Timeouts: each call has one deadline, `timeoutMs`, sent to the receiver as
   `grpc-timeout` and enforced by tonic. Connection setup is bounded separately
   by `connectTimeoutMs`. One attempt therefore lasts at most
   `connectTimeoutMs + timeoutMs`.
-- The retry loop keeps no state outside the `handle` future. The host cancels
+- The attempt keeps no state outside the `handle` future. The host cancels
   an in-flight delivery by dropping that future (Stop with `Abort`, or a
-  deadline), which also ends any backoff sleep or connection attempt at once.
+  deadline), which also ends any connection attempt at once.
 
 ## Lifecycle
 
 | Hook | Behaviour |
 |---|---|
 | `initialize` | Nothing to contact. Templates, routes, metadata and TLS material are compiled and validated at construction, so an invalid configuration fails creation. |
-| `start` | A pre-cancelled Start returns a `Cancelled` lifecycle error and leaves the reaction startable. A second Start while running is refused. By default (`requireConnectedAtStart: false`) Start builds a lazy channel and returns without contacting the receiver: a receiver that is down is a delivery failure, not a Start failure. With `requireConnectedAtStart: true`, Start connects, retrying within `maxRetries`/`retryBudgetMs`, and returns `Cancelled` when its cancellation is requested or a retryable error when its deadline passes or retries are exhausted; the reaction then stays stopped and startable. |
-| `pause` | Succeeds (host-driven, D-6). The reaction owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight delivery's retries are bounded by `retryBudgetMs`. |
+| `start` | A pre-cancelled Start returns a `Cancelled` lifecycle error and leaves the reaction startable. A second Start while running is refused. By default (`requireConnectedAtStart: false`) Start builds a lazy channel and returns without contacting the receiver: a receiver that is down is a delivery failure, not a Start failure. With `requireConnectedAtStart: true`, Start makes one connection attempt (bounded by `connectTimeoutMs`) and returns `Cancelled` when its cancellation is requested or a retryable error when its deadline passes or the attempt fails; the reaction then stays stopped and startable. |
+| `pause` | Succeeds (host-driven, D-6). The reaction owns no worker; the host calls no `handle` while paused and settles the in-flight one first. That in-flight attempt is bounded by `timeoutMs`. |
 | `resume` | Clears the pause flag. |
 | `stop` | Closes the channel. `Drain` and `Abort` both complete at once, because no delivery runs concurrently with Stop: the host awaits (Drain) or drops (Abort) the in-flight `handle` first. Stop before Start succeeds. A later `handle` is refused until Start. |
 | `dispose` | The reaction owns no destination-side state. `Preserve` and `Erase` are idempotent no-ops; `erases_owned_state` is declared (D-1). |
-| `handle` / `handle_batch` | As above. A failure leaves the reaction able to retry the same input without Stop/Start: nothing is latched, and a broken channel is rebuilt by the next attempt. |
+| `handle` / `handle_batch` | As above. A failure leaves the reaction able to retry the same input without Stop/Start: nothing is latched, and a broken channel was already rebuilt when its failure was classified. |
 
 Readiness is not reported through a status channel: the SDK offers reactions no
 status API besides upstream control notifications, which are not used. A
@@ -210,7 +214,7 @@ receiver that is down is visible as failing deliveries and warning logs.
 `component::plan` classifies every field by the weakest safe boundary:
 
 - **Pause (in place):** `metadata`, `secretMetadata`, `timeoutMs`,
-  `maxRetries`, `retryBudgetMs`, batching (`batchSize`,
+  batching (`batchSize`,
   `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`), `outputTemplates`,
   `outputFormat`, and `requireConnectedAtStart` (read only by the next Start).
   These are read per delivery and are swapped as one set.
@@ -258,8 +262,7 @@ unchanged.
 
 Logging uses the `log` facade; loaded as a library, the SDK's logging bridge
 forwards records to the host's logger.
-Retries log at warning level with the attempt number and the sanitized status;
-skips under `onPermanentFailure: skip` log at
+The graph logs each retry of an input; skips under `onPermanentFailure: skip` log at
 warning level with the output, sequence and sanitized error. There are no
 metrics yet (X-11).
 
@@ -271,8 +274,8 @@ metrics yet (X-11).
   in `drasi-grpc-common` (an identity field in `ProcessResultsResponse`).
   Until then the profile is `Handled` with receiver-side deduplication by
   `x-drasi-delivery-id`.
-- In-flight retries are not interrupted by Pause; Pause waits for them, bounded
-  by `retryBudgetMs`. Stop with `Abort` interrupts them immediately.
+- An in-flight attempt is not interrupted by Pause; Pause waits for it, bounded
+  by `timeoutMs`. Stop with `Abort` interrupts it immediately.
 - gRPC `RetryInfo` status details are not decoded; only the metadata hints
   above are honoured.
 - Compression is gzip only, and the receiver must accept gzip when it is
@@ -288,7 +291,7 @@ metrics yet (X-11).
   cancellable when `requireConnectedAtStart` is set.
 - TLS and mutual TLS.
 - Status classification by code; permanent codes are no longer retried; the
-  fixed 5 s `RESOURCE_EXHAUSTED` delay is replaced by the backoff policy with
+  fixed 5 s `RESOURCE_EXHAUSTED` delay is replaced by the graph's backoff with
   receiver hints; `GOAWAY` and broken connections are handled by rebuilding the
   channel.
 - Exact acknowledgement and an idempotency key on every request.

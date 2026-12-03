@@ -374,7 +374,6 @@ is not a successful graceful drain or proof that the write rolled back.
   },
   "url": "http://127.0.0.1:9001/reaction",
   "timeoutMs": 60000,
-  "maxRetries": 3,
   "onPermanentFailure": "stall"
 }
 ```
@@ -387,9 +386,9 @@ producing output and a stable `x-drasi-delivery-id`; configuring any of them,
 including in template headers, rejects at construction. `token`,
 `secretHeaders` and `tlsClientPrivateKeyPem` are secret fields. Redirects are
 never followed. Success means a status in `successStatusCodes`
-(`[200, 201, 203, 204]` by default; 202 only when configured). Retries are
-jittered, honour `Retry-After` on 429/503 and are bounded by `maxRetries` and
-`retryBudgetMs`.
+(`[200, 201, 203, 204]` by default; 202 only when configured). Each request is
+sent once; a failure is classified for the graph, which owns retries (a
+`Retry-After` on 429/503 is the minimum delay).
 
 Each graph change produces one truthful notification: `operation` (`ADD`,
 `REPLACE`, `PATCH`, `DELETE`), `output` (`alias`, `component`, `port`),
@@ -428,8 +427,6 @@ most 1024 inputs per batch; the source is bounded by its `ingressCapacity`.
   "timeoutMs": 60000,
   "batchSize": 1,
   "batchFlushTimeoutMs": 100,
-  "maxRetries": 5,
-  "retryBudgetMs": 120000,
   "connectTimeoutMs": 10000,
   "outputFormat": "canonicalJson",
   "onPermanentFailure": "stall"
@@ -464,9 +461,10 @@ the shared template engine for body and metadata templates without changing type
 [CONFIGURATION.md](../reactions/grpc/CONFIGURATION.md).
 
 Connection is lazy by default: Start does not contact the receiver, and the
-first delivery connects within `connectTimeoutMs` and the retry budget. With
-`requireConnectedAtStart: true`, Start connects with retries bounded by its own
-cancellation and deadline, and fails rather than reporting a lazy success.
+first delivery connects within `connectTimeoutMs`. With
+`requireConnectedAtStart: true`, Start makes one connection attempt bounded by
+its own cancellation and deadline, and fails with a retryable error rather than
+reporting a lazy success.
 
 ### Reaction completion, retry, skip and cancellation
 
@@ -482,22 +480,23 @@ deliberately skipped under the explicitly configured policy. There is no early
 success must also acknowledge the exact requested item count; partial or
 excessive counts fail, and `success: false` is a permanent rejection.
 
-`maxRetries` counts additional attempts after the first, and `retryBudgetMs`
-bounds the total retry time of one request. Backoff is the shared policy of
-`drasi_contracts::reconnect`: exponential with equal jitter (the upper half
-of a ceiling of 100 ms doubling to 5 s), raised to a delay the destination
-requests with `Retry-After` (HTTP) or `grpc-retry-pushback-ms`/`retry-after`
-(gRPC). Failures are classified by HTTP
-status, `tonic::Code` or transport error kind, never by message text; permanent
-failures are not retried. Retries send the same sequence, payload and
-`x-drasi-delivery-id` in order, so a receiver can deduplicate them. One
+Each reaction makes one attempt per request and the graph owns retries: it
+retries a transient failure of the input in place with exponential backoff
+(doubling to 30 s), no sooner than a delay the destination requests with
+`Retry-After` (HTTP) or `grpc-retry-pushback-ms`/`retry-after` (gRPC), up to
+10 minutes, and stops retrying while the reaction is paused or stopping.
+Failures are classified by HTTP status, `tonic::Code` or transport error kind,
+never by message text; permanent failures are not retried. Requests split only
+at outputs and configured limits, never at the adaptive throughput tier, so a
+retry sends the same sequence, payload and `x-drasi-delivery-id` in order and a
+receiver can deduplicate it. One
 multi-change envelope can already have partially delivered before a later change
 fails, and retries or cancellation can duplicate external effects.
 
 A template that fails to render is a permanent failure of that change; it
 never falls back to the default body. Every reaction follows the graph's
-[delivery-failure model](../reactions/REACTION-GUIDE.md#delivery-failures): an
-exhausted transient failure fails the input transiently and the graph retries
+[delivery-failure model](../reactions/REACTION-GUIDE.md#delivery-failures): a
+transient failure fails the input transiently and the graph retries
 it in place with backoff (no manual Retry); a permanent failure follows
 `onPermanentFailure` — `stall` (default) records a terminal failure on the
 reaction, `skip` logs the change with component/output/sequence/error, still
@@ -506,8 +505,8 @@ delivers the input's other changes, and the graph counts the input as skipped.
 request/retry timings.
 
 Client requests live in host-polled operation futures, not background reaction
-processing queues. Cancellation drops pending calls/backoff, so `Abort` ends an
-in-flight delivery at once and `Drain` waits at most for the retry budget; stop drops owned
+processing queues. Cancellation drops pending calls, so `Abort` ends an
+in-flight delivery at once and `Drain` waits at most for one attempt; stop drops owned
 client/channel handles after the host drains/cancels operations. The plugin's I/O
 runtime and library remain process-pinned according to ABI 0.1. Cancellation is
 not rollback or exactly-once delivery.

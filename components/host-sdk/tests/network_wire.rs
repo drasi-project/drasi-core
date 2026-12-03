@@ -660,7 +660,6 @@ fn unsupported_profile_axes_and_invalid_headers_are_explicit_errors() -> Result<
     let grpc =
         GrpcReactionConfig::parse(json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}}}))?;
     assert!(grpc.metadata.is_empty());
-    assert_eq!(grpc.max_retries, 5);
     assert_eq!(
         GrpcReactionConfig::parse(
             json!({"outputs":{"q":{"component":QUERY_ID,"port":"out"}},"batchSize":2})

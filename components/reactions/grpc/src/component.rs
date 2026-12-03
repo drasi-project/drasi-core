@@ -18,7 +18,7 @@ use drasi_grpc_common::convert_json_to_proto_struct;
 use drasi_network_common::{
     batching::AdaptivePolicy,
     config::{delivery_id, sanitize, COMPONENT_HEADER, DELIVERY_ID_HEADER, PORT_HEADER},
-    retry::{InputOutcome, Retry, RetryPolicy},
+    outcome::InputOutcome,
     wire,
 };
 use drasi_plugin_sdk::contracts::{
@@ -59,7 +59,6 @@ struct Live {
     /// Secret metadata, sent only as headers.
     secret: MetadataMap,
     timeout: Duration,
-    retry: RetryPolicy,
     on_permanent_failure: PermanentFailurePolicy,
 }
 
@@ -91,10 +90,6 @@ impl Live {
             metadata: config.normalized_metadata()?,
             secret,
             timeout: Duration::from_millis(config.timeout_ms),
-            retry: RetryPolicy {
-                max_retries: config.max_retries,
-                budget: Duration::from_millis(config.retry_budget_ms),
-            },
             on_permanent_failure: config.on_permanent_failure,
         })
     }
@@ -111,9 +106,13 @@ impl Live {
         })
     }
 
+    /// The most changes one request carries. Adaptive requests split at
+    /// `adaptive.maxBatchSize`, never at the throughput tier, so a graph
+    /// retry of the same inputs sends the same requests with the same
+    /// delivery IDs.
     fn item_limit(&self) -> usize {
         match &self.adaptive {
-            Some(adaptive) => adaptive.current().max_operations,
+            Some(adaptive) => adaptive.max_batch_size(),
             None => self.fixed_batch_size,
         }
     }
@@ -200,43 +199,23 @@ impl GrpcReaction {
         self.connection.is_some()
     }
 
-    /// Connects during Start, retrying within the retry policy, and returns
-    /// as soon as the Start operation is cancelled or its deadline passes.
+    /// Connects during Start with one attempt, bounded by `connectTimeoutMs`,
+    /// the Start deadline and its cancellation. A failed attempt is a
+    /// retryable Start failure.
     async fn connect_at_start(
         &self,
         endpoint: &Endpoint,
         ctx: &StartContext,
     ) -> LifecycleResult<tonic::transport::Channel> {
-        let mut retry = Retry::new(self.live.retry);
-        loop {
-            let attempt = ctx
-                .scope()
-                .run(async { Ok::<_, LifecycleError>(endpoint.connect().await) })
-                .await?;
-            let error = match attempt {
-                Ok(channel) => return Ok(channel),
-                Err(error) => error,
-            };
-            let Some(delay) = retry.next_delay(None) else {
-                return Err(LifecycleError::retryable(
-                    anyhow::Error::from(error).context(format!(
-                        "gRPC receiver connection failed after {} retries",
-                        retry.attempt()
-                    )),
-                ));
-            };
-            log::warn!(
-                "gRPC reaction connect retry: attempt={} error={}",
-                retry.attempt(),
-                sanitize(&format!("{error:#}"))
-            );
-            ctx.scope()
-                .run(async {
-                    tokio::time::sleep(delay).await;
-                    Ok::<_, LifecycleError>(())
-                })
-                .await?;
-        }
+        let attempt = ctx
+            .scope()
+            .run(async { Ok::<_, LifecycleError>(endpoint.connect().await) })
+            .await?;
+        attempt.map_err(|error| {
+            LifecycleError::retryable(
+                anyhow::Error::from(error).context("gRPC receiver connection failed"),
+            )
+        })
     }
 
     /// Projects one change: rendered templates, the protobuf item and its
@@ -369,9 +348,11 @@ impl GrpcReaction {
         outcome.record(result, &label, sequence)
     }
 
-    /// Sends one request until it is acknowledged exactly, fails permanently,
-    /// or the retry policy is exhausted. The loop keeps no state outside this
-    /// future, so the host cancelling the delivery drops it at once.
+    /// Sends one request once. It completes only when the receiver
+    /// acknowledges every change; any other answer is classified for the
+    /// graph, which owns retries. A failure that needs a fresh connection
+    /// rebuilds the client, so the graph's next attempt does not reuse a
+    /// half-closed or draining one.
     async fn deliver(&mut self, batch: Batch) -> Result<()> {
         let id = delivery_id(&batch.first, batch.last());
         let mut metadata = batch.key.metadata_map();
@@ -390,81 +371,64 @@ impl GrpcReaction {
             }),
             metadata,
         };
-        let mut retry = Retry::new(self.live.retry);
-        loop {
-            let connection = self
-                .connection
-                .as_mut()
-                .context("gRPC reaction is not started")?;
-            let mut request = Request::from_parts(
-                headers.clone(),
-                tonic::Extensions::default(),
-                message.clone(),
-            );
-            request.set_timeout(self.live.timeout);
-            let status = match connection.client.process_changes(request).await {
-                Ok(response) => {
-                    let response = response.into_inner();
-                    // The receiver protocol makes both answers final for this request.
-                    if !response.success {
-                        return Err(DeliveryFailure::permanent(anyhow::anyhow!(
-                            "gRPC receiver rejected the delivery (success=false; not retried): {}",
-                            sanitize(&response.error)
-                        ))
-                        .into());
-                    }
-                    if response.items_processed != expected {
-                        return Err(DeliveryFailure::permanent(anyhow::anyhow!(
-                            "gRPC receiver acknowledged {} of {expected} changes; the request is incomplete (not retried)",
-                            response.items_processed
-                        ))
-                        .into());
-                    }
-                    return Ok(());
+        let connection = self
+            .connection
+            .as_mut()
+            .context("gRPC reaction is not started")?;
+        let mut request = Request::from_parts(headers, tonic::Extensions::default(), message);
+        request.set_timeout(self.live.timeout);
+        let status = match connection.client.process_changes(request).await {
+            Ok(response) => {
+                let response = response.into_inner();
+                // The receiver protocol makes both answers final for this request.
+                if !response.success {
+                    return Err(DeliveryFailure::permanent(anyhow::anyhow!(
+                        "gRPC receiver rejected the delivery (success=false; not retried): {}",
+                        sanitize(&response.error)
+                    ))
+                    .into());
                 }
-                Err(status) => status,
-            };
-            let error = anyhow::anyhow!(
-                "gRPC ProcessChanges failed with {:?}: {}",
-                status.code(),
-                sanitize(status.message())
-            );
-            let (reconnect, requested) = match transport::classify(&status) {
-                Failure::Permanent => {
-                    return Err(anyhow::Error::from(DeliveryFailure::permanent(error))
-                        .context("permanent gRPC failure; not retried"))
+                if response.items_processed != expected {
+                    return Err(DeliveryFailure::permanent(anyhow::anyhow!(
+                        "gRPC receiver acknowledged {} of {expected} changes; the request is incomplete (not retried)",
+                        response.items_processed
+                    ))
+                    .into());
                 }
-                Failure::Retryable { reconnect, delay } => (reconnect, delay),
-            };
-            if reconnect {
-                connection.client =
-                    transport::client(connection.endpoint.connect_lazy(), &self.config);
+                return Ok(());
             }
-            let Some(delay) = retry.next_delay(requested) else {
+            Err(status) => status,
+        };
+        let error = anyhow::anyhow!(
+            "gRPC ProcessChanges failed with {:?}: {}",
+            status.code(),
+            sanitize(status.message())
+        );
+        let failure = match transport::classify(&status) {
+            Failure::Permanent => {
+                return Err(anyhow::Error::from(DeliveryFailure::permanent(error))
+                    .context("permanent gRPC failure; not retried"))
+            }
+            Failure::Transient { reconnect, delay } => {
+                if reconnect {
+                    connection.client =
+                        transport::client(connection.endpoint.connect_lazy(), &self.config);
+                }
                 // The graph retries the input in place, no sooner than asked.
-                let failure = match requested {
+                match delay {
                     Some(delay) => DeliveryFailure::transient_after(error, delay),
                     None => DeliveryFailure::transient(error),
-                };
-                return Err(anyhow::Error::from(failure).context(format!(
-                    "gRPC delivery failed after {} retries",
-                    retry.attempt()
-                )));
-            };
-            log::warn!(
-                "gRPC reaction retry: output={} attempt={} error={error:#}",
-                sanitize(&batch.key.endpoint()),
-                retry.attempt()
-            );
-            tokio::time::sleep(delay).await;
-        }
+                }
+            }
+        };
+        Err(anyhow::Error::from(failure).context("gRPC delivery failed"))
     }
 }
 
 /// Classifies each configuration change by the weakest safe boundary.
 ///
 /// * Pause (in place): everything read per delivery: templates, metadata,
-///   secret metadata, the call deadline, retries, the retry budget,
+///   secret metadata, the call deadline,
 ///   batching, the output format and `requireConnectedAtStart` (read only by
 ///   the next Start).
 /// * Stop (restart): settings bound into the channel at Start: endpoint, TLS,
@@ -509,11 +473,6 @@ pub(crate) fn plan(current: &GrpcReactionConfig, proposed: &GrpcReactionConfig) 
         Pause,
     );
     planner.field("timeoutMs", c.timeout_ms != p.timeout_ms, Pause);
-    planner.field(
-        "retries",
-        c.max_retries != p.max_retries || c.retry_budget_ms != p.retry_budget_ms,
-        Pause,
-    );
     // The policy is part of the description captured at construction.
     planner.field(
         "onPermanentFailure",
@@ -588,8 +547,8 @@ impl PluginComponent for GrpcReaction {
         Ok(())
     }
     /// Builds the channel. By default the receiver is not contacted: the
-    /// first delivery connects. With `requireConnectedAtStart`, connects
-    /// within the retry policy, the Start deadline and its cancellation.
+    /// first delivery connects. With `requireConnectedAtStart`, makes one
+    /// connection attempt within the Start deadline and its cancellation.
     async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         if ctx.cancellation().is_cancelled() {
             return Err(LifecycleError::cancelled());
@@ -611,8 +570,8 @@ impl PluginComponent for GrpcReaction {
         Ok(())
     }
     /// Does nothing: the reaction owns no worker. The host calls no `handle`
-    /// while paused and settles the in-flight one (whose retries are bounded
-    /// by `retryBudgetMs`) before Pause completes.
+    /// while paused and settles the in-flight one (one attempt, bounded by
+    /// `timeoutMs`) before Pause completes.
     async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
         self.paused = self.running();
         Ok(())

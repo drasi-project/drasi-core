@@ -79,7 +79,7 @@ Implement the plugin **exactly as specified** in the plan:
 - `handle`/`handle_batch` returns `Ok` only when the declared delivery profile's completion is met
 - Send the stable delivery identity (`config::delivery_id`) with every remote request
 - A failure leaves the reaction able to retry the same input without Stop and Start; a handler keeps no state outside its future
-- Optional bounded fast retries inside one request use `drasi_network_common::retry`; what remains is returned classified
+- Make one attempt per request and return the failure classified (`DeliveryFailure`, with any requested delay); the graph owns retries
 
 #### Lifecycle
 - Implement all six `PluginComponent` hooks as the reaction guide's table requires

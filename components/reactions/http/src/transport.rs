@@ -1,13 +1,13 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
-//! HTTP client construction, delivery with retries, and failure
+//! HTTP client construction, one delivery attempt, and failure
 //! classification shared by the reaction and the delivery reaction.
 //!
 //! Classification uses only the response status and the `reqwest` error kind,
-//! never error text. A retry loop keeps all state in its future: the host
-//! cancels an in-flight `handle` by dropping it, which also cancels any
-//! backoff sleep.
+//! never error text. The reaction makes one attempt per request; the graph
+//! retries a transient failure, no sooner than a `Retry-After` the
+//! destination sent.
 
 use anyhow::Result;
 use bytes::Bytes;
@@ -15,9 +15,8 @@ use drasi_http_common::http_client::{self, HttpVersion};
 use drasi_network_common::{
     client_tls::ClientTls,
     config::{sanitize, DELIVERY_ID_HEADER},
-    retry::{parse_retry_after, Retry, RetryPolicy},
 };
-use drasi_plugin_sdk::contracts::DeliveryFailure;
+use drasi_plugin_sdk::contracts::{runtime::reconnect::parse_retry_after, DeliveryFailure};
 use reqwest::{header::HeaderMap, Method, StatusCode};
 use std::time::Duration;
 
@@ -125,10 +124,9 @@ pub(crate) struct Request {
     pub body: Bytes,
 }
 
-/// Per-delivery settings that can change in place.
-pub(crate) struct Attempts<'a> {
+/// Per-attempt settings that can change in place.
+pub(crate) struct Attempt<'a> {
     pub timeout: Duration,
-    pub retry: RetryPolicy,
     pub success: &'a [u16],
 }
 
@@ -147,61 +145,42 @@ pub(crate) async fn read_capped(mut response: reqwest::Response, cap: usize) -> 
     body
 }
 
-/// Sends `request` until a configured success status, a permanent failure,
-/// or the attempts or budget run out. Every attempt carries the same
-/// `x-drasi-delivery-id`.
+/// Sends `request` once with the stable `x-drasi-delivery-id`. A response
+/// outside the configured success statuses or a transport failure is
+/// classified for the graph (see [`classify`]), with the destination's
+/// requested delay on a transient failure.
 pub(crate) async fn deliver(
     client: &reqwest::Client,
     request: &Request,
-    attempts: &Attempts<'_>,
+    attempt: &Attempt<'_>,
     delivery_id: &str,
-    label: &str,
 ) -> Result<()> {
-    let mut retry = Retry::new(attempts.retry);
-    loop {
-        let sent = client
-            .request(request.method.clone(), &request.url)
-            .headers(request.headers.clone())
-            .header(DELIVERY_ID_HEADER, delivery_id)
-            .timeout(attempts.timeout)
-            .body(request.body.clone())
-            .send()
-            .await;
-        let (error, requested) = match sent {
-            Ok(response) => {
-                let status = response.status();
-                let requested = requested_delay(&response);
-                let body = read_capped(response, MAX_RESPONSE_BODY_BYTES).await;
-                if attempts.success.contains(&status.as_u16()) {
-                    return Ok(());
-                }
-                let error = StatusError {
-                    status,
-                    body: sanitize(&String::from_utf8_lossy(&body)),
-                    retryable: transient_status(status),
-                };
-                (anyhow::Error::from(error), requested)
+    let sent = client
+        .request(request.method.clone(), &request.url)
+        .headers(request.headers.clone())
+        .header(DELIVERY_ID_HEADER, delivery_id)
+        .timeout(attempt.timeout)
+        .body(request.body.clone())
+        .send()
+        .await;
+    let (error, requested) = match sent {
+        Ok(response) => {
+            let status = response.status();
+            let requested = requested_delay(&response);
+            let body = read_capped(response, MAX_RESPONSE_BODY_BYTES).await;
+            if attempt.success.contains(&status.as_u16()) {
+                return Ok(());
             }
-            Err(error) => (anyhow::Error::from(error.without_url()), None),
-        };
-        if !retryable(&error) {
-            return Err(classify(error, None).context("permanent HTTP delivery failure"));
+            let error = StatusError {
+                status,
+                body: sanitize(&String::from_utf8_lossy(&body)),
+                retryable: transient_status(status),
+            };
+            (anyhow::Error::from(error), requested)
         }
-        let Some(delay) = retry.next_delay(requested) else {
-            let attempts = retry.attempt() + 1;
-            return Err(classify(error, requested)
-                .context(format!("HTTP delivery failed after {attempts} attempts")));
-        };
-        log::warn!(
-            "HTTP delivery retry: output={} delivery={} attempt={} delay_ms={} error={}",
-            sanitize(label),
-            sanitize(delivery_id),
-            retry.attempt(),
-            delay.as_millis(),
-            sanitize(&format!("{error:#}"))
-        );
-        tokio::time::sleep(delay).await;
-    }
+        Err(error) => (anyhow::Error::from(error.without_url()), None),
+    };
+    Err(classify(error, requested).context("HTTP delivery failed"))
 }
 
 #[cfg(test)]

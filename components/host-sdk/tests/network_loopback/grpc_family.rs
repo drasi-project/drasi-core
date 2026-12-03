@@ -392,7 +392,7 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
             NETWORK_REACTION_ID,
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
-                "batchSize":3,"batchFlushTimeoutMs":25,"maxRetries":1,
+                "batchSize":3,"batchFlushTimeoutMs":25,
             }),
             linked,
         )?;
@@ -400,9 +400,11 @@ async fn grpc_retries_the_same_batch_and_requires_exact_acknowledgement() -> Res
         reaction.start(&crate::hooks::start_ctx()).await?;
         receiver.state.failures.store(1, Ordering::SeqCst);
         let start = receiver.state.requests.lock().unwrap().len();
-        reaction
-            .handle_batch(vec![result_input(1)?, result_input(2)?, result_input(3)?])
-            .await?;
+        // One attempt per delivery: the graph retries the same batch.
+        let batch =
+            || Ok::<_, anyhow::Error>(vec![result_input(1)?, result_input(2)?, result_input(3)?]);
+        assert!(reaction.handle_batch(batch()?).await.is_err());
+        reaction.handle_batch(batch()?).await?;
         {
             let requests = receiver.state.requests.lock().unwrap();
             assert_eq!(requests.len() - start, 2);
@@ -464,7 +466,6 @@ async fn grpc_delivery_failures_cross_the_abi_classified() -> Result<()> {
                 "endpoint":format!("grpc://{}",receiver.address),
                 "batchSize":1,
                 "batchFlushTimeoutMs":25,
-                "maxRetries":0,
             }),
             linked,
         )?;
@@ -515,7 +516,7 @@ async fn grpc_adaptive_and_request_byte_limits_split_without_losing_items() -> R
             json!({
                 "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),
                 "adaptive":{"minBatchSize":10,"maxBatchSize":10,"minWaitMs":40,"maxWaitMs":40,"windowMs":1000},
-                "maxRequestBytes":1800,"maxRetries":0,
+                "maxRequestBytes":1800,
             }),
             linked,
         )?;
@@ -613,7 +614,7 @@ async fn grpc_source_query_and_batched_reaction_execute_in_one_drasi_instance() 
                 ComponentId::try_new(NETWORK_REACTION_ID)?,
                 json!({
                     "outputs":{"q":{"component":RESULT_QUERY_ID,"port":"out"}},"endpoint":format!("grpc://{}",receiver.address),"batchSize":3,
-                    "batchFlushTimeoutMs":50,"maxRetries":0,
+                    "batchFlushTimeoutMs":50,
                 }),
                 vec![InputBinding {
                     input_port: PortId::try_new("in")?,

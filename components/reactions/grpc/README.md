@@ -12,7 +12,7 @@ cargo build -p drasi-reaction-grpc --features dynamic-plugin
 ```
 
 - **[DESIGN.md](DESIGN.md)**: service contract, acknowledgement rule,
-  batching, delivery profile with its duplicate and loss windows, retry
+  batching, delivery profile with its duplicate and loss windows, failure
   classification, idempotency key, lifecycle, management, security and known
   limitations.
 - **[CONFIGURATION.md](CONFIGURATION.md)**: every field with its default,

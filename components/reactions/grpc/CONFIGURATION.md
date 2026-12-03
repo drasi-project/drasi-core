@@ -26,9 +26,7 @@ Update boundaries: **Pause** = applied in place, **Stop** = restart,
 | `secretMetadata` | object | none | Name → value, as `metadata`, for credentials. Sent only as headers. Names may not repeat a `metadata` name, a template metadata name, or a reserved name. | **yes** | Pause |
 | `timeoutMs` | integer | `60000` | ≥ 1. Deadline of each `ProcessChanges` call, sent as `grpc-timeout`. | no | Pause |
 | `connectTimeoutMs` | integer | `10000` | ≥ 1. Bound on each connection attempt (TCP, TLS, HTTP/2). | no | Stop |
-| `requireConnectedAtStart` | boolean | `false` | When `true`, Start connects within the retry policy, its deadline and its cancellation. When `false`, the first delivery connects. | no | Pause (read at the next Start) |
-| `maxRetries` | integer | `5` | `0..=100`. Retries of one request after a retryable failure; also connection retries at Start. | no | Pause |
-| `retryBudgetMs` | integer | `120000` | `1..=3600000`. No retry starts later than this after a request's first attempt (or Start's first connection attempt). | no | Pause |
+| `requireConnectedAtStart` | boolean | `false` | When `true`, Start makes one connection attempt within `connectTimeoutMs`, its deadline and its cancellation; a failed attempt fails Start with a retryable error. When `false`, the first delivery connects. | no | Pause (read at the next Start) |
 | `onPermanentFailure` | string | `stall` | What the graph does with an input the receiver can never accept: `stall` records a terminal failure on the reaction; `skip` logs it, counts it on the reaction and continues. Transient failures are always retried in place. See [Operations](#operations). | no | Replace |
 | `keepAliveIntervalMs` | integer | `30000` | `0..=3600000`. HTTP/2 PING interval while a call is open; `0` disables keepalive. | no | Stop |
 | `keepAliveTimeoutMs` | integer | `20000` | `1..=3600000`. PING acknowledgement timeout before the connection is closed. | no | Stop |
@@ -127,7 +125,7 @@ reaction protocol and:
    `retry-after` metadata. Codes such as `INVALID_ARGUMENT` or
    `UNAUTHENTICATED` are not retried.
 5. Deduplicate by `x-drasi-delivery-id` (also present in the request
-   `metadata` map): retries and replays carry the same value.
+   `metadata` map): the graph's retries and replays carry the same value.
 
 Request metadata contains `x-drasi-component`, `x-drasi-port`,
 `x-drasi-delivery-id`, configured `metadata` and rendered template metadata;
@@ -182,7 +180,7 @@ Each template set has optional `added` (`ADD`), `updated` (`REPLACE` and
 
 | Change | Boundary |
 |---|---|
-| `metadata`, `secretMetadata`, `timeoutMs`, `maxRetries`, `retryBudgetMs`, `requireConnectedAtStart`, `batchSize`, `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`, `outputTemplates`, `outputFormat` | Pause (in place) |
+| `metadata`, `secretMetadata`, `timeoutMs`, `requireConnectedAtStart`, `batchSize`, `batchFlushTimeoutMs`, `adaptive`, `maxBatchBytes`, `outputTemplates`, `outputFormat` | Pause (in place) |
 | `endpoint`, `tlsCaPem`, `tlsClientCertificatePem`, `tlsClientPrivateKeyPem`, `tlsDomainName`, `connectTimeoutMs`, `keepAliveIntervalMs`, `keepAliveTimeoutMs`, `compression`, `maxRequestBytes` | Stop (restart) |
 | `outputs`, `onPermanentFailure`, or the bound inputs | Replace |
 | No change | Pause (nothing to do) |
@@ -209,14 +207,13 @@ data is never touched.
   input's other requests are still sent, and the graph counts the input as
   skipped; under `stall` the reaction records a terminal failure.
 - **Receiver down:** Start succeeds (unless `requireConnectedAtStart`); each
-  delivery retries within `retryBudgetMs`, then fails the input transiently and
-  the graph retries it in place with backoff; the reaction shows as retrying
-  (health `Degraded`, the last error) until the receiver accepts it. Warnings
-  name the attempt and status.
-- **Bounding a stuck delivery:** `timeoutMs` bounds one call,
-  `connectTimeoutMs` one connection attempt, and `maxRetries`/`retryBudgetMs`
-  the retries of one request. Pause waits for the in-flight delivery; Stop with
-  `Abort` cancels it at once.
+  delivery makes one attempt and fails the input transiently, and the graph
+  retries it in place with backoff (no sooner than a requested delay); the
+  reaction shows as retrying (health `Degraded`, the last error) until the
+  receiver accepts it. The graph logs each retry.
+- **Bounding a stuck delivery:** `timeoutMs` bounds one call and
+  `connectTimeoutMs` one connection attempt. Pause waits for the in-flight
+  attempt; Stop with `Abort` cancels it at once.
 - **Duplicates:** expected after retries, restarts and host replay; deduplicate
   by `x-drasi-delivery-id`.
 - **Credential rotation:** update `secretMetadata` in place; the TLS client
@@ -232,8 +229,8 @@ This is a breaking change (D-9); there is no compatibility mode.
 | `endpoint` | `endpoint` | `grpcs://`/`https://` now select TLS. |
 | `metadata` (plain or secret `ConfigValue`) | `metadata`, or `secretMetadata` for credentials | Reserved `x-drasi-*` names are rejected. |
 | `timeoutMs` default 5000 | `timeoutMs` default **60000** | One per-call deadline. |
-| `maxRetries` default 3 | `maxRetries` default **5**, plus `retryBudgetMs` 120000 | Permanent codes are no longer retried. |
-| `connectionRetryAttempts` (5), `initialConnectionTimeoutMs` (10000) | `connectTimeoutMs` (10000) and the retry policy; `requireConnectedAtStart` | Removed fields are rejected. |
+| `maxRetries` default 3 | none: one attempt per request; the graph retries with backoff | Permanent codes are no longer retried; `maxRetries` is rejected. |
+| `connectionRetryAttempts` (5), `initialConnectionTimeoutMs` (10000) | `connectTimeoutMs` (10000); `requireConnectedAtStart` | Removed fields are rejected. |
 | fixed batching default `batchSize` 100, `batchFlushTimeoutMs` 1000 | default `batchSize` **1**, `batchFlushTimeoutMs` **100** | Set `batchSize: 100, batchFlushTimeoutMs: 1000` for the legacy behaviour. |
 | `batching` object (`{"mode":"fixed",…}` or `{"mode":"adaptive","adaptiveMinBatchSize",…,"adaptiveWindowSize" in 100 ms units,"adaptiveBatchTimeoutMs"}`) | fixed: `batchSize`/`batchFlushTimeoutMs`; adaptive: the shared `adaptive` object (`minBatchSize`, `maxBatchSize`, `minWaitMs`, `maxWaitMs`, `windowMs`) | The `batching` key is rejected. Idle adaptive batches now wait `minWaitMs` (default 1 ms) instead of 100 ms, the same as the HTTP reaction. |
 | `outputFormat` | `outputFormat` | Unchanged values. |

@@ -114,10 +114,7 @@ async fn lifecycle_conformance_multi_thread() -> Result<()> {
 async fn retry_after_failure_conformance() -> Result<()> {
     let server = Server::start().await?;
     conformance()
-        .retry_after_failure(
-            with(base(&server), json!({"maxRetries": 1})),
-            &Probe(server.state.clone()),
-        )
+        .retry_after_failure(base(&server), &Probe(server.state.clone()))
         .await
 }
 
@@ -160,7 +157,7 @@ fn configuration_round_trips() -> Result<()> {
         json!({"url": url}),
         json!({"url": url, "token": "secret-token", "secretHeaders": {"x-api-key": "k"},
             "headers": {"x-tenant": "t"}, "successStatusCodes": [200, 202],
-            "retryBudgetMs": 1000, "maxRetries": 0, "onPermanentFailure": "skip"}),
+            "onPermanentFailure": "skip"}),
         json!({"baseUrl": "http://127.0.0.1:9", "batchEndpoint": "/batch",
             "adaptive": {"minBatchSize": 1, "maxBatchSize": 10, "minWaitMs": 1,
                 "maxWaitMs": 50, "windowMs": 1000}}),
@@ -188,8 +185,8 @@ fn assessment_matrix() -> Result<()> {
             (case(json!({"headers": {"x-a": "b"}})), Some(UpdateBoundary::Pause)),
             (case(json!({"secretHeaders": {"x-k": "v"}})), Some(UpdateBoundary::Pause)),
             (case(json!({"token": "t"})), Some(UpdateBoundary::Pause)),
-            (case(json!({"maxRetries": 0})), Some(UpdateBoundary::Pause)),
-            (case(json!({"retryBudgetMs": 10})), Some(UpdateBoundary::Pause)),
+            (case(json!({"maxRetries": 0})), None),
+            (case(json!({"retryBudgetMs": 10})), None),
             (case(json!({"onPermanentFailure": "skip"})), Some(UpdateBoundary::Replace)),
             (case(json!({"successStatusCodes": [202]})), Some(UpdateBoundary::Pause)),
             (case(json!({"unroutedChanges": "ignore"})), Some(UpdateBoundary::Pause)),
@@ -337,7 +334,7 @@ async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
     );
     let stale = ApplyUpdateRequest {
         request: request(
-            with(current.clone(), json!({"maxRetries": 7})),
+            with(current.clone(), json!({"timeoutMs": 7})),
             with(current.clone(), json!({"timeoutMs": 10})),
         ),
         ..update.clone()
@@ -376,18 +373,35 @@ async fn apply_refuses_stale_plans_and_wrong_boundaries() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn delivery_id_is_stable_across_retries_and_retry_after_is_honoured() -> Result<()> {
+async fn a_transient_failure_returns_after_one_attempt_with_the_requested_delay() -> Result<()> {
     let server = Server::start().await?;
     server
         .state
-        .push(Reply::status(503).header("retry-after", "1"));
-    let mut reaction = started(with(base(&server), json!({"maxRetries": 2}))).await?;
+        .push(Reply::status(429).header("retry-after", "30"));
+    let mut reaction = started(base(&server)).await?;
     let started_at = Instant::now();
-    reaction.handle(input(7)?).await?;
+    let error = reaction.handle(input(7)?).await.unwrap_err();
     assert!(
-        started_at.elapsed() >= Duration::from_millis(900),
-        "Retry-After: 1 must delay the retry"
+        started_at.elapsed() < Duration::from_secs(5),
+        "the reaction does not wait for Retry-After itself"
     );
+    assert_eq!(server.state.requests().len(), 1, "one attempt per handle");
+    let class = drasi_plugin_sdk::contracts::delivery_failure_class(&error)
+        .context("a classified delivery failure")?;
+    assert!(!class.is_permanent(), "{error:#}");
+    // The graph retries the input in place no sooner than the receiver asked.
+    assert_eq!(class.retry_after(), Some(Duration::from_secs(30)));
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_graph_retry_of_the_same_input_carries_the_same_delivery_id() -> Result<()> {
+    let server = Server::start().await?;
+    server.state.push(Reply::status(503));
+    let mut reaction = started(base(&server)).await?;
+    let error = reaction.handle(input(7)?).await.unwrap_err();
+    assert!(!permanent(&error), "{error:#}");
+    reaction.handle(input(7)?).await?;
     let requests = server.state.requests();
     assert_eq!(requests.len(), 2);
     let expected = format!("{OUTPUT_ID}/out/7.0");
@@ -405,35 +419,10 @@ async fn delivery_id_is_stable_across_retries_and_retry_after_is_honoured() -> R
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn retry_after_beyond_the_budget_stops_retrying() -> Result<()> {
-    let server = Server::start().await?;
-    server
-        .state
-        .push(Reply::status(429).header("retry-after", "30"));
-    let mut reaction = started(with(
-        base(&server),
-        json!({"maxRetries": 5, "retryBudgetMs": 2000}),
-    ))
-    .await?;
-    let started_at = Instant::now();
-    let error = reaction.handle(input(1)?).await.unwrap_err();
-    assert!(started_at.elapsed() < Duration::from_secs(2));
-    assert_eq!(server.state.requests().len(), 1);
-    // The graph retries the input in place no sooner than the receiver asked.
-    assert_eq!(
-        drasi_plugin_sdk::contracts::delivery_failure_class(&error)
-            .and_then(|class| class.retry_after()),
-        Some(Duration::from_secs(30)),
-        "{error:#}"
-    );
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
 async fn permanent_rejections_are_not_retried() -> Result<()> {
     let server = Server::start().await?;
     server.state.push(Reply::status(400).body("bad\nrequest"));
-    let mut reaction = started(with(base(&server), json!({"maxRetries": 3}))).await?;
+    let mut reaction = started(base(&server)).await?;
     let error = reaction
         .handle(input(1)?)
         .await
@@ -455,12 +444,14 @@ async fn permanent_rejections_are_not_retried() -> Result<()> {
 async fn accepted_is_not_success_unless_configured() -> Result<()> {
     let server = Server::start().await?;
     server.state.status.store(202, Ordering::Release);
-    let mut reaction = started(with(base(&server), json!({"maxRetries": 3}))).await?;
-    assert!(
-        reaction.handle(input(1)?).await.is_err(),
-        "202 is not Handled"
-    );
-    assert_eq!(server.state.requests().len(), 1, "202 is not retried");
+    let mut reaction = started(base(&server)).await?;
+    let error = reaction
+        .handle(input(1)?)
+        .await
+        .err()
+        .context("202 is not Handled")?;
+    assert!(permanent(&error), "202 is not retried: {error:#}");
+    assert_eq!(server.state.requests().len(), 1);
     let mut accepting = started(with(
         base(&server),
         json!({"successStatusCodes": [200, 202]}),
@@ -737,6 +728,36 @@ async fn batches_split_at_max_request_bytes() -> Result<()> {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn batches_split_at_max_batch_size_so_a_retry_sends_the_same_requests() -> Result<()> {
+    let server = Server::start().await?;
+    server.state.push(Reply::status(503));
+    let mut reaction = started(with(
+        batch_config(&server, json!({})),
+        json!({"adaptive": {"minBatchSize": 1, "maxBatchSize": 2, "maxWaitMs": 10}}),
+    ))
+    .await?;
+    let changes = [insert("a", "one"), insert("b", "two"), insert("c", "six")];
+    let error = reaction
+        .handle_batch(vec![envelope(4, &changes)?])
+        .await
+        .unwrap_err();
+    assert!(!permanent(&error), "{error:#}");
+    reaction.handle_batch(vec![envelope(4, &changes)?]).await?;
+    let ids: Vec<_> = server
+        .state
+        .requests()
+        .iter()
+        .map(|request| request.header("x-drasi-delivery-id").map(str::to_owned))
+        .collect();
+    let first = Some(format!("{OUTPUT_ID}/out/4.0-4.1"));
+    assert_eq!(
+        ids,
+        [first.clone(), first, Some(format!("{OUTPUT_ID}/out/4.2"))]
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn a_dropped_in_flight_delivery_leaves_the_reaction_usable() -> Result<()> {
     let server = Server::start().await?;
     server.state.stall.store(true, Ordering::Release);
@@ -768,15 +789,14 @@ async fn private_ca_and_client_certificate() -> Result<()> {
     )
     .await?;
     let url = format!("https://127.0.0.1:{}/events", server.address.port());
-    let mutual = json!({"url": url, "maxRetries": 0, "tlsCaPem": ca.certificate_pem(),
+    let mutual = json!({"url": url, "tlsCaPem": ca.certificate_pem(),
         "tlsClientCertificatePem": client_pem.certificate, "tlsClientPrivateKeyPem": client_pem.private_key});
     let mut reaction = started(mutual.clone()).await?;
     reaction.handle(input(1)?).await?;
     assert_eq!(server.state.requests().len(), 1);
-    let mut untrusted = started(json!({"url": url, "maxRetries": 0})).await?;
+    let mut untrusted = started(json!({"url": url})).await?;
     assert!(untrusted.handle(input(2)?).await.is_err(), "unknown CA");
-    let mut anonymous =
-        started(json!({"url": url, "maxRetries": 0, "tlsCaPem": ca.certificate_pem()})).await?;
+    let mut anonymous = started(json!({"url": url, "tlsCaPem": ca.certificate_pem()})).await?;
     assert!(
         anonymous.handle(input(3)?).await.is_err(),
         "the server requires a client certificate"

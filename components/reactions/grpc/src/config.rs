@@ -14,9 +14,8 @@ pub use drasi_network_common::batching::AdaptiveBatchSettings;
 use drasi_network_common::batching::BatchLimit;
 use drasi_network_common::client_tls::ClientTls;
 use drasi_network_common::config::{
-    duration, normalized_headers, timeout_ms, SecretString, MAX_RETRIES, RESERVED_HEADERS,
+    duration, normalized_headers, timeout_ms, SecretString, RESERVED_HEADERS,
 };
-use drasi_network_common::retry::{DEFAULT_RETRY_BUDGET_MS, MAX_RETRY_BUDGET_MS};
 pub use drasi_plugin_sdk::contracts::PermanentFailurePolicy;
 use drasi_plugin_sdk::contracts::{OutputAliases, ReactionOutputs};
 pub use routing::{GrpcRoute, GrpcRouting, OutputFormat};
@@ -38,14 +37,8 @@ pub const MAX_KEEPALIVE_MS: u64 = 3_600_000;
 fn endpoint() -> String {
     "grpc://localhost:50052".into()
 }
-fn retries() -> u32 {
-    5
-}
 fn connect_timeout() -> u64 {
     10_000
-}
-fn retry_budget() -> u64 {
-    DEFAULT_RETRY_BUDGET_MS
 }
 fn keepalive_interval() -> u64 {
     30_000
@@ -128,17 +121,11 @@ pub struct GrpcReactionConfig {
     /// Bound on each connection attempt (TCP, TLS and HTTP/2 setup), in milliseconds.
     #[serde(default = "connect_timeout")]
     pub connect_timeout_ms: u64,
-    /// Connect during Start, retrying within the retry policy and the Start deadline. When false,
-    /// Start does not contact the receiver and the first delivery connects.
+    /// Connect during Start with one attempt bounded by connectTimeoutMs and the Start deadline; a
+    /// failed attempt fails Start with a retryable error. When false, Start does not contact the
+    /// receiver and the first delivery connects.
     #[serde(default, skip_serializing_if = "is_false")]
     pub require_connected_at_start: bool,
-    /// Additional attempts for one request after a retryable failure.
-    #[serde(default = "retries")]
-    pub max_retries: u32,
-    /// Total time in milliseconds after the first attempt of one request within which retries may
-    /// start. Also bounds connection retries at Start.
-    #[serde(default = "retry_budget")]
-    pub retry_budget_ms: u64,
     /// What the graph does with an input the receiver can never accept.
     #[serde(default)]
     pub on_permanent_failure: PermanentFailurePolicy,
@@ -193,7 +180,6 @@ impl GrpcReactionConfig {
     pub fn definition() -> drasi_plugin_sdk::config::Schema {
         use drasi_plugin_sdk::{config::Field, config::Schema, config::ValueType::*};
         use serde_json::json;
-        let retries_max = MAX_RETRIES as u64;
         Schema::new([
             Field::new("outputs", Object, false, "Optional aliases for incoming outputs: a map of alias to {component, port?}. Every incoming graph edge is accepted whether or not it is aliased; the graph supplies the producing component, output port and stream. An unaliased output is named after its producing component. The alias names the output in templates.").constraint(drasi_plugin_sdk::contracts::ConfigurationConstraint::output_aliases()),
             Field::new("endpoint", String, false, "Receiver address: grpc:// or http:// for plaintext, grpcs:// or https:// for TLS. Host and optional port only; no path, credentials or query.").default(endpoint()),
@@ -202,9 +188,7 @@ impl GrpcReactionConfig {
             Field::map("secretMetadata", false, "Credential metadata (name to value), sent only as request headers and never logged. Names may not repeat metadata or template metadata names or use reserved names.", Field::item(String, "One metadata value; a secret reference.").secret()),
             Field::new("timeoutMs", Integer, false, "Deadline for each ProcessChanges call in milliseconds, propagated to the receiver as grpc-timeout. Connection setup is bounded separately by connectTimeoutMs.").default(timeout_ms()).minimum(1),
             Field::new("connectTimeoutMs", Integer, false, "Bound on each connection attempt (TCP, TLS and HTTP/2 setup), in milliseconds.").default(connect_timeout()).minimum(1),
-            Field::new("requireConnectedAtStart", Boolean, false, "Connect during Start, retrying within the retry policy and the Start deadline. When false, Start does not contact the receiver and the first delivery connects.").default(false),
-            Field::new("maxRetries", Integer, false, "Additional attempts for one request after a retryable failure.").default(retries()).minimum(0).maximum(retries_max),
-            Field::new("retryBudgetMs", Integer, false, "Total time in milliseconds after the first attempt of one request within which retries may start. Also bounds connection retries at Start.").default(retry_budget()).minimum(1).maximum(MAX_RETRY_BUDGET_MS),
+            Field::new("requireConnectedAtStart", Boolean, false, "Connect during Start with one attempt bounded by connectTimeoutMs and the Start deadline; a failed attempt fails Start with a retryable error. When false, Start does not contact the receiver and the first delivery connects.").default(false),
             Field::on_permanent_failure(),
             Field::new("keepAliveIntervalMs", Integer, false, "HTTP/2 PING interval while a call is open, in milliseconds; 0 disables keepalive.").default(keepalive_interval()).minimum(0).maximum(MAX_KEEPALIVE_MS),
             Field::new("keepAliveTimeoutMs", Integer, false, "Time to wait for a keepalive PING acknowledgement before closing the connection, in milliseconds.").default(keepalive_timeout()).minimum(1).maximum(MAX_KEEPALIVE_MS),
@@ -286,14 +270,6 @@ impl GrpcReactionConfig {
         duration(self.timeout_ms, "timeoutMs")?;
         duration(self.connect_timeout_ms, "connectTimeoutMs")?;
         duration(self.batch_flush_timeout_ms, "batchFlushTimeoutMs")?;
-        ensure!(
-            self.max_retries <= MAX_RETRIES,
-            "maxRetries must be at most {MAX_RETRIES}"
-        );
-        ensure!(
-            (1..=MAX_RETRY_BUDGET_MS).contains(&self.retry_budget_ms),
-            "retryBudgetMs must be in 1..={MAX_RETRY_BUDGET_MS}"
-        );
         ensure!(
             self.keep_alive_interval_ms <= MAX_KEEPALIVE_MS
                 && (1..=MAX_KEEPALIVE_MS).contains(&self.keep_alive_timeout_ms),
@@ -494,7 +470,7 @@ mod tests {
             json!({
                 "outputs": outputs(), "endpoint":"grpc://localhost:50052",
                 "metadata":{}, "timeoutMs":60000, "connectTimeoutMs":10000,
-                "maxRetries":5, "retryBudgetMs":120000, "onPermanentFailure":"stall",
+                "onPermanentFailure":"stall",
                 "keepAliveIntervalMs":30000, "keepAliveTimeoutMs":20000,
                 "compression":"none", "batchSize":1, "batchFlushTimeoutMs":100,
                 "outputFormat":"canonicalJson", "maxBatchBytes":16777216,
@@ -586,9 +562,9 @@ mod tests {
             json!({"batchSize":0}),
             json!({"timeoutMs":0}),
             json!({"connectTimeoutMs":0}),
-            json!({"retryBudgetMs":0}),
-            json!({"retryBudgetMs":3600001}),
-            json!({"maxRetries":101}),
+            // The graph owns retries; the reaction makes one attempt per request.
+            json!({"retryBudgetMs":120000}),
+            json!({"maxRetries":5}),
             json!({"keepAliveTimeoutMs":0}),
             json!({"keepaliveIntervalMs":30000}),
             json!({"compression":"zstd"}),

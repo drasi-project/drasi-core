@@ -41,7 +41,7 @@ Neither component owns external state, runs a worker or opens a listener.
                  │                  output / maxRequestBytes / size ─┤
                  │                                                   ▼
                  │   transport::deliver ─► reqwest (rustls, no redirects)
-                 │      retry: Retry (jitter, Retry-After, budget)    │
+                 │      one attempt; classify (Retry-After hint)      │
                  │   FailurePolicy (strict: fail input / skip: log)   │
                  └────────────────────────────────────────────────────┘
 
@@ -57,11 +57,11 @@ Neither component owns external state, runs a worker or opens a listener.
 | `HttpReaction` | `src/component.rs` | Lifecycle hooks, management (assess/apply), rendering, batching, failure policy |
 | `HttpReactionConfig` | `src/config.rs` | Fields, published defaults, validation (URLs, headers, secrets, TLS, templates) |
 | `Renderer` | `src/render.rs` | Compiles every template once at construction and checks helper names |
-| Transport | `src/transport.rs` | Client construction (TLS, pool, timeouts), retry loop, classification, capped body reads |
+| Transport | `src/transport.rs` | Client construction (TLS, pool, timeouts), one delivery attempt, classification, capped body reads |
 | `HttpDeliveryReaction`, `HttpDeliveryConfig` | `src/delivery_reaction.rs` | The delivery-reaction factory's component, configuration and management |
 | `HttpDeliveryHandler` | `src/delivery.rs` | Confirmation protocol client |
 | `HttpDeliveryEndpoint` | `src/delivery/receiver.rs` | Reference receiver (feature `delivery-receiver`, depends on `drasi-lib`) |
-| Retry, TLS, delivery identity, sanitizing | `network-common` | Shared with the gRPC reaction |
+| Per-input outcome, TLS, delivery identity, sanitizing | `network-common` | Shared with the gRPC reaction |
 
 ## Input decoding and change projection
 
@@ -88,8 +88,8 @@ repeat carries the same `x-drasi-delivery-id`):
 
 1. **Retry after an unknown outcome.** A timeout, a connection failure after
    the request was written, or a retryable status (for example a 503 returned
-   after the destination applied the effect) is retried with the identical
-   request.
+   after the destination applied the effect) fails the input transiently; the
+   graph retries it, and the request is sent again with the same delivery ID.
 2. **Replay of a failed input.** A transient failure fails the whole input,
    and the graph retries it in place with backoff (see the
    [delivery-failure model](../REACTION-GUIDE.md#delivery-failures)).
@@ -105,7 +105,7 @@ Exact loss windows:
 
 - **None under `strict`.** Every undelivered change fails its input.
 - **Under `skip`**, a change (or a batch chunk) whose delivery permanently
-  failed, exhausted its retries, failed to render, or exceeded
+  failed, failed to render, or exceeded
   `maxRequestBytes` is logged (sanitized: component, output, sequence and
   error, never the body) and dropped.
 - A configured success status is trusted. Adding `202` to
@@ -125,10 +125,14 @@ Every request carries `x-drasi-delivery-id`, built by the shared
   for the run it carries (a run of one change uses the single form).
 
 The producer's logical sequence and the change ordinal are replayed unchanged,
-so retries and replays carry the same identity. It contains no transport,
-retry or configuration identity. Batch boundaries depend on host collection,
-`adaptive` settings and `maxRequestBytes`, so after a replay a batch request
-may cover a different run than before; deduplicate per change using the
+so the graph's retries and replays carry the same identity. It contains no
+transport, retry or configuration identity. A graph retry hands the reaction
+the same inputs, and batch requests split only at the output, `adaptive.maxBatchSize`
+and `maxRequestBytes` (never at the throughput tier), so a retried batch sends
+the same requests with the same IDs. After a configuration change, a replay
+after a restart (host collection may group inputs differently), or the
+one-input-at-a-time redelivery that isolates a permanent failure, a batch
+request may cover a different run than before; deduplicate per change using the
 `sequence` (and position) in each item when batching.
 
 ## Batching
@@ -141,12 +145,13 @@ policy is the shared `AdaptivePolicy::from_settings` in `network-common`, so the
 same `adaptive` object batches identically in the HTTP and gRPC reactions. A batch
 is accepted whenever it is nonempty and within the host's 1024-input bound,
 even if it was collected under an earlier tier or before a Pause update; the
-reaction splits it at the current operation target. The
+reaction splits it at `adaptive.maxBatchSize`, not at the current tier's
+operation target, so its requests do not depend on throughput. The
 reaction renders each change to one item (the route's body template, which must
 render JSON, or the default notification) and starts a new request when:
 
 - the output changes, so `x-drasi-component`/`x-drasi-port` stay truthful;
-- the adaptive operation count is reached;
+- `adaptive.maxBatchSize` items are reached;
 - the next item would exceed `maxRequestBytes` (the envelope overhead
   `{"batch":[]}`, 12 bytes, plus each item and one separator).
 
@@ -154,38 +159,34 @@ An item larger than `maxRequestBytes` on its own is a per-change failure
 governed by the failure policy. Only body templates apply to batch items; the
 batch request is always `POST {baseUrl}{batchEndpoint}`.
 
-## Retry and classification
+## Classification
 
-Each request is retried by the shared `Retry` policy:
-
-- exponential backoff with equal jitter (the upper half of a ceiling of
-  100 ms doubling to 5 s), the shared policy of `drasi_contracts::reconnect`;
-- `Retry-After` (seconds or HTTP date) on 429 and 503 raises the backoff: the
-  wait is the longer of the two;
-- at most `maxRetries` additional attempts and never past `retryBudgetMs` from
-  the first attempt; a requested delay beyond the remaining budget ends
-  retrying immediately.
+Each request is sent once. The graph owns retries: it retries a transient
+failure of the input in place with exponential backoff (doubling to 30 s), no
+sooner than the destination's requested delay (up to 10 minutes), and stops
+retrying while the reaction is paused or stopping (see the
+[delivery-failure model](../REACTION-GUIDE.md#delivery-failures)).
+`Retry-After` (seconds or HTTP date) on 429 and 503 is returned as the
+transient failure's requested delay.
 
 | Outcome | Class |
 |---|---|
 | Status in `successStatusCodes` | success |
-| 5xx, 408, 409, 425, 429 | retryable |
+| 5xx, 408, 409, 425, 429 | transient |
 | Other 4xx, 1xx/3xx (redirects are never followed), 2xx not in `successStatusCodes` | permanent |
-| `reqwest` connect, timeout or in-flight request error | retryable |
+| `reqwest` connect, timeout or in-flight request error | transient |
 | Other client errors (builder, body) | permanent |
 | Template, URL, header or size failure | permanent, per change |
 
 Classification uses only the status and the `reqwest` error kind, never error
 text. Up to 4 KiB of every response body is read, both for connection reuse and
-for diagnostics; error bodies are logged sanitized (control characters escaped,
-at most 512 bytes). A permanent failure, or exhausted retries, is returned to
-the failure policy.
+for diagnostics; error bodies are kept sanitized (control characters escaped,
+at most 512 bytes). A permanent failure is returned to the failure policy.
 
-The loop holds no state outside the `handle` future. The host cancels an
-in-flight `handle` by dropping that future, which also cancels a backoff sleep;
-this is how in-flight retries observe Stop with `Abort` and lifecycle
-deadlines. A Drain stop waits for the in-flight delivery, which is bounded by
-`retryBudgetMs` plus one attempt's `timeoutMs`.
+The attempt holds no state outside the `handle` future. The host cancels an
+in-flight `handle` by dropping that future; this is how an attempt observes
+Stop with `Abort` and lifecycle deadlines. A Drain stop waits for the
+in-flight attempt, which is bounded by `timeoutMs`.
 
 ## Templates
 
@@ -243,7 +244,7 @@ disposal has nothing to remove and is idempotent.
 | `start` | Builds the client (rustls, private CA, client identity, connect timeout, pool, no redirects). A pre-cancelled Start returns `Cancelled`, builds nothing and leaves the reaction startable. A second Start is refused. | Builds the client and handler; same cancellation rule. |
 | `pause` | Succeeds (D-6): the reaction has no worker, the host calls no `handle` while paused and waits for the in-flight one. Marks the in-place update boundary. | Same; the runner calls no handler while paused. |
 | `resume` | Clears the pause mark. | Same. |
-| `stop` | Drops the client and its pooled connections. The in-flight delivery belongs to the host's `handle` future: Drain lets it finish (bounded by the retry budget), Abort drops it. `handle` fails while stopped. | Drops the handler and its cached confirmation. |
+| `stop` | Drops the client and its pooled connections. The in-flight delivery belongs to the host's `handle` future: Drain lets it finish (bounded by `timeoutMs`), Abort drops it. `handle` fails while stopped. | Drops the handler and its cached confirmation. |
 | `dispose` | Drops any client; `Preserve` and `Erase` are idempotent no-ops. | Same. |
 | `handle` failure | Leaves the reaction ready: the same input can be retried without Stop/Start. | Same. |
 
@@ -256,7 +257,7 @@ The strongest boundary among the changed fields wins.
 HTTP reaction:
 
 - **Pause (InPlace):** `outputTemplates`, `headers`, `secretHeaders`, `token`,
-  `timeoutMs`, `maxRequestBytes`, `maxRetries`, `retryBudgetMs`,
+  `timeoutMs`, `maxRequestBytes`,
   `successStatusCodes` — everything read per delivery — and the `adaptive`
   bounds and `maxBatchBytes`, because the host reads `batching()` before every
   collection. `onPermanentFailure` is a Replace: it is part of the description
@@ -304,8 +305,9 @@ Start builds the new client.
 
 Logs go through the `log` facade, with the module path as the target; a
 dynamically loaded library forwards them to the host's logger through the
-SDK's logging bridge. Retries and skips are logged at warning level with component, output, delivery
-ID or sequence and the sanitized error.
+SDK's logging bridge. The graph logs each retry of an input; skips are logged at
+warning level with component, output, delivery ID or sequence and the
+sanitized error.
 
 ## Known limitations
 
@@ -333,8 +335,8 @@ Deliberate changes (D-9, breaking; no migration of existing deployments):
   its checkpoint, and fell back to the default body when a template failed.
   The plugin's `strict` fails the input for every undelivered change; only `skip`
   drops, and it logs each drop.
-- **Retries:** jittered, budgeted and `Retry-After`-aware, instead of three
-  fixed attempts.
+- **Retries:** one attempt per delivery; the graph retries with backoff and
+  honours `Retry-After`, instead of three fixed attempts.
 - **Templates:** routes are keyed by output alias, not query ID; the context
   is the truthful change notification (no `query_id`, `query_name`, `data` or
   `metadata`); configured static headers are no longer rendered as templates;
