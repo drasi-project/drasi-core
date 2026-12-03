@@ -19,6 +19,7 @@ use drasi_network_common::{
     security::{Authenticator, RateLimiter},
     server::{self, PeerAddress, ServerOptions},
 };
+use drasi_plugin_sdk::contracts::sync::{MutexExt, RwLockExt};
 use drasi_plugin_sdk::contracts::{
     runtime::workers::{
         join_owned_worker_gracefully, spawn_owned_component_worker, WorkerCleanupError,
@@ -68,17 +69,11 @@ impl<T> Live<T> {
         Self(std::sync::RwLock::new(Arc::new(value)))
     }
     pub(crate) fn load(&self) -> Arc<T> {
-        match self.0.read() {
-            Ok(value) => value.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        self.0.read_recover().clone()
     }
     fn store(&self, value: T) {
         let value = Arc::new(value);
-        match self.0.write() {
-            Ok(mut slot) => *slot = value,
-            Err(poisoned) => *poisoned.into_inner() = value,
-        }
+        *self.0.write_recover() = value;
     }
 }
 
@@ -226,18 +221,12 @@ impl Activation {
     }
 
     fn read_cancel(&self) -> CancellationToken {
-        match self.read_cancel.lock() {
-            Ok(token) => token.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        self.read_cancel.lock_recover().clone()
     }
 
     fn reset_read_cancel(&self) {
         let fresh = self.cancel.child_token();
-        match self.read_cancel.lock() {
-            Ok(mut token) => *token = fresh,
-            Err(poisoned) => *poisoned.into_inner() = fresh,
-        }
+        *self.read_cancel.lock_recover() = fresh;
     }
 
     fn open(&self) {

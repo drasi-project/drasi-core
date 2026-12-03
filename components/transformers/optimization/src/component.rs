@@ -216,9 +216,7 @@ impl Optimization {
             self.abandoned.push(job);
         }
         self.abandoned.retain(|job| !job.is_finished());
-        if let Ok(mut events) = self.events.lock() {
-            events.clear();
-        }
+        self.events.lock_recover().clear();
         self.wake.clear_ready();
     }
 

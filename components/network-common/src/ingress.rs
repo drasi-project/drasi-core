@@ -23,6 +23,7 @@ use drasi_contracts::runtime::workers::{
     join_owned_worker_gracefully, spawn_owned_component_worker, WorkerCleanupError,
     WorkerCompletion,
 };
+use drasi_contracts::sync::RwLockExt;
 use drasi_contracts::{
     ComponentDescriptor, ComponentId, GraphChangeCodec, GraphProducerIdentity,
     GraphProducerProgress, OutputEnvelope, PortId,
@@ -163,17 +164,11 @@ impl<T> Live<T> {
     /// The current value. A handler keeps the snapshot it loaded for the whole
     /// request, so a concurrent swap never mixes settings within one request.
     pub fn load(&self) -> Arc<T> {
-        match self.0.read() {
-            Ok(value) => value.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
+        self.0.read_recover().clone()
     }
     pub fn store(&self, value: T) {
         let value = Arc::new(value);
-        match self.0.write() {
-            Ok(mut slot) => *slot = value,
-            Err(poisoned) => *poisoned.into_inner() = value,
-        }
+        *self.0.write_recover() = value;
     }
 }
 

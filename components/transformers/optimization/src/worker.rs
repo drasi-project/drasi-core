@@ -6,6 +6,7 @@
 
 use anyhow::Result;
 use async_trait::async_trait;
+use drasi_plugin_sdk::contracts::sync::MutexExt;
 use drasi_plugin_sdk::contracts::WakeupSource;
 use serde_json::Value;
 use std::{
@@ -226,9 +227,7 @@ pub(crate) fn spawn(
         .name("drasi-optimization".into())
         .spawn(move || {
             let push = |event: JobEvent| {
-                if let Ok(mut queue) = events.lock() {
-                    queue.push_back((generation, event));
-                }
+                events.lock_recover().push_back((generation, event));
                 wake.notify();
             };
             let mut report = |event: JobEvent| push(event);

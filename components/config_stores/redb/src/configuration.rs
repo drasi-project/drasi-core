@@ -223,10 +223,7 @@ struct Lease {
 
 impl Lease {
     fn release(&self) {
-        let mut leases = self.owner.leases.lock().unwrap_or_else(|error| {
-            log::error!("Configuration ownership lock poisoned during release");
-            error.into_inner()
-        });
+        let mut leases = self.owner.leases.lock_recover();
         if leases.get(&self.instance) == Some(&self.token) {
             leases.remove(&self.instance);
         }

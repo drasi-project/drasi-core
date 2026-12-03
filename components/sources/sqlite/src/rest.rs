@@ -40,7 +40,7 @@ impl Tokens {
     fn authorize(&self, header: Option<&str>) -> bool {
         // A poisoned store fails closed.
         self.0
-            .read()
+            .read_checked("REST authenticator")
             .map(|authenticator| authenticator.authorize(header))
             .unwrap_or(false)
     }

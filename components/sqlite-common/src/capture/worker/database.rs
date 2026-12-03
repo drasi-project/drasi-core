@@ -5,6 +5,7 @@
 //! transactions and capture.
 
 use super::*;
+use drasi_contracts::sync::MutexExt;
 
 pub(super) struct Database {
     pub(super) connection: Connection,
@@ -281,21 +282,22 @@ impl Database {
                 {
                     return;
                 }
-                match state.lock() {
-                    Ok(mut capture) if capture.failure.is_none() => {
+                // A poisoned capture records nothing more: the commit hook
+                // below refuses the transaction.
+                if let Ok(mut capture) = state.lock_checked("SQLite capture") {
+                    if capture.failure.is_none() {
                         if let Err(error) = capture.capture(table, case) {
                             capture.failure = Some(error);
                         }
                     }
-                    Ok(_) => {}
-                    Err(error) => log::error!("SQLite capture poisoned: {error}"),
                 }
             },
         ));
         let state = capture.clone();
         connection.commit_hook(Some(move || {
+            // Rolls back a failed or poisoned capture.
             state
-                .lock()
+                .lock_checked("SQLite capture")
                 .map_or(true, |capture| capture.failure.is_some())
         }));
         let state = capture.clone();
@@ -303,11 +305,15 @@ impl Database {
         connection.progress_handler(
             1000,
             Some(move || {
-                if auth.lock().is_ok_and(|state| state.internal) {
+                // Poisoned state fails closed: not internal, and interrupted.
+                if auth
+                    .lock_checked("SQLite authorization")
+                    .is_ok_and(|state| state.internal)
+                {
                     return false;
                 }
                 *interrupt.borrow()
-                    || state.lock().map_or(true, |state| {
+                    || state.lock_checked("SQLite capture").map_or(true, |state| {
                         state
                             .deadline
                             .is_some_and(|deadline| Instant::now() >= deadline)

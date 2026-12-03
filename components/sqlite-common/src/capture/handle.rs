@@ -334,13 +334,7 @@ impl Scope {
 impl Drop for Scope {
     fn drop(&mut self) {
         if let Some(permit) = self.cleanup.take() {
-            match self.active.lock() {
-                Ok(mut active) => *active = false,
-                Err(poisoned) => {
-                    *poisoned.into_inner() = false;
-                    log::error!("SQLite scope lease poisoned; requesting rollback");
-                }
-            }
+            *self.active.lock_recover() = false;
             permit.send(TransactionCommand::Finish { commit: false });
         }
     }

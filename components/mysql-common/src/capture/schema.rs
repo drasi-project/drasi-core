@@ -122,10 +122,7 @@ impl Publication {
 
 impl Publication {
     pub fn retire(&self) {
-        let mut state = self.state.write().unwrap_or_else(|error| {
-            log::error!("Retiring poisoned MySQL schema publication");
-            error.into_inner()
-        });
+        let mut state = self.state.write_recover();
         state.retired = true;
         state.schema = None;
     }
