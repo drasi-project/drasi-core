@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::temporal_instant;
+use crate::evaluation::functions::temporal_instant;
 mod parse_tests;
 mod truncate_date_tests;
 mod truncate_datetime_tests;
