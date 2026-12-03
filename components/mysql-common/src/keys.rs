@@ -61,7 +61,7 @@ pub fn transaction_element_id(
                 | VariableValue::ListRange(_)
                 | VariableValue::Awaiting => anyhow::bail!("unsupported MySQL key value"),
                 VariableValue::Float(value) => {
-                    anyhow::ensure!(value.is_f64(), "non-finite MySQL key")
+                    anyhow::ensure!(value.is_finite(), "non-finite MySQL key")
                 }
                 _ => {}
             },

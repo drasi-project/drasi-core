@@ -19,7 +19,9 @@ use std::{
 };
 
 /// An error evaluating a query expression or applying a change to a query.
-#[derive(Debug)]
+///
+/// Equality compares the variant and its payload.
+#[derive(Debug, PartialEq)]
 pub enum EvaluationError {
     /// Division or modulo by zero.
     DivideByZero,
@@ -82,8 +84,8 @@ pub enum EvaluationError {
 
 /// A function's evaluation error, with the function's name.
 ///
-/// Equality compares only the error, not the name.
-#[derive(Debug)]
+/// Equality compares the function name and the error.
+#[derive(Debug, PartialEq)]
 pub struct FunctionError {
     /// The name of the function that failed.
     pub function_name: String,
@@ -144,14 +146,10 @@ impl FunctionError {
     }
 }
 
-impl PartialEq for FunctionError {
-    fn eq(&self, other: &Self) -> bool {
-        self.error == other.error
-    }
-}
-
 /// What went wrong in a function evaluation.
-#[derive(Debug)]
+///
+/// Equality compares the variant and its payload.
+#[derive(Debug, PartialEq)]
 pub enum FunctionEvaluationError {
     /// The argument at this index is invalid.
     InvalidArgument(usize),
@@ -177,37 +175,6 @@ pub enum FunctionEvaluationError {
     EvaluationError(Box<EvaluationError>),
 }
 
-impl PartialEq for FunctionEvaluationError {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (
-                FunctionEvaluationError::InvalidArgument(a),
-                FunctionEvaluationError::InvalidArgument(b),
-            ) => a == b,
-            (
-                FunctionEvaluationError::InvalidArgumentCount,
-                FunctionEvaluationError::InvalidArgumentCount,
-            ) => true,
-            (FunctionEvaluationError::IndexError(a), FunctionEvaluationError::IndexError(b)) => {
-                a == b
-            }
-            (FunctionEvaluationError::OverflowError, FunctionEvaluationError::OverflowError) => {
-                true
-            }
-            (
-                FunctionEvaluationError::InvalidFormat { .. },
-                FunctionEvaluationError::InvalidFormat { .. },
-            ) => true,
-            (FunctionEvaluationError::CorruptData, FunctionEvaluationError::CorruptData) => true,
-            (
-                FunctionEvaluationError::InvalidType { .. },
-                FunctionEvaluationError::InvalidType { .. },
-            ) => true,
-            _ => false,
-        }
-    }
-}
-
 impl fmt::Display for FunctionEvaluationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -218,7 +185,9 @@ impl fmt::Display for FunctionEvaluationError {
             FunctionEvaluationError::InvalidFormat { expected } => {
                 write!(f, "Invalid format, expected: {expected}")
             }
-            FunctionEvaluationError::CorruptData => write!(f, "Invalid accumulator"),
+            FunctionEvaluationError::CorruptData => {
+                write!(f, "Corrupt data: stored function state could not be read")
+            }
             FunctionEvaluationError::InvalidType { expected } => {
                 write!(f, "Invalid type, expected: {expected}")
             }
@@ -283,5 +252,39 @@ impl Error for FunctionEvaluationError {
             Self::EvaluationError(error) => Some(error.as_ref()),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EvaluationError, FunctionError, FunctionEvaluationError};
+
+    #[test]
+    fn function_error_equality_compares_name_and_nested_errors() {
+        assert_eq!(
+            FunctionError::corrupt_data("avg"),
+            FunctionError::corrupt_data("avg")
+        );
+        assert_ne!(
+            FunctionError::corrupt_data("avg"),
+            FunctionError::corrupt_data("sum")
+        );
+        let nested = |error| FunctionEvaluationError::EvaluationError(Box::new(error));
+        assert_eq!(
+            nested(EvaluationError::DivideByZero),
+            nested(EvaluationError::DivideByZero)
+        );
+        assert_ne!(
+            nested(EvaluationError::DivideByZero),
+            nested(EvaluationError::OverflowError)
+        );
+    }
+
+    #[test]
+    fn corrupt_data_displays_its_own_text() {
+        assert_eq!(
+            FunctionEvaluationError::CorruptData.to_string(),
+            "Corrupt data: stored function state could not be read"
+        );
     }
 }

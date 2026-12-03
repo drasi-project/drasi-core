@@ -125,7 +125,7 @@ impl Float {
 
     /// Returns whether the value is finite.
     #[inline]
-    pub fn is_f64(&self) -> bool {
+    pub fn is_finite(&self) -> bool {
         self.value.is_finite()
     }
 

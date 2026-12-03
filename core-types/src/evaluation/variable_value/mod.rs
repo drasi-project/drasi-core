@@ -228,7 +228,7 @@ impl VariableValue {
     /// Returns whether the value is a float that fits in an `f64`.
     pub fn is_f64(&self) -> bool {
         match self {
-            VariableValue::Float(n) => n.is_f64(),
+            VariableValue::Float(n) => n.is_finite(),
             _ => false,
         }
     }

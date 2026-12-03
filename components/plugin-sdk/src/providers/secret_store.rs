@@ -62,9 +62,9 @@ impl fmt::Debug for SecretValue {
 /// Returns an invalid-request error for any other name.
 pub fn validate_name(name: &str) -> Result<(), ProviderError> {
     if name.is_empty() || name.len() > MAX_NAME_BYTES || name.chars().any(char::is_control) {
-        return Err(ProviderError::invalid(
-            "secret names are 1..=1024 bytes without control characters",
-        ));
+        return Err(ProviderError::invalid(format!(
+            "secret names are 1..={MAX_NAME_BYTES} bytes without control characters"
+        )));
     }
     Ok(())
 }

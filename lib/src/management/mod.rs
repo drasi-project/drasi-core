@@ -552,9 +552,11 @@ impl crate::DrasiLib {
     }
 
     fn management(&self) -> crate::Result<&Management> {
-        self.management.get().ok_or_else(|| crate::DrasiError::invalid_state(
-                "management is not configured; build the instance with a component factory registry",
-            ))
+        self.management.get().ok_or_else(|| {
+            crate::DrasiError::invalid_state(
+                "the instance is not initialized; its configuration cannot be managed yet",
+            )
+        })
     }
 
     /// Replaces the whole desired configuration with `desired`.

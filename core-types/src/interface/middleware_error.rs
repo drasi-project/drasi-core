@@ -5,7 +5,7 @@ use super::IndexError;
 use thiserror::Error;
 
 /// A source middleware failed to process a change.
-#[derive(Error, Debug)]
+#[derive(Error, Debug, PartialEq)]
 pub enum MiddlewareError {
     /// The change could not be processed.
     #[error("Error processing source change: {0}")]

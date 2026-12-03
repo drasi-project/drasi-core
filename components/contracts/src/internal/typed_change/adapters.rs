@@ -715,7 +715,7 @@ fn query_value_to_json(value: &VariableValue) -> serde_json::Value {
         VariableValue::Null => serde_json::Value::Null,
         VariableValue::Bool(value) => serde_json::Value::Bool(*value),
         VariableValue::Float(value) => {
-            if value.is_f64() {
+            if value.is_finite() {
                 let value = value.to_string();
                 value
                     .parse::<f64>()
