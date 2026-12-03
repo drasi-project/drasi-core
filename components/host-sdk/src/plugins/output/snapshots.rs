@@ -9,6 +9,7 @@
 //! actual [`OutputCatalogue`] when it creates the binding, so a snapshot is
 //! always read from the same graph that constructs the component.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{
     ComponentId, OutputCatalogue, OutputEndpoint, OutputReadError, PortId, Record,
@@ -155,9 +156,8 @@ impl OutputSnapshotsBinding {
 
     pub(crate) fn activate(&self) -> anyhow::Result<()> {
         self.ensure_quiesced()?;
-        let runtime = tokio::runtime::Handle::try_current().map_err(|error| {
-            anyhow::anyhow!("output snapshots need the owning host runtime: {error}")
-        })?;
+        let runtime = tokio::runtime::Handle::try_current()
+            .context("output snapshots need the owning host runtime")?;
         let mut epoch = self.state.epoch.lock_checked("output-snapshot lifecycle")?;
         anyhow::ensure!(!epoch.active, "output snapshots are already active");
         epoch.cancelled = CancellationToken::new();

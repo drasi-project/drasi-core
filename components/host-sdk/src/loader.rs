@@ -18,6 +18,7 @@
 //! ([`PLUGIN_ABI_VERSION`], [`crate::plugins::PluginLibrary`]).
 //! Any other library fails with an "unsupported plugin ABI" error.
 
+use anyhow::Context as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -97,9 +98,9 @@ impl PluginLoader {
                 );
                 return Ok(batch);
             }
-            std::fs::read_dir(&self.config.plugin_dir).map_err(|error| {
-                anyhow::anyhow!(
-                    "Cannot read plugin directory {}: {error}",
+            std::fs::read_dir(&self.config.plugin_dir).with_context(|| {
+                format!(
+                    "Cannot read plugin directory {}",
                     self.config.plugin_dir.display()
                 )
             })?;
@@ -154,8 +155,7 @@ pub fn load_plugin_from_path(path: &Path) -> Result<LoadedPlugin, crate::HostErr
         // SAFETY: loading runs the library's initializers; plugin libraries are trusted
         // in-process code, pinned for the process lifetime.
         let library = Arc::new(unsafe {
-            Library::new(path)
-                .map_err(|error| anyhow::anyhow!("Failed to load {}: {error}", path.display()))?
+            Library::new(path).with_context(|| format!("Failed to load {}", path.display()))?
         });
         match crate::plugins::try_load_library(library)? {
             Some(plugin) => Ok(LoadedPlugin {

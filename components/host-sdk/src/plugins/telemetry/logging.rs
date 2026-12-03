@@ -5,6 +5,7 @@
 //! writes through its `log` facade reach this process's logger, and
 //! [`set_max_log_level`] changes every loaded library's level after load.
 
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::__host::transport::take_status;
@@ -37,12 +38,11 @@ pub(crate) fn install(entry: abi::logging::InstallFn) -> anyhow::Result<()> {
     };
     // SAFETY: the callback table was validated when it was bound and its context stays retained
     // until release; the call follows the callback's ABI contract.
-    unsafe { take_status(entry(&table.0, &mut plugin)) }
-        .map_err(|failure| anyhow::anyhow!("logging extension refused: {failure}"))?;
+    unsafe { take_status(entry(&table.0, &mut plugin)) }.context("logging extension refused")?;
     plugin
         .header
         .validate::<abi::logging::PluginLogger>()
-        .map_err(|error| anyhow::anyhow!("invalid plugin logger table: {error}"))?;
+        .context("invalid plugin logger table")?;
     if let Some(setter) = plugin.set_max_level {
         libraries.push(setter);
     }

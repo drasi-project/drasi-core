@@ -8,6 +8,7 @@
 pub(crate) mod tests;
 
 use super::providers::{classify, failure_reason, retryable, ProviderProxy, LOG_TARGET};
+use anyhow::Context as _;
 use drasi_contracts::sync::MutexExt;
 use drasi_lib::graph::{ResourceHandle, ResourceRole};
 use drasi_plugin_abi::{self as abi, identity::HostCredentials};
@@ -157,9 +158,8 @@ impl CredentialBinding {
 
     /// Open the window on the current (host) runtime.
     pub(crate) fn activate(&self) -> anyhow::Result<()> {
-        let runtime = tokio::runtime::Handle::try_current().map_err(|error| {
-            anyhow::anyhow!("credentials need the owning host runtime: {error}")
-        })?;
+        let runtime = tokio::runtime::Handle::try_current()
+            .context("credentials need the owning host runtime")?;
         let mut fence = self.state.fence.lock_recover();
         if !fence.active {
             fence.cancelled = tokio_util::sync::CancellationToken::new();

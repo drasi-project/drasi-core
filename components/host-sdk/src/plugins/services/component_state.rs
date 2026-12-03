@@ -12,6 +12,7 @@ use std::{
     },
 };
 
+use anyhow::Context as _;
 use drasi_lib::graph::{ComponentState, ComponentStateError, StateMutation};
 use drasi_plugin_abi as abi;
 use drasi_plugin_sdk::{
@@ -44,7 +45,7 @@ impl ComponentStateBinding {
                 active: AtomicBool::new(true),
                 outstanding: AtomicUsize::new(0),
                 runtime: tokio::runtime::Handle::try_current()
-                    .map_err(|error| anyhow::anyhow!("component state needs a runtime: {error}"))?,
+                    .context("component state needs a runtime")?,
             }),
         })
     }
