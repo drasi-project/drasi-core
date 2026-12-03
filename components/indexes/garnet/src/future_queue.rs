@@ -40,7 +40,7 @@ pub struct GarnetFutureQueue {
 }
 
 impl GarnetFutureQueue {
-    /// Create a new GarnetFutureQueue from a shared connection.
+    /// Creates a new GarnetFutureQueue from a shared connection.
     pub fn new(
         scope: &StorageScope,
         component_id: &ComponentId,

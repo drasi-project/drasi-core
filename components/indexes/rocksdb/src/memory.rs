@@ -80,7 +80,7 @@ pub struct RocksDbMemoryBudget {
 }
 
 impl RocksDbMemoryBudget {
-    /// Create a budget from one combined capacity using the default policy.
+    /// Creates a budget from one combined capacity using the default policy.
     ///
     /// Half of the capacity is available to memtables. Memtable reservations
     /// are charged to the same cache, so the two capacities are not additive.
@@ -94,7 +94,7 @@ impl RocksDbMemoryBudget {
         )
     }
 
-    /// Create a coherent cache and write-buffer budget.
+    /// Creates a coherent cache and write-buffer budget.
     pub fn new(
         block_cache_capacity_bytes: usize,
         write_buffer_budget_bytes: usize,

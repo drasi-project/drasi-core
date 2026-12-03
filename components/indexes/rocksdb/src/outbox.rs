@@ -41,7 +41,7 @@ pub(crate) fn outbox_cf_descriptor(options: &crate::RocksIndexOptions) -> Column
     crate::sizing::descriptor(OUTBOX_CF, opts, options)
 }
 
-/// Build the outbox key: `{storage_key}\x00{sequence_be_bytes}`.
+/// Builds the outbox key: `{storage_key}\x00{sequence_be_bytes}`.
 ///
 /// The null separator ensures correct prefix scanning even with variable-length query IDs.
 fn make_key(storage_key: &str, sequence: u64) -> Vec<u8> {
@@ -52,7 +52,7 @@ fn make_key(storage_key: &str, sequence: u64) -> Vec<u8> {
     key
 }
 
-/// Extract the sequence number from an outbox key.
+/// Extracts the sequence number from an outbox key.
 fn sequence_from_key(key: &[u8], prefix_len: usize) -> Option<u64> {
     if key.len() < prefix_len + 8 {
         return None;
@@ -61,7 +61,7 @@ fn sequence_from_key(key: &[u8], prefix_len: usize) -> Option<u64> {
     Some(u64::from_be_bytes(seq_bytes))
 }
 
-/// Build the prefix for scanning all entries of a query: `{storage_key}\x00`.
+/// Builds the prefix for scanning all entries of a query: `{storage_key}\x00`.
 fn make_prefix(storage_key: &str) -> Vec<u8> {
     let mut prefix = Vec::with_capacity(storage_key.len() + 1);
     prefix.extend_from_slice(storage_key.as_bytes());

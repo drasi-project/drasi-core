@@ -39,14 +39,17 @@ use crate::{RocksDbSessionState, RocksIndexOptions};
 
 mod archive_index;
 
-/// RocksDB element index store
+/// RocksDB element index store.
 ///
-/// Column Families
-///     - elements [hash128(source_id, element_id)] -> StoredElement
-///     - slots    [hash128(source_id, element_id)] -> Slot BitSet
-///     - inbound  [hash128(in_source_id, in_element_id) + slot{u16} + hash128(source_id, element_id)] -> null       {18 byte prefix}
-///     - outbound [hash128(out_source_id, out_element_id) + slot{u16} + hash128(source_id, element_id)] -> null     {18 byte prefix}
-///     - partial  [hash128(join_label, field_value, node_label, property) + len(source_id) + source_id + element_id] -> null {16 byte prefix}
+/// Column families:
+///
+/// ```text
+/// - elements [hash128(source_id, element_id)] -> StoredElement
+/// - slots    [hash128(source_id, element_id)] -> Slot BitSet
+/// - inbound  [hash128(in_source_id, in_element_id) + slot{u16} + hash128(source_id, element_id)] -> null       {18 byte prefix}
+/// - outbound [hash128(out_source_id, out_element_id) + slot{u16} + hash128(source_id, element_id)] -> null     {18 byte prefix}
+/// - partial  [hash128(join_label, field_value, node_label, property) + len(source_id) + source_id + element_id] -> null {16 byte prefix}
+/// ```
 pub struct RocksDbElementIndex {
     context: Arc<Context>,
 }
@@ -64,7 +67,7 @@ const INBOUND_CF: &str = "inbound";
 const OUTBOUND_CF: &str = "outbound";
 const PARTIAL_CF: &str = "partial";
 impl RocksDbElementIndex {
-    /// Create a new RocksDbElementIndex from a shared database handle.
+    /// Creates a new RocksDbElementIndex from a shared database handle.
     ///
     /// The database must already have the required column families created.
     /// Use `open_unified_db()` to open a database with all required CFs.
@@ -370,7 +373,7 @@ pub(crate) fn get_elements_cf_options(block_cache: &Cache) -> Options {
     crate::point_lookup::point_lookup_cf_options(block_cache)
 }
 
-/// Collect all column family descriptors needed by the element index.
+/// Collects all column family descriptors needed by the element index.
 pub(crate) fn element_cf_descriptors(
     options: &RocksIndexOptions,
 ) -> Vec<rocksdb::ColumnFamilyDescriptor> {

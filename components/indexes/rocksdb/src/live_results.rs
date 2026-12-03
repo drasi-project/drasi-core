@@ -43,7 +43,7 @@ pub(crate) fn live_results_cf_descriptor(
     crate::sizing::descriptor(LIVE_RESULTS_CF, opts, options)
 }
 
-/// Build the live results key: `{query_id}\x00{row_signature_be_bytes}`.
+/// Builds the live results key: `{query_id}\x00{row_signature_be_bytes}`.
 fn make_key(query_id: &ComponentId, row_signature: u64) -> Vec<u8> {
     let mut key = Vec::with_capacity(query_id.as_str().len() + 1 + 8);
     key.extend_from_slice(query_id.as_str().as_bytes());
@@ -52,7 +52,7 @@ fn make_key(query_id: &ComponentId, row_signature: u64) -> Vec<u8> {
     key
 }
 
-/// Extract the row signature from a live results key.
+/// Extracts the row signature from a live results key.
 fn signature_from_key(key: &[u8], prefix_len: usize) -> Option<u64> {
     if key.len() < prefix_len + 8 {
         return None;
@@ -61,7 +61,7 @@ fn signature_from_key(key: &[u8], prefix_len: usize) -> Option<u64> {
     Some(u64::from_be_bytes(sig_bytes))
 }
 
-/// Build the prefix for scanning all entries of a query: `{query_id}\x00`.
+/// Builds the prefix for scanning all entries of a query: `{query_id}\x00`.
 fn make_prefix(query_id: &ComponentId) -> Vec<u8> {
     let mut prefix = Vec::with_capacity(query_id.as_str().len() + 1);
     prefix.extend_from_slice(query_id.as_str().as_bytes());

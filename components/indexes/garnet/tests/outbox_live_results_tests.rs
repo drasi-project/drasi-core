@@ -49,14 +49,14 @@ async fn shared_redis() -> &'static RedisGuard {
         .await
 }
 
-/// Get a Redis connection from the shared container.
+/// Returns a Redis connection from the shared container.
 async fn get_connection() -> redis::aio::MultiplexedConnection {
     let guard = shared_redis().await;
     let client = redis::Client::open(guard.url()).unwrap();
     client.get_multiplexed_async_connection().await.unwrap()
 }
 
-/// Generate a unique query ID to avoid test interference.
+/// Generates a unique query ID to avoid test interference.
 fn unique_query_id() -> drasi_core::ComponentId {
     drasi_core::ComponentId::generate()
 }

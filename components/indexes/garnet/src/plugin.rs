@@ -12,23 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Garnet/Redis Index Backend Plugin
+//! The Garnet/Redis index backend.
 //!
-//! This module provides the `GarnetIndexProvider` which implements the
-//! `IndexBackendPlugin` trait for Redis/Garnet-based distributed storage.
-//!
-//! # Example
-//!
-//! ```ignore
-//! use drasi_index_garnet::GarnetIndexProvider;
-//! use drasi_lib::DrasiLib;
-//! use std::sync::Arc;
-//!
-//! let provider = GarnetIndexProvider::new("redis://localhost:6379", None, true);
-//! let drasi = DrasiLib::builder()
-//!     .with_index_provider("redis", Arc::new(provider))
-//!     .build()?;
-//! ```
+//! [`GarnetIndexProvider`] implements Drasi Core's `IndexBackendPlugin` for
+//! Redis/Garnet-based distributed storage. A DrasiLib instance registers the
+//! graph-scoped [`crate::provider::GarnetGraphIndexProvider`] instead (see
+//! the crate documentation).
 
 use async_trait::async_trait;
 use drasi_core::interface::{CreatedIndexes, IndexBackendPlugin, IndexError, IndexSet};
@@ -77,7 +66,7 @@ pub struct GarnetIndexProvider {
 }
 
 impl GarnetIndexProvider {
-    /// Create a new Garnet/Redis index provider.
+    /// Creates a new Garnet/Redis index provider.
     ///
     /// # Arguments
     ///
@@ -87,7 +76,9 @@ impl GarnetIndexProvider {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```
+    /// use drasi_index_garnet::GarnetIndexProvider;
+    ///
     /// // Without caching
     /// let provider = GarnetIndexProvider::new("redis://localhost:6379", None, true);
     ///
@@ -106,22 +97,22 @@ impl GarnetIndexProvider {
         }
     }
 
-    /// Get the configured connection string.
+    /// Returns the configured connection string.
     pub fn connection_string(&self) -> &str {
         &self.connection_string
     }
 
-    /// Get the configured cache size.
+    /// Returns the configured cache size.
     pub fn cache_size(&self) -> Option<usize> {
         self.cache_size
     }
 
-    /// Check if archive is enabled.
+    /// Checks if archive is enabled.
     pub fn is_archive_enabled(&self) -> bool {
         self.enable_archive
     }
 
-    /// Create indexes under a storage scope while binding output to a logical query.
+    /// Creates indexes under a storage scope while binding output to a logical query.
     ///
     /// The primary query keeps the scope's existing output keys. Other output
     /// identities are isolated within that scope's Redis Cluster hash tag.

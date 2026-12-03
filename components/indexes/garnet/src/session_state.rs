@@ -220,7 +220,7 @@ impl WriteBuffer {
         }
     }
 
-    /// Check if a member is in the buffer's added set.
+    /// Checks if a member is in the buffer's added set.
     /// Returns `Found(true)` if added, `Found(false)` if removed or key deleted,
     /// `NotInBuffer` if the buffer has no info.
     pub(crate) fn set_is_member(&self, key: &str, member: &[u8]) -> BufferReadResult<bool> {
@@ -243,7 +243,7 @@ impl WriteBuffer {
         }
     }
 
-    /// Get set deltas for merging with Redis results.
+    /// Returns set deltas for merging with Redis results.
     /// Returns `None` if the key is not tracked as a set in the buffer.
     pub(crate) fn set_get_deltas(&self, key: &str) -> BufferReadResult<SetDeltas> {
         match self.keys.get(key) {
@@ -303,7 +303,7 @@ impl WriteBuffer {
         }
     }
 
-    /// Get sorted set deltas for merging with Redis results.
+    /// Returns sorted set deltas for merging with Redis results.
     pub(crate) fn zset_get_deltas(&self, key: &str) -> BufferReadResult<SortedSetDeltas> {
         match self.keys.get(key) {
             Some(KeyState::SortedSet { added, removed }) => {
@@ -325,7 +325,7 @@ impl WriteBuffer {
         self.keys.insert(key, KeyState::Deleted);
     }
 
-    /// Drain the buffer into a Redis pipeline for atomic execution.
+    /// Drains the buffer into a Redis pipeline for atomic execution.
     ///
     /// For keys that went through `Deleted` → new state within a single session,
     /// the `Deleted` variant was overwritten by the subsequent write. We track
@@ -442,12 +442,12 @@ pub(crate) struct SessionInner {
 }
 
 impl SessionInner {
-    /// Get a reference to the active buffer, if any.
+    /// Returns a reference to the active buffer, if any.
     pub(crate) fn as_ref(&self) -> Option<&WriteBuffer> {
         self.buffer.as_ref()
     }
 
-    /// Get a mutable reference to the active buffer, if any.
+    /// Returns a mutable reference to the active buffer, if any.
     ///
     /// Callers mutate the buffer's contents (via its methods), but cannot
     /// replace or take the buffer itself — preserving the `depth`/`buffer`
@@ -521,7 +521,7 @@ impl GarnetSessionState {
         Ok(())
     }
 
-    /// Commit the session-scoped transaction, or decrement nesting depth.
+    /// Commits the session-scoped transaction, or decrements the nesting depth.
     ///
     /// - If depth > 1, decrements depth (nested no-op).
     /// - If depth == 1, takes the buffer, drains it into an atomic Redis
@@ -611,7 +611,7 @@ impl GarnetSessionState {
             .map_err(|e| IndexError::other(PoisonError(e.to_string())))
     }
 
-    /// Run `f` against the active session buffer.
+    /// Runs `f` against the active session buffer.
     ///
     /// Returns `Ok(Some(r))` when a session is active, `Ok(None)` when it is not.
     /// Callers fall back to a direct Redis write on `None`.

@@ -115,7 +115,7 @@ impl RocksDbSessionState {
         }
     }
 
-    /// Write options for standalone writes outside the session transaction.
+    /// Writes options for standalone writes outside the session transaction.
     pub(crate) fn write_options(&self) -> rocksdb::WriteOptions {
         crate::RocksIndexOptions::write_options(self.sync)
     }
@@ -161,7 +161,7 @@ impl RocksDbSessionState {
         Ok(())
     }
 
-    /// Commit the session-scoped transaction, or decrement nesting depth.
+    /// Commits the session-scoped transaction, or decrements the nesting depth.
     ///
     /// - If depth > 1, decrements depth (nested no-op).
     /// - If depth == 1, takes ownership of the real transaction and commits it.
@@ -264,7 +264,7 @@ impl RocksDbSessionState {
         Ok(())
     }
 
-    /// Execute `f` against the active session transaction.
+    /// Executes `f` against the active session transaction.
     /// Returns an error if no session is active.
     pub(crate) fn with_txn<R>(
         &self,

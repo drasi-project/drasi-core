@@ -113,7 +113,7 @@ fn arena_block_size_for(write_buffer_size: usize) -> usize {
     (write_buffer_size / 64).clamp(64 * 1024, 1024 * 1024)
 }
 
-/// Apply the per-CF write-buffer and arena sizing to `opts` for the column
+/// Applies the per-CF write-buffer and arena sizing to `opts` for the column
 /// family named `cf_name`, then return `opts`.
 ///
 /// Use this wherever a column family's options are materialized, both the
@@ -130,7 +130,7 @@ pub(crate) fn sized(cf_name: &str, mut opts: Options, index_opts: &RocksIndexOpt
     opts
 }
 
-/// Build a [`ColumnFamilyDescriptor`] for `cf_name` from base options with
+/// Builds a [`ColumnFamilyDescriptor`] for `cf_name` from base options with
 /// the sizing policy applied.
 pub(crate) fn descriptor(
     cf_name: &str,

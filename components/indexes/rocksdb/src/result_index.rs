@@ -38,11 +38,14 @@ use tokio::task;
 use crate::storage_models::{StoredValueAccumulator, StoredValueAccumulatorContainer};
 use crate::{RocksDbSessionState, RocksIndexOptions};
 
-/// RocksDB accumulator index store
+/// RocksDB accumulator index store.
 ///
-/// Column Families
-///     - values [set_id] -> ValueAccumulator
-///     - sorted-sets [set_id + value] -> count {8 byte prefix (set_id)}
+/// Column families:
+///
+/// ```text
+/// - values [set_id] -> ValueAccumulator
+/// - sorted-sets [set_id + value] -> count {8 byte prefix (set_id)}
+/// ```
 pub struct RocksDbResultIndex {
     db: Arc<IndexDb>,
     session_state: Arc<RocksDbSessionState>,
@@ -55,7 +58,7 @@ const SETS_CF: &str = "sorted-sets";
 const METADATA_CF: &str = "metadata";
 
 impl RocksDbResultIndex {
-    /// Create a new RocksDbResultIndex from a shared database handle.
+    /// Creates a new RocksDbResultIndex from a shared database handle.
     ///
     /// The database must already have the required column families created.
     /// Use `open_unified_db()` to open a database with all required CFs.
@@ -374,7 +377,7 @@ pub(crate) fn get_metadata_cf_options(block_cache: &Cache) -> Options {
     crate::point_lookup::point_lookup_cf_options(block_cache)
 }
 
-/// Collect all column family descriptors needed by the result index.
+/// Collects all column family descriptors needed by the result index.
 pub(crate) fn result_cf_descriptors(
     options: &crate::RocksIndexOptions,
 ) -> Vec<rocksdb::ColumnFamilyDescriptor> {

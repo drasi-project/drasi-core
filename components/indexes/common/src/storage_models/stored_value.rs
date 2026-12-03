@@ -114,7 +114,7 @@ pub enum StoredValue {
     #[prost(message, tag = "7")]
     LocalDateTime(StoredDateTime),
 
-    /// Stores DateTime<FixedOffset> as an instant plus UTC offset seconds
+    /// Stores `DateTime<FixedOffset>` as an instant plus UTC offset seconds
     #[prost(message, tag = "8")]
     ZonedDateTime(StoredZonedDateTime),
 

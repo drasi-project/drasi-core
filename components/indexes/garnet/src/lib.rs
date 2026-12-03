@@ -12,21 +12,32 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Garnet/Redis Index Backend for Drasi
+//! Garnet/Redis index provider for Drasi queries (`drasi.garnet/indexes`).
 //!
-//! This crate provides a distributed storage backend for Drasi queries using Redis/Garnet.
+//! The crate stores a query's element, result and future indexes, its
+//! checkpoints, outbox and live result rows in a Garnet or Redis server. The
+//! graph-scoped provider is [`provider::GarnetGraphIndexProvider`]; its
+//! static-only provider plugin is [`provider::plugin`] (index providers are
+//! never loaded dynamically). A commit's writes share one session buffer and
+//! one `MULTI`/`EXEC`. The provider declares no storage durability until
+//! [`provider::GarnetGraphIndexProvider::with_durability`] states what the
+//! server's persistence guarantees, so persistent queries refuse it until
+//! then.
 //!
 //! # Usage
 //!
+//! Not compiled here, because this crate does not depend on `drasi-lib`:
+//!
 //! ```ignore
-//! use drasi_index_garnet::GarnetIndexProvider;
+//! use drasi_index_garnet::provider::GarnetGraphIndexProvider;
 //! use drasi_lib::DrasiLib;
 //! use std::sync::Arc;
 //!
-//! let provider = GarnetIndexProvider::new("redis://localhost:6379", None, true);
+//! let provider = GarnetGraphIndexProvider::new("redis://localhost:6379", false);
 //! let drasi = DrasiLib::builder()
-//!     .with_index_provider("redis", Arc::new(provider))
-//!     .build()?;
+//!     .with_index_provider("garnet", Arc::new(provider))
+//!     .build()
+//!     .await?;
 //! ```
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.

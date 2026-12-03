@@ -46,7 +46,7 @@ pub struct GarnetGraphIndexProvider {
 }
 
 impl GarnetGraphIndexProvider {
-    /// A provider that declares no storage durability: the server's
+    /// Creates a provider that declares no storage durability: the server's
     /// persistence is not visible to it, so persistent queries refuse it
     /// until [`Self::with_durability`] declares what the server guarantees.
     pub fn new(connection_string: impl Into<String>, enable_archive: bool) -> Self {
@@ -57,7 +57,7 @@ impl GarnetGraphIndexProvider {
         }
     }
 
-    /// Declare the failures committed data survives, as the Redis or Garnet
+    /// Declares the failures committed data survives, as the Redis or Garnet
     /// server's persistence and eviction configuration guarantees them.
     pub fn with_durability(mut self, durability: StorageDurability) -> Self {
         self.durability = durability;

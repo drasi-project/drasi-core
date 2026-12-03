@@ -12,24 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! RocksDB Index Backend Plugin
+//! The RocksDB index backend.
 //!
-//! This module provides the `RocksDbIndexProvider` which implements the
-//! `IndexBackendPlugin` trait for RocksDB-based persistent storage.
-//!
-//! # Example
-//!
-//! ```ignore
-//! use drasi_index_rocksdb::RocksDbIndexProvider;
-//! use drasi_lib::DrasiLib;
-//! use std::sync::Arc;
-//!
-//! let provider = RocksDbIndexProvider::new("/data/drasi", true, false)
-//!     .with_memory_budget_bytes(512 << 20)?;
-//! let drasi = DrasiLib::builder()
-//!     .with_index_provider("rocksdb", Arc::new(provider))
-//!     .build()?;
-//! ```
+//! [`RocksDbIndexProvider`] implements Drasi Core's `IndexBackendPlugin` for
+//! RocksDB-based persistent storage. A DrasiLib instance registers the
+//! graph-scoped [`crate::provider::RocksDbGraphIndexProvider`] instead (see
+//! the crate documentation).
 
 use crate::IndexDb;
 use async_trait::async_trait;
@@ -65,7 +53,7 @@ pub(crate) fn storage_directory(base: &Path, identifier: &str) -> PathBuf {
     }
 }
 
-/// Open a unified RocksDB database with all column families needed for a query.
+/// Opens a unified RocksDB database with all column families needed for a query.
 ///
 /// This creates a single `IndexDb` instance containing all
 /// column families for element index, result index, and future queue.
@@ -185,7 +173,7 @@ pub struct RocksDbIndexProvider {
 }
 
 impl RocksDbIndexProvider {
-    /// Create a new RocksDB index provider.
+    /// Creates a new RocksDB index provider.
     ///
     /// # Arguments
     ///
@@ -195,8 +183,11 @@ impl RocksDbIndexProvider {
     ///
     /// # Example
     ///
-    /// ```ignore
+    /// ```
+    /// use drasi_index_rocksdb::RocksDbIndexProvider;
+    ///
     /// let provider = RocksDbIndexProvider::new("/data/drasi", true, false);
+    /// assert!(provider.is_archive_enabled());
     /// ```
     pub fn new<P: Into<PathBuf>>(path: P, enable_archive: bool, direct_io: bool) -> Self {
         Self {
@@ -207,7 +198,7 @@ impl RocksDbIndexProvider {
         }
     }
 
-    /// Set the provider-wide combined memory budget using the standard policy.
+    /// Sets the provider-wide combined memory budget using the standard policy.
     ///
     /// Half of the capacity is available to memtables. Memtable reservations
     /// are charged to the same cache, so the two capacities are not additive.
@@ -237,17 +228,17 @@ impl RocksDbIndexProvider {
         &self.memory_budget
     }
 
-    /// Get the configured path.
+    /// Returns the configured path.
     pub fn path(&self) -> &PathBuf {
         &self.path
     }
 
-    /// Check if archive is enabled.
+    /// Checks if archive is enabled.
     pub fn is_archive_enabled(&self) -> bool {
         self.enable_archive
     }
 
-    /// Check if direct I/O is enabled.
+    /// Checks if direct I/O is enabled.
     pub fn is_direct_io_enabled(&self) -> bool {
         self.direct_io
     }

@@ -33,9 +33,12 @@ use crate::{RocksDbSessionState, RocksIndexOptions};
 
 /// RocksDB future queue
 ///
-/// Column Families
-///     - fqueue [due_time + hash(future_element_ref)] -> future_element_ref {8 byte prefix (due_time)}
-///     - findex [(position_in_query + group_signature) + hash(future_element_ref)] -> due_time {12 byte prefix (position_in_query(4) + group_signature(8))}
+/// Column families:
+///
+/// ```text
+/// - fqueue [due_time + hash(future_element_ref)] -> future_element_ref {8 byte prefix (due_time)}
+/// - findex [(position_in_query + group_signature) + hash(future_element_ref)] -> due_time {12 byte prefix (position_in_query(4) + group_signature(8))}
+/// ```
 pub struct RocksDbFutureQueue {
     db: Arc<IndexDb>,
     session_state: Arc<RocksDbSessionState>,
@@ -47,7 +50,7 @@ const QUEUE_CF: &str = "fqueue";
 const INDEX_CF: &str = "findex";
 
 impl RocksDbFutureQueue {
-    /// Create a new RocksDbFutureQueue from a shared database handle.
+    /// Creates a new RocksDbFutureQueue from a shared database handle.
     ///
     /// The database must already have the required column families created.
     /// Use `open_unified_db()` to open a database with all required CFs.
@@ -335,7 +338,7 @@ pub(crate) fn get_findex_cf_options(block_cache: &Cache) -> Options {
     opts
 }
 
-/// Collect all column family descriptors needed by the future queue.
+/// Collects all column family descriptors needed by the future queue.
 pub(crate) fn future_queue_cf_descriptors(
     options: &crate::RocksIndexOptions,
 ) -> Vec<rocksdb::ColumnFamilyDescriptor> {

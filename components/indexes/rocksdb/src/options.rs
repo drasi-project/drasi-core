@@ -25,7 +25,7 @@ pub struct RocksIndexOptions {
 }
 
 impl RocksIndexOptions {
-    /// Create options with the memory resources used to open and maintain the index.
+    /// Creates options with the memory resources used to open and maintain the index.
     ///
     /// Per-column-family write-buffer sizes are computed once from the shared
     /// manager's budget when `new` is called. They remain fixed for the
@@ -46,31 +46,34 @@ impl RocksIndexOptions {
         }
     }
 
-    /// Whether historical element versions are retained.
+    /// Returns whether historical element versions are retained.
     pub fn archive_enabled(&self) -> bool {
         self.archive_enabled
     }
 
-    /// Whether RocksDB uses direct I/O.
+    /// Returns whether RocksDB uses direct I/O.
     pub fn direct_io(&self) -> bool {
         self.direct_io
     }
 
-    /// Memory resources shared by the query databases opened with these options.
+    /// Returns the memory resources shared by the query databases opened with
+    /// these options.
     pub fn memory_budget(&self) -> &RocksDbMemoryBudget {
         &self.memory_budget
     }
 
-    /// Sync the write-ahead log before a computation commit or standalone
-    /// write returns, so acknowledged data survives an operating-system crash
-    /// or power loss (assuming the device honours sync requests). Computation
-    /// providers opened with this option declare power-loss durability.
+    /// Sets whether the write-ahead log is synced before a graph commit or
+    /// standalone write returns, so acknowledged data survives an
+    /// operating-system crash or power loss (assuming the device honours sync
+    /// requests). Graph providers opened with this option declare power-loss
+    /// durability.
     pub fn with_sync_writes(mut self, sync_writes: bool) -> Self {
         self.sync_writes = sync_writes;
         self
     }
 
-    /// Whether computation commits and standalone writes sync the write-ahead log.
+    /// Returns whether graph commits and standalone writes sync the write-ahead
+    /// log.
     pub fn sync_writes(&self) -> bool {
         self.sync_writes
     }

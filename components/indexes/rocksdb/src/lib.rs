@@ -12,9 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! RocksDB Index Backend for Drasi
+//! RocksDB index provider for Drasi queries (`drasi.rocksdb/indexes`).
 //!
-//! This crate provides a persistent storage backend for Drasi queries using RocksDB.
+//! The crate stores a query's element, result and future indexes, its
+//! checkpoints, outbox and live result rows in RocksDB on local disk. The
+//! graph-scoped provider is [`provider::RocksDbGraphIndexProvider`]; its
+//! static-only provider plugin is [`provider::plugin`] (index providers are
+//! never loaded dynamically). Writes of one commit go through one RocksDB
+//! transaction; with synced writes ([`RocksIndexOptions::with_sync_writes`])
+//! committed data survives power loss, otherwise a process restart.
+//!
 //! Index clearing deletes data within the active transaction (or a standalone
 //! atomic write batch), preserving column families and their configured options.
 //! It does not drop/recreate schema or bypass rollback.
@@ -30,16 +37,24 @@
 //!
 //! # Usage
 //!
+//! Not compiled here, because this crate does not depend on `drasi-lib`:
+//!
 //! ```ignore
-//! use drasi_index_rocksdb::RocksDbIndexProvider;
+//! use drasi_index_rocksdb::{
+//!     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
+//! };
 //! use drasi_lib::DrasiLib;
 //! use std::sync::Arc;
 //!
-//! let provider = RocksDbIndexProvider::new("/data/drasi", true, false)
-//!     .with_memory_budget_bytes(512 << 20)?;
+//! let budget = RocksDbMemoryBudget::from_total_budget_bytes(512 << 20)?;
+//! let provider = RocksDbGraphIndexProvider::new(
+//!     "/data/drasi",
+//!     RocksIndexOptions::new(false, false, budget),
+//! );
 //! let drasi = DrasiLib::builder()
 //!     .with_index_provider("rocksdb", Arc::new(provider))
-//!     .build()?;
+//!     .build()
+//!     .await?;
 //! ```
 #![warn(unreachable_pub)]
 // No panics in library code (see the root AGENTS.md); test code is exempt.
@@ -90,7 +105,7 @@ pub(crate) fn column_family<'a>(
 /// do not carry it back to an optimistic DB.
 pub(crate) const WRITE_BUFFER_HISTORY_BYTES: usize = 1024 * 1024;
 
-/// Apply the explicit flushed-memtable history bound to a set of options.
+/// Applies the explicit flushed-memtable history bound to a set of options.
 pub(crate) fn bound_write_buffer_history(opts: &mut rocksdb::Options) {
     opts.set_max_write_buffer_size_to_maintain(WRITE_BUFFER_HISTORY_BYTES as i64);
 }

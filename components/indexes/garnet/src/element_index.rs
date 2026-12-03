@@ -42,13 +42,16 @@ use redis::{aio::MultiplexedConnection, AsyncCommands, ToRedisArgs};
 
 mod archive_index;
 
-/// Redis element index store
+/// Redis element index store.
 ///
 /// Redis key structure (hash-tagged for cluster compatibility):
+///
+/// ```text
 /// ei:{<storage_key>}:{source_id}:{element_id} -> StoredElement              # Element
 /// ei:{<storage_key>}:$in:{source_id}:{element_id}:{slot} -> [element_ref]   # Inverted index to inbound elements
 /// ei:{<storage_key>}:$out:{source_id}:{element_id}:{slot} -> [element_ref]  # Inverted index to outbound elements
 /// ei:{<storage_key>}:$partial:{join_label}:{field_value}:{node_label}:{property} -> [element_ref] # Partial join index to track source joins
+/// ```
 #[allow(clippy::type_complexity)]
 pub struct GarnetElementIndex {
     storage_key: Arc<str>,
@@ -60,7 +63,7 @@ pub struct GarnetElementIndex {
 }
 
 impl GarnetElementIndex {
-    /// Create a new GarnetElementIndex from a shared connection.
+    /// Creates a new GarnetElementIndex from a shared connection.
     pub fn new(
         scope: &StorageScope,
         component_id: &ComponentId,
@@ -196,7 +199,7 @@ impl GarnetElementIndex {
         Ok(true)
     }
 
-    /// Get all members of a set, merging buffer deltas with Redis.
+    /// Returns all members of a set, merging buffer deltas with Redis.
     ///
     /// Safety: Same as buffered_sadd — lock drop around async read is safe due to
     /// ContinuousQuery::change_lock serialization.
@@ -256,7 +259,7 @@ impl GarnetElementIndex {
         }
     }
 
-    /// Get all members of a set as StoredElementReference, merging buffer deltas with Redis.
+    /// Returns all members of a set as StoredElementReference, merging buffer deltas with Redis.
     async fn buffered_smembers_refs(
         &self,
         key: &str,
@@ -657,7 +660,7 @@ impl GarnetElementIndex {
         self.get_element_from_committed(element_key).await
     }
 
-    /// Read an element directly from Redis, bypassing the session buffer.
+    /// Reads an element directly from Redis, bypassing the session buffer.
     ///
     /// Used by `update_source_joins` to get the OLD element state for diff
     /// comparison. The new element was already written to the buffer, so

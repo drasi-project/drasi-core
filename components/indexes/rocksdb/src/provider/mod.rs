@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Explicit computation resources, separate from the ordinary index plugin.
+//! The graph-scoped RocksDB index provider and its static-only provider
+//! plugin, separate from the [`crate::RocksDbIndexProvider`] index backend.
 //! Graph and component ownership use separate typed storage scopes. Output
-//! staging requires this bundle's active session.
-//! Bootstrap checkpoint clearing preserves committed output heads and generations.
+//! staging requires this bundle's active session. Bootstrap checkpoint
+//! clearing preserves committed output heads and generations.
 
 mod checkpoint;
 mod factory;

@@ -48,7 +48,7 @@ pub struct GarnetResultIndex {
 }
 
 impl GarnetResultIndex {
-    /// Create a new GarnetResultIndex from a shared connection.
+    /// Creates a new GarnetResultIndex from a shared connection.
     pub fn new(
         scope: &StorageScope,
         component_id: &ComponentId,
