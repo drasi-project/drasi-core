@@ -368,7 +368,7 @@ mod persistence_tests {
 mod runtime_tests {
     use super::super::runtime::*;
     use super::super::schema::*;
-    use crate::channels::ComponentStatus;
+    use crate::component_events::ComponentStatus;
     use std::collections::HashMap;
 
     #[test]
@@ -972,7 +972,7 @@ mod runtime_tests {
 #[cfg(test)]
 mod dispatch_mode_tests {
     use super::super::schema::*;
-    use crate::channels::DispatchMode;
+    use crate::config::DispatchMode;
 
     #[test]
     fn test_query_config_with_dispatch_mode() {

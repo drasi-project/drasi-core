@@ -2,6 +2,4 @@
 // Licensed under the Apache License, Version 2.0.
 
 pub use drasi_contracts::graph_codec::*;
-pub use drasi_contracts::{
-    ElementImage, ElementImageError, ElementPatch, ElementPatchError, ElementPatchKind,
-};
+pub use drasi_contracts::{ElementImage, ElementPatch};

@@ -4,8 +4,8 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::application::{ApplicationSource, ApplicationSourceHandle};
-use drasi_lib::channels::{ComponentStatus, ResultDiff};
 use drasi_lib::graph::{ComponentBatch, StreamId};
+use drasi_lib::{channels::ResultDiff, ComponentStatus};
 use drasi_lib::{test_support::QueryTestControl, Query};
 use futures::StreamExt;
 use serde_json::json;

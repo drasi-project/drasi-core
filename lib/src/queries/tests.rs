@@ -14,7 +14,7 @@
 
 #[cfg(test)]
 mod manager_tests {
-    use crate::channels::*;
+    use crate::component_events::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
 
     use crate::test_helpers::managers::{QueryManager, SourceManager};
@@ -986,7 +986,7 @@ mod query_core_tests {
 // =========================================================================
 #[cfg(test)]
 mod output_state_integration_tests {
-    use crate::channels::*;
+    use crate::component_events::*;
     use crate::config::{QueryConfig, QueryInputConfig, QueryLanguage};
     use crate::query_results::FetchError;
     use crate::test_helpers::managers::{QueryManager, SourceManager};

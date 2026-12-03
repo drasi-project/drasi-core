@@ -22,7 +22,7 @@
 
 use futures::stream::Stream;
 
-use crate::channels::{ComponentEvent, ComponentStatus};
+use crate::component_events::{ComponentEvent, ComponentStatus};
 use crate::component_ops::map_component_error;
 use crate::config::{ComponentId, SourceRuntime};
 use crate::error::Result;

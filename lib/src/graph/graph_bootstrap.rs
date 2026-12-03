@@ -39,9 +39,8 @@ use std::{
 
 pub use drasi_contracts::{
     BootstrapLabels, BootstrapMarker, BootstrapReplayError, BootstrapRequest,
-    BootstrapSessionEvent, BootstrapSessionId, CatchUpFailure, SourceCatchUp, BOOTSTRAP_BEGIN,
-    BOOTSTRAP_COMPLETE, BOOTSTRAP_FAILED, BOOTSTRAP_RECORD, BOOTSTRAP_REQUEST,
-    MAX_BOOTSTRAP_FAILURE_REASON_BYTES, MAX_BOOTSTRAP_SESSION_WATERMARKS,
+    BootstrapSessionEvent, BootstrapSessionId, CatchUpFailure, SourceCatchUp, BOOTSTRAP_COMPLETE,
+    MAX_BOOTSTRAP_FAILURE_REASON_BYTES,
 };
 
 /// A source's answer to a catch-up request its paired provider cannot serve:
@@ -219,15 +218,6 @@ impl BootstrapReply {
             sequence: Arc::new(AtomicU64::new(0)),
             finished: false,
         })
-    }
-
-    pub fn session(&self) -> BootstrapSessionId {
-        self.session
-    }
-
-    /// Whether `complete` or `fail` has been sent.
-    pub fn is_finished(&self) -> bool {
-        self.finished
     }
 
     async fn send(&self, envelope: ChangeEnvelope) -> anyhow::Result<()> {
@@ -827,7 +817,8 @@ async fn stream_catch_up(
 
 /// Serve one session from `provider` and stop it. A provider error is
 /// reported to the consumer as the session failure and returned.
-pub async fn serve_bootstrap_session(
+#[cfg(test)]
+pub(crate) async fn serve_bootstrap_session(
     reply: &mut BootstrapReply,
     request: &BootstrapRequest,
     provider: &dyn SubscriberBootstrapProvider,

@@ -24,8 +24,7 @@ use drasi_lib::{
         GraphChangeCodec, OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId,
         StreamId,
     },
-    queries::{FetchError, SnapshotResponse},
-    query_results::SnapshotStream,
+    query_results::{FetchError, SnapshotResponse, SnapshotStream},
     DrasiLib, Query, RecoveryPolicy, StorageBackendRef,
 };
 use std::{

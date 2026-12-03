@@ -12,17 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Component status, source-event and query-result exchange types.
+//! Source-event and query-result exchange types.
 //!
 //! These public types are distinct from graph envelopes and ports in
-//! [`crate::graph`]; plugins use `drasi-contracts`.
+//! [`crate::graph`]; plugins use `drasi-contracts`. Component status and
+//! lifecycle events are in [`crate::component_events`]; query result
+//! subscriptions and `ChangeMessage` in [`crate::query_results`].
 
-pub mod events;
+mod events;
 
 #[cfg(test)]
 mod events_test;
 
-pub use crate::config::DispatchMode;
-pub use crate::query_results::ChangeMessage;
-pub use crate::query_results::ChangeReceiver;
-pub use events::*;
+pub use events::{
+    ControlOperation, QueryResult, ResultDiff, SourceControl, SourceEvent, SourceEventParts,
+    SourceEventWrapper,
+};

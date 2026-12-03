@@ -14,7 +14,7 @@
 
 #[cfg(test)]
 mod query_joins_tests {
-    use crate::channels::*;
+    use crate::component_events::ComponentStatus;
     use crate::config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig};
     use crate::test_helpers::managers::{QueryManager, SourceManager};
     use drasi_core::models::{

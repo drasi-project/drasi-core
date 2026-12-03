@@ -2,8 +2,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 use super::*;
+use crate::graph::graph_bootstrap::{serve_bootstrap_session, BootstrapReply};
 use crate::graph::*;
 use bytes::Bytes;
+use drasi_contracts::BootstrapReplayError;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };

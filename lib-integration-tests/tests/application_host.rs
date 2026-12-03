@@ -1163,10 +1163,8 @@ async fn deferred_primary_preserves_resources() -> Result<()> {
                     )
                     .await?
                 {
-                    drasi_lib::channels::ComponentStatus::Running => {
-                        return Ok::<_, anyhow::Error>(())
-                    }
-                    drasi_lib::channels::ComponentStatus::Error => {
+                    drasi_lib::ComponentStatus::Running => return Ok::<_, anyhow::Error>(()),
+                    drasi_lib::ComponentStatus::Error => {
                         anyhow::bail!("resolved query failed: {:?}", app.core.graph().await)
                     }
                     _ => tokio::task::yield_now().await,

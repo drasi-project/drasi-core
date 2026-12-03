@@ -28,7 +28,7 @@ use crate::graph::{
 };
 
 pub use drasi_contracts::{
-    port_format_name, ImplementationIdentity, InputBinding, PluginIdentity, PortFormatAlternative,
+    ImplementationIdentity, InputBinding, PluginIdentity, PortFormatAlternative,
     PortFormatCatalogue, PortPrimaries, PORT_FORMATS_KEY,
 };
 

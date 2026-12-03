@@ -18,7 +18,7 @@ use crate::{ComponentId, ComponentName};
 use anyhow::Result;
 
 use crate::{
-    channels::{ComponentEvent, ComponentStatus},
+    component_events::{ComponentEvent, ComponentStatus},
     config::{QueryConfig, QueryRuntime},
     graph::runtime::Runtime,
     observability::LogMessage,
@@ -26,7 +26,7 @@ use crate::{
 };
 
 // Keep the plugin-facing trait import path stable.
-pub use crate::queries::traits::Query;
+use crate::queries::traits::Query;
 
 /// A lightweight facade over graph-owned queries.
 ///

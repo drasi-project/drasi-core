@@ -30,10 +30,10 @@ use drasi_contracts::QueryInputOrigin;
 use drasi_core::interface::{CheckpointKey, CheckpointStore, SourceCheckpoint};
 use drasi_core::models::ElementReference;
 use drasi_lib::application::PropertyMapBuilder;
-use drasi_lib::channels::{ComponentStatus, ResultDiff};
 use drasi_lib::graph::{
     GraphChangeCodec, QueryChangeCodec, Record, RecordImage, ResultNodeProjector,
 };
+use drasi_lib::{channels::ResultDiff, ComponentStatus};
 use drasi_lib::{DrasiLib, Query, RecoveryPolicy, StorageBackendRef};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};

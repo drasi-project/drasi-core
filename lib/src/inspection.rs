@@ -773,7 +773,7 @@ impl InspectionApi {
 #[cfg(test)]
 mod tests {
     use crate::builder::Query;
-    use crate::channels::*;
+    use crate::component_events::ComponentStatus;
     use crate::error::DrasiError;
     use crate::lib_core::DrasiLib;
     use crate::test_helpers::creation::{BuilderFixtures, CoreFixtures};

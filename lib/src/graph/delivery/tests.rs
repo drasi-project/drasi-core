@@ -10,6 +10,7 @@ use crate::graph::{
     ResourceCleanup, ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification,
     RetentionPolicy, SubscriptionStart,
 };
+use drasi_contracts::DeliveryPosition;
 use drasi_core::{
     graph::{BundleResource, IndexProvider, TransactionDomain},
     interface::{FailureMode, IndexError, IndexSet, SessionControl},

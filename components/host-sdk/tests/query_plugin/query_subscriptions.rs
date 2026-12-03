@@ -4,7 +4,7 @@
 use super::*;
 use drasi_lib::{
     channels::{QueryResult, ResultDiff},
-    queries::FetchError,
+    query_results::FetchError,
     DispatchMode,
 };
 use futures::{stream::BoxStream, StreamExt};

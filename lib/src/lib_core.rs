@@ -17,7 +17,7 @@ use log::{info, warn};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-use crate::channels::*;
+use crate::component_events::ComponentEventBroadcastReceiver;
 use crate::component_graph::ComponentGraphView;
 use crate::config::{DrasiLibConfig, RuntimeConfig};
 use crate::error::DrasiError;
@@ -1771,7 +1771,7 @@ mod tests {
                 .iter()
                 .find(|s| s.name.as_str() == "pg-source")
                 .unwrap();
-            assert_eq!(src.status, crate::channels::ComponentStatus::Added);
+            assert_eq!(src.status, crate::component_events::ComponentStatus::Added);
         }
 
         #[tokio::test]

@@ -18,10 +18,8 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
 use drasi_core::graph::IndexProvider;
+pub use drasi_query_common::ContinuousQueryDefinition;
 use drasi_query_common::{parser, QueryExecutionSettingsExt};
-pub use drasi_query_common::{
-    ContinuousQueryDefinition, QUERY_BOOTSTRAP_INPUT_PORT, QUERY_BOOTSTRAP_OUTPUT_PORT,
-};
 
 pub use drasi_query_common::query_state::{
     QueryHistoryError, QueryRecoveryView, QueryResultSnapshot, QueryResults,

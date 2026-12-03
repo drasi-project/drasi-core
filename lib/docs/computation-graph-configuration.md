@@ -360,7 +360,7 @@ settings are rejected rather than silently ignored.
 For example:
 
 ```rust,ignore
-use drasi_lib::{channels::DispatchMode, ComponentName, Query, RecoveryPolicy};
+use drasi_lib::{ComponentName, DispatchMode, Query, RecoveryPolicy};
 
 let query = Query::cypher(ComponentName::try_new("order-names")?)
     .query("MATCH (o:Order) RETURN o.name AS name")

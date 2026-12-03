@@ -24,9 +24,10 @@ use drasi_core::models::{
 };
 use drasi_lib::{
     application::ApplicationBootstrapProvider,
-    channels::{QuerySubscriptionResponse, ResultDiff},
+    channels::ResultDiff,
     config::{QueryConfig, QueryJoinConfig, QueryJoinKeyConfig},
     queries::Query as RunningQuery,
+    query_results::QuerySubscriptionResponse,
     DrasiLib, Query,
 };
 use serde_json::{json, Value};

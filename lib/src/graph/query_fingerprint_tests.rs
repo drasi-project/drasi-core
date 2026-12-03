@@ -18,7 +18,7 @@ use super::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channels::DispatchMode;
+    use crate::config::DispatchMode;
     use crate::config::{
         AssignedQueryConfig as QueryConfig, ComponentReference, QueryJoinConfig, QueryLanguage,
     };

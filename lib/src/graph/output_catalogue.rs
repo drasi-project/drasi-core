@@ -68,8 +68,10 @@ pub enum Provision {
     NotConstructed,
 }
 
+/// One output's schema and the read providers registered for it, as the
+/// [`OutputCatalogue`] lists them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutputDescription {
+pub struct OutputReadDescription {
     pub endpoint: OutputEndpoint,
     /// The output port's declared schema; snapshots must use it.
     pub schema: SchemaDescriptor,
@@ -90,7 +92,7 @@ pub struct OutputCatalogue {
 
 #[derive(Clone)]
 struct Resolved {
-    description: OutputDescription,
+    description: OutputReadDescription,
     stream: Option<StreamId>,
     generation: ComponentGeneration,
     run_epoch: u64,
@@ -258,7 +260,7 @@ impl OutputCatalogue {
     /// output that cannot be described (a publication that omits its
     /// component's observation) fails the whole listing rather than yielding an
     /// incomplete inventory.
-    pub fn list(&self) -> ReadResult<Vec<OutputDescription>> {
+    pub fn list(&self) -> ReadResult<Vec<OutputReadDescription>> {
         let publication = self.registry_snapshot();
         let mut descriptions = Vec::new();
         for node in publication.desired.nodes.iter() {
@@ -272,7 +274,7 @@ impl OutputCatalogue {
         Ok(descriptions)
     }
 
-    pub fn describe(&self, endpoint: &OutputEndpoint) -> ReadResult<OutputDescription> {
+    pub fn describe(&self, endpoint: &OutputEndpoint) -> ReadResult<OutputReadDescription> {
         self.resolve_at(&self.registry_snapshot(), endpoint)
             .map(|resolved| resolved.description)
     }
@@ -467,7 +469,7 @@ impl OutputCatalogue {
             _ => (snapshot, None),
         };
         Ok(Resolved {
-            description: OutputDescription {
+            description: OutputReadDescription {
                 endpoint: endpoint.clone(),
                 schema: port.schema().clone(),
                 current_state,

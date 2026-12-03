@@ -8,7 +8,7 @@ use drasi_lib::{
     config::QueryConfig,
     error::{DrasiError, OperationSubject},
     graph::{ComponentBatch, GraphError, StreamId},
-    queries::FetchError,
+    query_results::FetchError,
     DispatchMode, DrasiLib, Query,
 };
 use futures::{stream::BoxStream, StreamExt};

@@ -22,11 +22,11 @@ use crate::support::runtime as runtime_support;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use drasi_lib::channels::ComponentStatus;
 use drasi_lib::graph::{
     BootstrapSnapshot, ComponentId, ComponentLifecycle, Endpoint, FailureDisposition, FailurePhase,
     PortId, SubscriberBootstrapProvider,
 };
+use drasi_lib::ComponentStatus;
 use drasi_lib::{DrasiLib, Query};
 use std::sync::Arc;
 use std::time::Duration;
@@ -684,7 +684,7 @@ async fn a_snapshot_is_not_served_before_the_bootstrap_completes() -> Result<()>
     assert!(
         matches!(
             early,
-            Err(drasi_lib::queries::FetchError::NotRunning { .. })
+            Err(drasi_lib::query_results::FetchError::NotRunning { .. })
         ),
         "a partial snapshot must not be served during bootstrap: {:?}",
         early.map(|snapshot| snapshot.as_of_sequence)

@@ -11,12 +11,12 @@ use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
 use drasi_lib::{
-    channels::QuerySubscriptionResponse,
     graph::{
         Component, ComponentBatch, ComponentDescription, ComponentDescriptor, ComponentId,
         ComponentLifecycle, ComponentSemanticKind, Endpoint, EnvelopeSource, GraphChangeCodec,
         OutputEnvelope, PipeRequirements, PortDescriptor, PortDirection, PortId, StreamId,
     },
+    query_results::QuerySubscriptionResponse,
     DrasiLib, Query,
 };
 use serde_json::json;

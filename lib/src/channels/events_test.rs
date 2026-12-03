@@ -17,6 +17,7 @@
 #[cfg(test)]
 mod tests {
     use crate::channels::*;
+    use crate::component_events::*;
     use crate::ComponentSemanticKind;
     use drasi_core::models::{
         Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,

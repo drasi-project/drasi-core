@@ -3265,7 +3265,7 @@ async fn early_query_activation_failure_is_visible_and_bulk_stop_allows_another_
     assert_eq!(query.status().await, ComponentStatus::Error);
     assert!(matches!(
         query.fetch_snapshot().await,
-        Err(crate::queries::FetchError::NotRunning {
+        Err(crate::query_results::FetchError::NotRunning {
             status: ComponentStatus::Error
         })
     ));

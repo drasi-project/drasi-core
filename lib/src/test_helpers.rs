@@ -42,7 +42,7 @@ use std::time::Duration;
 
 use tokio::sync::broadcast;
 
-use crate::channels::{ComponentEvent, ComponentStatus};
+use crate::component_events::{ComponentEvent, ComponentStatus};
 pub(crate) mod creation;
 #[cfg(not(feature = "test-support"))]
 #[allow(dead_code, reason = "unit tests use only some of the shared contexts")]

@@ -22,7 +22,7 @@ use drasi_index_rocksdb::{
     provider::RocksDbGraphIndexProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
 use drasi_lib::application::PropertyMapBuilder;
-use drasi_lib::channels::ComponentStatus;
+use drasi_lib::ComponentStatus;
 use drasi_lib::{DrasiLib, Query, StorageBackendRef};
 use std::sync::Arc;
 use std::time::Duration;

@@ -26,7 +26,7 @@ mod tests {
     use tokio::sync::broadcast;
 
     use crate::builder::Query;
-    use crate::channels::{ComponentEvent, ComponentStatus};
+    use crate::component_events::{ComponentEvent, ComponentStatus};
     use crate::lib_core::DrasiLib;
     use crate::ComponentSemanticKind;
 

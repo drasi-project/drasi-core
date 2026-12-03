@@ -16,7 +16,8 @@ use super::managers;
 use crate::test_helpers::creation::BuilderFixtures;
 use crate::{
     application::ApplicationSourceHandle,
-    channels::{ComponentStatus, QueryResult, ResultDiff},
+    channels::{QueryResult, ResultDiff},
+    component_events::ComponentStatus,
     queries::Query,
     DrasiLib,
 };
@@ -131,7 +132,7 @@ async fn insert(source: &ApplicationSourceHandle, id: &str, name: &str) {
 }
 
 async fn receive(
-    receiver: &mut dyn crate::channels::ChangeReceiver<QueryResult>,
+    receiver: &mut dyn crate::query_results::ChangeReceiver<QueryResult>,
 ) -> Arc<QueryResult> {
     tokio::time::timeout(Duration::from_secs(5), receiver.recv())
         .await

@@ -429,12 +429,6 @@ impl DeliveryProgressStore for IndexDeliveryProgress {
 pub struct DeliveryProgressResource(pub Arc<dyn DeliveryProgressStore>);
 pub struct QueryResultsResource(pub Arc<dyn QueryRecoveryReader>);
 
-impl QueryResultsResource {
-    pub fn new(results: QueryResults) -> Self {
-        Self(Arc::new(results))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsumerRecoveryPolicy {
     Strict,

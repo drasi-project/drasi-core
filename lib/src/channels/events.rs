@@ -12,13 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-pub use crate::component_events::*;
-
 pub use drasi_contracts::exchange::{
     ControlOperation, SourceControl, SourceEvent, SourceEventParts, SourceEventWrapper,
 };
-
-pub use crate::query_results::QuerySubscriptionResponse;
 
 pub use drasi_contracts::exchange::{QueryResult, ResultDiff};
 

@@ -23,8 +23,8 @@
 //! into plugin operations.
 
 pub use drasi_contracts::lifecycle::{
-    nothing_to_do, unsupported, ApplyError, Assessment, CancellationToken, DisposeReason,
-    LifecycleError, LifecycleResult, OperationScope, StateIntent, StopMode, UpdateBoundary,
+    unsupported, ApplyError, Assessment, CancellationToken, DisposeReason, LifecycleError,
+    LifecycleResult, OperationScope, StateIntent, StopMode, UpdateBoundary,
 };
 pub use drasi_contracts::{failure_kind, FailureKind};
 
