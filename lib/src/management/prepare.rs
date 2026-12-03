@@ -229,7 +229,7 @@ impl Driver {
                     .map(|query| {
                         super::super::QueryDefinition::new(query).map(NewComponentDefinition::Query)
                     })
-                    .collect::<Result<Vec<_>>>()?;
+                    .collect::<crate::error::Result<Vec<_>>>()?;
                 let input = ConfigurationRequest::adding(additions);
                 let mut graph_definition = ComponentBatch {
                     definition: DesiredInstance::default().topology,

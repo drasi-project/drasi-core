@@ -108,7 +108,7 @@ fn plugin(
 fn source_factory(kind: &str) -> Result<Arc<PluginComponentFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
-        PluginLibrary::from_definition(drasi_source_sqlite::plugin()?)
+        PluginLibrary::from_definition(drasi_source_sqlite::plugin()?).map_err(anyhow::Error::from)
     })?
     .factories()
     .iter()
@@ -121,6 +121,7 @@ fn bootstrap_factory(kind: &str) -> Result<Arc<PluginBootstrapFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
         PluginLibrary::from_definition(drasi_bootstrap_sqlite::plugin()?)
+            .map_err(anyhow::Error::from)
     })?
     .bootstrap_factories()
     .iter()
@@ -295,6 +296,7 @@ fn query_factory() -> Result<Arc<PluginComponentFactory>> {
     static PLUGIN: std::sync::OnceLock<Arc<PluginLibrary>> = std::sync::OnceLock::new();
     plugin(&PLUGIN, || {
         PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
+            .map_err(anyhow::Error::from)
     })?
     .factories()
     .iter()

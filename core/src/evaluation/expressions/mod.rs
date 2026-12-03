@@ -144,7 +144,9 @@ impl ExpressionEvaluator {
             ast::UnaryExpression::Not(expression) => {
                 VariableValue::Bool(!self.evaluate_predicate(context, expression).await?)
             }
-            ast::UnaryExpression::Exists(_) => todo!(),
+            ast::UnaryExpression::Exists(_) => {
+                return Err(EvaluationError::UnsupportedExpression("EXISTS"))
+            }
             ast::UnaryExpression::IsNull(e) => {
                 VariableValue::Bool(self.evaluate_expression(context, e).await?.is_null())
             }

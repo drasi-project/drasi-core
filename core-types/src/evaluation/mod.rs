@@ -46,6 +46,9 @@ pub enum EvaluationError {
         incoming: &'static str,
     },
     InvalidSourceChange(crate::models::SourceChangeError),
+    /// The expression is valid AST that the evaluator does not implement.
+    /// Neither query parser produces one; only directly built AST can.
+    UnsupportedExpression(&'static str),
 }
 
 #[derive(Debug)]

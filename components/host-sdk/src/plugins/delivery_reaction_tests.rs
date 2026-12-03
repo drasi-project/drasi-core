@@ -94,7 +94,7 @@ impl EnvelopeSource for BatchSource {
     }
 }
 pub(in crate::plugins) fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
-    unsafe {
+    Ok(unsafe {
         PluginLibrary::from_entry_points(
             drasi_plugin_metadata,
             drasi_plugin_entry,
@@ -103,7 +103,7 @@ pub(in crate::plugins) fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
                 ..crate::plugins::tests::foreign_entry_points()
             },
         )
-    }
+    }?)
 }
 pub(in crate::plugins) fn id(value: u128) -> ComponentId {
     component_id(value)

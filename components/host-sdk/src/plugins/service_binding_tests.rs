@@ -105,12 +105,12 @@ impl sdk::PluginTransformer for Transformer {
 }
 
 fn plugin(received: Arc<Received>) -> anyhow::Result<Arc<PluginLibrary>> {
-    PluginLibrary::from_definition(sdk::PluginDefinition::new(
+    Ok(PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "fixture/combined-services",
         "1",
         vec![Arc::new(Factory(received))],
         vec![GraphChangeCodec::schema()],
-    )?)
+    )?)?)
 }
 
 fn processing() -> Arc<super::super::PluginProcessingResource> {

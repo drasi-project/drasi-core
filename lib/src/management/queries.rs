@@ -38,7 +38,7 @@ pub struct QueryRecord {
 
 impl QueryDefinition {
     /// Authoring input from a query configuration built in Rust.
-    pub fn new(configuration: QueryConfig) -> anyhow::Result<Self> {
+    pub fn new(configuration: QueryConfig) -> crate::error::Result<Self> {
         configuration.validate_declarations()?;
         let id = configuration.id.clone();
         let name = configuration.name.clone();

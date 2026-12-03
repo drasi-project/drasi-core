@@ -97,7 +97,7 @@ pub(crate) fn recovery_fixture() -> Result<Arc<super::super::PluginLibrary>> {
         "missing fixture {}; first run make build-test-plugins",
         path.display()
     );
-    super::super::load(path)
+    Ok(super::super::load(path)?)
 }
 const REST_TOKEN: &str = "plugin-recovery-rest-token";
 
@@ -697,14 +697,16 @@ unsafe extern "C" fn recovery() -> *const abi::recovery::PluginRecovery {
 }
 fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrary>> {
     if !recovery_enabled {
-        return super::super::PluginLibrary::from_definition(sdk::PluginDefinition::new(
-            "fixture/progress",
-            "1",
-            vec![Arc::new(ProbeFactory(false))],
-            vec![GraphChangeCodec::schema()],
+        return Ok(super::super::PluginLibrary::from_definition(
+            sdk::PluginDefinition::new(
+                "fixture/progress",
+                "1",
+                vec![Arc::new(ProbeFactory(false))],
+                vec![GraphChangeCodec::schema()],
+            )?,
         )?);
     }
-    unsafe {
+    Ok(unsafe {
         super::super::PluginLibrary::from_entry_points(
             metadata,
             entry,
@@ -713,7 +715,7 @@ fn probe_plugin(recovery_enabled: bool) -> Result<Arc<super::super::PluginLibrar
                 ..crate::plugins::tests::foreign_entry_points()
             },
         )
-    }
+    }?)
 }
 
 #[tokio::test(flavor = "current_thread")]

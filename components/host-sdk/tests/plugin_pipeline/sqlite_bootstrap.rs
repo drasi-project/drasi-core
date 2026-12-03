@@ -19,7 +19,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         "missing {}; run make build-plugin-sqlite-plugins",
         path.display()
     );
-    plugins::load(path)
+    plugins::load(path).map_err(anyhow::Error::from)
 }
 
 fn configuration(path: &Path) -> Value {

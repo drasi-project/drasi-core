@@ -191,6 +191,7 @@ fn load_plugin(name: &str) -> Result<Arc<PluginLibrary>> {
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX,
     )))
+    .map_err(anyhow::Error::from)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -394,7 +395,7 @@ fn libraries(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
             drasi_bootstrap_http::plugin()?,
         ]
         .into_iter()
-        .map(PluginLibrary::from_definition)
+        .map(|definition| PluginLibrary::from_definition(definition).map_err(anyhow::Error::from))
         .collect();
     }
     [

@@ -52,27 +52,31 @@ impl PluginRegistry {
     pub fn register_plugin(
         &mut self,
         plugin: Arc<crate::plugins::PluginLibrary>,
-    ) -> anyhow::Result<Vec<crate::plugin_types::PluginKindEntry>> {
-        let id = plugin_id(plugin.metadata());
-        anyhow::ensure!(
-            !self.plugins.contains_key(&id),
-            "plugin {id} is already registered"
-        );
-        let mut factories = self.factory_registry()?;
-        plugin.register_factories(&mut factories)?;
-        let existing = self.bootstrap_factories()?;
-        for factory in plugin.bootstrap_factories() {
+    ) -> Result<Vec<crate::plugin_types::PluginKindEntry>, crate::HostError> {
+        let result: anyhow::Result<Vec<crate::plugin_types::PluginKindEntry>> = (move || {
+            let id = plugin_id(plugin.metadata());
             anyhow::ensure!(
-                !existing.contains_key(&factory.metadata().implementation),
-                "bootstrap factory is already registered"
+                !self.plugins.contains_key(&id),
+                "plugin {id} is already registered"
             );
-        }
-        self.provider_registry()?
-            .register(plugin.provider_entries())?;
-        let kinds = kind_entries(&plugin);
-        self.plugins.insert(id, plugin);
-        self.version += 1;
-        Ok(kinds)
+            let mut factories = self.factory_registry()?;
+            plugin.register_factories(&mut factories)?;
+            let existing = self.bootstrap_factories()?;
+            for factory in plugin.bootstrap_factories() {
+                anyhow::ensure!(
+                    !existing.contains_key(&factory.metadata().implementation),
+                    "bootstrap factory is already registered"
+                );
+            }
+            self.provider_registry()?
+                .register(plugin.provider_entries())?;
+            let kinds = kind_entries(&plugin);
+            self.plugins.insert(id, plugin);
+            self.version += 1;
+            Ok(kinds)
+        })();
+
+        result.map_err(crate::HostError::load)
     }
 
     /// Every component, bootstrap and provider kind of the registered

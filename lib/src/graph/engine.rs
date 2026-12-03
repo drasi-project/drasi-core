@@ -82,6 +82,32 @@ use super::{
 
 pub type GraphResult<T> = std::result::Result<T, GraphError>;
 
+/// A pipe failed while its definition was checked, before it was bound to an
+/// installed edge.
+#[derive(Debug, thiserror::Error)]
+#[error("{pipe} failed during {operation}: {source}")]
+pub struct PipeDefinitionError {
+    /// The pipe: the edge it is planned for, or its external binding.
+    pub pipe: String,
+    pub operation: &'static str,
+    #[source]
+    pub source: PipeError,
+}
+
+impl GraphError {
+    pub(crate) fn pipe_definition(
+        pipe: String,
+        operation: &'static str,
+        source: PipeError,
+    ) -> Self {
+        Self::PipeDefinition(Box::new(PipeDefinitionError {
+            pipe,
+            operation,
+            source,
+        }))
+    }
+}
+
 /// Errors retain the original component/provider cause. A send failure may follow
 /// successful delivery to other branches; no rollback or retry is implied.
 #[derive(Debug, thiserror::Error)]
@@ -190,12 +216,15 @@ pub enum GraphError {
         #[source]
         cause: Arc<GraphError>,
     },
+    /// A pipe of an installed edge failed; `edge` is its index in the graph.
     #[error("pipe for edge {edge} failed: {source}")]
     Pipe {
         edge: usize,
         #[source]
         source: PipeError,
     },
+    #[error(transparent)]
+    PipeDefinition(Box<PipeDefinitionError>),
     #[error("component {component} failed during {operation}: {source}")]
     Component {
         component: ComponentId,
@@ -434,6 +463,14 @@ pub struct EdgeDefinition {
 impl EdgeDefinition {
     pub fn new(from: Endpoint, to: Endpoint) -> Self {
         Self { from, to }
+    }
+
+    /// `component:port -> component:port`, for errors.
+    pub(crate) fn label(&self) -> String {
+        format!(
+            "{}:{} -> {}:{}",
+            self.from.component, self.from.port, self.to.component, self.to.port
+        )
     }
 }
 
@@ -2803,7 +2840,7 @@ struct FlowProgress {
 }
 
 impl FlowProgress {
-    async fn drained(&self, control: &dyn PipeControl) -> GraphResult<()> {
+    async fn drained(&self, edge: usize, control: &dyn PipeControl) -> GraphResult<()> {
         loop {
             let notified = self.notify.notified();
             tokio::pin!(notified);
@@ -2812,7 +2849,7 @@ impl FlowProgress {
                 && control
                     .is_idle()
                     .await
-                    .map_err(|source| GraphError::Pipe { edge: 0, source })?
+                    .map_err(|source| GraphError::Pipe { edge, source })?
             {
                 return Ok(());
             }

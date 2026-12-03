@@ -22,26 +22,29 @@ pub async fn wait_for_status_by_id(
     component_id: &crate::ComponentId,
     target_statuses: &[ComponentStatus],
     timeout: std::time::Duration,
-) -> anyhow::Result<ComponentStatus> {
+) -> crate::error::Result<ComponentStatus> {
     let mut changes = graph.inspector()?.subscribe();
     tokio::time::timeout(timeout, async {
         loop {
             changes.borrow_and_update();
             let snapshot = graph.snapshot().await?;
-            let component = snapshot
-                .get_component_by_id(component_id)
-                .ok_or_else(|| anyhow::anyhow!("Component '{component_id}' not found in graph"))?;
+            let component = snapshot.get_component_by_id(component_id).ok_or_else(|| {
+                crate::DrasiError::component_not_found_by_id("component", component_id)
+            })?;
             if target_statuses.contains(&component.status) {
                 return Ok(component.status);
             }
-            changes.changed().await?;
+            changes.changed().await.map_err(|_| {
+                crate::DrasiError::invalid_state("the graph publication stream closed")
+            })?;
         }
     })
     .await
-    .map_err(|_| {
-        anyhow::anyhow!(
+    .map_err(|elapsed| {
+        crate::DrasiError::invalid_state(format!(
             "Timed out waiting for component '{component_id}' to reach {target_statuses:?}"
-        )
+        ))
+        .with_cause(elapsed)
     })?
 }
 
@@ -50,7 +53,7 @@ pub async fn wait_for_status_by_name(
     name: &crate::ComponentName,
     target_statuses: &[ComponentStatus],
     timeout: std::time::Duration,
-) -> anyhow::Result<ComponentStatus> {
+) -> crate::error::Result<ComponentStatus> {
     let snapshot = graph.snapshot().await?;
     let id = snapshot
         .get_component_by_name(name)

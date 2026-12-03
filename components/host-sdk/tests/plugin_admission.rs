@@ -121,6 +121,7 @@ fn plugin(admission: bool) -> Result<Arc<PluginLibrary>> {
         vec![Arc::new(Factory(admission))],
         vec![GraphChangeCodec::schema()],
     )?)
+    .map_err(anyhow::Error::from)
 }
 
 struct Reaction {

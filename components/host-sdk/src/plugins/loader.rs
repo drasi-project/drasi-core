@@ -31,41 +31,46 @@ impl PluginLibrary {
     /// providers, which are static-only, are linked directly.
     pub fn from_definition(
         mut definition: drasi_plugin_sdk::PluginDefinition,
-    ) -> anyhow::Result<Arc<Self>> {
-        // Read before the split so index provider presentations are retained.
-        let info = definition.info().clone();
-        let index_providers: Vec<_> = definition
-            .split_index_providers()
-            .into_iter()
-            .map(|(metadata, factory)| Arc::new(super::IndexProviderEntry::new(metadata, factory)))
-            .collect();
-        if definition.is_empty() {
-            definition.metadata().validate()?;
-            return Ok(Arc::new(
-                Self {
-                    metadata: definition.metadata().clone(),
-                    factories: Vec::new(),
-                    bootstrap_factories: Vec::new(),
-                    providers: Vec::new(),
-                    index_providers,
-                    info: None,
-                }
-                .with_info(info)?,
-            ));
-        }
-        let exported = drasi_plugin_sdk::__host::ExportedPlugin::new(definition)?;
-        // Exported handles retain the definition; metadata is copied before the
-        // temporary export backing is released. Statically linked code cannot unload.
-        let plugin = unsafe {
-            Self::from_exports(
-                || Ok(exported.metadata()),
-                |out| exported.entry(out),
-                Extensions::exported(&exported),
-            )?
-        };
-        let mut plugin = Arc::into_inner(plugin).expect("a new plugin has one owner");
-        plugin.index_providers = index_providers;
-        Ok(Arc::new(plugin.with_info(info)?))
+    ) -> Result<Arc<Self>, crate::HostError> {
+        let result: anyhow::Result<Arc<Self>> = (move || {
+            // Read before the split so index provider presentations are retained.
+            let info = definition.info().clone();
+            let index_providers: Vec<_> = definition
+                .split_index_providers()
+                .into_iter()
+                .map(|(metadata, factory)| {
+                    Arc::new(super::IndexProviderEntry::new(metadata, factory))
+                })
+                .collect();
+            if definition.is_empty() {
+                definition.metadata().validate()?;
+                return Ok(Arc::new(
+                    Self {
+                        metadata: definition.metadata().clone(),
+                        factories: Vec::new(),
+                        bootstrap_factories: Vec::new(),
+                        providers: Vec::new(),
+                        index_providers,
+                        info: None,
+                    }
+                    .with_info(info)?,
+                ));
+            }
+            let exported = drasi_plugin_sdk::__host::ExportedPlugin::new(definition)?;
+            // Exported handles retain the definition; metadata is copied before the
+            // temporary export backing is released. Statically linked code cannot unload.
+            let plugin = unsafe {
+                Self::from_exports(
+                    || Ok(exported.metadata()),
+                    |out| exported.entry(out),
+                    Extensions::exported(&exported),
+                )?
+            };
+            let mut plugin = Arc::into_inner(plugin).expect("a new plugin has one owner");
+            plugin.index_providers = index_providers;
+            Ok(Arc::new(plugin.with_info(info)?))
+        })();
+        result.map_err(crate::HostError::load)
     }
 
     /// Adopt plugin information after checking it names only this plugin's
@@ -147,21 +152,27 @@ impl PluginLibrary {
     /// Register factories and their supported query-authoring recipe identities.
     /// This does not select an instance's default query factory. Registration is
     /// atomic: failures leave the registry unchanged.
-    pub fn register_factories(&self, registry: &mut FactoryRegistry) -> anyhow::Result<()> {
-        let mut next = registry.clone();
-        for factory in &self.factories {
-            next.register(factory.clone())?;
-            if factory.supports_query_authoring() {
-                next.register(factory.query_authoring_factory()?)?;
+    pub fn register_factories(
+        &self,
+        registry: &mut FactoryRegistry,
+    ) -> Result<(), crate::HostError> {
+        let result: anyhow::Result<()> = (move || {
+            let mut next = registry.clone();
+            for factory in &self.factories {
+                next.register(factory.clone())?;
+                if factory.supports_query_authoring() {
+                    next.register(factory.query_authoring_factory()?)?;
+                }
             }
-        }
-        for factory in &self.bootstrap_factories {
-            next.register(Arc::new(super::PluginBootstrapNodeFactory::new(
-                factory.clone(),
-            )))?;
-        }
-        *registry = next;
-        Ok(())
+            for factory in &self.bootstrap_factories {
+                next.register(Arc::new(super::PluginBootstrapNodeFactory::new(
+                    factory.clone(),
+                )))?;
+            }
+            *registry = next;
+            Ok(())
+        })();
+        result.map_err(crate::HostError::load)
     }
     pub fn transactional_factories(&self) -> Vec<Arc<dyn TransactionalTransformerFactory>> {
         self.factories
@@ -185,7 +196,7 @@ impl PluginLibrary {
         metadata: abi::MetadataFn,
         entry: abi::EntryFn,
         extensions: EntryPoints,
-    ) -> anyhow::Result<Arc<Self>> {
+    ) -> Result<Arc<Self>, crate::HostError> {
         unsafe {
             Self::from_exports(
                 || exported_metadata(metadata),
@@ -193,6 +204,7 @@ impl PluginLibrary {
                 extensions.resolve(),
             )
         }
+        .map_err(crate::HostError::load)
     }
 
     unsafe fn from_exports(
@@ -412,20 +424,27 @@ pub(super) unsafe fn read_extension<T: abi::Extension>(
 
 /// Load a plugin library. Accepted and rejected native candidates are pinned once
 /// identified; user code/OS loader initializers are trusted in-process code.
-pub fn load(path: impl AsRef<Path>) -> anyhow::Result<Arc<PluginLibrary>> {
-    try_load(path)?.ok_or_else(|| anyhow::anyhow!("library does not export the Drasi plugin ABI"))
+pub fn load(path: impl AsRef<Path>) -> Result<Arc<PluginLibrary>, crate::HostError> {
+    let result: anyhow::Result<Arc<PluginLibrary>> = (move || {
+        try_load(path)?
+            .ok_or_else(|| anyhow::anyhow!("library does not export the Drasi plugin ABI"))
+    })();
+    result.map_err(crate::HostError::load)
 }
 
 /// None means the library exports neither the plugin entry point nor an
 /// extension, including a library of the retired plugin model, whose own
 /// `drasi_plugin_metadata` symbol is never called. A partial/malformed plugin
 /// returns Err and must never be interpreted as a legacy plugin registration.
-pub fn try_load(path: impl AsRef<Path>) -> anyhow::Result<Option<Arc<PluginLibrary>>> {
-    let library = Arc::new(
-        unsafe { Library::new(path.as_ref()) }
-            .with_context(|| format!("load plugin candidate {}", path.as_ref().display()))?,
-    );
-    try_load_library(library)
+pub fn try_load(path: impl AsRef<Path>) -> Result<Option<Arc<PluginLibrary>>, crate::HostError> {
+    let result: anyhow::Result<Option<Arc<PluginLibrary>>> = (move || {
+        let library = Arc::new(
+            unsafe { Library::new(path.as_ref()) }
+                .with_context(|| format!("load plugin candidate {}", path.as_ref().display()))?,
+        );
+        try_load_library(library)
+    })();
+    result.map_err(crate::HostError::load)
 }
 
 pub(crate) fn try_load_library(

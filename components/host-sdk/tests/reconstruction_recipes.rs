@@ -596,7 +596,7 @@ fn definition(
             pipe,
         });
     }
-    desired.normalized()
+    Ok(desired.normalized()?)
 }
 
 async fn declare_definition(

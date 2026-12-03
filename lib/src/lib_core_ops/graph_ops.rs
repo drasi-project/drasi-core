@@ -53,7 +53,7 @@ impl DrasiLib {
     /// # }
     /// ```
     pub async fn graph(&self) -> Result<GraphSnapshot> {
-        Ok(self.component_graph().snapshot().await?)
+        self.component_graph().snapshot().await
     }
 
     /// Get all components that depend on the given component.

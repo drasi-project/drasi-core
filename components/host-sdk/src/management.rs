@@ -737,7 +737,9 @@ impl ManagementResourceResolver for HostManagementResources {
                 protected.push(resource.id.clone());
             }
         }
-        drasi_lib::management::validate_recovery_resource_changes(previous, desired, protected)
+        Ok(drasi_lib::management::validate_recovery_resource_changes(
+            previous, desired, protected,
+        )?)
     }
 
     async fn resolve(

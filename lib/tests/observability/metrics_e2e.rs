@@ -71,7 +71,7 @@ async fn insert_person(
         .with_string("name", name)
         .with_integer("age", age)
         .build();
-    handle.send_node_insert(id, vec!["Person"], props).await
+    Ok(handle.send_node_insert(id, vec!["Person"], props).await?)
 }
 
 // ============================================================================

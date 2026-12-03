@@ -4295,7 +4295,7 @@ impl Operations {
                                 .get(&edge_index)
                                 .cloned()
                                 .ok_or_else(|| topology("bound edge has no drain control"))?;
-                            drains.push((progress, control));
+                            drains.push((edge_index, progress, control));
                         }
                     }
                     if drains.is_empty() {
@@ -4329,8 +4329,10 @@ impl Operations {
                                         Abortable::new(
                                             async {
                                                 tokio::time::timeout_at(deadline, async {
-                                                    for (progress, control) in drains {
-                                                        progress.drained(control.as_ref()).await?;
+                                                    for (edge, progress, control) in drains {
+                                                        progress
+                                                            .drained(edge, control.as_ref())
+                                                            .await?;
                                                     }
                                                     Ok(())
                                                 })

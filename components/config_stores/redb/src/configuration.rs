@@ -675,7 +675,7 @@ mod tests {
                 .auto_start(false)
                 .definition,
         );
-        desired.normalized()
+        Ok(desired.normalized()?)
     }
 
     #[tokio::test]

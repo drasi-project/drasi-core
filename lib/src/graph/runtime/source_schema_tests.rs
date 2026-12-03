@@ -308,16 +308,14 @@ async fn discovery() {
                 .classification(),
             crate::DrasiError::ComponentNotFound { .. }
         ));
-        assert!(core
-            .source_manager()
-            .get_source_schema_by_name(&name)
-            .await
-            .unwrap_err()
-            .downcast_ref::<crate::DrasiError>()
-            .is_some_and(|error| matches!(
-                error.classification(),
-                crate::DrasiError::ComponentNotFound { .. }
-            )));
+        assert!(matches!(
+            core.source_manager()
+                .get_source_schema_by_name(&name)
+                .await
+                .unwrap_err()
+                .classification(),
+            crate::DrasiError::ComponentNotFound { .. }
+        ));
     }
     for (name, id, capability) in [
         ("absent", crate::test_helpers::component_id(467), None),
@@ -1289,9 +1287,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
             if manager_path {
                 manager.get_source_schema_by_name(&name).await
             } else {
-                core.get_source_schema_by_name(&name)
-                    .await
-                    .map_err(anyhow::Error::from)
+                core.get_source_schema_by_name(&name).await
             }
         };
         tokio::pin!(read);
@@ -1325,7 +1321,7 @@ async fn fresh_schema_initial_creation_capture(manager_path: bool) {
             creating,
             early_capture,
             early_result,
-            result,
+            result: result.map_err(anyhow::Error::from),
         })
     }
     .await;

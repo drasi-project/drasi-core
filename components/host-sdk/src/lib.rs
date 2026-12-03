@@ -21,6 +21,7 @@
 //! - [`PluginLifecycleManager`] — runtime loading with plugin events
 //! - Host management resources, OCI registry resolution, fetching and lockfiles
 
+mod error;
 #[cfg(feature = "fetcher")]
 pub mod fetcher;
 pub mod lifecycle;
@@ -47,6 +48,8 @@ pub use plugin_types::{
 pub use lockfile::{
     compute_file_hash, FileIntegrityStatus, LockedPlugin, PluginLockfile, PluginSignatureInfo,
 };
+
+pub use error::{HostError, HostErrorKind};
 
 pub use plugin_registry::PluginRegistry;
 

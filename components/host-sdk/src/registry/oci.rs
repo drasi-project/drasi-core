@@ -83,23 +83,29 @@ pub struct OciRegistryClient {
 impl OciRegistryClient {
     /// Create a new OCI registry client. Fails without a process-default
     /// rustls `CryptoProvider`, which the application installs.
-    pub fn new(config: RegistryConfig) -> Result<Self> {
+    pub fn new(config: RegistryConfig) -> Result<Self, crate::HostError> {
         Self::with_verifier(config, CosignVerifier::new(Default::default()))
     }
 
     /// Create a new OCI registry client with cosign verification. Fails
     /// without a process-default rustls `CryptoProvider`, which the
     /// application installs.
-    pub fn with_verifier(config: RegistryConfig, verifier: CosignVerifier) -> Result<Self> {
-        let client_config = ClientConfig {
-            protocol: ClientProtocol::Https,
-            ..Default::default()
-        };
-        Ok(Self {
-            client: super::oci_client(client_config)?,
-            config,
-            verifier,
-        })
+    pub fn with_verifier(
+        config: RegistryConfig,
+        verifier: CosignVerifier,
+    ) -> Result<Self, crate::HostError> {
+        let result: anyhow::Result<Self> = (move || {
+            let client_config = ClientConfig {
+                protocol: ClientProtocol::Https,
+                ..Default::default()
+            };
+            Ok(Self {
+                client: super::oci_client(client_config)?,
+                config,
+                verifier,
+            })
+        })();
+        result.map_err(crate::HostError::registry)
     }
 
     #[cfg(test)]
@@ -127,14 +133,18 @@ impl OciRegistryClient {
     }
 
     /// List available tags for a plugin reference.
-    pub async fn list_tags(&self, reference: &str) -> Result<Vec<String>> {
-        let parsed = PluginReference::parse(reference, &self.config.default_registry)?;
-        let oci_ref: Reference = parsed
-            .to_oci_reference()
-            .parse()
-            .context("invalid OCI reference")?;
+    pub async fn list_tags(&self, reference: &str) -> Result<Vec<String>, crate::HostError> {
+        let result: anyhow::Result<Vec<String>> = async move {
+            let parsed = PluginReference::parse(reference, &self.config.default_registry)?;
+            let oci_ref: Reference = parsed
+                .to_oci_reference()
+                .parse()
+                .context("invalid OCI reference")?;
 
-        self.list_tags_all(&oci_ref).await
+            self.list_tags_all(&oci_ref).await
+        }
+        .await;
+        result.map_err(crate::HostError::registry)
     }
 
     /// Fetch all tags across all pages from the registry.
@@ -229,75 +239,79 @@ impl OciRegistryClient {
         reference: &str,
         dest_dir: &Path,
         filename: &str,
-    ) -> Result<DownloadResult> {
-        let oci_ref: Reference = reference.parse().context("invalid OCI reference")?;
+    ) -> Result<DownloadResult, crate::HostError> {
+        let result: anyhow::Result<DownloadResult> = async move {
+            let oci_ref: Reference = reference.parse().context("invalid OCI reference")?;
 
-        // Attempt cosign signature verification (best-effort).
-        // Verification result is recorded but failures don't block download.
-        let verification = self.verifier.verify_plugin(reference, &self.auth()).await;
+            // Attempt cosign signature verification (best-effort).
+            // Verification result is recorded but failures don't block download.
+            let verification = self.verifier.verify_plugin(reference, &self.auth()).await;
 
-        info!("Downloading plugin from {reference}...");
+            info!("Downloading plugin from {reference}...");
 
-        let image_data = self
-            .client
-            .pull(
-                &oci_ref,
-                &self.auth(),
-                vec![
-                    media_types::PLUGIN_METADATA,
-                    media_types::PLUGIN_BINARY,
-                    media_types::PLUGIN_CONFIG,
-                ],
-            )
-            .await
-            .context("failed to pull artifact")?;
+            let image_data = self
+                .client
+                .pull(
+                    &oci_ref,
+                    &self.auth(),
+                    vec![
+                        media_types::PLUGIN_METADATA,
+                        media_types::PLUGIN_BINARY,
+                        media_types::PLUGIN_CONFIG,
+                    ],
+                )
+                .await
+                .context("failed to pull artifact")?;
 
-        // Find the binary layer
-        for layer in &image_data.layers {
-            if layer.media_type == media_types::PLUGIN_BINARY {
-                let metadata_layer = image_data
-                    .layers
-                    .iter()
-                    .find(|layer| layer.media_type == media_types::PLUGIN_METADATA)
-                    .context("plugin artifact is missing its metadata layer")?;
-                let metadata: PluginMetadataJson = serde_json::from_slice(&metadata_layer.data)
-                    .context("failed to parse plugin metadata JSON")?;
-                validate_binary_abi(&layer.data, &metadata, image_data.manifest.as_ref())
-                    .with_context(|| format!("invalid plugin ABI metadata for {reference}"))?;
+            // Find the binary layer
+            for layer in &image_data.layers {
+                if layer.media_type == media_types::PLUGIN_BINARY {
+                    let metadata_layer = image_data
+                        .layers
+                        .iter()
+                        .find(|layer| layer.media_type == media_types::PLUGIN_METADATA)
+                        .context("plugin artifact is missing its metadata layer")?;
+                    let metadata: PluginMetadataJson = serde_json::from_slice(&metadata_layer.data)
+                        .context("failed to parse plugin metadata JSON")?;
+                    validate_binary_abi(&layer.data, &metadata, image_data.manifest.as_ref())
+                        .with_context(|| format!("invalid plugin ABI metadata for {reference}"))?;
 
-                let dest_path = dest_dir.join(filename);
-                tokio::fs::create_dir_all(dest_dir)
-                    .await
-                    .context("failed to create destination directory")?;
-                tokio::fs::write(&dest_path, &layer.data)
-                    .await
-                    .context("failed to write plugin binary")?;
+                    let dest_path = dest_dir.join(filename);
+                    tokio::fs::create_dir_all(dest_dir)
+                        .await
+                        .context("failed to create destination directory")?;
+                    tokio::fs::write(&dest_path, &layer.data)
+                        .await
+                        .context("failed to write plugin binary")?;
 
-                // Set executable permission on Unix
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let perms = std::fs::Permissions::from_mode(0o755);
-                    std::fs::set_permissions(&dest_path, perms)
-                        .context("failed to set executable permission")?;
+                    // Set executable permission on Unix
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let perms = std::fs::Permissions::from_mode(0o755);
+                        std::fs::set_permissions(&dest_path, perms)
+                            .context("failed to set executable permission")?;
+                    }
+
+                    let size_mb = layer.data.len() as f64 / 1_048_576.0;
+                    info!(
+                        "Downloaded {} ({:.1} MB) → {}",
+                        reference,
+                        size_mb,
+                        dest_path.display()
+                    );
+
+                    return Ok(DownloadResult {
+                        path: dest_path,
+                        verification,
+                    });
                 }
-
-                let size_mb = layer.data.len() as f64 / 1_048_576.0;
-                info!(
-                    "Downloaded {} ({:.1} MB) → {}",
-                    reference,
-                    size_mb,
-                    dest_path.display()
-                );
-
-                return Ok(DownloadResult {
-                    path: dest_path,
-                    verification,
-                });
             }
-        }
 
-        bail!("no binary layer found in artifact")
+            bail!("no binary layer found in artifact")
+        }
+        .await;
+        result.map_err(crate::HostError::registry)
     }
 
     /// Get a reference to the cosign verifier.
@@ -306,9 +320,12 @@ impl OciRegistryClient {
     }
 
     /// Expand a short plugin reference to a full OCI reference.
-    pub fn expand_reference(&self, reference: &str) -> Result<String> {
-        let parsed = PluginReference::parse(reference, &self.config.default_registry)?;
-        Ok(parsed.to_oci_reference())
+    pub fn expand_reference(&self, reference: &str) -> Result<String, crate::HostError> {
+        let result: anyhow::Result<String> = (move || {
+            let parsed = PluginReference::parse(reference, &self.config.default_registry)?;
+            Ok(parsed.to_oci_reference())
+        })();
+        result.map_err(crate::HostError::registry)
     }
 
     /// Search for plugins matching a query.
@@ -321,80 +338,87 @@ impl OciRegistryClient {
     /// - If query is `*` or empty, lists all plugins.
     ///
     /// For each matched plugin, fetches available versions and groups by platform suffix.
-    pub async fn search_plugins(&self, query: &str) -> Result<Vec<PluginSearchResult>> {
-        use crate::registry::platform::strip_arch_suffix;
+    pub async fn search_plugins(
+        &self,
+        query: &str,
+    ) -> Result<Vec<PluginSearchResult>, crate::HostError> {
+        let result: anyhow::Result<Vec<PluginSearchResult>> = async move {
+            use crate::registry::platform::strip_arch_suffix;
 
-        let dir_ref = format!(
-            "{}/{}",
-            self.config.default_registry, PLUGIN_DIRECTORY_PACKAGE
-        );
+            let dir_ref = format!(
+                "{}/{}",
+                self.config.default_registry, PLUGIN_DIRECTORY_PACKAGE
+            );
 
-        // List all directory entries
-        let dir_oci_ref: Reference = dir_ref.parse().context("invalid directory reference")?;
-        let dir_tags = self
-            .list_tags_all(&dir_oci_ref)
-            .await
-            .context("failed to list plugin directory — directory package may not exist yet")?;
+            // List all directory entries
+            let dir_oci_ref: Reference = dir_ref.parse().context("invalid directory reference")?;
+            let dir_tags = self
+                .list_tags_all(&dir_oci_ref)
+                .await
+                .context("failed to list plugin directory — directory package may not exist yet")?;
 
-        // Parse directory tags into (type, kind) pairs
-        // Tags are formatted as "type.kind" (e.g., "source.postgres", "reaction.storedproc-mssql")
-        let mut candidates: Vec<(String, String)> = Vec::new();
-        for tag in &dir_tags {
-            if let Some((ptype, kind)) = tag.split_once('.') {
-                let plugin_ref = format!("{ptype}/{kind}");
+            // Parse directory tags into (type, kind) pairs
+            // Tags are formatted as "type.kind" (e.g., "source.postgres", "reaction.storedproc-mssql")
+            let mut candidates: Vec<(String, String)> = Vec::new();
+            for tag in &dir_tags {
+                if let Some((ptype, kind)) = tag.split_once('.') {
+                    let plugin_ref = format!("{ptype}/{kind}");
 
-                let matches = if query.is_empty() || query == "*" {
-                    true
-                } else if query.contains('/') {
-                    // Exact type/kind match
-                    plugin_ref == query
-                } else {
-                    // Bare name — match if kind contains the query
-                    kind.contains(query)
-                };
+                    let matches = if query.is_empty() || query == "*" {
+                        true
+                    } else if query.contains('/') {
+                        // Exact type/kind match
+                        plugin_ref == query
+                    } else {
+                        // Bare name — match if kind contains the query
+                        kind.contains(query)
+                    };
 
-                if matches {
-                    candidates.push((ptype.to_string(), kind.to_string()));
-                }
-            }
-        }
-
-        // For each matched plugin, fetch versions
-        let mut results = Vec::new();
-        for (ptype, kind) in &candidates {
-            let plugin_ref = format!("{ptype}/{kind}");
-            match self.list_tags(&plugin_ref).await {
-                Ok(tags) => {
-                    // Group tags by version, collecting platform suffixes
-                    let mut version_map: std::collections::BTreeMap<String, Vec<String>> =
-                        std::collections::BTreeMap::new();
-                    for tag in &tags {
-                        if let Some((version, suffix)) = strip_arch_suffix(tag) {
-                            version_map
-                                .entry(version.to_string())
-                                .or_default()
-                                .push(suffix.to_string());
-                        }
+                    if matches {
+                        candidates.push((ptype.to_string(), kind.to_string()));
                     }
-
-                    let versions: Vec<PluginVersionInfo> = version_map
-                        .into_iter()
-                        .map(|(version, platforms)| PluginVersionInfo { version, platforms })
-                        .collect();
-
-                    results.push(PluginSearchResult {
-                        reference: plugin_ref.clone(),
-                        full_reference: self.expand_reference(&plugin_ref).unwrap_or_default(),
-                        versions,
-                    });
-                }
-                Err(_) => {
-                    // Plugin exists in directory but package not accessible — skip
                 }
             }
-        }
 
-        Ok(results)
+            // For each matched plugin, fetch versions
+            let mut results = Vec::new();
+            for (ptype, kind) in &candidates {
+                let plugin_ref = format!("{ptype}/{kind}");
+                match self.list_tags(&plugin_ref).await {
+                    Ok(tags) => {
+                        // Group tags by version, collecting platform suffixes
+                        let mut version_map: std::collections::BTreeMap<String, Vec<String>> =
+                            std::collections::BTreeMap::new();
+                        for tag in &tags {
+                            if let Some((version, suffix)) = strip_arch_suffix(tag) {
+                                version_map
+                                    .entry(version.to_string())
+                                    .or_default()
+                                    .push(suffix.to_string());
+                            }
+                        }
+
+                        let versions: Vec<PluginVersionInfo> = version_map
+                            .into_iter()
+                            .map(|(version, platforms)| PluginVersionInfo { version, platforms })
+                            .collect();
+
+                        results.push(PluginSearchResult {
+                            reference: plugin_ref.clone(),
+                            full_reference: self.expand_reference(&plugin_ref).unwrap_or_default(),
+                            versions,
+                        });
+                    }
+                    Err(_) => {
+                        // Plugin exists in directory but package not accessible — skip
+                    }
+                }
+            }
+
+            Ok(results)
+        }
+        .await;
+        result.map_err(crate::HostError::registry)
     }
 }
 

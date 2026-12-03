@@ -155,7 +155,7 @@ impl Options {
         if self.workload == "join" {
             query = query.with_joins(self.joins());
         }
-        query.build()
+        Ok(query.build()?)
     }
 
     fn joins(&self) -> Vec<QueryJoinConfig> {
@@ -183,7 +183,7 @@ enum Input {
 impl Input {
     async fn send(&self, change: SourceChange) -> Result<()> {
         match self {
-            Self::Application(input) => input.send(change).await,
+            Self::Application(input) => Ok(input.send(change).await?),
             Self::Plugins(input) => input.send(change).await.context("input closed"),
         }
     }
@@ -364,6 +364,7 @@ async fn exercise(
 /// The continuous query plugin, loaded statically.
 fn query_plugin() -> Result<Arc<drasi_host_sdk::plugins::PluginLibrary>> {
     drasi_host_sdk::plugins::PluginLibrary::from_definition(drasi_transformer_query::plugin()?)
+        .map_err(anyhow::Error::from)
 }
 
 async fn run_application(options: &Options) -> Result<Value> {

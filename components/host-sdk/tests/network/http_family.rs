@@ -20,7 +20,8 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrar
             NETWORK_GRPC_REACTION => drasi_reaction_grpc::plugin()?,
             drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP => drasi_bootstrap_http::plugin()?,
             _ => anyhow::bail!("unknown test family"),
-        });
+        })
+        .map_err(anyhow::Error::from);
     }
     if kind != drasi_bootstrap_http::NETWORK_HTTP_BOOTSTRAP {
         return plugin(kind);
@@ -41,6 +42,7 @@ pub(super) fn family_plugin(kind: &str, linked: bool) -> Result<Arc<PluginLibrar
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     )))
+    .map_err(anyhow::Error::from)
 }
 
 pub(super) fn family_component(

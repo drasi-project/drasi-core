@@ -401,6 +401,7 @@ impl GraphError {
             Self::Reported { cause } => cause.failure_disposition(),
             Self::AdditionRejected { cause, .. } => cause.failure_disposition(),
             Self::Pipe { source, .. } => pipe_failure_disposition(source),
+            Self::PipeDefinition(error) => pipe_failure_disposition(&error.source),
             Self::Forward {
                 accepted_branches,
                 source,

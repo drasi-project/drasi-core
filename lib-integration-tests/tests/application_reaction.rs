@@ -114,9 +114,9 @@ async fn insert_person(
         .with_string("name", name)
         .with_integer("age", age)
         .build();
-    source
+    Ok(source
         .send_node_insert(id, vec!["Person"], properties)
-        .await
+        .await?)
 }
 
 fn assert_result(envelope: &ChangeEnvelope, name: &str) {

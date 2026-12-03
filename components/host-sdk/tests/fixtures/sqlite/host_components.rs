@@ -172,7 +172,7 @@ fn load(package: &str) -> Result<Arc<PluginLibrary>> {
         library.is_file(),
         "build {package} --features dynamic-plugin before running this test"
     );
-    plugins::load(library)
+    plugins::load(library).map_err(anyhow::Error::from)
 }
 
 struct Plugins {

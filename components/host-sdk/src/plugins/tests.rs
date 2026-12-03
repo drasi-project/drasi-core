@@ -1470,7 +1470,7 @@ fn rejects_missing_or_incompatible_metadata_before_entry() {
 trait ErrorString {
     fn unwrap_err_string(self) -> String;
 }
-impl<T> ErrorString for anyhow::Result<T> {
+impl<T, E: std::fmt::Display> ErrorString for std::result::Result<T, E> {
     fn unwrap_err_string(self) -> String {
         match self {
             Ok(_) => panic!("expected failure"),

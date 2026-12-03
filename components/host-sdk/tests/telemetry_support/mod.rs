@@ -26,7 +26,7 @@ pub fn load() -> Result<Arc<PluginLibrary>> {
         "build SDK telemetry_fixture before running this target: {}",
         path.display()
     );
-    plugins::load(path)
+    plugins::load(path).map_err(anyhow::Error::from)
 }
 
 pub fn graph(

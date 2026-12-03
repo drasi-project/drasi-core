@@ -32,7 +32,7 @@ impl QueryConfigurationSource for QueryConfig {
                 .inputs
                 .iter()
                 .map(crate::config::QueryInputConfig::to_execution_input)
-                .collect::<anyhow::Result<_>>()?,
+                .collect::<crate::error::Result<_>>()?,
             result: self.result.clone(),
             source_transactions: None,
         })

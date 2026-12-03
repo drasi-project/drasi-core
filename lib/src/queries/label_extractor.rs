@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use anyhow::Result;
+use crate::error::Result;
 use log::debug;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -58,7 +58,9 @@ impl LabelExtractor {
         };
 
         // Parse the query using drasi-core's parser
-        let parsed_query = parser.parse(query_str)?;
+        let parsed_query = parser
+            .parse(query_str)
+            .map_err(|error| crate::DrasiError::invalid_config_cause(error.into()))?;
 
         let mut node_labels = HashSet::new();
         let mut relation_labels = HashSet::new();
@@ -86,7 +88,9 @@ impl LabelExtractor {
             QueryLanguage::Cypher => Arc::new(CypherParser::new(config)),
             QueryLanguage::Gql => Arc::new(GqlParser::new(config)),
         };
-        let parsed_query = parser.parse(query_str)?;
+        let parsed_query = parser
+            .parse(query_str)
+            .map_err(|error| crate::DrasiError::invalid_config_cause(error.into()))?;
         Ok(parsed_query.parts.iter().any(|part| {
             part.match_clauses.iter().any(|clause| {
                 clause.start.labels.is_empty()

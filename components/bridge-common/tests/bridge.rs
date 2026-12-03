@@ -73,7 +73,8 @@ impl Link {
                 drasi_source_bridge::plugin()?
             } else {
                 drasi_reaction_bridge::plugin()?
-            }),
+            })
+            .map_err(anyhow::Error::from),
             Link::Loaded => {
                 let package = if source {
                     drasi_source_bridge::PLUGIN_ID

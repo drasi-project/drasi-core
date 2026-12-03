@@ -40,7 +40,7 @@ fn definition() -> anyhow::Result<sdk::PluginDefinition> {
     )
 }
 fn plugin() -> anyhow::Result<Arc<PluginLibrary>> {
-    PluginLibrary::from_definition(definition()?)
+    Ok(PluginLibrary::from_definition(definition()?)?)
 }
 fn factory(plugin: &PluginLibrary, role: ComponentRole) -> Arc<PluginComponentFactory> {
     plugin

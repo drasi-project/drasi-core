@@ -548,7 +548,12 @@ macro_rules! query_configuration_methods {
             }
 
             /// Reject malformed input and result declarations before any component is created.
-            pub fn validate_declarations(&self) -> Result<()> {
+            pub fn validate_declarations(&self) -> crate::error::Result<()> {
+                self.check_declarations()
+                    .map_err(crate::DrasiError::invalid_config_cause)
+            }
+
+            fn check_declarations(&self) -> Result<()> {
                 let mut components = HashSet::new();
                 for input in &self.inputs {
                     input
@@ -644,7 +649,7 @@ impl QuerySettings {
 impl AssignedQueryConfig {
     /// Resolve the execution representation only after every input is ID-bound.
     /// Names and lifecycle policy remain with the graph-owned declaration.
-    pub fn into_resolved(self) -> Result<ResolvedQueryConfig> {
+    pub fn into_resolved(self) -> crate::error::Result<ResolvedQueryConfig> {
         Ok(ResolvedQueryConfig {
             id: self.id,
             source_transactions: None,
@@ -655,7 +660,7 @@ impl AssignedQueryConfig {
                 .inputs
                 .iter()
                 .map(QueryInputConfig::to_execution_input)
-                .collect::<Result<_>>()?,
+                .collect::<crate::error::Result<_>>()?,
             result: self.result,
             joins: self.joins,
             enable_bootstrap: self.enable_bootstrap,
@@ -757,7 +762,12 @@ impl DrasiLibConfig {
     /// # Errors
     ///
     /// Returns error if validation fails with a description of the problem.
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> crate::error::Result<()> {
+        self.check()
+            .map_err(crate::DrasiError::invalid_config_cause)
+    }
+
+    fn check(&self) -> Result<()> {
         for (name, value) in [
             ("activation_timeout_secs", self.activation_timeout_secs),
             ("startup_timeout_secs", self.startup_timeout_secs),
@@ -794,7 +804,7 @@ impl DrasiLibConfig {
         }
 
         for query in &self.queries {
-            query.validate_declarations()?;
+            query.check_declarations()?;
         }
 
         Ok(())

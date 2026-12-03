@@ -210,12 +210,12 @@ impl SnapshotConsumer for Reaction {
 }
 
 fn plugin(claim: Claim) -> anyhow::Result<Arc<PluginLibrary>> {
-    PluginLibrary::from_definition(sdk::PluginDefinition::new(
+    Ok(PluginLibrary::from_definition(sdk::PluginDefinition::new(
         "plugin-snapshot-test",
         "1",
         vec![Arc::new(Factory(claim))],
         vec![GraphChangeCodec::schema()],
-    )?)
+    )?)?)
 }
 
 fn input(port: &str) -> anyhow::Result<InputEnvelope> {

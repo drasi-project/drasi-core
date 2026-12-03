@@ -19,10 +19,10 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
-
+use crate::error::Result;
 use crate::{
     component_events::{ComponentEvent, ComponentStatus},
+    component_ops::map_component_error,
     config::{ReactionRuntime, SourceRuntime},
     graph::runtime::Runtime,
     observability::LogMessage,
@@ -42,41 +42,54 @@ impl SourceManager {
     }
 
     pub async fn start_source_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.runtime.start_component(id, "source").await
+        map_component_error(
+            self.runtime.start_component(id, "source").await,
+            "source",
+            id,
+            "start",
+        )
     }
 
     /// Stop a running, starting or failed source by ID, transitioning it to Stopped.
     pub async fn stop_source_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.runtime.stop_component(id, "source").await
+        map_component_error(
+            self.runtime.stop_component(id, "source").await,
+            "source",
+            id,
+            "stop",
+        )
     }
 
     pub async fn get_source_status_by_id(&self, id: &ComponentId) -> Result<ComponentStatus> {
-        self.runtime.component_status(id, "source").await
+        Ok(self.runtime.component_status(id, "source").await?)
     }
 
-    pub async fn list_sources(
-        &self,
-    ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
+    pub async fn list_sources(&self) -> Result<Vec<crate::config::ComponentListEntry>> {
         Ok(self.runtime.list_components("source").await?)
     }
 
     pub async fn get_source_by_id(&self, id: &ComponentId) -> Result<SourceRuntime> {
-        self.runtime.source_info(id).await
+        Ok(self.runtime.source_info(id).await?)
     }
 
     /// Inspect source-data schemas. Unsupported discovery returns `None`;
     /// discovery and lifecycle errors remain errors.
     pub async fn get_source_schema_by_id(&self, id: &ComponentId) -> Result<Option<SourceSchema>> {
-        self.runtime.source_schema(id).await
+        Ok(self.runtime.source_schema(id).await?)
     }
 
     pub async fn teardown_source_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
-        self.runtime.remove_component(id, "source", cleanup).await
+        map_component_error(
+            self.runtime.remove_component(id, "source", cleanup).await,
+            "source",
+            id,
+            "remove",
+        )
     }
 
     /// Stop every source, including failed ones, like an instance stop does.
     pub async fn stop_all(&self) -> Result<()> {
-        self.runtime.stop_kind("source").await
+        Ok(self.runtime.stop_kind("source").await?)
     }
 
     pub async fn get_source_events_by_id(&self, id: &ComponentId) -> Result<Vec<ComponentEvent>> {
@@ -92,7 +105,7 @@ impl SourceManager {
     pub async fn subscribe_logs_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<LogMessage>,
         tokio::sync::broadcast::Receiver<LogMessage>,
     )> {
@@ -102,7 +115,7 @@ impl SourceManager {
     pub async fn subscribe_events_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<ComponentEvent>,
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {
@@ -143,7 +156,7 @@ impl SourceManager {
     pub async fn subscribe_logs_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<LogMessage>,
         tokio::sync::broadcast::Receiver<LogMessage>,
     )> {
@@ -154,7 +167,7 @@ impl SourceManager {
     pub async fn subscribe_events_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<ComponentEvent>,
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {
@@ -175,35 +188,48 @@ impl ReactionManager {
     }
 
     pub async fn start_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.runtime.start_component(id, "reaction").await
+        map_component_error(
+            self.runtime.start_component(id, "reaction").await,
+            "reaction",
+            id,
+            "start",
+        )
     }
 
     /// Stop a running, starting or failed reaction by ID, transitioning it to Stopped.
     pub async fn stop_reaction_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.runtime.stop_component(id, "reaction").await
+        map_component_error(
+            self.runtime.stop_component(id, "reaction").await,
+            "reaction",
+            id,
+            "stop",
+        )
     }
 
     pub async fn get_reaction_status_by_id(&self, id: &ComponentId) -> Result<ComponentStatus> {
-        self.runtime.component_status(id, "reaction").await
+        Ok(self.runtime.component_status(id, "reaction").await?)
     }
 
-    pub async fn list_reactions(
-        &self,
-    ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
+    pub async fn list_reactions(&self) -> Result<Vec<crate::config::ComponentListEntry>> {
         Ok(self.runtime.list_components("reaction").await?)
     }
 
     pub async fn get_reaction_by_id(&self, id: &ComponentId) -> Result<ReactionRuntime> {
-        self.runtime.reaction_info(id).await
+        Ok(self.runtime.reaction_info(id).await?)
     }
 
     pub async fn teardown_reaction_by_id(&self, id: &ComponentId, cleanup: bool) -> Result<()> {
-        self.runtime.remove_component(id, "reaction", cleanup).await
+        map_component_error(
+            self.runtime.remove_component(id, "reaction", cleanup).await,
+            "reaction",
+            id,
+            "remove",
+        )
     }
 
     /// Stop every reaction, including failed ones, like an instance stop does.
     pub async fn stop_all(&self) -> Result<()> {
-        self.runtime.stop_kind("reaction").await
+        Ok(self.runtime.stop_kind("reaction").await?)
     }
 
     pub async fn get_reaction_events_by_id(&self, id: &ComponentId) -> Result<Vec<ComponentEvent>> {
@@ -219,7 +245,7 @@ impl ReactionManager {
     pub async fn subscribe_logs_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<LogMessage>,
         tokio::sync::broadcast::Receiver<LogMessage>,
     )> {
@@ -229,7 +255,7 @@ impl ReactionManager {
     pub async fn subscribe_events_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<ComponentEvent>,
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {
@@ -265,7 +291,7 @@ impl ReactionManager {
     pub async fn subscribe_logs_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<LogMessage>,
         tokio::sync::broadcast::Receiver<LogMessage>,
     )> {
@@ -276,7 +302,7 @@ impl ReactionManager {
     pub async fn subscribe_events_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<ComponentEvent>,
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {

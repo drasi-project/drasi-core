@@ -174,3 +174,29 @@ async fn evaluate_case_match() {
         );
     }
 }
+
+/// Neither parser builds `EXISTS`; directly built AST fails with a typed
+/// error instead of panicking.
+#[tokio::test]
+async fn unary_exists_is_an_unsupported_expression_error() {
+    let expr = ast::Expression::UnaryExpression(ast::UnaryExpression::Exists(Box::new(
+        drasi_query_cypher::parse_expression("o.Name").unwrap(),
+    )));
+    let evaluator = ExpressionEvaluator::new(
+        Arc::new(FunctionRegistry::new()),
+        Arc::new(InMemoryResultIndex::new()),
+    );
+    let variables = QueryVariables::new();
+    let context =
+        ExpressionEvaluationContext::new(&variables, Arc::new(InstantQueryClock::new(0, 0)));
+    assert!(matches!(
+        evaluator.evaluate_expression(&context, &expr).await,
+        Err(EvaluationError::UnsupportedExpression("EXISTS"))
+    ));
+    assert!(
+        drasi_query_cypher::parse_expression("exists(o.Name)").map_or(true, |parsed| !matches!(
+            parsed,
+            ast::Expression::UnaryExpression(ast::UnaryExpression::Exists(_))
+        ))
+    );
+}

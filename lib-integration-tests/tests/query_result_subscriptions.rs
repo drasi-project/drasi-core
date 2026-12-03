@@ -81,7 +81,7 @@ async fn fixture(
 }
 
 async fn insert(input: &ApplicationSourceHandle, value: i64) -> Result<()> {
-    input
+    Ok(input
         .send_node_insert(
             value.to_string(),
             vec!["Item"],
@@ -89,7 +89,7 @@ async fn insert(input: &ApplicationSourceHandle, value: i64) -> Result<()> {
                 .with_integer("value", value)
                 .build(),
         )
-        .await
+        .await?)
 }
 
 async fn rows(core: &DrasiLib, count: usize) -> Result<()> {

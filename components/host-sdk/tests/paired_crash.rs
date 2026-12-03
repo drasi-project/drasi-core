@@ -1018,7 +1018,7 @@ fn load(name: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-test-plugins",
         library.display()
     );
-    plugins::load(library)
+    plugins::load(library).map_err(anyhow::Error::from)
 }
 
 struct Settings(Value);

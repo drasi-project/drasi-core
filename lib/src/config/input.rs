@@ -54,12 +54,13 @@ impl QueryInputConfig {
         self
     }
 
-    pub fn validate(&self) -> anyhow::Result<()> {
+    pub fn validate(&self) -> crate::error::Result<()> {
         drasi_contracts::validate_query_input_annotations(
             &self.nodes,
             &self.relations,
             &self.pipeline,
         )
+        .map_err(crate::DrasiError::invalid_config_cause)
     }
 
     pub(crate) fn id(&self) -> anyhow::Result<&ComponentId> {
@@ -69,9 +70,12 @@ impl QueryInputConfig {
     }
 
     /// Cross into the evaluator/plugin settings contract only after name binding.
-    pub fn to_execution_input(&self) -> anyhow::Result<drasi_contracts::QueryInputConfig> {
+    pub fn to_execution_input(&self) -> crate::error::Result<drasi_contracts::QueryInputConfig> {
         Ok(drasi_contracts::QueryInputConfig {
-            component: self.id()?.clone(),
+            component: self
+                .id()
+                .map_err(crate::DrasiError::invalid_config_cause)?
+                .clone(),
             enable_bootstrap: self.enable_bootstrap,
             port: self.port.clone(),
             nodes: self.nodes.clone(),

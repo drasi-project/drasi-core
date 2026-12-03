@@ -194,8 +194,8 @@ impl DesiredInstance {
     /// Validate reconstructibility and canonicalize declaration ordering without
     /// invoking factories or providers. Hosts seeding a configuration store must
     /// use the same form as ordinary desired-state acceptance.
-    pub fn normalized(self) -> anyhow::Result<Self> {
-        runtime::normalize(self)
+    pub fn normalized(self) -> crate::error::Result<Self> {
+        runtime::normalize(self).map_err(crate::DrasiError::invalid_config_cause)
     }
 }
 

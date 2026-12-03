@@ -141,7 +141,7 @@ impl PluginReference {
     /// - Full: `ghcr.io/drasi-project/source/postgres:0.1.8`
     /// - Short: `source/postgres:0.1.8` (uses default registry)
     /// - No tag: `source/postgres` (latest compatible)
-    pub fn parse(reference: &str, default_registry: &str) -> anyhow::Result<Self> {
+    pub fn parse(reference: &str, default_registry: &str) -> Result<Self, crate::HostError> {
         let (ref_without_tag, tag) = if let Some(at_pos) = reference.rfind('@') {
             (
                 &reference[..at_pos],
@@ -163,15 +163,12 @@ impl PluginReference {
         };
 
         // Check if reference contains a registry (has a dot in the first path segment)
-        let parts: Vec<&str> = ref_without_tag.splitn(2, '/').collect();
-        let (registry, repository) = if parts.len() == 2 && parts[0].contains('.') {
+        let full = ref_without_tag
+            .split_once('/')
+            .filter(|(first, _)| first.contains('.'));
+        let (registry, repository) = if let Some((registry, repository)) = full {
             // Full reference: ghcr.io/drasi-project/source/postgres
             // Registry is first segment with dot, repository is the rest
-            let first_slash = ref_without_tag
-                .find('/')
-                .expect("registry reference must contain '/'");
-            let registry = &ref_without_tag[..first_slash];
-            let repository = &ref_without_tag[first_slash + 1..];
             (registry.to_string(), repository.to_string())
         } else {
             // Short reference: source/postgres or drasi/source/postgres

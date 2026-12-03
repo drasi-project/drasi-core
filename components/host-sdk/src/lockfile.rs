@@ -95,44 +95,50 @@ impl PluginLockfile {
     }
 
     /// Read a lockfile from disk. Returns None if the file doesn't exist.
-    pub fn read(dir: &Path) -> Result<Option<Self>> {
-        let path = dir.join(LOCKFILE_NAME);
-        if !path.exists() {
-            return Ok(None);
-        }
+    pub fn read(dir: &Path) -> Result<Option<Self>, crate::HostError> {
+        let result: anyhow::Result<Option<Self>> = (move || {
+            let path = dir.join(LOCKFILE_NAME);
+            if !path.exists() {
+                return Ok(None);
+            }
 
-        let content = std::fs::read_to_string(&path)
-            .with_context(|| format!("failed to read {}", path.display()))?;
+            let content = std::fs::read_to_string(&path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
 
-        let lockfile: Self = toml::from_str(&content)
-            .with_context(|| format!("failed to parse {}", path.display()))?;
+            let lockfile: Self = toml::from_str(&content)
+                .with_context(|| format!("failed to parse {}", path.display()))?;
 
-        if lockfile.version != LOCKFILE_VERSION {
-            bail!(
-                "unsupported lockfile version {} (expected {})",
-                lockfile.version,
-                LOCKFILE_VERSION
-            );
-        }
+            if lockfile.version != LOCKFILE_VERSION {
+                bail!(
+                    "unsupported lockfile version {} (expected {})",
+                    lockfile.version,
+                    LOCKFILE_VERSION
+                );
+            }
 
-        debug!("Read lockfile with {} entries", lockfile.plugins.len());
-        Ok(Some(lockfile))
+            debug!("Read lockfile with {} entries", lockfile.plugins.len());
+            Ok(Some(lockfile))
+        })();
+        result.map_err(crate::HostError::lockfile)
     }
 
     /// Write the lockfile to disk.
-    pub fn write(&self, dir: &Path) -> Result<()> {
-        let path = dir.join(LOCKFILE_NAME);
-        let content = toml::to_string_pretty(self).context("failed to serialize lockfile")?;
+    pub fn write(&self, dir: &Path) -> Result<(), crate::HostError> {
+        let result: anyhow::Result<()> = (move || {
+            let path = dir.join(LOCKFILE_NAME);
+            let content = toml::to_string_pretty(self).context("failed to serialize lockfile")?;
 
-        // Atomic write: temp file + rename
-        let tmp_path = dir.join(".plugins.lock.tmp");
-        std::fs::write(&tmp_path, &content)
-            .with_context(|| format!("failed to write {}", tmp_path.display()))?;
-        std::fs::rename(&tmp_path, &path)
-            .with_context(|| format!("failed to rename lockfile to {}", path.display()))?;
+            // Atomic write: temp file + rename
+            let tmp_path = dir.join(".plugins.lock.tmp");
+            std::fs::write(&tmp_path, &content)
+                .with_context(|| format!("failed to write {}", tmp_path.display()))?;
+            std::fs::rename(&tmp_path, &path)
+                .with_context(|| format!("failed to rename lockfile to {}", path.display()))?;
 
-        info!("Updated {}", path.display());
-        Ok(())
+            info!("Updated {}", path.display());
+            Ok(())
+        })();
+        result.map_err(crate::HostError::lockfile)
     }
 
     /// Get a locked entry for a plugin reference.
@@ -232,12 +238,16 @@ pub enum FileIntegrityStatus {
 }
 
 /// Compute the SHA-256 hash of a file, returned as a hex string.
-pub fn compute_file_hash(path: &Path) -> Result<String> {
-    use sha2::{Digest, Sha256};
+pub fn compute_file_hash(path: &Path) -> Result<String, crate::HostError> {
+    let result: anyhow::Result<String> = (move || {
+        use sha2::{Digest, Sha256};
 
-    let data = std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
-    let hash = Sha256::digest(&data);
-    Ok(format!("{hash:x}"))
+        let data =
+            std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
+        let hash = Sha256::digest(&data);
+        Ok(format!("{hash:x}"))
+    })();
+    result.map_err(crate::HostError::lockfile)
 }
 
 impl Default for PluginLockfile {

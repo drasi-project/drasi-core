@@ -368,7 +368,7 @@ pub fn validate_recovery_resource_changes(
     previous: &DesiredTopology,
     desired: &DesiredTopology,
     protected: impl IntoIterator<Item = ResourceId>,
-) -> anyhow::Result<()> {
+) -> Result<(), RecoveryTransitionRequired> {
     let mut remaining: BTreeSet<_> = protected.into_iter().collect();
     let mut changed_resources = BTreeSet::new();
     let mut changed_components = BTreeSet::new();
@@ -390,14 +390,14 @@ pub fn validate_recovery_resource_changes(
             changed_components.extend(components);
         }
     }
-    anyhow::ensure!(
-        changed_resources.is_empty(),
-        RecoveryTransitionRequired {
+    if changed_resources.is_empty() {
+        Ok(())
+    } else {
+        Err(RecoveryTransitionRequired {
             resources: changed_resources,
-            components: changed_components
-        }
-    );
-    Ok(())
+            components: changed_components,
+        })
+    }
 }
 
 fn domain_unchanged(
@@ -600,11 +600,11 @@ mod tests {
     }
 
     fn validate(previous: &DesiredTopology, next: &DesiredTopology) -> anyhow::Result<()> {
-        validate_recovery_resource_changes(
+        Ok(validate_recovery_resource_changes(
             previous,
             next,
             [ResourceId::try_new("storage").unwrap()],
-        )
+        )?)
     }
 
     #[test]
@@ -700,7 +700,7 @@ mod tests {
             [changed.clone(), independent.clone()],
         )
         .unwrap_err();
-        let selected = error.downcast_ref::<RecoveryTransitionRequired>().unwrap();
+        let selected = &error;
         assert_eq!(selected.resources, BTreeSet::from([changed]));
         assert!(!selected.components.contains(&component(3)));
     }

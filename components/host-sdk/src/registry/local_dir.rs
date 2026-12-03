@@ -59,97 +59,111 @@ impl LocalDirRegistry {
     ///
     /// The pattern is matched against the derived plugin reference (e.g., "source/postgres").
     /// A `*` wildcard matches any character sequence (including `/` path separators).
-    pub fn search(&self, pattern: &str) -> Result<Vec<LocalPluginInfo>> {
-        if !self.dir.exists() {
-            bail!(
-                "Local plugin directory does not exist: {}",
-                self.dir.display()
-            );
-        }
-        if !self.dir.is_dir() {
-            bail!(
-                "Local plugin path is not a directory: {}",
-                self.dir.display()
-            );
-        }
-
-        let entries = std::fs::read_dir(&self.dir)
-            .with_context(|| format!("failed to read directory: {}", self.dir.display()))?;
-
-        let mut results = Vec::new();
-
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-            let filename = entry.file_name().to_string_lossy().to_string();
-
-            if !is_plugin_binary(&filename) {
-                continue;
+    pub fn search(&self, pattern: &str) -> Result<Vec<LocalPluginInfo>, crate::HostError> {
+        let result: anyhow::Result<Vec<LocalPluginInfo>> = (move || {
+            if !self.dir.exists() {
+                bail!(
+                    "Local plugin directory does not exist: {}",
+                    self.dir.display()
+                );
+            }
+            if !self.dir.is_dir() {
+                bail!(
+                    "Local plugin path is not a directory: {}",
+                    self.dir.display()
+                );
             }
 
-            let reference = match plugin_kind_from_filename(&filename) {
-                Some(r) => r,
-                None => continue,
-            };
+            let entries = std::fs::read_dir(&self.dir)
+                .with_context(|| format!("failed to read directory: {}", self.dir.display()))?;
 
-            if !pattern_matches(pattern, &reference) {
-                continue;
+            let mut results = Vec::new();
+
+            for entry in entries {
+                let entry = entry?;
+                let path = entry.path();
+                let filename = entry.file_name().to_string_lossy().to_string();
+
+                if !is_plugin_binary(&filename) {
+                    continue;
+                }
+
+                let reference = match plugin_kind_from_filename(&filename) {
+                    Some(r) => r,
+                    None => continue,
+                };
+
+                if !pattern_matches(pattern, &reference) {
+                    continue;
+                }
+
+                // Try to read embedded metadata for version info
+                let (version, sdk_version, abi_version) = match scan_plugin_metadata(&path) {
+                    Some(meta) => (meta.version, meta.sdk_version, Some(meta.abi_version)),
+                    None => (String::new(), String::new(), None),
+                };
+
+                results.push(LocalPluginInfo {
+                    reference,
+                    filename,
+                    version,
+                    sdk_version,
+                    abi_version,
+                    file_path: path,
+                });
             }
 
-            // Try to read embedded metadata for version info
-            let (version, sdk_version, abi_version) = match scan_plugin_metadata(&path) {
-                Some(meta) => (meta.version, meta.sdk_version, Some(meta.abi_version)),
-                None => (String::new(), String::new(), None),
-            };
-
-            results.push(LocalPluginInfo {
-                reference,
-                filename,
-                version,
-                sdk_version,
-                abi_version,
-                file_path: path,
-            });
-        }
-
-        results.sort_by(|a, b| a.reference.cmp(&b.reference));
-        Ok(results)
+            results.sort_by(|a, b| a.reference.cmp(&b.reference));
+            Ok(results)
+        })();
+        result.map_err(crate::HostError::registry)
     }
 
     /// Resolve a reference (e.g., "source/postgres") to a specific local file.
-    pub fn resolve(&self, reference: &str) -> Result<LocalPluginInfo> {
-        let results = self.search(reference)?;
+    pub fn resolve(&self, reference: &str) -> Result<LocalPluginInfo, crate::HostError> {
+        let result: anyhow::Result<LocalPluginInfo> = (move || {
+            let results = self.search(reference)?;
 
-        results
-            .into_iter()
-            .find(|r| r.reference == reference)
-            .with_context(|| {
-                format!(
-                    "plugin '{}' not found in local directory: {}",
-                    reference,
-                    self.dir.display()
-                )
-            })
+            results
+                .into_iter()
+                .find(|r| r.reference == reference)
+                .with_context(|| {
+                    format!(
+                        "plugin '{}' not found in local directory: {}",
+                        reference,
+                        self.dir.display()
+                    )
+                })
+        })();
+        result.map_err(crate::HostError::registry)
     }
 
     /// Copy a resolved plugin to the destination directory.
     ///
     /// Returns the path to the copied file.
-    pub fn install(&self, info: &LocalPluginInfo, dest_dir: &Path) -> Result<PathBuf> {
-        let src = &info.file_path;
-        let dest = dest_dir.join(&info.filename);
-        std::fs::create_dir_all(dest_dir)
-            .with_context(|| format!("failed to create directory: {}", dest_dir.display()))?;
-        std::fs::copy(src, &dest)
-            .with_context(|| format!("failed to copy {} → {}", src.display(), dest.display()))?;
+    pub fn install(
+        &self,
+        info: &LocalPluginInfo,
+        dest_dir: &Path,
+    ) -> Result<PathBuf, crate::HostError> {
+        let result: anyhow::Result<PathBuf> = (move || {
+            let src = &info.file_path;
+            let dest = dest_dir.join(&info.filename);
+            std::fs::create_dir_all(dest_dir)
+                .with_context(|| format!("failed to create directory: {}", dest_dir.display()))?;
+            std::fs::copy(src, &dest).with_context(|| {
+                format!("failed to copy {} → {}", src.display(), dest.display())
+            })?;
 
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755))?;
-        }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755))?;
+            }
 
-        Ok(dest)
+            Ok(dest)
+        })();
+        result.map_err(crate::HostError::registry)
     }
 }
 

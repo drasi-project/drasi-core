@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use anyhow::Result;
+use crate::error::Result;
 use drasi_core::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
@@ -42,10 +42,12 @@ impl ApplicationSourceHandle {
 
     /// Send a raw source change.
     pub async fn send(&self, change: SourceChange) -> Result<()> {
-        self.sender
-            .send(change)
-            .await
-            .map_err(|_| anyhow::anyhow!("Failed to send event: channel closed"))
+        self.sender.send(change).await.map_err(|_| {
+            crate::DrasiError::invalid_state(format!(
+                "application source {} is not receiving: its channel is closed",
+                self.source_id
+            ))
+        })
     }
 
     /// Insert a new node into the graph.

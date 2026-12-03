@@ -444,11 +444,11 @@ pub use engine::{
     DesiredComponent, DesiredMutation, DesiredPipe, DesiredRelationship, DesiredTopology,
     EdgeDefinition, EdgeSnapshot, Endpoint, FactoryDescriptor, FactoryRegistry, Graph,
     GraphBuilder, GraphConfigurationSnapshot, GraphControl, GraphError, GraphResult, GraphRun,
-    GraphSnapshot, GraphState, ImplementationIdentity, InputBinding, NodeSnapshot, PluginIdentity,
-    PortFormatAlternative, PortFormatCatalogue, PortPrimaries, ReconciliationPreview,
-    ReconciliationReport, RejectedAddition, ResourceCleanup, ResourceConstructor, ResourceHandle,
-    ResourceOwnership, ResourceRequirement, ResourceRole, ResourceSpecification, TopologyBindings,
-    DESIRED_TOPOLOGY_VERSION, PORT_FORMATS_KEY,
+    GraphSnapshot, GraphState, ImplementationIdentity, InputBinding, NodeSnapshot,
+    PipeDefinitionError, PluginIdentity, PortFormatAlternative, PortFormatCatalogue, PortPrimaries,
+    ReconciliationPreview, ReconciliationReport, RejectedAddition, ResourceCleanup,
+    ResourceConstructor, ResourceHandle, ResourceOwnership, ResourceRequirement, ResourceRole,
+    ResourceSpecification, TopologyBindings, DESIRED_TOPOLOGY_VERSION, PORT_FORMATS_KEY,
 };
 pub(crate) use engine::{ComponentUpdateExecution, GraphRegistrySnapshot, RecoveryFreeze};
 pub use envelope::{

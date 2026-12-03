@@ -14,8 +14,7 @@
 
 use std::sync::Arc;
 
-use crate::{ComponentId, ComponentName};
-use anyhow::Result;
+use crate::{component_ops::map_component_error, error::Result, ComponentId, ComponentName};
 
 use crate::{
     component_events::{ComponentEvent, ComponentStatus},
@@ -47,56 +46,73 @@ impl QueryManager {
     }
 
     pub async fn start_query_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.runtime.start_component(id, "query").await
+        map_component_error(
+            self.runtime.start_component(id, "query").await,
+            "query",
+            id,
+            "start",
+        )
     }
 
     pub async fn stop_query_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.runtime.stop_component(id, "query").await
+        map_component_error(
+            self.runtime.stop_component(id, "query").await,
+            "query",
+            id,
+            "stop",
+        )
     }
 
     pub async fn get_query_status_by_id(&self, id: &ComponentId) -> Result<ComponentStatus> {
-        self.runtime.component_status(id, "query").await
+        Ok(self.runtime.component_status(id, "query").await?)
     }
 
-    pub async fn get_query_instance_by_id(
-        &self,
-        id: &ComponentId,
-    ) -> crate::error::Result<Arc<dyn Query>> {
+    pub async fn get_query_instance_by_id(&self, id: &ComponentId) -> Result<Arc<dyn Query>> {
         Ok(self.runtime.query_instance(id).await?)
     }
 
     pub async fn get_query_by_id(&self, id: &ComponentId) -> Result<QueryRuntime> {
-        self.runtime.query_info(id).await
+        Ok(self.runtime.query_info(id).await?)
     }
 
     pub async fn update_query_by_id(&self, id: &ComponentId, config: QueryConfig) -> Result<()> {
         let assigned = id.clone();
-        anyhow::ensure!(
-            config
-                .id
-                .as_ref()
-                .is_none_or(|supplied| supplied == &assigned),
-            "an update cannot change the component UUID"
-        );
-        self.runtime
-            .update_query(id, config.with_assigned_id(assigned))
-            .await
+        if config
+            .id
+            .as_ref()
+            .is_some_and(|supplied| supplied != &assigned)
+        {
+            return Err(crate::DrasiError::invalid_config(
+                "an update cannot change the component UUID",
+            ));
+        }
+        map_component_error(
+            self.runtime
+                .update_query(id, config.with_assigned_id(assigned))
+                .await,
+            "query",
+            id,
+            "update",
+        )
     }
 
     pub async fn teardown_query_by_id(&self, id: &ComponentId) -> Result<()> {
-        self.runtime.remove_component(id, "query", true).await
+        map_component_error(
+            self.runtime.remove_component(id, "query", true).await,
+            "query",
+            id,
+            "remove",
+        )
     }
 
-    pub async fn list_queries(
-        &self,
-    ) -> crate::error::Result<Vec<crate::config::ComponentListEntry>> {
+    pub async fn list_queries(&self) -> Result<Vec<crate::config::ComponentListEntry>> {
         Ok(self.runtime.list_components("query").await?)
     }
 
     pub async fn get_query_config_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<crate::config::AssignedQueryConfig> {
+    ) -> Result<crate::config::AssignedQueryConfig> {
         Ok(self.runtime.query_configuration(id).await?)
     }
 
@@ -104,15 +120,20 @@ impl QueryManager {
         &self,
         id: &ComponentId,
     ) -> Result<Vec<serde_json::Value>> {
-        Ok(
-            Query::fetch_snapshot(self.runtime.query_instance(id).await?.as_ref())
-                .await?
-                .to_vec(),
+        let query = self.runtime.query_instance(id).await?;
+        map_component_error(
+            Query::fetch_snapshot(query.as_ref())
+                .await
+                .map(|snapshot| snapshot.to_vec())
+                .map_err(anyhow::Error::from),
+            "query",
+            id,
+            "get_results",
         )
     }
 
     pub async fn stop_all(&self) -> Result<()> {
-        self.runtime.stop_kind("query").await
+        Ok(self.runtime.stop_kind("query").await?)
     }
 
     pub async fn get_query_events_by_id(&self, id: &ComponentId) -> Result<Vec<ComponentEvent>> {
@@ -128,7 +149,7 @@ impl QueryManager {
     pub async fn subscribe_logs_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<LogMessage>,
         tokio::sync::broadcast::Receiver<LogMessage>,
     )> {
@@ -138,7 +159,7 @@ impl QueryManager {
     pub async fn subscribe_events_by_id(
         &self,
         id: &ComponentId,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<ComponentEvent>,
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {
@@ -160,10 +181,7 @@ impl QueryManager {
         self.get_query_status_by_id(&id).await
     }
 
-    pub async fn get_query_instance_by_name(
-        &self,
-        name: &ComponentName,
-    ) -> crate::error::Result<Arc<dyn Query>> {
+    pub async fn get_query_instance_by_name(&self, name: &ComponentName) -> Result<Arc<dyn Query>> {
         let id = self.runtime.component_id_by_name(name, Some("query"))?;
         self.get_query_instance_by_id(&id).await
     }
@@ -185,7 +203,7 @@ impl QueryManager {
     pub async fn get_query_config_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<crate::config::AssignedQueryConfig> {
+    ) -> Result<crate::config::AssignedQueryConfig> {
         let id = self.runtime.component_id_by_name(name, Some("query"))?;
         self.get_query_config_by_id(&id).await
     }
@@ -209,7 +227,7 @@ impl QueryManager {
     pub async fn subscribe_logs_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<LogMessage>,
         tokio::sync::broadcast::Receiver<LogMessage>,
     )> {
@@ -220,7 +238,7 @@ impl QueryManager {
     pub async fn subscribe_events_by_name(
         &self,
         name: &ComponentName,
-    ) -> crate::error::Result<(
+    ) -> Result<(
         Vec<ComponentEvent>,
         tokio::sync::broadcast::Receiver<ComponentEvent>,
     )> {

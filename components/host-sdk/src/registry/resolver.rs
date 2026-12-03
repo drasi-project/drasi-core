@@ -46,13 +46,21 @@ impl<'a> PluginResolver<'a> {
     ///
     /// - If a tag is specified, validates compatibility and returns it.
     /// - If no tag, finds the latest version compatible with the host's plugin ABI.
-    pub async fn resolve(&self, reference: &str, default_registry: &str) -> Result<ResolvedPlugin> {
-        let parsed = PluginReference::parse(reference, default_registry)?;
+    pub async fn resolve(
+        &self,
+        reference: &str,
+        default_registry: &str,
+    ) -> Result<ResolvedPlugin, crate::HostError> {
+        let result: anyhow::Result<ResolvedPlugin> = async move {
+            let parsed = PluginReference::parse(reference, default_registry)?;
 
-        match &parsed.tag {
-            Some(tag) => self.resolve_exact(&parsed, tag).await,
-            None => self.resolve_latest_compatible(&parsed).await,
+            match &parsed.tag {
+                Some(tag) => self.resolve_exact(&parsed, tag).await,
+                None => self.resolve_latest_compatible(&parsed).await,
+            }
         }
+        .await;
+        result.map_err(crate::HostError::registry)
     }
 
     /// Resolve an exact version tag — append platform suffix and validate compatibility.

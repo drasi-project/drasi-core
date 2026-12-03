@@ -368,6 +368,18 @@ impl TopologyBindings {
 }
 
 impl DesiredPipe {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Bounded { .. } => "bounded",
+            Self::ByteBounded(_) => "byte-bounded",
+            Self::Broadcast { .. } => "broadcast",
+            Self::Retained(_) => "retained",
+            Self::Qos(_) => "QoS",
+            Self::Ranked(_) => "ranked",
+            Self::External { .. } => "external",
+        }
+    }
+
     pub(super) fn capabilities(&self) -> GraphResult<PipeCapabilities> {
         match self {
             Self::External {
@@ -389,7 +401,13 @@ impl DesiredPipe {
             _ => self
                 .resolve(&mut TopologyBindings::default())?
                 .capabilities()
-                .map_err(|source| GraphError::Pipe { edge: 0, source }),
+                .map_err(|source| {
+                    GraphError::pipe_definition(
+                        format!("{} pipe", self.kind()),
+                        "capability check",
+                        source,
+                    )
+                }),
         }
     }
 
@@ -439,10 +457,13 @@ impl DesiredPipe {
                     })
                     .transpose()?;
                 let expected = PipeCapabilities::try_new(capabilities.iter().copied(), capacity)?;
-                if provider
-                    .capabilities()
-                    .map_err(|source| GraphError::Pipe { edge: 0, source })?
-                    != expected
+                if provider.capabilities().map_err(|source| {
+                    GraphError::pipe_definition(
+                        format!("external pipe binding {binding}"),
+                        "capability check",
+                        source,
+                    )
+                })? != expected
                 {
                     return Err(topology(format!(
                         "external pipe binding {binding} changed its capabilities"

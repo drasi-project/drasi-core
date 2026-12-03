@@ -48,7 +48,7 @@ fn plugin() -> Result<Arc<PluginLibrary>> {
         "build the matched query plugin before running this test: {}",
         path.display()
     );
-    plugins::load(path)
+    plugins::load(path).map_err(anyhow::Error::from)
 }
 
 fn input(sequence: u64, labels: &[&str], count: usize) -> Result<InputEnvelope> {

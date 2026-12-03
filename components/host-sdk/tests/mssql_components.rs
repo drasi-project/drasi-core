@@ -60,7 +60,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
             drasi_reaction_storedproc_mssql::plugin()?,
         ]
         .into_iter()
-        .map(PluginLibrary::from_definition)
+        .map(|definition| PluginLibrary::from_definition(definition).map_err(anyhow::Error::from))
         .collect();
     }
     let directory = match std::env::var_os("DRASI_PLUGIN_DIR") {
@@ -85,6 +85,7 @@ fn plugins(dynamic: bool) -> Result<Vec<Arc<PluginLibrary>>> {
             std::env::consts::DLL_PREFIX,
             std::env::consts::DLL_SUFFIX
         )))
+        .map_err(anyhow::Error::from)
     })
     .collect()
 }

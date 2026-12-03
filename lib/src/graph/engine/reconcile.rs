@@ -2045,12 +2045,13 @@ fn prepare(
                 .ok_or_else(|| topology("missing retained provider"))?;
             graph.providers[index].as_ref()
         };
+        let pipe = || format!("pipe for edge {}", edge.definition.label());
         provider
             .validate_resources(&resources)
-            .map_err(|source| GraphError::Pipe { edge: 0, source })?;
+            .map_err(|source| GraphError::pipe_definition(pipe(), "resource validation", source))?;
         if provider
             .capabilities()
-            .map_err(|source| GraphError::Pipe { edge: 0, source })?
+            .map_err(|source| GraphError::pipe_definition(pipe(), "capability check", source))?
             != edge.capabilities
         {
             return Err(topology(
@@ -2449,7 +2450,7 @@ pub(super) async fn quiesce(
                         .cloned()
                         .ok_or_else(|| topology("bound edge has no drain control"))?;
                     drive(graph, operations, controls, cancel, async {
-                        progress.drained(control.as_ref()).await
+                        progress.drained(edge_index, control.as_ref()).await
                     })
                     .await?;
                 }
@@ -2922,7 +2923,7 @@ async fn execute_reserved(
                         cancel,
                         commands,
                         graph.cleanup_timeout,
-                        async { progress.drained(control.as_ref()).await },
+                        async { progress.drained(edge_index, control.as_ref()).await },
                     )
                     .await?;
                 }

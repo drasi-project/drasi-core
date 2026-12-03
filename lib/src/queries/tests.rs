@@ -148,7 +148,7 @@ mod manager_tests {
         _graph: &crate::component_graph::ComponentGraphView,
         id: &drasi_core_types::ComponentName,
     ) -> anyhow::Result<()> {
-        manager.teardown_query_by_name(id).await
+        Ok(manager.teardown_query_by_name(id).await?)
     }
 
     #[tokio::test]

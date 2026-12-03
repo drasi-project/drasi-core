@@ -84,77 +84,83 @@ impl PluginLoader {
     /// exactly one cdylib per plugin. Non-cdylib artifacts (.rlib, .d, .rmeta)
     /// are ignored. A plugin with several cdylib candidates, or a library that
     /// fails to load, is reported in [`PluginLoadBatch::failures`].
-    pub fn load_all(&self) -> anyhow::Result<PluginLoadBatch> {
-        let mut batch = PluginLoadBatch::default();
-        if !self.config.plugin_dir.exists() {
-            log::warn!(
-                "Plugin directory does not exist: {}",
-                self.config.plugin_dir.display()
-            );
-            return Ok(batch);
-        }
-        std::fs::read_dir(&self.config.plugin_dir).map_err(|error| {
-            anyhow::anyhow!(
-                "Cannot read plugin directory {}: {error}",
-                self.config.plugin_dir.display()
-            )
-        })?;
-        for (name, files) in
-            discover_plugin_candidates(&self.config.plugin_dir, &self.config.file_patterns)
-        {
-            let candidates: Vec<_> = files
-                .into_iter()
-                .filter(|path| {
-                    CDYLIB_EXTENSIONS
-                        .iter()
-                        .any(|extension| path.to_string_lossy().ends_with(extension))
-                })
-                .collect();
-            if candidates.is_empty() {
-                continue;
-            }
-            if candidates.len() != 1 {
-                let message = format!(
-                    "Plugin {name} has ambiguous shared-library candidates: {candidates:?}"
+    pub fn load_all(&self) -> Result<PluginLoadBatch, crate::HostError> {
+        let result: anyhow::Result<PluginLoadBatch> = (move || {
+            let mut batch = PluginLoadBatch::default();
+            if !self.config.plugin_dir.exists() {
+                log::warn!(
+                    "Plugin directory does not exist: {}",
+                    self.config.plugin_dir.display()
                 );
-                log::error!("{message}");
-                batch
-                    .failures
-                    .push((self.config.plugin_dir.join(name), message));
-                continue;
+                return Ok(batch);
             }
-            let path = &candidates[0];
-            match load_plugin_from_path(path) {
-                Ok(plugin) => batch.loaded.push(plugin),
-                Err(error) => {
-                    log::error!("Failed to load plugin {}: {error:#}", path.display());
-                    batch.failures.push((path.clone(), format!("{error:#}")));
+            std::fs::read_dir(&self.config.plugin_dir).map_err(|error| {
+                anyhow::anyhow!(
+                    "Cannot read plugin directory {}: {error}",
+                    self.config.plugin_dir.display()
+                )
+            })?;
+            for (name, files) in
+                discover_plugin_candidates(&self.config.plugin_dir, &self.config.file_patterns)
+            {
+                let candidates: Vec<_> = files
+                    .into_iter()
+                    .filter(|path| {
+                        CDYLIB_EXTENSIONS
+                            .iter()
+                            .any(|extension| path.to_string_lossy().ends_with(extension))
+                    })
+                    .collect();
+                if candidates.is_empty() {
+                    continue;
+                }
+                if candidates.len() != 1 {
+                    let message = format!(
+                        "Plugin {name} has ambiguous shared-library candidates: {candidates:?}"
+                    );
+                    log::error!("{message}");
+                    batch
+                        .failures
+                        .push((self.config.plugin_dir.join(name), message));
+                    continue;
+                }
+                let path = &candidates[0];
+                match load_plugin_from_path(path) {
+                    Ok(plugin) => batch.loaded.push(plugin),
+                    Err(error) => {
+                        log::error!("Failed to load plugin {}: {error:#}", path.display());
+                        batch.failures.push((path.clone(), format!("{error:#}")));
+                    }
                 }
             }
-        }
-        Ok(batch)
+            Ok(batch)
+        })();
+        result.map_err(crate::HostError::load)
     }
 
     /// Load a single plugin from a path.
-    pub fn load_plugin(&self, path: &Path) -> anyhow::Result<LoadedPlugin> {
+    pub fn load_plugin(&self, path: &Path) -> Result<LoadedPlugin, crate::HostError> {
         load_plugin_from_path(path)
     }
 }
 
 /// Load a single plugin library. A library that does not export the
 /// plugin ABI is refused as an unsupported plugin ABI.
-pub fn load_plugin_from_path(path: &Path) -> anyhow::Result<LoadedPlugin> {
-    let library = Arc::new(unsafe {
-        Library::new(path)
-            .map_err(|error| anyhow::anyhow!("Failed to load {}: {error}", path.display()))?
-    });
-    match crate::plugins::try_load_library(library)? {
-        Some(plugin) => Ok(LoadedPlugin {
-            file_path: path.to_path_buf(),
-            plugin,
-        }),
-        None => Err(unsupported_plugin_abi(path)),
-    }
+pub fn load_plugin_from_path(path: &Path) -> Result<LoadedPlugin, crate::HostError> {
+    let result: anyhow::Result<LoadedPlugin> = (move || {
+        let library = Arc::new(unsafe {
+            Library::new(path)
+                .map_err(|error| anyhow::anyhow!("Failed to load {}: {error}", path.display()))?
+        });
+        match crate::plugins::try_load_library(library)? {
+            Some(plugin) => Ok(LoadedPlugin {
+                file_path: path.to_path_buf(),
+                plugin,
+            }),
+            None => Err(unsupported_plugin_abi(path)),
+        }
+    })();
+    result.map_err(crate::HostError::load)
 }
 
 fn unsupported_plugin_abi(path: &Path) -> anyhow::Error {

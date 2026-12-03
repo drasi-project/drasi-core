@@ -79,7 +79,10 @@ impl PluginLifecycleManager {
     /// does not export the plugin ABI is refused.
     ///
     /// Returns the plugin ID and the kinds it provides.
-    pub async fn load_plugin(&self, path: &Path) -> anyhow::Result<(String, Vec<PluginKindEntry>)> {
+    pub async fn load_plugin(
+        &self,
+        path: &Path,
+    ) -> Result<(String, Vec<PluginKindEntry>), crate::HostError> {
         let plugin = load_plugin_from_path(path)?.plugin;
         self.register_plugin(plugin).await
     }
@@ -88,26 +91,30 @@ impl PluginLifecycleManager {
     pub async fn register_plugin(
         &self,
         plugin: Arc<crate::plugins::PluginLibrary>,
-    ) -> anyhow::Result<(String, Vec<PluginKindEntry>)> {
-        let plugin_id = crate::plugin_registry::plugin_id(plugin.metadata());
-        let version = plugin.metadata().plugin.version.to_string();
-        let metadata_info = format!("abi={} plugin={}", plugin.metadata().abi_version, version);
-        let kinds = self.registry.write().await.register_plugin(plugin)?;
-        self.loaded_plugins.write().await.insert(
-            plugin_id.clone(),
-            LoadedPluginState {
+    ) -> Result<(String, Vec<PluginKindEntry>), crate::HostError> {
+        let result: anyhow::Result<(String, Vec<PluginKindEntry>)> = async move {
+            let plugin_id = crate::plugin_registry::plugin_id(plugin.metadata());
+            let version = plugin.metadata().plugin.version.to_string();
+            let metadata_info = format!("abi={} plugin={}", plugin.metadata().abi_version, version);
+            let kinds = self.registry.write().await.register_plugin(plugin)?;
+            self.loaded_plugins.write().await.insert(
+                plugin_id.clone(),
+                LoadedPluginState {
+                    plugin_id: plugin_id.clone(),
+                    status: PluginStatus::Loaded,
+                    kinds: kinds.clone(),
+                    metadata_info: Some(metadata_info),
+                },
+            );
+            let _ = self.event_tx.send(PluginEvent::Loaded {
                 plugin_id: plugin_id.clone(),
-                status: PluginStatus::Loaded,
+                version,
                 kinds: kinds.clone(),
-                metadata_info: Some(metadata_info),
-            },
-        );
-        let _ = self.event_tx.send(PluginEvent::Loaded {
-            plugin_id: plugin_id.clone(),
-            version,
-            kinds: kinds.clone(),
-        });
-        Ok((plugin_id, kinds))
+            });
+            Ok((plugin_id, kinds))
+        }
+        .await;
+        result.map_err(crate::HostError::load)
     }
 
     /// Update a plugin's status (for use by the orchestrator layer).

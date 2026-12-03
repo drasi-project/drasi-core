@@ -44,40 +44,43 @@ impl ComponentGraphView {
         }
     }
 
-    fn runtime(&self) -> anyhow::Result<Arc<Runtime>> {
+    fn runtime(&self) -> crate::error::Result<Arc<Runtime>> {
         self.runtime
             .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("instance runtime was dropped"))
+            .ok_or_else(|| crate::DrasiError::invalid_state("instance runtime was dropped"))
     }
 
-    pub async fn snapshot(&self) -> anyhow::Result<GraphSnapshot> {
+    pub async fn snapshot(&self) -> crate::error::Result<GraphSnapshot> {
         let runtime = self.runtime()?;
         let running = self
             .running
             .upgrade()
-            .ok_or_else(|| anyhow::anyhow!("instance lifecycle was dropped"))?;
+            .ok_or_else(|| crate::DrasiError::invalid_state("instance lifecycle was dropped"))?;
         let status = if *running.read().await {
             ComponentStatus::Running
         } else {
             ComponentStatus::Stopped
         };
-        runtime.graph_snapshot(status).await
+        Ok(runtime.graph_snapshot(status).await?)
     }
 
-    pub async fn get_events_by_id(&self, id: &ComponentId) -> anyhow::Result<Vec<ComponentEvent>> {
+    pub async fn get_events_by_id(
+        &self,
+        id: &ComponentId,
+    ) -> crate::error::Result<Vec<ComponentEvent>> {
         Ok(self.runtime()?.component_events(id).await)
     }
 
-    pub async fn all_events(&self) -> anyhow::Result<Vec<ComponentEvent>> {
+    pub async fn all_events(&self) -> crate::error::Result<Vec<ComponentEvent>> {
         Ok(self.runtime()?.events(None).await)
     }
 
-    pub fn subscribe(&self) -> anyhow::Result<ComponentEventBroadcastReceiver> {
+    pub fn subscribe(&self) -> crate::error::Result<ComponentEventBroadcastReceiver> {
         Ok(self.runtime()?.event_sender().subscribe())
     }
 
-    pub fn inspector(&self) -> anyhow::Result<GraphInspector> {
-        self.runtime()?.inspector()
+    pub fn inspector(&self) -> crate::error::Result<GraphInspector> {
+        Ok(self.runtime()?.inspector()?)
     }
 }
 

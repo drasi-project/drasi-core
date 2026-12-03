@@ -77,124 +77,138 @@ pub fn parse_source_type(reference: &str) -> PluginSourceType {
 ///
 /// Copies the file to `dest_dir`, preserving the original filename.
 /// On Unix, sets executable permissions (0o755).
-pub async fn fetch_from_file(uri: &str, dest_dir: &Path) -> Result<FetchedPlugin> {
-    let path_str = uri.strip_prefix("file://").context("Invalid file:// URI")?;
-    let source_path = PathBuf::from(path_str);
+pub async fn fetch_from_file(
+    uri: &str,
+    dest_dir: &Path,
+) -> Result<FetchedPlugin, crate::HostError> {
+    let result: anyhow::Result<FetchedPlugin> = async move {
+        let path_str = uri.strip_prefix("file://").context("Invalid file:// URI")?;
+        let source_path = PathBuf::from(path_str);
 
-    if !source_path.exists() {
-        bail!("Plugin file not found: {}", source_path.display());
+        if !source_path.exists() {
+            bail!("Plugin file not found: {}", source_path.display());
+        }
+        if !source_path.is_file() {
+            bail!("Not a file: {}", source_path.display());
+        }
+
+        let filename = source_path
+            .file_name()
+            .context("Cannot determine filename")?
+            .to_string_lossy()
+            .to_string();
+
+        tokio::fs::create_dir_all(dest_dir).await?;
+        let dest_path = dest_dir.join(&filename);
+
+        tokio::fs::copy(&source_path, &dest_path)
+            .await
+            .with_context(|| {
+                format!(
+                    "Failed to copy {} to {}",
+                    source_path.display(),
+                    dest_path.display()
+                )
+            })?;
+
+        // Set executable permissions on Unix
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let perms = std::fs::Permissions::from_mode(0o755);
+            tokio::fs::set_permissions(&dest_path, perms).await?;
+        }
+
+        // Also copy the sidecar metadata.json if it exists next to the source
+        let metadata_source = source_path.with_extension("metadata.json");
+        if metadata_source.exists() {
+            let metadata_dest = dest_path.with_extension("metadata.json");
+            let _ = tokio::fs::copy(&metadata_source, &metadata_dest).await;
+        }
+
+        log::info!("Copied plugin from {} to {}", uri, dest_path.display());
+
+        Ok(FetchedPlugin {
+            path: dest_path,
+            filename,
+            source_type: PluginSourceType::File,
+            source_uri: uri.to_string(),
+        })
     }
-    if !source_path.is_file() {
-        bail!("Not a file: {}", source_path.display());
-    }
-
-    let filename = source_path
-        .file_name()
-        .context("Cannot determine filename")?
-        .to_string_lossy()
-        .to_string();
-
-    tokio::fs::create_dir_all(dest_dir).await?;
-    let dest_path = dest_dir.join(&filename);
-
-    tokio::fs::copy(&source_path, &dest_path)
-        .await
-        .with_context(|| {
-            format!(
-                "Failed to copy {} to {}",
-                source_path.display(),
-                dest_path.display()
-            )
-        })?;
-
-    // Set executable permissions on Unix
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o755);
-        tokio::fs::set_permissions(&dest_path, perms).await?;
-    }
-
-    // Also copy the sidecar metadata.json if it exists next to the source
-    let metadata_source = source_path.with_extension("metadata.json");
-    if metadata_source.exists() {
-        let metadata_dest = dest_path.with_extension("metadata.json");
-        let _ = tokio::fs::copy(&metadata_source, &metadata_dest).await;
-    }
-
-    log::info!("Copied plugin from {} to {}", uri, dest_path.display());
-
-    Ok(FetchedPlugin {
-        path: dest_path,
-        filename,
-        source_type: PluginSourceType::File,
-        source_uri: uri.to_string(),
-    })
+    .await;
+    result.map_err(crate::HostError::fetch)
 }
 
 /// Fetch a plugin from an HTTP/HTTPS URL.
 ///
 /// Downloads the file to `dest_dir` using the filename from the URL path.
 /// On Unix, sets executable permissions (0o755).
-pub async fn fetch_from_http(url: &str, dest_dir: &Path) -> Result<FetchedPlugin> {
-    let parsed = url::Url::parse(url).context("Invalid HTTP URL")?;
-    let filename = parsed
-        .path_segments()
-        .and_then(|mut s| s.next_back())
-        .filter(|s| !s.is_empty())
-        .context("Cannot determine filename from URL")?
-        .to_string();
+pub async fn fetch_from_http(
+    url: &str,
+    dest_dir: &Path,
+) -> Result<FetchedPlugin, crate::HostError> {
+    let result: anyhow::Result<FetchedPlugin> = async move {
+        let parsed = url::Url::parse(url).context("Invalid HTTP URL")?;
+        let filename = parsed
+            .path_segments()
+            .and_then(|mut s| s.next_back())
+            .filter(|s| !s.is_empty())
+            .context("Cannot determine filename from URL")?
+            .to_string();
 
-    tokio::fs::create_dir_all(dest_dir).await?;
-    let dest_path = dest_dir.join(&filename);
+        tokio::fs::create_dir_all(dest_dir).await?;
+        let dest_path = dest_dir.join(&filename);
 
-    log::info!("Downloading plugin from {url}...");
+        log::info!("Downloading plugin from {url}...");
 
-    let response = http_client()?
-        .get(url)
-        .send()
-        .await
-        .with_context(|| format!("HTTP request failed for {url}"))?;
+        let response = http_client()?
+            .get(url)
+            .send()
+            .await
+            .with_context(|| format!("HTTP request failed for {url}"))?;
 
-    if !response.status().is_success() {
-        bail!(
-            "HTTP {} for {}: {}",
-            response.status().as_u16(),
-            url,
-            response.status().canonical_reason().unwrap_or("Unknown")
+        if !response.status().is_success() {
+            bail!(
+                "HTTP {} for {}: {}",
+                response.status().as_u16(),
+                url,
+                response.status().canonical_reason().unwrap_or("Unknown")
+            );
+        }
+
+        let bytes = response
+            .bytes()
+            .await
+            .context("Failed to read response body")?;
+
+        tokio::fs::write(&dest_path, &bytes)
+            .await
+            .with_context(|| format!("Failed to write to {}", dest_path.display()))?;
+
+        // Set executable permissions on Unix
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let perms = std::fs::Permissions::from_mode(0o755);
+            tokio::fs::set_permissions(&dest_path, perms).await?;
+        }
+
+        let size_mb = bytes.len() as f64 / (1024.0 * 1024.0);
+        log::info!(
+            "Downloaded plugin ({:.1} MB) to {}",
+            size_mb,
+            dest_path.display()
         );
+
+        Ok(FetchedPlugin {
+            path: dest_path,
+            filename,
+            source_type: PluginSourceType::Http,
+            source_uri: url.to_string(),
+        })
     }
-
-    let bytes = response
-        .bytes()
-        .await
-        .context("Failed to read response body")?;
-
-    tokio::fs::write(&dest_path, &bytes)
-        .await
-        .with_context(|| format!("Failed to write to {}", dest_path.display()))?;
-
-    // Set executable permissions on Unix
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o755);
-        tokio::fs::set_permissions(&dest_path, perms).await?;
-    }
-
-    let size_mb = bytes.len() as f64 / (1024.0 * 1024.0);
-    log::info!(
-        "Downloaded plugin ({:.1} MB) to {}",
-        size_mb,
-        dest_path.display()
-    );
-
-    Ok(FetchedPlugin {
-        path: dest_path,
-        filename,
-        source_type: PluginSourceType::Http,
-        source_uri: url.to_string(),
-    })
+    .await;
+    result.map_err(crate::HostError::fetch)
 }
 
 /// Metadata extracted from a plugin binary.

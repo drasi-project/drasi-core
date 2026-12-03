@@ -262,7 +262,7 @@ pub(super) fn delivery_reaction_plugin() -> Result<Arc<PluginLibrary>> {
                 std::env::consts::DLL_SUFFIX,
             ))
         });
-    plugins::load(path)
+    plugins::load(path).map_err(anyhow::Error::from)
 }
 
 async fn separately_loaded_transformer_removes_only_its_owned_state_case() -> Result<()> {

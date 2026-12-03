@@ -811,7 +811,7 @@ impl Query {
     }
 
     /// Build the query configuration.
-    pub fn build(self) -> anyhow::Result<QueryConfig> {
+    pub fn build(self) -> crate::error::Result<QueryConfig> {
         Ok(QueryConfig {
             id: self.id,
             name: self.name,

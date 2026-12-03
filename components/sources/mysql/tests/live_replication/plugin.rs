@@ -22,7 +22,7 @@ const PASSWORD: &str = "source-password";
 
 /// The in-process source plugin.
 pub fn source_plugin() -> Result<Arc<PluginLibrary>> {
-    PluginLibrary::from_definition(drasi_source_mysql::plugin()?)
+    PluginLibrary::from_definition(drasi_source_mysql::plugin()?).map_err(anyhow::Error::from)
 }
 
 /// The shipped source factory named `implementation`.

@@ -94,7 +94,7 @@ fn library(package: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; first run make build-test-plugins",
         path.display()
     );
-    plugins::load(path)
+    plugins::load(path).map_err(anyhow::Error::from)
 }
 
 fn create(plugin: &PluginLibrary, configuration: Value) -> Result<PluginComponentProxy> {

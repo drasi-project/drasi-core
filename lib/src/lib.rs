@@ -93,11 +93,17 @@
 //!
 //! ## Error Handling
 //!
-//! [`DrasiLib`] operations use [`error::Result`], which carries
-//! [`DrasiError`]. Use [`DrasiError::classification`] for the public category and
-//! [`DrasiError::downcast_ref`] for retained typed causes. Graph APIs expose
-//! [`graph::GraphError`] and plugin/provider traits use their documented
-//! result types.
+//! [`DrasiLib`] operations and its facades ([`managers`], [`queries::QueryManager`],
+//! [`component_graph`], the configuration types and builders) use
+//! [`error::Result`], which carries [`DrasiError`]. Use
+//! [`DrasiError::classification`] for the public category and
+//! [`DrasiError::downcast_ref`] for retained typed causes. Graph control and
+//! construction ([`graph::GraphControl`], [`graph::Graph`]) expose
+//! [`graph::GraphError`]. Component traits, the graph component building
+//! blocks they are written with (the `graph` services such as
+//! `DeliveryRunner`, `ComponentState` or `SourceAdmission`) and the in-process
+//! application components return `anyhow::Result`, like the plugin/provider
+//! traits, so a component's own cause passes through unchanged.
 //!
 //! Internal modules and plugin trait implementations use `anyhow::Result` for flexibility.
 //! The [`DrasiError::Internal`] variant (with `#[from] anyhow::Error`) auto-converts

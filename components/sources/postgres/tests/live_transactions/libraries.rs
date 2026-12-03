@@ -43,7 +43,7 @@ fn load(package: &str) -> Result<Arc<PluginLibrary>> {
         "missing {}; build {package} --features dynamic-plugin first",
         path.display()
     );
-    plugins::load(path)
+    plugins::load(path).map_err(anyhow::Error::from)
 }
 
 pub(super) fn plugins(dynamic: bool) -> Result<Plugins> {
