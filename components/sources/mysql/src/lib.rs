@@ -22,10 +22,7 @@ mod tests;
 
 use anyhow::{Context, Result};
 use config::{Mode, SourceConfig};
-use drasi_mysql_common::replication::{
-    source::{SourceStatus, StatusSink},
-    MySqlSource,
-};
+use drasi_mysql_common::replication::MySqlSource;
 use drasi_plugin_sdk::contracts::{ComponentUpdateMode, GraphChangeCodec, StreamId};
 use drasi_plugin_sdk::{
     contracts::ComponentDescription, lifecycle::Assessment, wire::CreateRequest,
@@ -134,20 +131,6 @@ pub fn progress(mode: Mode) -> MySqlProgress {
     }
 }
 
-/// Logs readiness changes with the component identity. The host's
-/// `ControlSender` is bound only for components with a control interface,
-/// which this source does not have.
-fn status_sink(id: &drasi_plugin_sdk::contracts::ComponentId) -> StatusSink {
-    let id = id.clone();
-    Arc::new(move |status| match status {
-        SourceStatus::Ready => log::info!("MySQL source {id} is streaming"),
-        SourceStatus::Reconnecting(error) => {
-            log::warn!("MySQL source {id} is reconnecting: {error}")
-        }
-        SourceStatus::Failed(error) => log::error!("MySQL source {id} failed: {error}"),
-    })
-}
-
 fn component(config: SourceConfig, source: MySqlSource) -> CreatedComponent {
     Component::Source(Box::new(MySqlComponent {
         config,
@@ -170,10 +153,7 @@ fn create_untracked(mode: Mode, request: &CreateRequest) -> Result<CreatedCompon
     if mode.positional() {
         source = source.with_positional_metadata()?;
     }
-    Ok(component(
-        config,
-        source.with_status(status_sink(&request.id)),
-    ))
+    Ok(component(config, source))
 }
 
 macro_rules! mysql_factory {
@@ -283,8 +263,5 @@ fn create_transactions(
     } else {
         MySqlSource::new(request.id.clone(), stream, engine, Some(reader))?
     };
-    Ok(component(
-        config,
-        source.with_status(status_sink(&request.id)),
-    ))
+    Ok(component(config, source))
 }

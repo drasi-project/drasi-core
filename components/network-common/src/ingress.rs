@@ -735,10 +735,7 @@ impl SourceRuntime {
             let address = listener
                 .local_addr()
                 .context("read bound listener address")?;
-            log::info!(
-                "listener started: component={} address={address}",
-                self.descriptor.id()
-            );
+            log::info!("listener started: address={address}");
             listeners.push(listener);
             addresses.push(address);
         }
@@ -766,7 +763,6 @@ impl SourceRuntime {
         });
         let stopped = shutdown.clone();
         let admission = ingress.durable().cloned();
-        let component = self.descriptor.id().clone();
         let work = serve(listeners, ingress.clone());
         let running = self.running.insert(Running {
             shutdown,
@@ -804,7 +800,7 @@ impl SourceRuntime {
                     Ok(()) => "listener ended unexpectedly".to_owned(),
                     Err(error) => format!("{error:#}"),
                 };
-                log::error!("listener failed: component={component} reason={reason}");
+                log::error!("listener failed: reason={reason}");
                 if let Some(admission) = admission {
                     truncate(&mut reason, 4096);
                     if let Err(error) = admission.report_failure(&reason) {
@@ -919,8 +915,8 @@ impl SourceRuntime {
         }
         let discarded = self.discarded.len() - discarded_before;
         if discarded > 0 {
-            log::warn!("volatile ingress stopped with acknowledged but unprocessed events: component={} discarded={discarded}",
-                self.descriptor.id()
+            log::warn!(
+                "volatile ingress stopped with acknowledged but unprocessed events: discarded={discarded}"
             );
         }
         self.running = None;

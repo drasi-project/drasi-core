@@ -82,20 +82,16 @@ impl Retry {
 /// * A permanent failure under `skip` is logged, and the remaining changes of
 ///   the input are still delivered; the input then completes as permanently
 ///   failed so the graph counts it as skipped.
-pub struct InputOutcome<'a> {
+pub struct InputOutcome {
     policy: drasi_contracts::PermanentFailurePolicy,
-    component: &'a drasi_contracts::ComponentId,
     permanent: Option<anyhow::Error>,
 }
 
-impl<'a> InputOutcome<'a> {
-    pub fn new(
-        policy: drasi_contracts::PermanentFailurePolicy,
-        component: &'a drasi_contracts::ComponentId,
-    ) -> Self {
+impl InputOutcome {
+    /// The skip is logged in the reaction's component scope, which names it.
+    pub fn new(policy: drasi_contracts::PermanentFailurePolicy) -> Self {
         Self {
             policy,
-            component,
             permanent: None,
         }
     }
@@ -116,8 +112,7 @@ impl<'a> InputOutcome<'a> {
             return Err(error);
         }
         log::warn!(
-            "skipping an undeliverable change: component={} output={} sequence={sequence} error={}",
-            self.component,
+            "skipping an undeliverable change: output={} sequence={sequence} error={}",
             crate::config::sanitize(output),
             crate::config::sanitize(&format!("{error:#}"))
         );

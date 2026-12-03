@@ -220,8 +220,7 @@ impl PluginComponent for OtelSource {
             self.reconcile_discarded().await;
             let counters = self.engine.counters();
             log::info!(
-                "OTel source stopped: component={} accepted={} rejected={} dropped={} expired={}",
-                self.runtime.descriptor.id(),
+                "OTel source stopped: accepted={} rejected={} dropped={} expired={}",
                 counters.accepted,
                 counters.rejected,
                 counters.dropped,
@@ -244,8 +243,8 @@ impl OtelSource {
         for output in self.runtime.take_discarded() {
             match GraphChangeCodec::decode_changes(&output.envelope) {
                 Ok(decoded) => changes.extend(decoded),
-                Err(error) => log::warn!("OTel source could not reconcile a discarded envelope: component={} error={error}",
-                    self.runtime.descriptor.id()
+                Err(error) => log::warn!(
+                    "OTel source could not reconcile a discarded envelope: error={error}"
                 ),
             }
         }
@@ -253,8 +252,8 @@ impl OtelSource {
             return;
         }
         let reconciled = self.engine.reconcile_discarded(&changes).await;
-        log::info!("OTel source reconciled discarded changes: component={} changes={} elements={reconciled}",
-            self.runtime.descriptor.id(),
+        log::info!(
+            "OTel source reconciled discarded changes: changes={} elements={reconciled}",
             changes.len()
         );
     }
@@ -369,7 +368,7 @@ async fn serve(
                 _ = ingress.shutdown.cancelled() => break,
                 _ = interval.tick() => {
                     if let Err(failure) = engine.sweep(&ingress).await {
-                        log::debug!("TTL sweep deferred: component={} reason={failure}", ingress.source_id);
+                        log::debug!("TTL sweep deferred: reason={failure}");
                     }
                 }
             }

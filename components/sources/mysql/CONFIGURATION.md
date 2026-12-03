@@ -158,8 +158,9 @@ refuses while running. Binlogs are never purged by the source.
 
 ## Operations
 
-- Logs carry the component ID: "is streaming", "is reconnecting", "failed",
-  skipped tables, adopted schema changes, pause buffer overflow.
+- Logs are tagged with the component through its telemetry scope: each
+  delayed reconnect attempt and the reconnection, replication stopping with
+  its cause, skipped tables, adopted schema changes, pause buffer overflow.
 - After a schema migration that only adds or changes non-key columns, nothing
   is needed. Key changes require erase and re-add.
 - A failover to another server needs a new source (no GTID cursors).

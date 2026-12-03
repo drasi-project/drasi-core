@@ -531,15 +531,9 @@ impl Reconnect for Worker {
         Worker::reopen(self).await
     }
 
-    fn report(&mut self, status: ReconnectStatus) {
-        let source = &self.transactions.source;
-        match status {
-            ReconnectStatus::Reconnecting(error) => {
-                log::warn!("PostgreSQL source {source} is reconnecting: {error}")
-            }
-            ReconnectStatus::Ready => log::info!("PostgreSQL source {source} is streaming"),
-        }
-    }
+    /// The source has no readiness report for a reconnect yet (Source
+    /// X-07); the reconnect loop logs the outage and the reconnection.
+    fn report(&mut self, _status: ReconnectStatus) {}
 }
 
 #[cfg(test)]

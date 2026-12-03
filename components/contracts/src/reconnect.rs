@@ -193,7 +193,9 @@ pub trait Reconnect: Send {
     /// activation bound.
     fn reopen(&mut self) -> impl Future<Output = anyhow::Result<()>> + Send;
 
-    /// Reports a readiness change.
+    /// Reports a readiness change as status. The loop logs the outage, each
+    /// delayed attempt and the reconnection (in the worker's component
+    /// scope), so this does not log.
     fn report(&mut self, status: ReconnectStatus);
 }
 

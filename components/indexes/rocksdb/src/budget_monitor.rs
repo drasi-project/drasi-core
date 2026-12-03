@@ -205,7 +205,7 @@ impl BudgetMonitor {
         ) {
             Ok(monitor) => monitor,
             Err(error) => {
-                log::error!("event=rocksdb_memory_budget_monitor_start_failed error={error}");
+                log::error!("RocksDB memory budget monitor could not start: {error}");
                 Self::inactive()
             }
         }
@@ -231,7 +231,7 @@ impl Drop for BudgetMonitor {
                 return;
             }
             if worker.join().is_err() {
-                log::error!("event=rocksdb_memory_budget_monitor_stopped reason=thread_panicked");
+                log::error!("RocksDB memory budget monitor stopped: its thread panicked");
             }
         }
     }

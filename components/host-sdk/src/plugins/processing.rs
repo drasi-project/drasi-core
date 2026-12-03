@@ -765,12 +765,18 @@ impl Drop for ProcessingBinding {
                 .map_or(Ok(()), |progress| progress.retire_closed()),
             Ok(true) => self.fence_progress(),
             Err(error) => {
-                log::error!("processing cleanup state unavailable: {error:#}");
+                log::error!(
+                    "processing cleanup state of {} unavailable: {error:#}",
+                    self.component
+                );
                 self.fence_progress()
             }
         };
         if let Err(error) = retirement {
-            log::error!("committed progress retirement failed: {error:#}");
+            log::error!(
+                "committed progress retirement of {} failed: {error:#}",
+                self.component
+            );
         }
         let (owner, quiesced) = {
             let mut live = self.state.live.lock_recover();
@@ -796,8 +802,9 @@ impl Drop for ProcessingBinding {
         }
         let state = self.state.clone();
         if let Some(runtime) = self.runtime.clone().or_else(|| Handle::try_current().ok()) {
+            let component = self.component.clone();
             let mut attempt = CleanupAttempt {
-                component: self.component.clone(),
+                component: component.clone(),
                 finished: false,
             };
             runtime.spawn(async move {
@@ -806,7 +813,9 @@ impl Drop for ProcessingBinding {
                     (None, Some(opening)) => match opening.await {
                         Ok(indexes) => Some(Arc::new(Transaction::for_processing(indexes))),
                         Err(error) => {
-                            log::error!("processing open failed during cleanup: {error}");
+                            log::error!(
+                                "processing open of {component} failed during cleanup: {error}"
+                            );
                             None
                         }
                     },
@@ -821,13 +830,16 @@ impl Drop for ProcessingBinding {
                         settled.await;
                     }
                     if let Err(error) = owner.shutdown().await {
-                        log::error!("processing cleanup failed: {error}");
+                        log::error!("processing cleanup of {component} failed: {error}");
                     }
                 }
                 attempt.finish();
             });
         } else {
-            log::error!("processing was dropped without a runtime to finish cleanup");
+            log::error!(
+                "processing of {} was dropped without a runtime to finish cleanup",
+                self.component
+            );
         }
     }
 }

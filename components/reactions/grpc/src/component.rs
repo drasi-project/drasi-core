@@ -228,8 +228,7 @@ impl GrpcReaction {
                 ));
             };
             log::warn!(
-                "gRPC reaction connect retry: component={} attempt={} error={}",
-                self.descriptor.id(),
+                "gRPC reaction connect retry: attempt={} error={}",
                 retry.attempt(),
                 sanitize(&format!("{error:#}"))
             );
@@ -295,8 +294,7 @@ impl GrpcReaction {
             .flatten();
         // Project every change before sending anything, so a template or
         // size failure under `stall` has no remote effect.
-        let id = self.descriptor.id().clone();
-        let mut outcome = InputOutcome::new(self.live.on_permanent_failure, &id);
+        let mut outcome = InputOutcome::new(self.live.on_permanent_failure);
         let mut items = Vec::new();
         for notification in notifications {
             // The same change projects the same way every time.
@@ -366,7 +364,7 @@ impl GrpcReaction {
         outcome.finish()
     }
 
-    async fn flush(&mut self, outcome: &mut InputOutcome<'_>, batch: Batch) -> Result<()> {
+    async fn flush(&mut self, outcome: &mut InputOutcome, batch: Batch) -> Result<()> {
         let label = batch.key.endpoint();
         let sequence = batch.last().sequence();
         let result = self.deliver(batch).await;
@@ -456,8 +454,7 @@ impl GrpcReaction {
                 )));
             };
             log::warn!(
-                "gRPC reaction retry: component={} output={} attempt={} error={error:#}",
-                self.descriptor.id(),
+                "gRPC reaction retry: output={} attempt={} error={error:#}",
                 sanitize(&batch.key.endpoint()),
                 retry.attempt()
             );

@@ -19,7 +19,6 @@
 use crate::{
     component::MySqlComponent,
     config::{Mode, SourceConfig},
-    status_sink,
 };
 use anyhow::{Context, Result};
 use async_trait::async_trait;
@@ -149,7 +148,7 @@ impl PluginSourceBootstrapCoordinator for Coordinator {
         };
         Ok(Component::Source(Box::new(MySqlComponent {
             config: self.config.clone(),
-            source: source.with_status(status_sink(&id)),
+            source,
             activation: Some(self.activation.clone()),
         }))
         .into())

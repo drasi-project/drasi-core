@@ -215,7 +215,7 @@ impl HttpReaction {
 
     async fn send_batch(
         &self,
-        outcome: &mut InputOutcome<'_>,
+        outcome: &mut InputOutcome,
         output: &ReactionOutput,
         id: &str,
         sequence: u64,
@@ -255,8 +255,7 @@ impl HttpReaction {
             .adaptive
             .as_ref()
             .map(|policy| policy.current().max_operations);
-        let id = self.descriptor.id().clone();
-        let mut outcome = InputOutcome::new(self.config.on_permanent_failure, &id);
+        let mut outcome = InputOutcome::new(self.config.on_permanent_failure);
         let mut batch = Vec::new();
         let mut batch_bytes = BATCH_ENVELOPE_OVERHEAD;
         let mut batch_run: Option<(usize, usize)> = None;

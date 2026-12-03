@@ -434,8 +434,7 @@ impl PluginComponent for SseReaction {
             header_read_timeout: self.config.listener.header_read_timeout(),
         };
         let router = router(activation.clone());
-        let component = self.descriptor.id().clone();
-        log::info!("SSE listener started: component={component} address={address}");
+        log::info!("SSE listener started: address={address}");
         let running = self.running.insert(Running {
             activation,
             server: RwLock::new(None),
@@ -447,9 +446,7 @@ impl PluginComponent for SseReaction {
             let result =
                 server::serve(listener, router, stopped.clone().cancelled_owned(), options).await;
             if !stopped.is_cancelled() {
-                log::error!(
-                    "SSE listener ended unexpectedly: component={component} result={result:?}"
-                );
+                log::error!("SSE listener ended unexpectedly: result={result:?}");
             }
             // Streams and handle observe the end of the listener.
             stopped.cancel();
@@ -510,10 +507,7 @@ impl PluginComponent for SseReaction {
         // retains cleanup responsibility for the next attempt.
         let outcome = match join_owned_worker_gracefully(running.server.get_mut(), budget).await {
             Ok(WorkerCompletion::Completed(Err(error))) => {
-                log::warn!(
-                    "SSE listener had failed before stop: component={} error={error:#}",
-                    self.descriptor.id()
-                );
+                log::debug!("SSE listener had failed before stop: error={error:#}");
                 Ok(())
             }
             Ok(_) => Ok(()),
@@ -524,10 +518,7 @@ impl PluginComponent for SseReaction {
             }
             // The SDK reported the panic to the graph when it happened.
             Err(WorkerCleanupError::Join(error)) if error.is_panic() => {
-                log::warn!(
-                    "SSE listener had panicked before stop: component={}",
-                    self.descriptor.id()
-                );
+                log::debug!("SSE listener had panicked before stop");
                 Ok(())
             }
             Err(error) => Err(anyhow::Error::new(error)
@@ -624,7 +615,6 @@ impl PluginReaction for SseReaction {
             "SSE reaction is paused; input is refused until resume"
         );
         let notifications = notifications(&input, &self.outputs)?;
-        let component = self.descriptor.id();
         let events = self
             .renderer
             .render_changes(&notifications, chrono::Utc::now().timestamp_millis())?;
@@ -642,7 +632,7 @@ impl PluginReaction for SseReaction {
         };
         if paths.entries.len() + missing(&paths) > self.config.max_paths {
             let pruned = paths.prune_idle(&targeted);
-            log::debug!("SSE pruned idle dynamic paths: component={component} count={pruned}");
+            log::debug!("SSE pruned idle dynamic paths: count={pruned}");
         }
         anyhow::ensure!(
             paths.entries.len() + missing(&paths) <= self.config.max_paths,
