@@ -1,0 +1,916 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! The management driver task: it owns the configuration store and applies accepted definitions to the instance graph.
+
+use super::*;
+
+pub(super) struct Driver {
+    pub(super) instance_id: String,
+    pub(super) graph: Arc<InstanceGraph>,
+    pub(super) running: Arc<RwLock<bool>>,
+    pub(super) shutdown: Arc<AtomicBool>,
+    pub(super) factories: FactoryRegistry,
+    pub(super) resolver: Arc<dyn ManagementResourceResolver>,
+    pub(super) runtime: Arc<crate::graph::runtime::Runtime>,
+    pub(super) store: Arc<dyn ConfigurationSession>,
+    pub(super) guarantees: ConfigurationStoreGuarantees,
+    pub(super) current: CommittedConfiguration,
+    pub(super) applied: DesiredTopology,
+    pub(super) pending_realization: Option<PendingRealization>,
+    pub(super) pending_bindings: Vec<Arc<crate::graph::instance::PendingComponents>>,
+    pub(super) pending_deprovision: BTreeSet<ComponentId>,
+    pub(super) pending_cleanup_target: Option<DesiredInstance>,
+    pub(super) pending_activation_guard: Option<crate::graph::instance::StartupCancellation>,
+    pub(super) desired: watch::Sender<CommittedConfiguration>,
+    pub(super) status: watch::Sender<ManagementStatus>,
+    pub(super) confirmed: Arc<AtomicBool>,
+    pub(super) transition: Option<super::super::transitions::PreparedRecoveryTransition>,
+}
+
+pub(super) struct PendingRealization {
+    pub(super) desired: DesiredTopology,
+    /// Removed components whose state this reconciliation erases. The erase
+    /// intent stays pending until the reconciliation commits, so a retry
+    /// after a failed attempt still erases.
+    pub(super) deprovision: BTreeSet<ComponentId>,
+    pub(super) request: BoxFuture<'static, GraphResult<ReconciliationReport>>,
+    pub(super) bindings: Vec<Arc<crate::graph::instance::PendingComponents>>,
+}
+
+impl Driver {
+    pub(super) fn unconfirmed(&self, error: &anyhow::Error) {
+        self.confirmed.store(false, Ordering::Release);
+        self.status.send_modify(|status| {
+            status.reconciling = false;
+            status.error = Some(format!(
+                "configuration state could not be confirmed: {error:#}"
+            ));
+            status.topology_converged = false;
+        });
+    }
+
+    pub(super) fn validate_committed(&self, committed: &CommittedConfiguration) -> Result<()> {
+        let validation: Result<()> =
+            (|| {
+                anyhow::ensure!(
+                    committed.revision >= self.current.revision,
+                    "configuration store regressed its committed revision"
+                );
+                anyhow::ensure!(
+                    committed.revision != self.current.revision
+                        || committed.desired == self.current.desired,
+                    "configuration store changed desired state without advancing its revision"
+                );
+                normalize_for_store(committed.desired.clone(), self.guarantees)
+                    .context("invalid persisted desired configuration")?;
+                let mut updating = BTreeSet::new();
+                let mut operations = BTreeSet::new();
+                for pending in &committed.pending_updates {
+                    pending.validate(&committed.desired)?;
+                    anyhow::ensure!(
+                        updating.insert(pending.component_id.clone())
+                            && operations.insert(pending.operation_id.clone()),
+                        "configuration store duplicated an accepted update"
+                    );
+                    if committed.revision == self.current.revision {
+                        anyhow::ensure!(self.current.pending_updates.contains(pending),
+                        "configuration store changed update intent without advancing its revision");
+                    }
+                }
+                Ok(())
+            })();
+        if let Err(error) = validation {
+            self.unconfirmed(&error);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(super) fn adopt_committed(&mut self, committed: CommittedConfiguration) -> Result<()> {
+        self.validate_committed(&committed)?;
+        let changed = self.current.desired != committed.desired
+            || self.current.revision != committed.revision;
+        if let Some(transition) = self.transition.take() {
+            if changed {
+                transition.retire();
+            } else {
+                transition.resume();
+            }
+        }
+        self.current = committed;
+        self.desired.send_replace(self.current.clone());
+        let was_confirmed = self.confirmed.swap(true, Ordering::AcqRel);
+        if changed || !was_confirmed {
+            self.pending();
+        }
+        Ok(())
+    }
+
+    pub(super) async fn refresh_committed(&mut self) -> Result<()> {
+        let committed = match self.store.load().await {
+            Ok(committed) => committed,
+            Err(error) => {
+                self.unconfirmed(&error);
+                return Err(error.context("configuration state could not be confirmed"));
+            }
+        };
+        self.validate_committed(&committed)?;
+        let completed: Vec<_> = self
+            .current
+            .pending_updates
+            .iter()
+            .filter(|old| {
+                !committed.pending_updates.iter().any(|pending| {
+                    pending.component_id == old.component_id
+                        && pending.operation_id == old.operation_id
+                })
+            })
+            .map(crate::management::AcceptedComponentUpdate::completion)
+            .collect();
+        if !completed.is_empty() {
+            anyhow::ensure!(
+                committed.revision >= self.current.revision,
+                "configuration completion regressed its revision"
+            );
+            self.graph
+                .get()
+                .await?
+                .control()
+                .management_control()
+                .confirm_updates(completed)
+                .await?;
+        }
+        if let Some(target) = self.pending_cleanup_target.take() {
+            if target != committed.desired {
+                self.pending_deprovision.clear();
+                for pending in std::mem::take(&mut self.pending_bindings) {
+                    pending.cleanup().await?;
+                }
+            }
+        }
+        self.adopt_committed(committed)
+    }
+
+    pub(super) fn pending(&self) {
+        self.status.send_replace(ManagementStatus {
+            revision: self.current.revision,
+            persistent: self.guarantees.durable,
+            reconciling: true,
+            error: None,
+            applied: false,
+            topology_converged: false,
+            resource_errors: BTreeMap::new(),
+        });
+    }
+
+    pub(super) async fn commit_prepared(
+        &mut self,
+        expected: u64,
+        request: String,
+        desired: DesiredInstance,
+        creation: Option<AcceptedComponentCreation>,
+    ) -> Result<AcceptanceReceipt> {
+        anyhow::ensure!(
+            !request.is_empty() && request.len() <= 1024,
+            "request ID must contain 1..=1024 bytes"
+        );
+        anyhow::ensure!(
+            !self.shutdown.load(Ordering::Acquire),
+            "instance is shut down"
+        );
+        self.settle_realization().await?;
+        let graph = self.graph.clone();
+        let _lifecycle = graph.lifecycle.lock().await;
+        if !self.confirmed.load(Ordering::Acquire) {
+            self.refresh_committed().await?;
+        }
+        let prior_receipt = self.store.receipt(&request).await?;
+        if prior_receipt
+            .as_ref()
+            .is_some_and(|receipt| receipt.creation != creation)
+        {
+            return Err(ManagementError::RequestConflict.into());
+        }
+        let retry = prior_receipt.is_some();
+        let mut provided = BTreeMap::new();
+        let mut external = BTreeMap::new();
+        for pending in &self.pending_bindings {
+            provided.extend(pending.resources().await?);
+            external.extend(pending.external_bindings().await?);
+        }
+        if !retry {
+            let publication = self.graph.get().await?.control().registry_snapshot();
+            for node in &desired.topology.components {
+                if let ComponentConstruction::External { binding } = &node.construction {
+                    let current = self
+                        .current
+                        .desired
+                        .topology
+                        .components
+                        .iter()
+                        .find(|current| current.descriptor.id() == node.descriptor.id());
+                    let live = current.is_some_and(|current| {
+                        current.construction == node.construction
+                            && current.descriptor == node.descriptor
+                            && current.role == node.role
+                    }) && publication
+                        .desired
+                        .component_by_id(node.descriptor.id())
+                        .is_some();
+                    anyhow::ensure!(
+                        live || external
+                            .get(binding)
+                            .is_some_and(|descriptor| descriptor == &node.descriptor),
+                        "opaque component {} is unavailable for reconstruction",
+                        node.descriptor.id()
+                    );
+                }
+            }
+        }
+        let mut required_transition = None;
+        if !retry {
+            if expected != self.current.revision {
+                return Err(ManagementError::RevisionConflict {
+                    expected,
+                    actual: self.current.revision,
+                }
+                .into());
+            }
+            super::super::declarations::validate_transition(&self.current.desired, &desired)?;
+            if let Err(error) = self
+                .resolver
+                .validate_transition(&self.current.desired.topology, &desired.topology)
+            {
+                let Some(required) = error.downcast_ref::<RecoveryTransitionRequired>() else {
+                    return Err(error);
+                };
+                if *self.running.read().await
+                    || !equivalent(&self.applied, &self.current.desired.topology)?
+                {
+                    return Err(error);
+                }
+                required_transition = Some(required.clone());
+            }
+        }
+        // A verified-drain transition retires and reconstructs its recovery
+        // domain, so its resources are not live updates.
+        let updates = match &prior_receipt {
+            Some(receipt) => receipt.updates.clone(),
+            None => {
+                self.plan_updates(&desired, &request, required_transition.as_ref())
+                    .await?
+            }
+        };
+        let control = graph.get().await?.control();
+        let allow_pending = match &desired.retirement {
+            Some(authorization)
+                if !retry && desired.retirement != self.current.desired.retirement =>
+            {
+                authorization.validate_transition(
+                    self.guarantees.durable,
+                    self.current.revision,
+                    &self.current.desired.topology,
+                    required_transition.as_ref(),
+                )?;
+                true
+            }
+            _ => false,
+        };
+        self.protect(&control, &desired).await?;
+        let admission =
+            check_instance_ownership(&control, &self.applied, &desired).and_then(|()| {
+                anyhow::ensure!(
+                    super::super::declarations::identities(&desired)
+                        .iter()
+                        .all(|node| node.id.as_str() != self.instance_id),
+                    "instance identity is reserved"
+                );
+                Ok(())
+            });
+        if let Err(error) = admission {
+            self.protect(&control, &self.current.desired).await?;
+            return Err(error);
+        }
+        if let Some(required) = required_transition {
+            match required
+                .prepare(&control, &self.current.desired.topology, allow_pending)
+                .await
+            {
+                Ok(transition) => self.transition = Some(transition),
+                Err(error) => {
+                    self.protect(&control, &self.current.desired).await?;
+                    return Err(error);
+                }
+            }
+        }
+        let result = self
+            .store
+            .commit(expected, &request, &desired, creation.as_ref(), &updates)
+            .await;
+        // Also resolves a backend error after a commit: never roll memory
+        // backward or assume an uncertain commit was a rejection.
+        let committed = match self.store.load().await {
+            Ok(committed) => committed,
+            Err(error) => {
+                self.unconfirmed(&error);
+                return Err(error.context("configuration state could not be confirmed"));
+            }
+        };
+        if let Ok(receipt) = &result {
+            if receipt.request_id != request
+                || receipt.creation != creation
+                || receipt.updates != updates
+                || receipt.durable != self.guarantees.durable
+                || receipt.revision > committed.revision
+                || receipt.revision == committed.revision && committed.desired != desired
+                || !retry
+                    && updates
+                        .iter()
+                        .any(|update| !committed.pending_updates.contains(update))
+            {
+                let error = anyhow::anyhow!(
+                    "configuration store receipt does not confirm the committed definition"
+                );
+                self.unconfirmed(&error);
+                return Err(error);
+            }
+        }
+        self.adopt_committed(committed)?;
+        self.protect(&control, &self.current.desired).await?;
+        if result.is_ok() {
+            self.pending();
+        }
+        result
+    }
+
+    pub(super) fn protect<'a>(
+        &self,
+        control: &'a GraphControl,
+        desired: &DesiredInstance,
+    ) -> impl std::future::Future<Output = Result<()>> + Send + 'a {
+        let components = self
+            .applied
+            .components
+            .iter()
+            .chain(&desired.topology.components)
+            .map(|node| node.descriptor.id().clone())
+            .chain(desired.queries.iter().map(|record| record.id.clone()))
+            .collect();
+        let resources = self
+            .applied
+            .resources
+            .iter()
+            .chain(&desired.topology.resources)
+            .map(|resource| resource.id.clone())
+            .collect();
+        async move {
+            control.protect_components(components, resources).await?;
+            Ok(())
+        }
+    }
+
+    pub(super) async fn settle_realization(&mut self) -> Result<Option<ReconciliationReport>> {
+        let Some(pending) = self.pending_realization.as_mut() else {
+            return Ok(None);
+        };
+        let result = pending.request.as_mut().await;
+        let pending = self
+            .pending_realization
+            .take()
+            .context("owned reconciliation")?;
+        if result.as_ref().is_ok_and(|report| report.committed) {
+            self.applied = pending.desired;
+            self.pending_deprovision
+                .retain(|id| !pending.deprovision.contains(id));
+        }
+        let mut cleanup = Vec::new();
+        for binding in pending.bindings {
+            if let Err(error) = binding.cleanup().await {
+                cleanup.push(error.into());
+            }
+        }
+        if cleanup.is_empty() {
+            result.map(Some).map_err(Into::into)
+        } else {
+            if let Err(error) = result {
+                cleanup.insert(0, error.into());
+            }
+            Err(OperationFailures::new("accepted component cleanup failed", cleanup).into())
+        }
+    }
+
+    pub(super) fn effective_factories(
+        &self,
+    ) -> impl std::future::Future<Output = Result<FactoryRegistry>> + Send + 'static {
+        let publication = self
+            .runtime
+            .control()
+            .map(|control| control.registry_snapshot());
+        let mut factories = self.factories.clone();
+        let pending_bindings = self.pending_bindings.clone();
+        async move {
+            let publication = publication?;
+            let mut published = FactoryRegistry::default();
+            for specification in publication.desired.specifications.values() {
+                if published.get(&specification.implementation).is_none() {
+                    if let Some(factory) = publication.factory(&specification.implementation) {
+                        published.register(factory)?;
+                    }
+                }
+            }
+            factories.merge(published)?;
+            for pending in pending_bindings {
+                let batch = pending.lock().await?;
+                let batch = batch
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("component batch was already submitted"))?;
+                factories.merge(batch.bindings.factories.clone())?;
+            }
+            Ok(factories)
+        }
+    }
+
+    pub(super) async fn realize(
+        &mut self,
+        configuration: &DesiredInstance,
+        lifecycle: tokio::sync::OwnedMutexGuard<crate::graph::instance::InstanceLifecycle>,
+    ) -> ManagementStatus {
+        let mut status = ManagementStatus {
+            revision: self.current.revision,
+            persistent: self.guarantees.durable,
+            reconciling: false,
+            applied: false,
+            topology_converged: false,
+            error: None,
+            resource_errors: BTreeMap::new(),
+        };
+        let result: Result<()> = async {
+            let handle = self.graph.get().await?;
+            let public_control = handle.control();
+            self.protect(&public_control, configuration).await?;
+            check_instance_ownership(&public_control, &self.applied, configuration)?;
+            let control = public_control.management_control();
+            let actual = control.desired_snapshot();
+            let old = actual.select(GraphSelection::All)?;
+            let observed = control.observed();
+            let mut pending_resources = BTreeMap::new();
+            for pending in &self.pending_bindings {
+                pending_resources.extend(pending.resources().await?);
+            }
+            let factories = self.effective_factories().await?;
+            let mut compiled = ComponentBatch {
+                definition: configuration.topology.clone(),
+                bindings: TopologyBindings {
+                    factories: factories.clone(),
+                    deferred_management_validation: true,
+                    defer_activation: true,
+                    ..Default::default()
+                },
+            };
+            let queries = self
+                .runtime
+                .managed_components(
+                    &configuration.queries,
+                    &configuration.topology,
+                    &self.applied,
+                    &factories,
+                    &self.current.pending_updates,
+                )
+                .await?;
+            crate::graph::runtime::managed::merge(&mut compiled, queries)?;
+            compiled.definition.resolve_required_relationships();
+            let owners = std::mem::take(&mut self.pending_bindings);
+            for pending in &owners {
+                let pending = pending.take().await?;
+                compiled.bindings.merge(pending.bindings)?;
+            }
+            let desired = &compiled.definition;
+            let updates = self.update_bindings(configuration, desired).await?;
+            let id = &desired.graph_id;
+            let mut bindings = compiled.bindings;
+            let mut changed_resources = control.retired_resources().await?;
+            for resource in &desired.resources {
+                let current_resource = observed.resources.get(&resource.id);
+                let needs_resource = old.resources.iter().find(|prior| prior.id == resource.id)
+                    != Some(resource)
+                    || old.resource_configurations.get(&resource.id)
+                        != desired.resource_configurations.get(&resource.id)
+                    || old.resource_dependencies.get(&resource.id)
+                        != desired.resource_dependencies.get(&resource.id)
+                    || current_resource.is_none_or(|state| {
+                        state.realization != ResourceRealization::Created || state.failure.is_some()
+                    });
+                if needs_resource {
+                    changed_resources.insert(resource.id.clone());
+                }
+            }
+            old.include_resource_dependents(&mut changed_resources);
+            desired.include_resource_dependents(&mut changed_resources);
+            for resource in &desired.resources {
+                if !changed_resources.contains(&resource.id) {
+                    continue;
+                }
+                if bindings.resources.contains_key(&resource.id)
+                    || bindings.resource_constructors.contains_key(&resource.id)
+                {
+                    continue;
+                }
+                let Some(configuration) = desired.resource_configurations.get(&resource.id) else {
+                    // Generated query resources carry their constructors/bindings.
+                    continue;
+                };
+                bindings.resource_constructors.insert(
+                    resource.id.clone(),
+                    resource_constructor(
+                        self.resolver.clone(),
+                        &self.instance_id,
+                        id,
+                        resource.clone(),
+                        configuration.clone(),
+                    ),
+                );
+            }
+            let request_control = control.clone();
+            let current_bindings = control.registry_snapshot();
+            bindings.resources.retain(|id, supplied| {
+                !current_bindings
+                    .resource(id)
+                    .is_ok_and(|current| current.same_shared_instance(supplied))
+            });
+            let previous = self.applied.clone();
+            let next = desired.clone();
+            let running = *self.running.read().await;
+            let cancellation = self
+                .pending_activation_guard
+                .take()
+                .unwrap_or_else(|| self.graph.startup_cancellation());
+            // A failed owner-update drain retains successful-start evidence,
+            // including manual starts with auto_start disabled.
+            let activation = desired
+                .components
+                .iter()
+                .filter(|node| {
+                    let id = node.descriptor.id();
+                    observed.components.get(id).map_or(
+                        running && node.lifecycle.auto_start,
+                        |state| {
+                            matches!(
+                                state.lifecycle,
+                                ComponentLifecycle::Running | ComponentLifecycle::Starting
+                            ) || state.failure.is_none()
+                                && (state.started
+                                    && !state.lifecycle_requested
+                                    && !current_bindings.activation_is_deferred(id)
+                                    || running
+                                        && node.lifecycle.auto_start
+                                        && !state.lifecycle_requested
+                                    || state.lifecycle_requested
+                                        && !current_bindings.activation_is_deferred(id)
+                                        && matches!(
+                                            state.realization,
+                                            RealizationState::Pending
+                                                | RealizationState::Creating
+                                                | RealizationState::Blocked
+                                        ))
+                        },
+                    )
+                })
+                .map(|node| (node.descriptor.id().clone(), cancellation.clone()))
+                .collect();
+            // A component configured again is no longer being removed.
+            self.pending_deprovision.retain(|id| {
+                !desired
+                    .components
+                    .iter()
+                    .any(|node| node.descriptor.id() == id)
+            });
+            let delete_owned_resources = self
+                .runtime
+                .prepare_owned_resource_deletion(&self.pending_deprovision)
+                .await?;
+            self.pending_realization = Some(PendingRealization {
+                desired: next.clone(),
+                deprovision: self.pending_deprovision.clone(),
+                bindings: owners,
+                request: Box::pin(async move {
+                    request_control
+                        .reconcile_components(
+                            previous,
+                            next,
+                            bindings,
+                            activation,
+                            delete_owned_resources,
+                            updates,
+                        )
+                        .await
+                }),
+            });
+            // Accepted graph work remains owned even if stop interrupts this
+            // wait. Do not keep the instance gate across constructors/startup.
+            drop(lifecycle);
+            let report = self
+                .settle_realization()
+                .await?
+                .context("submitted reconciliation")?;
+            status.resource_errors = resource_errors(&control.observed(), desired);
+            if report.committed {
+                status.applied = true;
+            } else {
+                anyhow::bail!("component transition did not commit: {:?}", report.failures);
+            }
+            self.finish_ready_updates().await?;
+            self.protect(&public_control, configuration).await?;
+            let observed = control.observed();
+            status.resource_errors = resource_errors(&observed, desired);
+            status.topology_converged = status.resource_errors.is_empty()
+                && self.current.pending_updates.is_empty()
+                && graph_converged(desired, &observed, *self.running.read().await);
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            status.error = Some(format!("{error:#}"));
+            status.topology_converged = false;
+        }
+        status
+    }
+
+    pub(super) async fn reconcile(&mut self) -> Result<ManagementStatus> {
+        self.reconcile_cancellable(self.graph.startup_cancellation())
+            .await
+    }
+
+    pub(super) async fn reconcile_cancellable(
+        &mut self,
+        mut cancellation: crate::graph::instance::StartupCancellation,
+    ) -> Result<ManagementStatus> {
+        let result = cancellation
+            .run(self.reconcile_active())
+            .await
+            .and_then(|result| result);
+        if let Err(error) = &result {
+            self.status.send_modify(|status| {
+                status.reconciling = false;
+                status.topology_converged = false;
+                status.error = Some(format!("{error:#}"));
+            });
+        }
+        result
+    }
+
+    pub(super) async fn reconcile_active(&mut self) -> Result<ManagementStatus> {
+        loop {
+            anyhow::ensure!(
+                !self.shutdown.load(Ordering::Acquire),
+                "instance is shut down"
+            );
+            self.settle_realization().await?;
+            self.refresh_committed().await?;
+            let normalized = self.normalize_desired(self.current.desired.clone())?;
+            if normalized != self.current.desired {
+                let request = self.store.new_request_id().await?;
+                // Binding names is a configuration write, not an in-memory restore
+                // shortcut. Confirm this write before compiling any constructors.
+                if let Err(error) = self
+                    .commit_prepared(self.current.revision, request, normalized.clone(), None)
+                    .await
+                {
+                    if !self.confirmed.load(Ordering::Acquire) || self.current.desired != normalized
+                    {
+                        return Err(error);
+                    }
+                }
+            }
+            let graph = self.graph.clone();
+            let lifecycle = graph.lifecycle.clone().lock_owned().await;
+            self.refresh_committed().await?;
+            let desired = self.current.desired.clone();
+            let status = self.realize(&desired, lifecycle).await;
+            self.status.send_replace(status.clone());
+            if status.error.is_some()
+                || self.normalize_desired(self.current.desired.clone())? == self.current.desired
+            {
+                return Ok(status);
+            }
+        }
+    }
+
+    pub(super) async fn run(&mut self, mut receive: mpsc::Receiver<Command>) {
+        let mut observations = self
+            .graph
+            .get()
+            .await
+            .ok()
+            .map(|handle| handle.control().update_observations());
+        loop {
+            let command = tokio::select! {
+                command = receive.recv() => command,
+                changed = async {
+                    match &mut observations {
+                        Some(observations) => observations.changed().await,
+                        None => std::future::pending().await,
+                    }
+                }, if !self.current.pending_updates.is_empty() => {
+                    if changed.is_err() { observations = None; }
+                    if let Err(error) = self.finish_ready_updates().await {
+                        self.status.send_modify(|status| {
+                            status.error = Some(format!("accepted update completion is pending: {error:#}"));
+                            status.topology_converged = false;
+                        });
+                    }
+                    continue;
+                }
+            };
+            let Some(command) = command else { break };
+            match command {
+                Command::NewRequestId(reply) => {
+                    let result = if self.shutdown.load(Ordering::Acquire) {
+                        Err(ManagementError::Closed.into())
+                    } else if !self.confirmed.load(Ordering::Acquire) {
+                        Err(ManagementError::ConfigurationUnconfirmed.into())
+                    } else {
+                        self.store.new_request_id().await
+                    };
+                    let _ = reply.send(result);
+                }
+                Command::Accept {
+                    expected,
+                    request,
+                    operation,
+                    activation,
+                    reply,
+                } => {
+                    let previous = self.current.revision;
+                    let result = self.accept(expected, request, operation).await;
+                    let accepted = result.is_ok() || self.current.revision != previous;
+                    let _ = reply.send(result);
+                    if accepted {
+                        self.pending_activation_guard = Some(activation);
+                        if let Err(error) = self.reconcile().await {
+                            log::error!(
+                                "Accepted configuration is pending reconciliation: {error}"
+                            );
+                            self.status.send_modify(|status| {
+                                status.reconciling = false;
+                                status.error = Some(format!("{error:#}"));
+                            });
+                        }
+                    }
+                }
+                Command::AcceptAuto {
+                    expected,
+                    request,
+                    operation,
+                    activation,
+                    reply,
+                } => {
+                    let previous = self.current.revision;
+                    let result = async {
+                        self.refresh_committed().await?;
+                        let request = match request {
+                            Some(request) => request,
+                            None => self.store.new_request_id().await?,
+                        };
+                        let expected = expected.unwrap_or(self.current.revision);
+                        self.accept(expected, request, operation).await
+                    }
+                    .await;
+                    let accepted = result.is_ok() || self.current.revision != previous;
+                    let _ = reply.send(result);
+                    if accepted {
+                        self.pending_activation_guard = Some(activation);
+                        if let Err(error) = self.reconcile().await {
+                            self.status.send_modify(|status| {
+                                status.reconciling = false;
+                                status.error = Some(format!("{error:#}"));
+                            });
+                        }
+                    }
+                }
+                Command::RestoreSnapshot {
+                    name,
+                    expected,
+                    request,
+                    reply,
+                } => {
+                    let previous = self.current.revision;
+                    let snapshot = self.store.load_snapshot(&name).await;
+                    let result = match snapshot {
+                        Ok(Some(snapshot)) => {
+                            match normalize_for_store(snapshot.desired, self.guarantees) {
+                                Ok(desired) => {
+                                    self.commit_prepared(expected, request, desired, None).await
+                                }
+                                Err(error) => Err(error),
+                            }
+                        }
+                        Ok(None) => Err(anyhow::anyhow!("configuration snapshot does not exist")),
+                        Err(error) => Err(error),
+                    };
+                    let accepted = result.is_ok() || self.current.revision != previous;
+                    let _ = reply.send(result);
+                    if accepted {
+                        if let Err(error) = self.reconcile().await {
+                            self.status.send_modify(|status| {
+                                status.reconciling = false;
+                                status.error = Some(format!("{error:#}"));
+                            });
+                        }
+                    }
+                }
+                Command::Reconcile(cancellation, reply) => {
+                    let _ = reply.send(self.reconcile_cancellable(cancellation).await);
+                }
+                Command::Register(factory, reply) => {
+                    let result = if self.shutdown.load(Ordering::Acquire) {
+                        Err(ManagementError::Closed.into())
+                    } else if self
+                        .factories
+                        .get(&factory.descriptor().implementation)
+                        .is_some_and(|registered| Arc::ptr_eq(registered, &factory))
+                    {
+                        Ok(())
+                    } else {
+                        self.factories
+                            .register(factory)
+                            .map_err(anyhow::Error::from)
+                    };
+                    let registered = result.is_ok();
+                    let _ = reply.send(result);
+                    if registered {
+                        if let Err(error) = self.reconcile().await {
+                            log::error!("New factory registered, but desired-state reconciliation failed: {error}");
+                            self.status.send_modify(|status| {
+                                status.reconciling = false;
+                                status.error = Some(format!("{error:#}"));
+                            });
+                        }
+                    }
+                }
+                Command::Receipt(id, reply) => {
+                    let result = self.store.receipt(&id).await;
+                    let _ = reply.send(result);
+                }
+                Command::Snapshot(name, reply) => {
+                    let result = self.store.snapshot(&name).await;
+                    let _ = reply.send(result);
+                }
+                Command::LoadSnapshot(name, reply) => {
+                    let result = self.store.load_snapshot(&name).await;
+                    let _ = reply.send(result);
+                }
+                Command::ListSnapshots(after, limit, reply) => {
+                    let result = self.store.list_snapshots(after.as_deref(), limit).await;
+                    let _ = reply.send(result);
+                }
+                Command::DeleteSnapshot(name, expected, reply) => {
+                    let result = self.store.delete_snapshot(&name, expected).await;
+                    let _ = reply.send(result);
+                }
+                Command::Close {
+                    reply,
+                    confirm_cleanup,
+                } => {
+                    let result = async {
+                        if confirm_cleanup && self.shutdown.load(Ordering::Acquire) {
+                            // Earlier admitted commands may have retained owners
+                            // after the shutdown caller's processing check.
+                            let graph = self.graph.shutdown_completion().await?;
+                            let adapters = self.runtime.shutdown_completion().await;
+                            anyhow::ensure!(
+                                graph == crate::ShutdownCompletion::Complete
+                                    && adapters == crate::ShutdownCompletion::Complete,
+                                crate::DrasiError::invalid_state(
+                                    "Instance shutdown cleanup remains unconfirmed"
+                                )
+                            );
+                        }
+                        self.store.close().await
+                    }
+                    .await;
+                    let closed = result.is_ok();
+                    let _ = reply.send(result);
+                    if closed {
+                        return;
+                    }
+                }
+            }
+        }
+        let mut retry_delay = std::time::Duration::from_secs(1);
+        loop {
+            let stopped = self.graph.shutdown().await;
+            if stopped.is_ok() {
+                if let Err(error) = self.store.close().await {
+                    log::error!("Closing dropped configuration session failed; ownership retained, retry in {retry_delay:?}: {error}");
+                } else {
+                    break;
+                }
+            } else {
+                log::error!("Dropped managed instance retains store ownership until cleanup succeeds; retry in {retry_delay:?}: {stopped:?}");
+            }
+            tokio::time::sleep(retry_delay).await;
+            retry_delay = (retry_delay * 2).min(std::time::Duration::from_secs(30));
+        }
+    }
+}
