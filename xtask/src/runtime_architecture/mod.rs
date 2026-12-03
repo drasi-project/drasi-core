@@ -1026,7 +1026,8 @@ fn expand_query_configuration_macro(
     template: proc_macro2::TokenStream,
     invocation: proc_macro2::TokenStream,
 ) -> Result<syn::ItemStruct> {
-    let (name, input_type, identity) = (|input: syn::parse::ParseStream<'_>| {
+    let (attrs, name, input_type, identity) = (|input: syn::parse::ParseStream<'_>| {
+        let attrs = syn::Attribute::parse_outer(input)?;
         let name: syn::Ident = input.parse()?;
         input.parse::<Token![,]>()?;
         let input_type: Type = input.parse()?;
@@ -1040,14 +1041,16 @@ fn expand_query_configuration_macro(
             )
         })
         .parse2(fields.clone())?;
-        Ok((name, input_type, fields))
+        Ok((attrs, name, input_type, fields))
     })
     .parse2(invocation)?;
+    let attrs: proc_macro2::TokenStream = attrs.iter().map(ToTokens::to_token_stream).collect();
     let body = (|input: syn::parse::ParseStream<'_>| {
         let matcher;
         syn::parenthesized!(matcher in input);
         let matcher: proc_macro2::TokenStream = matcher.parse()?;
-        let supported = quote::quote! { $name:ident, $input:ty { $($identity:tt)* } };
+        let supported =
+            quote::quote! { $(#[$meta:meta])* $name:ident, $input:ty { $($identity:tt)* } };
         if matcher.to_string() != supported.to_string() {
             return Err(input.error("unsupported query_configuration matcher"));
         }
@@ -1064,6 +1067,7 @@ fn expand_query_configuration_macro(
         name: &syn::Ident,
         input_type: &Type,
         identity: &proc_macro2::TokenStream,
+        attrs: &proc_macro2::TokenStream,
     ) -> Result<proc_macro2::TokenStream> {
         use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
         let mut out = TokenStream::new();
@@ -1085,12 +1089,20 @@ fn expand_query_configuration_macro(
                     {
                         out.extend(identity.clone());
                     }
+                    Some(TokenTree::Group(group))
+                        if group.delimiter() == Delimiter::Parenthesis
+                            && group.stream().to_string()
+                                == quote::quote! { #[$meta] }.to_string()
+                            && matches!(tokens.next(), Some(TokenTree::Punct(p)) if p.as_char() == '*') =>
+                    {
+                        out.extend(attrs.clone());
+                    }
                     _ => return Err("unsupported query_configuration substitution".into()),
                 },
                 TokenTree::Group(group) => {
                     let mut replaced = Group::new(
                         group.delimiter(),
-                        substitute(group.stream(), name, input_type, identity)?,
+                        substitute(group.stream(), name, input_type, identity, attrs)?,
                     );
                     replaced.set_span(group.span());
                     out.extend([TokenTree::Group(replaced)]);
@@ -1100,7 +1112,8 @@ fn expand_query_configuration_macro(
         }
         Ok(out)
     }
-    let generated: syn::ItemStruct = syn::parse2(substitute(body, &name, &input_type, &identity)?)?;
+    let generated: syn::ItemStruct =
+        syn::parse2(substitute(body, &name, &input_type, &identity, &attrs)?)?;
     if generated.ident != name || !matches!(generated.fields, Fields::Named(_)) {
         return Err("unsupported query_configuration expansion; expected the named struct".into());
     }
