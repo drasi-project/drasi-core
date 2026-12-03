@@ -1,0 +1,674 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Committing the desired topology to the running graph.
+
+use super::*;
+
+// INVARIANT: edge; prepared edge lease; prepared source lease; prepared receiver lease; removed
+// component; prepared removal lease; prepared replacement lease; prepared retained update
+// lease; observed component
+#[allow(clippy::expect_used)]
+pub(super) fn commit_desired(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    controls: &mut PipeGuard,
+    plan: &ReconciliationPreview,
+    prepared: &mut Prepared,
+) -> GraphResult<Vec<ComponentFailure>> {
+    let next_generation = graph
+        .next_generation
+        .checked_add(
+            u64::try_from(prepared.components.len())
+                .map_err(|_| topology("too many component generations"))?,
+        )
+        .ok_or_else(|| topology("construction generation exhausted"))?;
+    let next_edge = graph
+        .next_edge
+        .checked_add(prepared.pipes.len())
+        .ok_or_else(|| topology("relationship generation exhausted"))?;
+    let next_binding = graph
+        .next_binding_generation
+        .checked_add(
+            u64::try_from(plan.rebind.len())
+                .map_err(|_| topology("too many binding generations"))?,
+        )
+        .ok_or_else(|| topology("binding generation exhausted"))?;
+    let next_resource = graph
+        .next_resource_generation
+        .checked_add(
+            u64::try_from(plan.resources.len())
+                .map_err(|_| topology("too many resource generations"))?,
+        )
+        .ok_or_else(|| topology("resource generation exhausted"))?;
+    let old_edges: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|(_, edge)| {
+            plan.rebind.contains(&edge.definition) || plan.unbind.contains(&edge.definition)
+        })
+        .map(|(index, _)| *index)
+        .collect();
+    let mut required = BTreeSet::new();
+    for index in &old_edges {
+        let edge = &graph.edges[index];
+        for endpoint in [&edge.definition.from, &edge.definition.to] {
+            required.insert(
+                *graph
+                    .ids
+                    .get(&endpoint.component)
+                    .ok_or_else(|| topology("edge endpoint is missing"))?,
+            );
+        }
+    }
+    let mut retired_controls = Vec::new();
+    required.extend(
+        plan.update
+            .iter()
+            .filter_map(|id| graph.ids.get(id).copied()),
+    );
+    for id in plan.remove.iter().chain(prepared.components.keys()) {
+        if let Some(&index) = graph.ids.get(id) {
+            required.insert(index);
+            if operations.peer_controls.contains_key(&index) {
+                retired_controls.push((id.clone(), graph.components[index].generation));
+            }
+        } else if plan.remove.contains(id) {
+            return Err(GraphError::StaleGeneration);
+        }
+    }
+    let mut leases = BTreeMap::new();
+    for index in required.iter().copied() {
+        leases.insert(index, graph.components[index].take()?);
+    }
+    let mut future_ids = graph.ids.clone();
+    for id in &plan.remove {
+        future_ids.remove(id);
+    }
+    let mut next_index = graph.components.len();
+    for node in &prepared.nodes {
+        let id = node.descriptor.id();
+        if !future_ids.contains_key(id) {
+            if !prepared.components.contains_key(id) {
+                return Err(topology("new component has no prepared instance"));
+            }
+            future_ids.insert(id.clone(), next_index);
+            next_index = next_index
+                .checked_add(1)
+                .ok_or_else(|| topology("component index exhausted"))?;
+        }
+    }
+    let order = prepared
+        .order
+        .iter()
+        .map(|index| {
+            prepared
+                .nodes
+                .get(*index)
+                .and_then(|node| future_ids.get(node.descriptor.id()))
+                .copied()
+                .ok_or_else(|| topology("prepared ordering references a missing component"))
+        })
+        .collect::<GraphResult<Vec<_>>>()?;
+    let pairs = prepared
+        .edges
+        .iter()
+        .map(|edge| {
+            (
+                edge.definition.from.component.clone(),
+                edge.definition.to.component.clone(),
+            )
+        })
+        .chain(plan.desired.control_connections.iter().cloned())
+        .chain(plan.desired.subscriptions.iter().cloned())
+        .collect();
+    let rebound = plan
+        .rebind
+        .iter()
+        .map(|edge| (edge.from.component.clone(), edge.to.component.clone()))
+        .collect();
+    let mut replacements = BTreeMap::new();
+    for ((id, component), generation) in std::mem::take(&mut prepared.components)
+        .into_iter()
+        .zip(graph.next_generation..next_generation)
+    {
+        let slot = InstanceSlot::declared(
+            id.clone(),
+            component,
+            ComponentGeneration(generation),
+            graph.metadata_changes.clone(),
+        );
+        let mut lease = slot.take()?;
+        lease.pending_update = plan.updates.get(&id).cloned();
+        replacements.insert(id, (slot, lease));
+    }
+    let peers = graph.peers.clone();
+    let peer_commit = peers.prepare_topology_commit(&retired_controls, pairs, &rebound)?;
+    let binding_generations: BTreeMap<_, _> = plan
+        .rebind
+        .iter()
+        .cloned()
+        .zip(graph.next_binding_generation..next_binding)
+        .collect();
+    let resource_generations: BTreeMap<_, _> = plan
+        .resources
+        .iter()
+        .cloned()
+        .zip(graph.next_resource_generation..next_resource)
+        .collect();
+    // Every fallible ownership/counter check precedes the first mutation.
+    let mut cancelled_controls = Vec::new();
+    let mut retired_instances = Vec::new();
+    let mut retired_providers = Vec::new();
+    let mut retired_outputs = Vec::new();
+    let mut retired_inputs = Vec::new();
+    let mut retired_handlers = Vec::new();
+    // Removing an edge unsubscribes it: its durable read position is
+    // retired and the history held for it released. A rebind, a replacement
+    // or a removal of the subscriber with its data preserved keeps it.
+    let mut unsubscribed = Vec::new();
+    for index in old_edges {
+        operations.invalidated_bindings.remove(&index);
+        let edge = graph.edges.remove(&index).expect("edge");
+        if let DesiredPipe::Qos(config) = &edge.pipe {
+            let subscriber = &edge.definition.to.component;
+            if plan.unbind.contains(&edge.definition)
+                && (!plan.remove.contains(subscriber)
+                    || plan.delete_owned_resources.contains(subscriber))
+                && !plan.remove_resources.contains(&config.resource)
+            {
+                unsubscribed.push((config.resource.clone(), config.subscriber.clone()));
+            }
+        }
+        graph.remove_edge_delivery(index, &edge.definition.from.component);
+        graph.forget_port_journal(index);
+        if let Some(control) = controls.0.remove(&index) {
+            cancelled_controls.push(control);
+        }
+        if let Some(provider) = graph.providers.remove(&index) {
+            retired_providers.push(provider);
+        }
+        let from = graph.ids[&edge.definition.from.component];
+        let to = graph.ids[&edge.definition.to.component];
+        for lease in [from, to] {
+            leases
+                .get(&lease)
+                .expect("prepared edge lease")
+                .bootstrap
+                .remove_edge(index);
+        }
+        let outputs = &mut leases
+            .get_mut(&from)
+            .expect("prepared source lease")
+            .outputs;
+        for output in std::mem::take(outputs) {
+            if output.edge == index {
+                retired_outputs.push(output);
+            } else {
+                outputs.push(output);
+            }
+        }
+        let inputs = &mut leases.get_mut(&to).expect("prepared receiver lease").inputs;
+        for input in std::mem::take(inputs) {
+            if input.edge == index {
+                retired_inputs.push(input);
+            } else {
+                inputs.push(input);
+            }
+        }
+    }
+    for id in &plan.remove {
+        let index = graph.ids.remove(id).expect("removed component");
+        graph.deferred_activation.remove(id);
+        graph.forget_subscriber(id);
+        graph.reported_resources.remove(id);
+        retired_handlers.push(index);
+        let lease = leases.get_mut(&index).expect("prepared removal lease");
+        if let Some(instance) = lease.value.take() {
+            retired_instances.push((
+                lease.slot.clone(),
+                graph.observed().components[id].operation,
+                instance,
+            ));
+        }
+        operations.paused.remove(&index);
+        operations.exhausted.remove(&index);
+    }
+    for node in &prepared.nodes {
+        let id = node.descriptor.id().clone();
+        if let Some((slot, mut new)) = replacements.remove(&id) {
+            if let Some(&index) = graph.ids.get(&id) {
+                graph.reported_resources.remove(&id);
+                retired_handlers.push(index);
+                let old = leases.get_mut(&index).expect("prepared replacement lease");
+                new.replacement = true;
+                new.inputs = std::mem::take(&mut old.inputs);
+                new.reaction_batch = old.reaction_batch.take();
+                new.outputs = std::mem::take(&mut old.outputs);
+                new.bootstrap = old.bootstrap.clone();
+                new.sequences = std::mem::take(&mut old.sequences)
+                    .into_iter()
+                    .filter(|(port, _)| {
+                        node.output_streams.contains_key(port)
+                            && graph.nodes[index].output_streams.get(port)
+                                == node.output_streams.get(port)
+                    })
+                    .collect();
+                if let Some(instance) = old.value.take() {
+                    retired_instances.push((
+                        old.slot.clone(),
+                        graph.observed().components[&id].operation,
+                        instance,
+                    ));
+                }
+                drop(new);
+                graph.components[index] = slot;
+                operations.exhausted.remove(&index);
+                operations.paused.remove(&index);
+                graph.nodes[index] = node.clone();
+            } else {
+                drop(new);
+                let index = graph.components.len();
+                graph.ids.insert(id.clone(), index);
+                graph.components.push(slot);
+                graph.nodes.push(node.clone());
+            }
+        } else if let Some(&index) = graph.ids.get(&id) {
+            graph.nodes[index] = node.clone();
+            if let Some(update) = plan.updates.get(&id) {
+                let lease = leases
+                    .get_mut(&index)
+                    .expect("prepared retained update lease");
+                lease.pending_update = Some(update.clone());
+            }
+        }
+    }
+    for edge in &prepared.edges {
+        if let Some(provider) = prepared.pipes.remove(&edge.definition) {
+            graph.edges.insert(graph.next_edge, edge.clone());
+            graph.providers.insert(graph.next_edge, Arc::from(provider));
+            graph.next_edge += 1;
+        } else if let Some((_, existing)) = graph
+            .edges
+            .iter_mut()
+            .find(|(_, old)| old.definition == edge.definition)
+        {
+            *existing = edge.clone();
+        }
+    }
+    graph.order = order;
+    if let Err(error) = graph.refresh_port_views() {
+        log::error!("port views were not refreshed after reconciliation: {error}");
+    }
+    graph.next_generation = next_generation;
+    graph.next_edge = next_edge;
+    graph.next_binding_generation = next_binding;
+    graph.next_resource_generation = next_resource;
+    let retired_resources = std::mem::replace(
+        &mut graph.resource_handles,
+        std::mem::take(&mut prepared.resources),
+    );
+    let unsubscribed: Vec<_> = unsubscribed
+        .into_iter()
+        .filter_map(|(resource, subscriber)| {
+            let channel = graph
+                .resource_handles
+                .get(&resource)?
+                .get::<crate::graph::QosChannel>()
+                .ok()?;
+            Some((channel, subscriber))
+        })
+        .collect();
+    let (retired_constructors, retained_constructors): (BTreeMap<_, _>, BTreeMap<_, _>) =
+        std::mem::take(&mut graph.resource_constructors)
+            .into_iter()
+            .partition(|(id, _)| plan.remove_resources.contains(id) || plan.resources.contains(id));
+    graph.resource_constructors = retained_constructors;
+    graph.snapshot.resource_dependencies = plan.desired.resource_dependencies.clone();
+    let retired_factories = std::mem::replace(
+        &mut graph.factories,
+        std::mem::take(&mut prepared.factories),
+    );
+    graph.snapshot.revision = plan.desired.revision;
+    graph.snapshot.requirements = plan.desired.requirements.clone();
+    graph.snapshot.recovery_requirements = plan.desired.recovery_requirements.clone();
+    graph.snapshot.nodes = prepared.nodes.clone().into();
+    graph.snapshot.edges = prepared.edges.clone().into();
+    graph.snapshot.unbound_relationships = plan.desired.boundary_relationships.clone().into();
+    graph.snapshot.control_connections = plan
+        .desired
+        .control_connections
+        .iter()
+        .filter(|(from, to)| graph.ids.contains_key(from) && graph.ids.contains_key(to))
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    graph.snapshot.subscriptions = plan
+        .desired
+        .subscriptions
+        .iter()
+        .filter(|(_, to)| graph.ids.contains_key(to))
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    graph.snapshot.readiness_required = plan
+        .desired
+        .readiness_required
+        .iter()
+        .filter(|id| graph.ids.contains_key(*id))
+        .cloned()
+        .collect();
+    graph.snapshot.component_resources = plan
+        .desired
+        .component_resources
+        .iter()
+        .filter(|(id, _)| graph.ids.contains_key(*id))
+        .map(|(id, resources)| (id.clone(), resources.clone()))
+        .collect();
+    graph.snapshot.component_plugins = plan
+        .desired
+        .component_plugins
+        .iter()
+        .filter(|(id, _)| graph.ids.contains_key(*id) && !plan.replace.contains(*id))
+        .map(|(id, plugin)| (id.clone(), plugin.clone()))
+        .collect();
+    graph.snapshot.resources = plan
+        .desired
+        .resources
+        .iter()
+        .map(|spec| (spec.id.clone(), spec.clone()))
+        .collect();
+    graph.observation_resources = plan.observation_resources.clone();
+    graph.snapshot.resource_configurations = plan
+        .desired
+        .resource_configurations
+        .iter()
+        .filter(|(id, _)| {
+            graph.snapshot.resources.contains_key(*id)
+                && (!plan.resources.contains(*id)
+                    || plan
+                        .changes
+                        .iter()
+                        .any(|change| matches!(change, DesiredMutation::SetTopology(_))))
+        })
+        .map(|(id, configuration)| (id.clone(), configuration.clone()))
+        .collect();
+    graph.snapshot.lifecycle_policies = plan
+        .desired
+        .components
+        .iter()
+        .map(|node| (node.descriptor.id().clone(), node.lifecycle.clone()))
+        .collect();
+    graph.snapshot.specifications.clear();
+    graph.snapshot.external_bindings.clear();
+    for node in &plan.desired.components {
+        match &node.construction {
+            ComponentConstruction::Factory(spec) => {
+                graph
+                    .snapshot
+                    .specifications
+                    .insert(node.descriptor.id().clone(), spec.clone());
+            }
+            ComponentConstruction::External { binding } => {
+                graph
+                    .snapshot
+                    .external_bindings
+                    .insert(node.descriptor.id().clone(), binding.clone());
+            }
+        }
+    }
+    peer_commit.commit();
+    for index in retired_handlers {
+        operations.forget_control(index);
+    }
+    drop(leases);
+    graph.publish_desired();
+    update(graph, |state| {
+        state.revision = plan.desired.revision;
+        for id in &plan.remove {
+            state.components.remove(id);
+        }
+        for id in plan.create.iter().chain(&plan.replace) {
+            let stopped_requested = plan.replace.contains(id)
+                && graph.deferred_activation.contains(id)
+                && state.components.get(id).is_some_and(|component| {
+                    component.lifecycle_requested
+                        && component.lifecycle == ComponentLifecycle::Stopped
+                });
+            state.components.insert(
+                id.clone(),
+                ObservedComponent {
+                    generation: graph.components[graph.ids[id]].generation,
+                    operation: OperationEpoch(0),
+                    read_epoch: OperationEpoch(0),
+                    revision: state.revision,
+                    realization: RealizationState::Pending,
+                    lifecycle: ComponentLifecycle::Stopped,
+                    health: ComponentHealth::Unknown,
+                    failure: None,
+                    waiting_for: Vec::new(),
+                    exhausted: false,
+                    started: false,
+                    lifecycle_requested: stopped_requested,
+                    skipped_inputs: 0,
+                    transition_time: Utc::now(),
+                },
+            );
+        }
+        for id in state.components.keys().cloned().collect::<Vec<_>>() {
+            let component = state.components.get_mut(&id).expect("observed component");
+            component.revision = state.revision;
+        }
+        for id in plan.restart.iter().chain(&plan.reactivate) {
+            if let Some(component) = state.components.get_mut(id) {
+                component.exhausted = false;
+                if plan.reactivate.contains(id)
+                    && !plan.restart.contains(id)
+                    && component.lifecycle == ComponentLifecycle::Running
+                {
+                    component.lifecycle = ComponentLifecycle::Quiesced;
+                }
+            }
+        }
+        let retained: BTreeSet<_> = plan
+            .desired
+            .relationships
+            .iter()
+            .chain(&plan.desired.boundary_relationships)
+            .map(|relationship| &relationship.definition)
+            .collect();
+        let removed: Vec<_> = state
+            .relationships
+            .keys()
+            .filter(|edge| !retained.contains(edge))
+            .cloned()
+            .collect();
+        for edge in removed {
+            state.relationships.remove(&edge);
+        }
+        for edge in plan.rebind.iter().chain(
+            plan.desired
+                .boundary_relationships
+                .iter()
+                .map(|edge| &edge.definition),
+        ) {
+            let generation = binding_generations.get(edge).copied().unwrap_or(0);
+            state.relationships.insert(
+                edge.clone(),
+                ObservedRelationship {
+                    binding: BindingState::Declared,
+                    availability: DataAvailability::Unavailable,
+                    generation,
+                    revision: state.revision,
+                    failure: None,
+                    transition_time: Utc::now(),
+                },
+            );
+        }
+        for id in &plan.remove_resources {
+            state.resources.remove(id);
+        }
+        for id in &plan.resources {
+            let generation = resource_generations[id];
+            state.resources.insert(
+                id.clone(),
+                ObservedResource {
+                    realization: if graph.resource_handles.contains_key(id) {
+                        ResourceRealization::Created
+                    } else {
+                        ResourceRealization::Pending
+                    },
+                    generation,
+                    revision: state.revision,
+                    transition_time: Utc::now(),
+                    failure: None,
+                },
+            );
+        }
+    });
+    for id in plan.restart.iter().chain(&plan.reactivate) {
+        if let Some(&index) = graph.ids.get(id) {
+            operations.exhausted.remove(&index);
+            if plan.reactivate.contains(id) && !plan.restart.contains(id) {
+                operations.paused.insert(index);
+            }
+        }
+    }
+    let mut failures = Vec::new();
+    let identity = crate::graph::engine::execution::GraphIdentity {
+        graph: graph.snapshot.id.clone(),
+        run_epoch: graph.observed().run_epoch,
+        phase: FailurePhase::Removal,
+    };
+    operations.retiring.extend(required);
+    let retirement_targets: BTreeMap<_, _> = operations
+        .retiring
+        .iter()
+        .filter_map(|index| {
+            let slot = &graph.components[*index];
+            graph
+                .ids
+                .get(&slot.id)
+                .filter(|current| *current == index)?;
+            Some((slot.id.clone(), slot.clone()))
+        })
+        .collect();
+    let (abort, _registration) = AbortHandle::new_pair();
+    let joined = graph
+        .tasks
+        .retirements
+        .spawn(identity.clone(), abort, async move {
+            identity
+                .run(async {
+                    let mut errors = Vec::new();
+                    for (slot, epoch, instance) in retired_instances {
+                        let target = retirement_targets.get(&slot.id);
+                        let component = crate::graph::engine::execution::Identity {
+                            slot,
+                            epoch,
+                            phase: FailurePhase::Removal,
+                            action: "destroy retired component",
+                        };
+                        if let Err(error) = component.call(|| {
+                            drop(instance);
+                            Ok(())
+                        }) {
+                            let cause = Arc::new(error);
+                            if let Some(target) = target {
+                                target.quarantine(GraphError::Reported {
+                                    cause: cause.clone(),
+                                });
+                            }
+                            errors.push(GraphError::Reported { cause });
+                        }
+                    }
+                    for control in cancelled_controls {
+                        if let Err(error) = identity.call(|| {
+                            control.cancel();
+                            drop(control);
+                            Ok(())
+                        }) {
+                            let cause = Arc::new(error);
+                            for target in retirement_targets.values() {
+                                target.quarantine(GraphError::Reported {
+                                    cause: cause.clone(),
+                                });
+                            }
+                            errors.push(GraphError::Reported { cause });
+                        }
+                    }
+                    macro_rules! retire {
+                        ($values:expr) => {
+                            for value in $values {
+                                if let Err(error) = identity.call(|| {
+                                    drop(value);
+                                    Ok(())
+                                }) {
+                                    let cause = Arc::new(error);
+                                    for target in retirement_targets.values() {
+                                        target.quarantine(GraphError::Reported {
+                                            cause: cause.clone(),
+                                        });
+                                    }
+                                    errors.push(GraphError::Reported { cause });
+                                }
+                            }
+                        };
+                    }
+                    for (channel, subscriber) in unsubscribed {
+                        if let Err(error) = channel.unsubscribe(&subscriber).await {
+                            if !matches!(error, crate::graph::PipeError::Closed) {
+                                errors.push(GraphError::Cleanup {
+                                    primary: None,
+                                    errors: vec![topology(format!(
+                                        "QoS subscriber {subscriber} was not retired: {error}"
+                                    ))],
+                                });
+                            }
+                        }
+                    }
+                    retire!(retired_providers);
+                    retire!(retired_resources);
+                    retire!(retired_factories);
+                    retire!(retired_constructors);
+                    retire!(retired_outputs);
+                    retire!(retired_inputs);
+                    if errors.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(GraphError::Cleanup {
+                            primary: None,
+                            errors,
+                        })
+                    }
+                })
+                .await
+        });
+    match joined {
+        Ok(joined) => operations.retirements.push(
+            async move {
+                RetirementCompletion {
+                    slot: None,
+                    result: joined.await.and_then(|result| result),
+                }
+            }
+            .boxed(),
+        ),
+        Err(error) => {
+            operations.retiring.clear();
+            failures.push(failure(error, FailurePhase::Removal));
+        }
+    }
+    Ok(failures)
+}

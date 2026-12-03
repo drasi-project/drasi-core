@@ -1,0 +1,430 @@
+// Copyright 2026 The Drasi Authors.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Dependency waits and the binding of members whose dependencies became ready.
+
+use super::*;
+
+pub(super) fn binding_dependencies(graph: &Graph, id: &ComponentId) -> Vec<ComponentId> {
+    let state = graph.observed();
+    let mut missing = BTreeSet::new();
+    // A port describes what can be connected. Only desired relationships
+    // impose a binding dependency.
+    for edge in graph.snapshot.edges.iter() {
+        if edge.policy.required_for_binding
+            && state.relationships[&edge.definition].binding != BindingState::Bound
+        {
+            if &edge.definition.from.component == id {
+                missing.insert(edge.definition.to.component.clone());
+            }
+            if &edge.definition.to.component == id {
+                missing.insert(edge.definition.from.component.clone());
+            }
+        }
+    }
+    for edge in graph
+        .snapshot
+        .unbound_relationships
+        .iter()
+        .filter(|edge| edge.policy.required_for_binding)
+    {
+        if &edge.definition.from.component == id {
+            missing.insert(edge.definition.to.component.clone());
+        }
+        if &edge.definition.to.component == id {
+            missing.insert(edge.definition.from.component.clone());
+        }
+    }
+    missing.into_iter().collect()
+}
+
+pub(super) fn creation_dependencies(
+    graph: &Graph,
+    index: usize,
+) -> Vec<crate::graph::DependencyWait> {
+    use crate::graph::DependencyWait;
+    let id = graph.nodes[index].descriptor.id();
+    let resources: BTreeSet<_> = graph
+        .snapshot
+        .specifications
+        .get(id)
+        .into_iter()
+        .flat_map(|specification| {
+            specification.dependencies.values().flatten().chain(
+                specification
+                    .configuration
+                    .values()
+                    .flat_map(super::super::ConfigurationValue::resources),
+            )
+        })
+        .filter(|resource| !graph.resource_handles.contains_key(*resource))
+        .cloned()
+        .collect();
+    let observed = graph.observed();
+    let dependencies: BTreeSet<_> = graph
+        .snapshot
+        .edges
+        .iter()
+        .filter(|edge| edge.policy.required_for_creation && &edge.definition.to.component == id)
+        .map(|edge| &edge.definition.from.component)
+        .chain(
+            graph
+                .snapshot
+                .unbound_relationships
+                .iter()
+                .filter(|edge| {
+                    edge.policy.required_for_creation && &edge.definition.to.component == id
+                })
+                .map(|edge| &edge.definition.from.component),
+        )
+        .chain(
+            graph
+                .snapshot
+                .subscriptions
+                .iter()
+                .filter(|(_, to)| to == id)
+                .map(|(from, _)| from),
+        )
+        .filter(|dependency| {
+            !observed.components.get(*dependency).is_some_and(|node| {
+                node.realization == RealizationState::Created && node.failure.is_none()
+            })
+        })
+        .cloned()
+        .collect();
+    let factory = graph
+        .snapshot
+        .specifications
+        .get(id)
+        .filter(|specification| !graph.factories.contains_key(&specification.implementation));
+    let undeclared_streams: BTreeSet<_> = graph
+        .snapshot
+        .specifications
+        .get(id)
+        .and_then(|specification| graph.factories.get(&specification.implementation))
+        .filter(|factory| factory.binds_inputs())
+        .into_iter()
+        .flat_map(|_| {
+            let required = graph
+                .snapshot
+                .unbound_relationships
+                .iter()
+                .filter(|edge| edge.policy.required_for_binding);
+            graph
+                .snapshot
+                .edges
+                .iter()
+                .map(|edge| &edge.definition)
+                .chain(required.map(|edge| &edge.definition))
+                .filter(|definition| &definition.to.component == id)
+                .map(|definition| &definition.from)
+        })
+        .filter(|endpoint| {
+            !graph.ids.get(&endpoint.component).is_some_and(|index| {
+                let producer = &graph.nodes[*index];
+                // A seed provider sends addressed sessions, not a live stream.
+                is_bootstrap_port(graph, endpoint)
+                    || producer.output_streams.contains_key(&endpoint.port)
+            })
+        })
+        .cloned()
+        .collect();
+    let declaration_waits = graph
+        .snapshot
+        .specifications
+        .get(id)
+        .and_then(|specification| specification.dependencies.get("declaration"))
+        .into_iter()
+        .flatten()
+        .filter_map(|resource| graph.resource_handles.get(resource))
+        .filter_map(|resource| resource.get::<crate::graph::QueryDeclaration>().ok())
+        .flat_map(|declaration| declaration.waiting.clone());
+    dependencies
+        .into_iter()
+        .map(|id| DependencyWait::Component { id })
+        .chain(
+            undeclared_streams
+                .into_iter()
+                .map(|endpoint| DependencyWait::Stream { endpoint }),
+        )
+        .chain(
+            resources
+                .into_iter()
+                .map(|id| DependencyWait::Resource { id }),
+        )
+        .chain(factory.map(|specification| DependencyWait::Factory {
+            implementation: specification.implementation.clone(),
+        }))
+        .chain(declaration_waits)
+        .collect()
+}
+
+pub(super) fn binding_waits(graph: &Graph, id: &ComponentId) -> Vec<crate::graph::DependencyWait> {
+    use crate::graph::DependencyWait;
+    let observed = graph.observed();
+    let mut waiting = Vec::new();
+    for edge in graph.snapshot.edges.iter().filter(|edge| {
+        edge.policy.required_for_binding
+            && observed.relationships[&edge.definition].binding != BindingState::Bound
+    }) {
+        for endpoint in [&edge.definition.from, &edge.definition.to] {
+            if &endpoint.component == id {
+                let wait = DependencyWait::Connection {
+                    endpoint: endpoint.clone(),
+                };
+                if !waiting.contains(&wait) {
+                    waiting.push(wait);
+                }
+            }
+        }
+    }
+    for edge in graph
+        .snapshot
+        .unbound_relationships
+        .iter()
+        .filter(|edge| edge.policy.required_for_binding)
+    {
+        let pair = if &edge.definition.to.component == id {
+            Some((&edge.definition.to, &edge.definition.from.component))
+        } else if &edge.definition.from.component == id {
+            Some((&edge.definition.from, &edge.definition.to.component))
+        } else {
+            None
+        };
+        if let Some((endpoint, dependency)) =
+            pair.filter(|(_, peer)| !observed.components.contains_key(*peer))
+        {
+            let missing = DependencyWait::Component {
+                id: dependency.clone(),
+            };
+            if !waiting.contains(&missing) {
+                waiting.push(missing);
+            }
+            let local = DependencyWait::Connection {
+                endpoint: endpoint.clone(),
+            };
+            if !waiting.contains(&local) {
+                waiting.push(local);
+            }
+        }
+    }
+    waiting
+}
+
+/// Binds the declared edges whose endpoints became ready, when dependencies or
+/// the desired revision changed since the last pass.
+pub(super) async fn bind_dirty_dependencies(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    controls: &mut PipeGuard,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+) -> GraphResult<()> {
+    if operations.bindings_dirty || operations.binding_revision != Some(graph.snapshot.revision) {
+        operations.bindings_dirty = false;
+        operations.binding_revision = Some(graph.snapshot.revision);
+        bind_ready_dependencies(graph, operations, controls, cancel, commands).await?;
+    }
+    Ok(())
+}
+
+// INVARIANT: declared relationship
+#[allow(clippy::expect_used)]
+pub(super) async fn bind_ready_dependencies(
+    graph: &mut Graph,
+    operations: &mut Operations,
+    controls: &mut PipeGuard,
+    cancel: &mut watch::Receiver<bool>,
+    commands: &mut CommandReceiver,
+) -> GraphResult<()> {
+    if graph.retirement_active() || operations.reconciliation.is_some() {
+        return Ok(());
+    }
+    let observed = graph.observed();
+    let mut changes = Vec::new();
+    let mut bindings = super::super::TopologyBindings {
+        deferred_management_validation: graph
+            .management_protected
+            .load(std::sync::atomic::Ordering::Acquire),
+        ..Default::default()
+    };
+    let mut selected_edges = Vec::new();
+    let edges = graph
+        .edges
+        .iter()
+        .map(|(index, edge)| (Some(*index), &edge.definition, &edge.policy, &edge.pipe))
+        .chain(
+            graph
+                .snapshot
+                .unbound_relationships
+                .iter()
+                .filter(|edge| edge.policy.required_for_binding)
+                .map(|edge| (None, &edge.definition, &edge.policy, &edge.pipe)),
+        );
+    for (index, definition, policy, pipe) in edges {
+        let state = &observed.relationships[definition];
+        if state.binding != BindingState::Declared
+            || state.failure.is_some()
+            || pipe
+                .resource_dependencies()
+                .keys()
+                .any(|id| !graph.resource_handles.contains_key(id))
+        {
+            continue;
+        }
+        let (Some(from), Some(to)) = (
+            graph.ids.get(&definition.from.component),
+            graph.ids.get(&definition.to.component),
+        ) else {
+            continue;
+        };
+        let endpoints = [*from, *to];
+        if endpoints.iter().any(|endpoint| {
+            observed.components[graph.nodes[*endpoint].descriptor.id()]
+                .failure
+                .is_some()
+                || index.is_some() && operations.pending_creation.contains_key(endpoint)
+                || operations
+                    .active
+                    .get(endpoint)
+                    .is_some_and(|active| active.operation != Operation::Process)
+        }) || operations.conflicts(&endpoints.into_iter().collect(), true)
+        {
+            continue;
+        }
+        let mut constructed = true;
+        for endpoint in endpoints {
+            if index.is_some() && !operations.active.contains_key(&endpoint) {
+                match graph.components[endpoint].is_constructed() {
+                    Ok(ready) => constructed &= ready,
+                    Err(GraphError::OperationInProgress) => {
+                        operations.bindings_dirty = true;
+                        constructed = false;
+                    }
+                    Err(error) => {
+                        let failed = failure(error, FailurePhase::Binding);
+                        update(graph, |state| {
+                            let binding = state
+                                .relationships
+                                .get_mut(definition)
+                                .expect("declared relationship");
+                            binding.binding = BindingState::Failed;
+                            binding.availability = DataAvailability::Unavailable;
+                            binding.failure = Some(failed);
+                        });
+                        constructed = false;
+                    }
+                }
+            }
+        }
+        if !constructed {
+            continue;
+        }
+        if let (Some(index), super::super::DesiredPipe::External { binding, .. }) = (index, pipe) {
+            bindings
+                .pipes
+                .insert(binding.clone(), Box::new(graph.providers[&index].clone()));
+        }
+        selected_edges.push(definition.clone());
+        changes.push(reconcile::DesiredMutation::Bind(
+            super::super::DesiredRelationship {
+                definition: definition.clone(),
+                policy: policy.clone(),
+                pipe: pipe.clone(),
+            },
+        ));
+    }
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let outcome = match reconcile::preview(graph, changes) {
+        Ok(preview) => {
+            // Recovery cuts can include unfinished siblings,
+            // not just the endpoints considered when selecting each edge.
+            let affected: BTreeSet<_> = preview
+                .paused()
+                .iter()
+                .filter_map(|id| graph.ids.get(id).copied())
+                .collect();
+            let retained_creations = preview.retained_initial_creations(graph, operations);
+            if operations.conflicts(&affected, true)
+                || !operations.propagated_stop.is_disjoint(&affected)
+                || affected.iter().any(|index| {
+                    // Initial wiring retains dormant endpoint creation; other
+                    // pending members and every active lifecycle still exclude it.
+                    (operations.pending_creation.contains_key(index)
+                        && !retained_creations.contains(graph.nodes[*index].descriptor.id()))
+                        || operations
+                            .active
+                            .get(index)
+                            .is_some_and(|active| active.operation != Operation::Process)
+                })
+            {
+                operations.bindings_dirty = true;
+                return Ok(());
+            }
+            reconcile::execute(
+                graph, operations, controls, cancel, preview, bindings, commands,
+            )
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    let outcome = outcome.and_then(|report| {
+        if report.committed {
+            Ok(())
+        } else {
+            Err(GraphError::Component {
+                component: selected_edges[0].from.component.clone(),
+                operation: "bind deferred connections",
+                source: crate::graph::LifecycleReportError::Reconciliation(report).into(),
+            })
+        }
+    });
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(GraphError::Cancelled) => Err(GraphError::Cancelled),
+        Err(error) => {
+            let failed = failure(error, FailurePhase::Binding);
+            log::error!("Deferred connection failed: {}", failed.cause);
+            update(graph, |state| {
+                for edge in selected_edges {
+                    if let Some(binding) = state.relationships.get_mut(&edge) {
+                        binding.binding = BindingState::Failed;
+                        binding.failure = Some(failed.clone());
+                        binding.availability = DataAvailability::Unavailable;
+                    }
+                }
+            });
+            Ok(())
+        }
+    }
+}
+
+pub(super) fn member_indices(
+    graph: &Graph,
+    members: &BTreeMap<ComponentId, ComponentGeneration>,
+) -> GraphResult<BTreeSet<usize>> {
+    members
+        .iter()
+        .map(|(id, generation)| {
+            graph
+                .ids
+                .get(id)
+                .filter(|index| graph.components[**index].generation == *generation)
+                .copied()
+                .ok_or(GraphError::StaleGeneration)
+        })
+        .collect()
+}

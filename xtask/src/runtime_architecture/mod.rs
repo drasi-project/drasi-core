@@ -2645,7 +2645,7 @@ mod tests {
             (
                 "drasi_lib::graph::engine::Graph",
                 "components",
-                "drasi_lib::graph::engine::controller::InstanceSlot",
+                "drasi_lib::graph::engine::controller::instance::InstanceSlot",
                 "0..*",
             ),
             (
