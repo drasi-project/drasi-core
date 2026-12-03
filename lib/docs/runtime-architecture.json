@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_fingerprint": "fnv1a64:4e30c949a7d73379",
+  "source_fingerprint": "fnv1a64:effabdf5d5a05f31",
   "source_files": [
     "components/contracts/src/admission_messages.rs",
     "components/contracts/src/binary_codec.rs",

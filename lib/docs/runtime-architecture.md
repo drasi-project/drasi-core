@@ -339,7 +339,7 @@ The fingerprint covers parsed Rust sources and all four scoped crate manifests.
 
 ## Alphabetical type inventory
 
-Generated from **417 source files**; **1633 named types**. Source fingerprint: `fnv1a64:4e30c949a7d73379`.
+Generated from **417 source files**; **1633 named types**. Source fingerprint: `fnv1a64:effabdf5d5a05f31`.
 
 Names below are definition-site paths, not duplicate public re-export paths. Block-local declarations use an explicit `<local@line>` lexical identifier because Rust provides no importable path for them. Traits and aliases are included, but are not extra runtime objects.
 
